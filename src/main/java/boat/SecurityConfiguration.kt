@@ -53,11 +53,11 @@ class SecurityConfiguration(private val cachedAuthenticationProvider: CachedAuth
 
         /**
          * The pages are html of their own with names of search sites and hosters in them. They are escaped, should
-         * something slip through anyway it can't run a script: the only script is the confirmation of the delete
-         * button (by its hash), styles are inline, forms only go to boat and no other site can show boat in a frame.
+         * something slip through anyway it can't run a script: the only scripts are the confirmations of the delete
+         * buttons (by their hashes), styles are inline, forms only go to boat and no other site can show boat in a frame.
          */
         internal val CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; " +
-                "script-src 'unsafe-hashes' ${sha256Source(BoatController.CONFIRM_DELETE_SCRIPT)}; " +
+                "script-src 'unsafe-hashes' ${sha256Source(BoatController.CONFIRM_DELETE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_FILE_SCRIPT)}; " +
                 "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
     }
 

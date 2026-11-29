@@ -22,6 +22,9 @@ class CloudFileService(
 
     private class RcloneResult(val output: String, val error: String, val exitCode: Int)
 
+    /** A file or folder directly in a folder of the remote, [size] is -1 for folders and unknown sizes. */
+    data class RemoteEntry(val name: String, val isDirectory: Boolean, val size: Long, val modTime: String?)
+
     companion object {
         private val logger by LoggerDelegate()
 
@@ -29,6 +32,8 @@ class CloudFileService(
         const val LISTING_TIMEOUT_SECONDS = 300L
         private const val DIRECTORY_CHECK_TIMEOUT_SECONDS = 60L
         private const val ABOUT_TIMEOUT_SECONDS = 60L
+        private const val BROWSE_TIMEOUT_SECONDS = 60L
+        private const val DELETE_TIMEOUT_SECONDS = 60L
 
         /** Reading the output blocks until rclone ends, so not on the common pool, where it would hold threads others need. */
         private val outputReaders = Executors.newVirtualThreadPerTaskExecutor()
@@ -70,6 +75,49 @@ class CloudFileService(
         } catch (e: Exception) {
             logger.warn("rclone can't tell the free space of [{}]: {}\nOutput from process:\n{}", path, e.message, output)
             null
+        }
+    }
+
+    /**
+     * The files and folders directly in [path] (not recursive), folders first, null if rclone can't list it.
+     */
+    fun listDirectory(path: String): List<RemoteEntry>? {
+        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("lsjson", "--max-depth", "1", path)
+        return try {
+            val result = run(command, BROWSE_TIMEOUT_SECONDS) ?: return null
+            if (result.exitCode != 0) {
+                logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
+                return null
+            }
+            val json = JsonParser.parseString(result.output)
+            if (!json.isJsonArray) return null
+            json.asJsonArray.filter { it.isJsonObject }.map { it.asJsonObject }.map { entry ->
+                RemoteEntry(
+                    name = (entry["Name"] ?: entry["Path"]).asString,
+                    isDirectory = entry["IsDir"]?.asBoolean == true,
+                    size = entry["Size"]?.asLong ?: -1,
+                    modTime = entry["ModTime"]?.asString,
+                )
+            }.sortedWith(compareBy<RemoteEntry> { !it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        } catch (e: Exception) {
+            logger.warn("rclone can't list [{}]: {}", path, e.message)
+            null
+        }
+    }
+
+    /**
+     * Deletes the single file at [path] with `rclone deletefile`, which refuses folders. Null on success, otherwise
+     * why it failed.
+     */
+    fun deleteFile(path: String): String? {
+        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("deletefile", path)
+        return try {
+            val result = run(command, DELETE_TIMEOUT_SECONDS) ?: return "rclone took too long"
+            if (result.exitCode == 0) null
+            else result.error.trim().lines().lastOrNull { it.isNotBlank() }?.takeIf { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
+        } catch (e: Exception) {
+            logger.warn("rclone can't delete [{}]: {}", path, e.message)
+            e.message ?: "rclone failed"
         }
     }
 
