@@ -1,11 +1,16 @@
 package boat
 
+import boat.info.CloudFileService
+import boat.info.CloudService
 import boat.info.MediaProxyService
 import boat.model.User
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
+import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import boat.utilities.LoggerDelegate
+import boat.utilities.PropertiesHelper
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.cache.CacheManager
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -25,17 +30,33 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * Administration of boat, only for users with the role ADMIN (see [SecurityConfiguration]): add users, reset passwords
- * and clear the media cache.
+ * Administration of boat, only for users with the role ADMIN (see [SecurityConfiguration]): add users, reset passwords,
+ * clear the media cache and browse the library (`RCLONEDIR`) to delete files.
  */
 @RestController
 @RequestMapping("/boat/admin")
-class AdminController @Autowired constructor(
+class AdminController internal constructor(
     private val userRepository: UserRepository,
     private val passwordEncoder: PasswordEncoder,
     private val cachedAuthenticationProvider: CachedAuthenticationProvider,
     private val mediaProxyService: MediaProxyService,
+    private val cloudFileService: CloudFileService,
+    private val cacheManager: CacheManager?,
+    /** The rclone path of the library, e.g. `remote:Library`. */
+    private val libraryRoot: () -> String?,
 ) {
+    @Autowired
+    constructor(
+        userRepository: UserRepository,
+        passwordEncoder: PasswordEncoder,
+        cachedAuthenticationProvider: CachedAuthenticationProvider,
+        mediaProxyService: MediaProxyService,
+        cloudFileService: CloudFileService,
+        cacheManager: CacheManager,
+    ) : this(
+        userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
+        { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) },
+    )
 
     companion object {
         private val logger by LoggerDelegate()
@@ -65,6 +86,61 @@ class AdminController @Autowired constructor(
         }
 
         private fun urlEncode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
+
+        /** The only script of the file browser, allowed by its hash in [SecurityConfiguration.CONTENT_SECURITY_POLICY]. */
+        const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
+
+        /**
+         * A path below the library root as the file browser takes it, e.g. "Movies/A", without leading or trailing
+         * slashes. Null if it would leave the root ("..") or has control characters.
+         */
+        internal fun normalizeLibraryPath(path: String?): String? {
+            val segments = path.orEmpty().split('/').filter { it.isNotEmpty() }
+            if (segments.any { it == "." || it == ".." || it.any(Char::isISOControl) }) return null
+            return segments.joinToString("/")
+        }
+
+        /** The rclone path of [relativePath] in the library at [root], "remote:" and "remote:Library" both work. */
+        internal fun remotePath(root: String, relativePath: String): String = when {
+            relativePath.isEmpty() -> root
+            root.endsWith(":") || root.endsWith("/") -> root + relativePath
+            else -> "$root/$relativePath"
+        }
+
+        /** The folder above [relativePath], "" for the root. */
+        internal fun parentPath(relativePath: String): String = relativePath.substringBeforeLast('/', "")
+
+        internal fun filesLink(relativePath: String): String =
+            if (relativePath.isEmpty()) "./files" else "./files?path=" + urlEncode(relativePath)
+
+        /** Links to the root and every folder above, the current one as plain text. */
+        internal fun breadcrumbHtml(relativePath: String): String {
+            val segments = relativePath.split('/').filter { it.isNotEmpty() }
+            val root = if (segments.isEmpty()) "<b>library</b>" else "<a href=\"${filesLink("")}\">library</a>"
+            return root + segments.mapIndexed { index, segment ->
+                val name = HtmlUtils.htmlEscape(segment)
+                if (index == segments.lastIndex) " / <b>$name</b>"
+                else " / <a href=\"${HtmlUtils.htmlEscape(filesLink(segments.take(index + 1).joinToString("/")))}\">$name</a>"
+            }.joinToString("")
+        }
+
+        internal fun fileEntriesHtml(relativePath: String, entries: List<CloudFileService.RemoteEntry>): String {
+            if (entries.isEmpty()) return "<i>empty folder</i>"
+            return "<table>" + entries.joinToString("") { entry ->
+                val childPath = if (relativePath.isEmpty()) entry.name else "$relativePath/${entry.name}"
+                val name = HtmlUtils.htmlEscape(entry.name)
+                val modified = HtmlUtils.htmlEscape(entry.modTime?.take(16)?.replace('T', ' ') ?: "")
+                if (entry.isDirectory) {
+                    "<tr><td>📁 <a href=\"${HtmlUtils.htmlEscape(filesLink(childPath))}\">$name/</a></td><td></td><td>$modified</td><td></td></tr>"
+                } else {
+                    val size = if (entry.size >= 0) humanReadableByteCountBinary(entry.size) else ""
+                    "<tr><td>📄 $name</td><td style=\"text-align:right\">$size</td><td>$modified</td><td>" +
+                            """<form method="post" action="./deleteFile" style="display:inline" onsubmit="$CONFIRM_DELETE_FILE_SCRIPT">""" +
+                            """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(childPath)}">""" +
+                            """<button type="submit" title="delete">🗑</button></form></td></tr>"""
+                }
+            } + "</table>"
+        }
     }
 
     private val page = """<!DOCTYPE html>
@@ -85,7 +161,7 @@ class AdminController @Autowired constructor(
         val users = userRepository.findAll().sortedBy { it.username }
         return page +
                 (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
-                "<a href=\"./info\">Back to info</a>" +
+                "<a href=\"./info\">Back to info</a> <a href=\"./admin/files\">Browse library</a>" +
                 "<h3>Add user</h3>" +
                 """<form method="post" action="./admin/addUser">""" +
                 """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
@@ -158,6 +234,51 @@ class AdminController @Autowired constructor(
         logger.info("clear media cache request received (admin)")
         return redirect("cleared media cache, removed ${mediaProxyService.clearCache()} entries")
     }
+
+    /** The file browser of the library: the folders and files of [path] below `RCLONEDIR`. */
+    @GetMapping("/files")
+    fun files(
+        @RequestParam(value = "path", required = false) path: String?,
+        @RequestParam(value = "message", required = false) message: String?,
+    ): String {
+        val header = page +
+                (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
+                "<a href=\"../admin\">Back to admin</a>"
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return header + "<h3>Library</h3>RCLONEDIR is not set</body>\n</html>\n"
+        val relativePath = normalizeLibraryPath(path) ?: return header + "<h3>Library</h3>invalid path</body>\n</html>\n"
+        val entries = cloudFileService.listDirectory(remotePath(root, relativePath))
+        return header + "<h3>" + breadcrumbHtml(relativePath) + "</h3>" +
+                (if (relativePath.isNotEmpty()) "<a href=\"${HtmlUtils.htmlEscape(filesLink(parentPath(relativePath)))}\">⬆ up</a><br/>" else "") +
+                (entries?.let { fileEntriesHtml(relativePath, it) } ?: "the folder can't be listed") +
+                "</body>\n</html>\n"
+    }
+
+    /** Deletes one file of the library, folders can't be deleted. */
+    @PostMapping("/deleteFile")
+    fun deleteFile(@RequestParam("path") path: String, authentication: Authentication?): ResponseEntity<Void> {
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return redirectToFiles("", "RCLONEDIR is not set")
+        val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return redirectToFiles("", "invalid path")
+        val parent = parentPath(relativePath)
+        val remote = remotePath(root, relativePath)
+        cloudFileService.deleteFile(remote)?.let { error ->
+            logger.warn("deleting [{}] failed: {}", remote, error)
+            return redirectToFiles(parent, "could not delete [$relativePath]: $error")
+        }
+        logger.info("deleted [{}] (admin {})", remote, authentication?.name)
+        // the search shows the existing files of the library from this cache, keyed by the letter folders like "remote:Library/Movies/A/"
+        relativePath.split('/').takeIf { it.size > 2 }?.let { segments ->
+            cacheManager?.getCache("filesCache")?.evictIfPresent(remotePath(root, segments.take(2).joinToString("/")) + "/")
+        }
+        return redirectToFiles(parent, "deleted [$relativePath]")
+    }
+
+    private fun redirectToFiles(relativePath: String, message: String): ResponseEntity<Void> =
+        ResponseEntity.status(HttpStatus.SEE_OTHER)
+            .header(
+                HttpHeaders.LOCATION,
+                "./files?" + (if (relativePath.isEmpty()) "" else "path=" + urlEncode(relativePath) + "&") + "message=" + urlEncode(message)
+            )
+            .build()
 
     private fun validateUsername(username: String): String? =
         if (USERNAME_PATTERN.matches(username)) null

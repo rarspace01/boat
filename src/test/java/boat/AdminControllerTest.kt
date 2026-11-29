@@ -1,5 +1,6 @@
 package boat
 
+import boat.info.CloudFileService
 import boat.info.MediaProxyService
 import boat.model.User
 import boat.repositories.UserRepository
@@ -10,6 +11,8 @@ import io.mockk.slot
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.springframework.cache.Cache
+import org.springframework.cache.CacheManager
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -22,7 +25,11 @@ internal class AdminControllerTest {
     private val passwordEncoder: PasswordEncoder = mockk()
     private val provider: CachedAuthenticationProvider = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk()
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService)
+    private val cloudFileService: CloudFileService = mockk()
+    private val filesCache: Cache = mockk(relaxed = true)
+    private val cacheManager: CacheManager = mockk { every { getCache("filesCache") } returns filesCache }
+    private var libraryRoot: String? = "remote:Library"
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager) { libraryRoot }
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -203,5 +210,84 @@ internal class AdminControllerTest {
         assertThat(AdminController.isAdmin(auth("ROLE_ADMIN"))).isTrue
         assertThat(AdminController.isAdmin(auth("ROLE_USER"))).isFalse
         assertThat(AdminController.isAdmin(null)).isFalse
+    }
+
+    @Test
+    fun shouldListTheFoldersAndFilesOfTheLibrary() {
+        every { cloudFileService.listDirectory("remote:Library/Movies/A") } returns listOf(
+            CloudFileService.RemoteEntry("Some Folder", true, -1, "2026-01-02T03:04:05Z"),
+            CloudFileService.RemoteEntry("Some Movie (2001).mkv", false, 2048, "2026-01-02T03:04:05Z"),
+        )
+
+        val html = controller.files("/Movies/A/", null)
+
+        assertThat(html).contains(
+            "<a href=\"./files?path=Movies\">Movies</a> / <b>A</b>",
+            "<a href=\"./files?path=Movies%2FA%2FSome+Folder\">Some Folder/</a>",
+            "Some Movie (2001).mkv",
+            "<input type=\"hidden\" name=\"path\" value=\"Movies/A/Some Movie (2001).mkv\">",
+            "onsubmit=\"${AdminController.CONFIRM_DELETE_FILE_SCRIPT}\"",
+            "2026-01-02 03:04",
+        )
+    }
+
+    @Test
+    fun shouldEscapeFileNamesInTheBrowser() {
+        every { cloudFileService.listDirectory("remote:Library") } returns listOf(CloudFileService.RemoteEntry("<b>\"x\".mkv", false, 1, null))
+
+        assertThat(controller.files(null, null)).contains("&lt;b&gt;&quot;x&quot;.mkv").doesNotContain("<b>\"x\"")
+    }
+
+    @Test
+    fun shouldNotLeaveTheLibrary() {
+        assertThat(controller.files("Movies/../..", null)).contains("invalid path")
+        assertThat(location(controller.deleteFile("../secret", null))).contains("message=invalid+path")
+        verify(exactly = 0) { cloudFileService.listDirectory(any()) }
+        verify(exactly = 0) { cloudFileService.deleteFile(any()) }
+    }
+
+    @Test
+    fun shouldTellIfTheLibraryIsNotSet() {
+        libraryRoot = null
+
+        assertThat(controller.files("Movies", null)).contains("RCLONEDIR is not set")
+        assertThat(location(controller.deleteFile("Movies/A/a.mkv", null))).contains("RCLONEDIR")
+    }
+
+    @Test
+    fun shouldTellIfAFolderCantBeListed() {
+        every { cloudFileService.listDirectory(any()) } returns null
+
+        assertThat(controller.files("Movies", null)).contains("can't be listed")
+    }
+
+    @Test
+    fun shouldDeleteAFileAndForgetTheCachedListingOfItsLetterFolder() {
+        every { cloudFileService.deleteFile("remote:Library/Movies/A/Some Movie/a.mkv") } returns null
+
+        val response = controller.deleteFile("Movies/A/Some Movie/a.mkv", auth("root"))
+
+        assertThat(location(response)).isEqualTo("./files?path=Movies%2FA%2FSome+Movie&message=deleted+%5BMovies%2FA%2FSome+Movie%2Fa.mkv%5D")
+        verify { filesCache.evictIfPresent("remote:Library/Movies/A/") }
+    }
+
+    @Test
+    fun shouldTellWhyAFileCouldNotBeDeleted() {
+        every { cloudFileService.deleteFile(any()) } returns "is a directory"
+
+        assertThat(location(controller.deleteFile("Movies/A", auth("root")))).contains("could+not+delete", "is+a+directory")
+        verify(exactly = 0) { filesCache.evictIfPresent(any()) }
+    }
+
+    @Test
+    fun shouldBuildTheRemotePathsOfTheLibrary() {
+        assertThat(AdminController.remotePath("remote:Library", "")).isEqualTo("remote:Library")
+        assertThat(AdminController.remotePath("remote:Library", "Movies/A")).isEqualTo("remote:Library/Movies/A")
+        assertThat(AdminController.remotePath("remote:", "Movies")).isEqualTo("remote:Movies")
+        assertThat(AdminController.normalizeLibraryPath("//Movies//A/")).isEqualTo("Movies/A")
+        assertThat(AdminController.normalizeLibraryPath("Movies/./A")).isNull()
+        assertThat(AdminController.normalizeLibraryPath("Movies/\u0000")).isNull()
+        assertThat(AdminController.parentPath("Movies/A")).isEqualTo("Movies")
+        assertThat(AdminController.parentPath("Movies")).isEqualTo("")
     }
 }

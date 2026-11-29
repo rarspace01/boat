@@ -78,4 +78,30 @@ internal class CloudFileServiceProcessTest {
         assertThat(CloudFileService(fakeRclone(dir, """echo "ERROR : not supported" >&2; exit 1""")).getFreeSpaceInBytes("remote:Library")).isNull()
         assertThat(CloudFileService(File(dir, "no-rclone").path).getFreeSpaceInBytes("remote:Library")).isNull()
     }
+
+    @Test
+    fun `should list a folder with the folders first`(@TempDir tempDir: Path) {
+        val rclone = fakeRclone(
+            tempDir.toFile(),
+            """echo '[{"Path":"b.mkv","Name":"b.mkv","Size":10,"ModTime":"2026-01-02T03:04:05Z","IsDir":false},{"Path":"Z","Name":"Z","Size":-1,"IsDir":true},{"Path":"a.srt","Name":"a.srt","Size":1,"IsDir":false}]'"""
+        )
+
+        assertThat(CloudFileService(rclone).listDirectory("remote:Library/Movies")).containsExactly(
+            CloudFileService.RemoteEntry("Z", true, -1, null),
+            CloudFileService.RemoteEntry("a.srt", false, 1, null),
+            CloudFileService.RemoteEntry("b.mkv", false, 10, "2026-01-02T03:04:05Z"),
+        )
+        assertThat(CloudFileService(fakeRclone(tempDir.toFile(), """echo "ERROR : directory not found" >&2; exit 3""")).listDirectory("remote:Library/X")).isNull()
+    }
+
+    @Test
+    fun `should delete a single file`(@TempDir tempDir: Path) {
+        val dir = tempDir.toFile()
+        val arguments = File(dir, "arguments")
+
+        assertThat(CloudFileService(fakeRclone(dir, """echo "$@" > '${arguments.path}'""")).deleteFile("remote:Library/Movies/a.mkv")).isNull()
+        assertThat(arguments.readText().trim()).isEqualTo("deletefile remote:Library/Movies/a.mkv")
+        assertThat(CloudFileService(fakeRclone(dir, """echo "ERROR : Movies: is a directory not a file" >&2; exit 1""")).deleteFile("remote:Library/Movies"))
+            .isEqualTo("ERROR : Movies: is a directory not a file")
+    }
 }
