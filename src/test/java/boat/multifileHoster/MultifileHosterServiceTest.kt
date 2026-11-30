@@ -212,6 +212,17 @@ internal class MultifileHosterServiceTest {
     }
 
     @Test
+    fun shouldNotPutTheQueryOfTheUrlIntoFileNames() {
+        val url = "https://cdn.example/dl/abc/movie.title.2018.mkv?token=secret123#part"
+
+        assertThat(DownloadFileNames.extractFileNameFromUrl(url)).isEqualTo("movie.title.2018.mkv")
+        assertThat(DownloadFileNames.buildFilename("Movie Title 2018", url)).isEqualTo("Movie.Title.2018.mkv")
+        assertThat(DownloadFileNames.buildFilename(null, url)).isEqualTo("movie.title.2018.mkv")
+        // a link without an ending adds none, neither the url nor a part of it
+        assertThat(DownloadFileNames.buildFilename("Movie Title 2018", "https://cdn.example/dl/?token=secret123")).isEqualTo("Movie.Title.2018")
+    }
+
+    @Test
     fun shouldBuildProperFilenameFromFileIfNullName() {
         // When
         val filename = DownloadFileNames.buildFilename(null, "www.movie-url.lol-movie.title.2018.mkv")
