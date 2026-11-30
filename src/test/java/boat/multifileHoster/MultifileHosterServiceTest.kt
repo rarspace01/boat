@@ -474,6 +474,46 @@ internal class MultifileHosterServiceTest {
     }
 
     @Test
+    fun shouldNotOverwriteAnEpisodeWithAnotherFileDetectedAsTheSameEpisode() {
+        val transfer = Transfer(
+            name = "Bacozami.Bap.S01",
+            transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
+            remoteId = "remote-456",
+            remoteMediaId = "{tvdb-81189}",
+            source = "Premiumize"
+        )
+        val mediaItem = MediaItem(title = "Bacozami Bap", year = 2008, type = MediaType.Series, id = "{tvdb-81189}")
+        val showFolder = "/destination/Series-Shows/B/Bacozami Bap {tvdb-81189}"
+
+        stubTransfers(listOf(transfer))
+        every { mediaProxyService.findByRemoteMediaId("{tvdb-81189}", any(), any()) } returns mediaItem
+        every { contentRenamer.getSafeTitle(mediaItem) } returns "Bacozami Bap"
+        // a numbered preview is detected as episode 1 as well
+        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } answers { Pair(1, if (firstArg<java.io.File>().name.contains("E02")) 2 else 1) }
+        every { contentRenamer.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, any(), any()) } answers { "$showFolder/Season 1/Bacozami Bap.S01E0${arg<Int>(4)}.mkv" }
+        every { contentRenamer.getTargetFile(any(), mediaItem, "Bacozami Bap", null, null, any()) } answers { "$showFolder/${firstArg<java.io.File>().name}" }
+        // the preview comes last, it must neither replace the episode nor be the one which keeps the episode's name
+        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
+                "{\"id\":\"f1\",\"name\":\"Bacozami Bap - S01E01.mkv\",\"type\":\"file\",\"size\":400000000,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
+                "{\"id\":\"f3\",\"name\":\"Bacozami Bap - S01E02.mkv\",\"type\":\"file\",\"size\":400000000,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}," +
+                "{\"id\":\"f2\",\"name\":\"Bacozami Bap - PV1.mkv\",\"type\":\"file\",\"size\":5000000,\"link\":\"http://premiumize.me/dl/pv1.mkv\"}" +
+                "]}"
+        val targets = mutableMapOf<String, String>()
+        every { rcloneUploader.copyUrl(any(), any(), any()) } answers { targets[firstArg()] = secondArg(); true }
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        assertThat(targets).containsExactlyInAnyOrderEntriesOf(
+            mapOf(
+                "http://premiumize.me/dl/bb01.mkv" to "$showFolder/Season 1/Bacozami Bap.S01E01.mkv",
+                "http://premiumize.me/dl/bb02.mkv" to "$showFolder/Season 1/Bacozami Bap.S01E02.mkv",
+                "http://premiumize.me/dl/pv1.mkv" to "$showFolder/Bacozami Bap - PV1.mkv"
+            )
+        )
+        verify { transferService.delete(transfer) }
+    }
+
+    @Test
     fun shouldKeepTransferAndRemoteTorrentWhenSingleFileDownloadFails() {
         val transfer = Transfer(
             name = "Ivakisaka.2010.1080p.mkv",
