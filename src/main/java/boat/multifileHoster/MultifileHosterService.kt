@@ -522,31 +522,30 @@ class MultifileHosterService(
                     var failedUploads = 0
                     val startTime = Instant.now()
 
-                    for (torrentFile in filesFromTorrent) {
-                        updateUploadStatus(transferToBeDownloaded, remoteTorrent, filesFromTorrent, currentFileNumber, startTime)
+                    val targets = filesFromTorrent.map { torrentFile ->
                         val file = File(if (!torrentFile.name.isNullOrBlank()) torrentFile.name!! else DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
-                        val targetFilePath: String
-                        val indexLetter: String
-
                         if (mediaItem != null) {
-                            val mediaTarget = buildMediaTargetFile(file, mediaItem, basePath)
-                            targetFilePath = mediaTarget.first
-                            indexLetter = mediaTarget.second
+                            buildMediaTargetFile(file, mediaItem, basePath)
                         } else {
                             val destination = cloudService.buildDestinationPath(remoteTorrent.name, filesFromTorrent)
                             val destinationPath: String = destination.second
                             // the names come from the torrent, a "../" in them must not write elsewhere in the remote
                             val safeFileName = LibraryPaths.getSafeRelativePath(torrentFile.name ?: "", LibraryPaths.getSafeName(DownloadFileNames.extractFileNameFromUrl(torrentFile.url)))
-                            targetFilePath = if (destinationPath.contains(TorrentType.SERIES_SHOWS.type)) {
+                            val targetFilePath = if (destinationPath.contains(TorrentType.SERIES_SHOWS.type)) {
                                 destinationPath + safeFileName
                             } else {
                                 destinationPath + LibraryPaths.getSafeName(remoteTorrent.name) + "/" + safeFileName
                             }
-                            indexLetter = destination.first
+                            Pair(targetFilePath, destination.first)
                         }
+                    }
+                    val targetFilePaths = uniqueTargetFilePaths(filesFromTorrent, targets.map { it.first }, mediaItem, basePath)
 
-                        listOfCharactersToIndexUpdate.add(indexLetter)
-                        if (!rcloneUploader.copyUrl(torrentFile.url, targetFilePath, torrentFile.filesize)) {
+                    for ((index, torrentFile) in filesFromTorrent.withIndex()) {
+                        updateUploadStatus(transferToBeDownloaded, remoteTorrent, filesFromTorrent, currentFileNumber, startTime)
+                        listOfCharactersToIndexUpdate.add(targets[index].second)
+                        val targetFilePath = targetFilePaths[index]
+                        if (targetFilePath != null && !rcloneUploader.copyUrl(torrentFile.url, targetFilePath, torrentFile.filesize)) {
                             failedUploads++
                         }
                         currentFileNumber++
@@ -620,6 +619,33 @@ class MultifileHosterService(
             currentTransfer.feedbackMessage = "$reason, retry ${currentTransfer.failedUploadsToDrive}/$MAX_UPLOAD_TO_DRIVE_RETRIES"
         }
         transferService.save(currentTransfer)
+    }
+
+    /**
+     * Several files of a torrent can be named for the same target, e.g. a numbered preview or trailer ("PV1") is
+     * detected as episode 1. Uploaded one after another, the last would overwrite the others. The largest file keeps
+     * the target, the others keep their own name next to it. Null for a file which has no free target at all.
+     */
+    internal fun uniqueTargetFilePaths(torrentFiles: List<TorrentFile>, targets: List<String>, mediaItem: MediaItem?, basePath: String): List<String?> {
+        // the largest of the files sharing a target keeps it, so the episode itself keeps its name
+        val winners = targets.indices.groupBy { targets[it] }.values.map { indices -> indices.maxBy { torrentFiles[it].filesize } }.toSet()
+        val assigned = winners.map { targets[it] }.toMutableSet()
+        return targets.indices.map { index ->
+            if (index in winners) return@map targets[index]
+            val torrentFile = torrentFiles[index]
+            val file = File(torrentFile.name?.takeIf { it.isNotBlank() } ?: DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
+            val alternatives = listOfNotNull(
+                mediaItem?.let { contentRenamer.getTargetFile(file, it, contentRenamer.getSafeTitle(it), null, null, basePath) },
+                targets[index].substringBeforeLast('/', "") + "/" + LibraryPaths.getSafeName(file.name)
+            )
+            val alternative = alternatives.firstOrNull { it.isNotBlank() && assigned.add(it) }
+            if (alternative != null) {
+                log.warn("[{}] would overwrite [{}], uploaded as [{}]", torrentFile.name, targets[index], alternative)
+            } else {
+                log.warn("[{}] would overwrite [{}], not uploaded", torrentFile.name, targets[index])
+            }
+            alternative
+        }
     }
 
     /**
