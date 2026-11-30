@@ -514,6 +514,7 @@ class MultifileHosterService(
                     }
 
                     listOfCharactersToIndexUpdate.add(indexLetter)
+                    log.info("[{}] -> [{}]", fileToDownload.name, targetFilePath)
                     wasDownloadSuccessful = rcloneUploader.copyUrl(fileToDownload.url, targetFilePath, fileToDownload.filesize)
                     updateUploadStatus(transferToBeDownloaded, remoteTorrent, listOf(fileToDownload), 1, null)
                 } else {
@@ -545,6 +546,8 @@ class MultifileHosterService(
                         updateUploadStatus(transferToBeDownloaded, remoteTorrent, filesFromTorrent, currentFileNumber, startTime)
                         listOfCharactersToIndexUpdate.add(targets[index].second)
                         val targetFilePath = targetFilePaths[index]
+                        // the name at the hoster, the target alone doesn't tell which file of the torrent it was
+                        log.info("[{}] -> [{}]", torrentFile.name, targetFilePath)
                         if (targetFilePath != null && !rcloneUploader.copyUrl(torrentFile.url, targetFilePath, torrentFile.filesize)) {
                             failedUploads++
                         }
