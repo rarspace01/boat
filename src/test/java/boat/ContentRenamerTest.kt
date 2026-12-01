@@ -276,6 +276,32 @@ class ContentRenamerTest {
     }
 
     @Test
+    fun `should take a show named like an extras folder for the show`() {
+        val httpHelper = HttpHelper()
+        val contentRenamer = ContentRenamer(
+            MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
+        )
+
+        // the show is called "Extras", the folder is no extras container because it carries the year
+        val episode = File("~/Series-Shows/E/Extras [Ricky Gervais] (2005-2007) Complete Series DVDRip/01-Series 1/Extras S01E01 Ross Kemp.mkv")
+        assertThat(contentRenamer.extractName(episode)).isEqualTo("Extras")
+        assertThat(contentRenamer.extractSeason(episode)).isEqualTo(1)
+        assertThat(contentRenamer.extractEpisode(episode)).isEqualTo(1)
+        assertThat(contentRenamer.extractYear(episode.path)).isEqualTo(2005)
+
+        // the extras of the show keep the name of the show
+        val outtakes = File("~/Series-Shows/E/Extras [Ricky Gervais] (2005-2007) Complete Series DVDRip/Extras/Series 1/Outtakes.mkv")
+        assertThat(contentRenamer.extractName(outtakes)).isEqualTo("Extras")
+        val backstage = File("~/Series-Shows/E/Extras [Ricky Gervais] (2005-2007) Complete Series DVDRip/Extras/Series 2/Extras Backstage/Episode 3.mkv")
+        assertThat(contentRenamer.extractName(backstage)).isEqualTo("Extras")
+        val sample = File("~/Series-Shows/E/Extras [Ricky Gervais] (2005-2007) Complete Series DVDRip/Samples & Screenshots/Samples/Extras.S01.Sample.mkv")
+        assertThat(contentRenamer.extractName(sample)).isEqualTo("Extras")
+
+        // a plain extras folder of a show names the show, not the folder
+        assertThat(contentRenamer.extractName(File("~/Series-Shows/S/Some Show (2010)/Extras/Outtakes.mkv"))).isEqualTo("Some Show")
+    }
+
+    @Test
     fun testGetSafeTitle() {
         val httpHelper = HttpHelper()
         val contentRenamer = ContentRenamer(
