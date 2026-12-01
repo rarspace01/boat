@@ -183,6 +183,21 @@ class ContentRenamerMovieTest {
     }
 
     @Test
+    fun `should not take a decade in an episode title for the release year`() {
+        // "1960s" is a decade in the episode title, the year comes from the folder (2016)
+        val sewingBee = File("~/Series-Shows/G/The.Great.British.Sewing.Bee04.04--2016-468p/T.G.British.Sewing.Bee-S04E05-1960s.Week.mp4")
+        assertThat(contentRenamer.extractYear(sewingBee.absolutePath)).isEqualTo(2016)
+
+        // a bare decade is not a year at all
+        assertThat(contentRenamer.extractYear("~/Series-Shows/T/Tg/Tg - 05 - The 1960s.mkv")).isNull()
+        assertThat(contentRenamer.extractYear("~/Series-Shows/T/Tg/Tg - 05 - The 1990's.mkv")).isNull()
+
+        // years next to text or inside a title still work
+        assertThat(contentRenamer.extractYear("~/Series-Shows/S/Space 1999/Season 1/Space 1999 - S01E01.mkv")).isEqualTo(1999)
+        assertThat(contentRenamer.extractYear("~/Movies/0-9/1917.2019.1080p.mkv")).isEqualTo(2019)
+    }
+
+    @Test
     fun `should name movies in a collection after their file`() {
         val collection = "~/Movies/B/BRUCE Lee (1971-1978) and BRANDON Lee (1986-1994) - The ULTIMATE Movies Collection - 720p x264/a. Bruce (1971-1978)"
         assertThat(contentRenamer.extractMovieNameAndYear(File("$collection/01. The BIG Boss (1971 DUAL Audio - 720p BluRay).mp4")))

@@ -160,7 +160,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                     }
 
                     // extract Movie or TV show name from full path
-                    val (extractedName, year) = if (isMovieInSeriesPath) {
+                    val nameAndYear = if (isMovieInSeriesPath) {
                         extractMovieInSeriesNameAndYear(file)
                     } else if (mediaIndicator == MediaType.Movie) {
                         // a year from the future is part of a hash like [6D2027D6]
@@ -168,8 +168,12 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                         extractMovieNameAndYear(file).let { (name, movieYear) -> Pair(name, movieYear ?: extractYear(fullName)?.takeIf { it <= currentYear }) }
                     } else {
                         val seriesName = if (isSeriesInMoviePath) removeEpisodeNumber(extractName(file), file) else extractName(file)
-                        Pair(seriesName, extractYear(fullName))
+                        // a year from the future is part of a hash like [6D2027D6]
+                        val currentYear = java.time.Year.now().value
+                        Pair(seriesName, extractYear(fullName)?.takeIf { it <= currentYear })
                     }
+                    val extractedName = nameAndYear.first
+                    var year = nameAndYear.second
 
                     val skipReason = getSkipReason(file)
                         ?: if (isMoviePath && (isInExtrasFolder(file) || isInExtrasReleaseFolder(file) || plexExtraSuffixPattern.containsMatchIn(file.nameWithoutExtension))) "extras" else if (mediaIndicator == MediaType.Movie && !isMovieFile(file)) "no movie file" else null
@@ -193,6 +197,10 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                         val seasonAndEpisode = extractSeasonAndEpisode(file, mediaResult)
                         season = seasonAndEpisode.first
                         episode = seasonAndEpisode.second
+                        // the path has no year, so take the year of the looked up show (but not a future one from a hash)
+                        if (year == null) {
+                            year = mediaResult.year?.takeIf { it <= java.time.Year.now().value }
+                        }
                     }
 
                     val idString = mediaResult?.id ?: ""
