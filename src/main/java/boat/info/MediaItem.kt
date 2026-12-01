@@ -7,6 +7,12 @@ data class MediaItem(
     var type: MediaType? = null,
     var id: String? = null
 ) {
+    /**
+     * The other names a title is known under (the aliases TheTVDB returns), only used to match a search query. Null for
+     * items of an older cache file, which were stored before the aliases were kept.
+     */
+    var aliases: List<String>? = null
+
     var seasonCount: Int? = null
 
     override fun toString(): String {

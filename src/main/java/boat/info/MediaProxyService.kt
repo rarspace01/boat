@@ -465,7 +465,13 @@ class MediaProxyService(
 
         val titleScore = scoreTitle(queryWords, normalizedQuery, item.title)
         val originalTitleScore = item.originalTitle?.let { scoreTitle(queryWords, normalizedQuery, it) } ?: 0.0
-        var totalScore = maxOf(titleScore, originalTitleScore)
+        // the search also finds a series under a name that isn't its title ("Jigoku Shoujo" for "Hell Girl"), the
+        // alias has to keep it in the ranked results. Only an alias that is the whole query counts, a shared word does
+        // not: "Gordon Ramsays Hoellenkueche" is an alias of "Hell's Kitchen" and would otherwise answer "Ramsays".
+        val aliasScore = item.aliases.orEmpty()
+            .filter { isSameName(it, normalizedQuery) }
+            .maxOfOrNull { scoreTitle(queryWords, normalizedQuery, it) } ?: 0.0
+        var totalScore = maxOf(titleScore, originalTitleScore, aliasScore)
         if (totalScore <= 0.0) {
             return 0.0
         }
@@ -480,6 +486,12 @@ class MediaProxyService(
         }
 
         return maxOf(0.0, totalScore)
+    }
+
+    /** True if [rawTitle] is [normalizedQuery], written apart or together like "Self/less" and "Selfless". */
+    private fun isSameName(rawTitle: String, normalizedQuery: String): Boolean {
+        val normalizedTitle = normalizeTitle(rawTitle)
+        return normalizedTitle == normalizedQuery || normalizedTitle.replace(" ", "") == normalizedQuery.replace(" ", "")
     }
 
     private fun scoreTitle(queryWords: List<String>, normalizedQuery: String, rawTitle: String): Double {
