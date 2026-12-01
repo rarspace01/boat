@@ -225,6 +225,7 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
         if (name == null) return null
         val titleToUse = extractTitle(jsonMediaObject, name)
         val mediaItem = MediaItem(titleToUse, name, year, determineMediaType(type))
+        mediaItem.aliases = parseAliases(jsonMediaObject)
         if (seasonCount != null) {
             mediaItem.seasonCount = seasonCount
         }
@@ -232,6 +233,19 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
             mediaItem.id = "{tvdb-${jsonMediaObject["tvdb_id"].asString}}"
         }
         return mediaItem
+    }
+
+    /**
+     * The aliases are the other names a series is known under. The search finds a series under them, but the title used
+     * is the translated one ("Jigoku Shoujo" is found as "地獄少女", whose title becomes "Hell Girl"), so they have to be
+     * kept for the query to match the result.
+     */
+    private fun parseAliases(jsonMediaObject: JsonObject): List<String>? {
+        val aliases = jsonMediaObject["aliases"]?.takeIf { it.isJsonArray } ?: return null
+        return aliases.asJsonArray.mapNotNull { alias ->
+            val name = if (alias.isJsonObject) alias.asJsonObject["name"] else alias
+            name?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+        }.takeIf { it.isNotEmpty() }
     }
 
     private fun isOriginallyGerman(jsonMediaObject: JsonObject): Boolean {
