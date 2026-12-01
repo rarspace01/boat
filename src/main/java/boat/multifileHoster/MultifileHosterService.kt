@@ -60,6 +60,9 @@ class MultifileHosterService(
     private val multifileHosterList: List<MultifileHoster> = createMultifileHosters(httpHelper, PropertiesHelper::getProperty)
     private val multifileHosterListForDownloads: List<MultifileHoster> = multifileHosterList
 
+    /** How often live rclone progress callbacks are saved to the transfer repository. */
+    internal var progressUpdateIntervalNanos: Long = TimeUnit.SECONDS.toNanos(5)
+
     private val localStatusStorage = ConcurrentHashMap<String, String>()
 
     @Volatile
@@ -497,8 +500,6 @@ class MultifileHosterService(
                 if (isSingleFileDownload(filesFromTorrent)) {
                     log.info("SFD - {}", transferToBeDownloaded)
                     val fileToDownload: TorrentFile = getMainFileURLFromTorrent(filesFromTorrent)
-                    updateUploadStatus(transferToBeDownloaded, remoteTorrent, listOf(fileToDownload), 0, null)
-
                     val file = File(if (!fileToDownload.name.isNullOrBlank()) fileToDownload.name!! else DownloadFileNames.extractFileNameFromUrl(fileToDownload.url))
                     val targetFilePath: String
                     val indexLetter: String
@@ -513,16 +514,16 @@ class MultifileHosterService(
                         indexLetter = destination.first
                     }
 
-                    listOfCharactersToIndexUpdate.add(indexLetter)
-                    log.info("[{}] -> [{}]", fileToDownload.name, targetFilePath)
-                    wasDownloadSuccessful = rcloneUploader.copyUrl(fileToDownload.url, targetFilePath, fileToDownload.filesize)
-                    updateUploadStatus(transferToBeDownloaded, remoteTorrent, listOf(fileToDownload), 1, null)
+                    wasDownloadSuccessful = uploadFiles(
+                        transferToBeDownloaded,
+                        remoteTorrent,
+                        listOf(fileToDownload),
+                        listOf(targetFilePath),
+                        listOf(indexLetter),
+                        listOfCharactersToIndexUpdate,
+                    )
                 } else {
                     log.info("MFD - {}", transferToBeDownloaded)
-                    var currentFileNumber = 0
-                    var failedUploads = 0
-                    val startTime = Instant.now()
-
                     val targets = filesFromTorrent.map { torrentFile ->
                         val file = File(if (!torrentFile.name.isNullOrBlank()) torrentFile.name!! else DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
                         if (mediaItem != null) {
@@ -541,21 +542,14 @@ class MultifileHosterService(
                         }
                     }
                     val targetFilePaths = uniqueTargetFilePaths(filesFromTorrent, targets.map { it.first }, mediaItem, basePath)
-
-                    for ((index, torrentFile) in filesFromTorrent.withIndex()) {
-                        updateUploadStatus(transferToBeDownloaded, remoteTorrent, filesFromTorrent, currentFileNumber, startTime)
-                        listOfCharactersToIndexUpdate.add(targets[index].second)
-                        val targetFilePath = targetFilePaths[index]
-                        // the name at the hoster, the target alone doesn't tell which file of the torrent it was
-                        log.info("[{}] -> [{}]", torrentFile.name, targetFilePath)
-                        if (targetFilePath != null && !rcloneUploader.copyUrl(torrentFile.url, targetFilePath, torrentFile.filesize)) {
-                            failedUploads++
-                        }
-                        currentFileNumber++
-                        updateUploadStatus(transferToBeDownloaded, remoteTorrent, filesFromTorrent, currentFileNumber, startTime)
-                    }
-
-                    wasDownloadSuccessful = failedUploads == 0
+                    wasDownloadSuccessful = uploadFiles(
+                        transferToBeDownloaded,
+                        remoteTorrent,
+                        filesFromTorrent,
+                        targetFilePaths,
+                        targets.map { it.second },
+                        listOfCharactersToIndexUpdate,
+                    )
                 }
 
                 // the files are only removed from the hoster once all of them are in the drive
@@ -572,6 +566,7 @@ class MultifileHosterService(
             }
             if (!wasDownloadSuccessful) {
                 log.error("Couldn't download Transfer: {}", transferToBeDownloaded)
+                localStatusStorage.remove(remoteTorrent.torrentId)
                 handleFailedUploadToDrive(transferToBeDownloaded)
             }
         } else {
@@ -690,26 +685,67 @@ class MultifileHosterService(
         return fits
     }
 
+    private fun uploadFiles(
+        transferToBeDownloaded: Transfer,
+        remoteTorrent: Torrent,
+        files: List<TorrentFile>,
+        targetFilePaths: List<String?>,
+        indexLetters: List<String>,
+        listOfCharactersToIndexUpdate: MutableSet<String>,
+    ): Boolean {
+        val plannedUploads = files.indices.mapNotNull { index ->
+            listOfCharactersToIndexUpdate.add(indexLetters[index])
+            targetFilePaths[index]?.let { path -> files[index] to path }
+        }
+        val tracker = UploadProgress.Tracker(plannedUploads.map { it.first })
+        var failedUploads = 0
+        var lastSaveNanos = 0L
+
+        for ((index, upload) in plannedUploads.withIndex()) {
+            val (torrentFile, targetFilePath) = upload
+            tracker.startFile(index)
+            updateUploadStatus(transferToBeDownloaded, remoteTorrent, tracker)
+            lastSaveNanos = System.nanoTime()
+
+            // the name at the hoster, the target alone doesn't tell which file of the torrent it was
+            log.info("[{}] -> [{}]", torrentFile.name, targetFilePath)
+            var skipped = false
+            val succeeded = rcloneUploader.copyUrl(torrentFile.url, targetFilePath, torrentFile.filesize) { progress ->
+                if (progress.skipped) {
+                    skipped = true
+                    return@copyUrl
+                }
+                tracker.onFileProgress(index, progress)
+                val now = System.nanoTime()
+                if (now - lastSaveNanos >= progressUpdateIntervalNanos) {
+                    lastSaveNanos = now
+                    updateUploadStatus(transferToBeDownloaded, remoteTorrent, tracker)
+                }
+            }
+            if (!succeeded) {
+                failedUploads++
+            }
+            tracker.finishFile(index, skipped = skipped || !succeeded)
+        }
+        updateUploadStatus(transferToBeDownloaded, remoteTorrent, tracker)
+        return failedUploads == 0
+    }
+
     private fun updateUploadStatus(
-            transferToBeDownloaded: Transfer,
-            torrentToBeDownloaded: Torrent,
-            listOfFiles: List<TorrentFile>,
-            currentFileNumber: Int,
-            startTime: Instant?
+        transferToBeDownloaded: Transfer,
+        torrentToBeDownloaded: Torrent,
+        tracker: UploadProgress.Tracker,
     ) {
         val transfer = transferService.getById(transferToBeDownloaded.id)
         if (transfer != null) {
             transfer.transferStatus = TransferStatus.UPLOADING_TO_DRIVE
-            transfer.progressInPercentage = currentFileNumber.toDouble() / listOfFiles.size.toDouble()
-            transfer.eta = UploadProgress.getUploadDuration(listOfFiles, currentFileNumber, startTime)
+            transfer.progressInPercentage = tracker.progressInPercentage()
+            transfer.eta = tracker.remainingDuration()
             transferService.save(transfer)
         } else {
             log.warn("couldn't update transfer: $transferToBeDownloaded")
         }
-        torrentToBeDownloaded.remoteStatusText = UploadProgress.getUploadStatusString(
-                torrentToBeDownloaded, listOfFiles, currentFileNumber,
-                startTime
-        )
+        torrentToBeDownloaded.remoteStatusText = tracker.statusString()
         updateTorrent(torrentToBeDownloaded)
     }
 

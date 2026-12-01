@@ -88,4 +88,20 @@ internal class RcloneUploaderCopyTest {
         assertThat(uploader.copyUrl(url(), target.path, 0)).isTrue
         assertThat(downloads.get()).isEqualTo(2)
     }
+
+    @Test
+    fun shouldReportProgressAndSkippedStatusWithRealRclone() {
+        val fastStatsUploader = RcloneUploader("200ms")
+        val target = File(dir, "progress.mkv")
+        val updates = mutableListOf<RcloneProgress>()
+
+        assertThat(fastStatsUploader.copyUrl(url(), target.path, content.length.toLong()) { updates.add(it) }).isTrue
+        assertThat(updates).isNotEmpty
+        assertThat(updates.last().skipped).isFalse
+        assertThat(updates.last().transferredBytes).isEqualTo(content.length.toLong())
+
+        val skippedUpdates = mutableListOf<RcloneProgress>()
+        assertThat(fastStatsUploader.copyUrl(url(), target.path, content.length.toLong()) { skippedUpdates.add(it) }).isTrue
+        assertThat(skippedUpdates).containsExactly(RcloneProgress.SKIPPED)
+    }
 }

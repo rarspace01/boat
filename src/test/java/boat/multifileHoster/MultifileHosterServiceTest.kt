@@ -1,5 +1,6 @@
 package boat.multifileHoster
 
+import java.time.Duration
 import java.time.Instant
 import boat.ContentRenamer
 import boat.info.CloudFileService
@@ -14,6 +15,7 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.TorrentType
 import boat.utilities.HttpHelper
+import boat.utilities.RcloneProgress
 import boat.utilities.RcloneUploader
 import io.mockk.Runs
 import io.mockk.every
@@ -61,7 +63,7 @@ internal class MultifileHosterServiceTest {
                 rcloneUploader
             )
         )
-        every { rcloneUploader.copyUrl(any(), any(), any()) } returns true
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns true
         every { cloudService.freeSpaceInBytes } returns null
     }
 
@@ -510,7 +512,7 @@ internal class MultifileHosterServiceTest {
                 "{\"id\":\"f2\",\"name\":\"Bacozami Bap - PV1.mkv\",\"type\":\"file\",\"size\":5000000,\"link\":\"http://premiumize.me/dl/pv1.mkv\"}" +
                 "]}"
         val targets = mutableMapOf<String, String>()
-        every { rcloneUploader.copyUrl(any(), any(), any()) } answers { targets[firstArg()] = secondArg(); true }
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } answers { targets[firstArg()] = secondArg(); true }
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -536,7 +538,7 @@ internal class MultifileHosterServiceTest {
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
-        every { rcloneUploader.copyUrl(any(), any(), any()) } returns false
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -555,7 +557,7 @@ internal class MultifileHosterServiceTest {
                 "{\"id\":\"f2\",\"name\":\"Sub/../../b.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/b.mkv\"}" +
                 "]}"
         val targets = mutableListOf<String>()
-        every { rcloneUploader.copyUrl(any(), capture(targets), any()) } returns true
+        every { rcloneUploader.copyUrl(any(), capture(targets), any(), any()) } returns true
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -585,7 +587,7 @@ internal class MultifileHosterServiceTest {
                 "{\"id\":\"f1\",\"name\":\"Bacozami.Bap.S01E01.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
                 "{\"id\":\"f2\",\"name\":\"Bacozami.Bap.S01E02.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}" +
                 "]}"
-        every { rcloneUploader.copyUrl("http://premiumize.me/dl/bb02.mkv", any(), any()) } returns false
+        every { rcloneUploader.copyUrl("http://premiumize.me/dl/bb02.mkv", any(), any(), any()) } returns false
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -695,7 +697,7 @@ internal class MultifileHosterServiceTest {
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.UPLOAD_TO_DRIVE_FAILED)
         assertThat(transfer.feedbackMessage).contains("no files found")
-        verify(exactly = 0) { rcloneUploader.copyUrl(any(), any(), any()) }
+        verify(exactly = 0) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
         verify(exactly = 0) { transferService.delete(any()) }
     }
 
@@ -716,8 +718,8 @@ internal class MultifileHosterServiceTest {
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
-        verify(exactly = 1) { rcloneUploader.copyUrl("http://premiumize.me/dl/bb01.mkv", any(), 1000L) }
-        verify(exactly = 1) { rcloneUploader.copyUrl("http://premiumize.me/dl/bb02.mkv", any(), 2000L) }
+        verify(exactly = 1) { rcloneUploader.copyUrl("http://premiumize.me/dl/bb01.mkv", any(), 1000L, any()) }
+        verify(exactly = 1) { rcloneUploader.copyUrl("http://premiumize.me/dl/bb02.mkv", any(), 2000L, any()) }
     }
 
     @Test
@@ -732,7 +734,7 @@ internal class MultifileHosterServiceTest {
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
-        every { rcloneUploader.copyUrl(any(), any(), any()) } returns false
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
         assertThat(transfer.failedUploadsToDrive).isEqualTo(1)
@@ -756,7 +758,7 @@ internal class MultifileHosterServiceTest {
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
-        every { rcloneUploader.copyUrl(any(), any(), any()) } returns false
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -954,5 +956,111 @@ internal class MultifileHosterServiceTest {
         assertThat(transfer.failedUploadsToDrive).isEqualTo(0)
         verify { httpHelper.getPage(match { it.contains("transfer/delete") && it.contains("remote-123") }) }
         verify { transferService.save(transfer) }
+    }
+
+    @Test
+    fun shouldUpdateProgressAndEtaDuringSingleFileDownload() {
+        val fileSize = 1000L * 1024 * 1024
+        val speed = 50L * 1024 * 1024
+        val transfer = Transfer(
+            name = "Ivakisaka.2010.1080p.mkv",
+            transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
+            remoteId = "remote-123",
+            source = "Premiumize",
+        )
+        stubTransfers(listOf(transfer))
+        every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
+        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+            "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":$fileSize,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
+
+        val snapshots = mutableListOf<Pair<Double, Duration>>()
+        every { transferService.save(any()) } answers {
+            val saved = firstArg<Transfer>()
+            snapshots.add(saved.progressInPercentage to saved.eta)
+        }
+        multifileHosterService.progressUpdateIntervalNanos = 0L
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } answers {
+            val onProgress = arg<(RcloneProgress) -> Unit>(3)
+            onProgress(RcloneProgress(transferredBytes = 250L * 1024 * 1024, totalBytes = fileSize, speedBytesPerSecond = speed, eta = Duration.ofSeconds(15)))
+            onProgress(RcloneProgress(transferredBytes = 750L * 1024 * 1024, totalBytes = fileSize, speedBytesPerSecond = speed, eta = Duration.ofSeconds(5)))
+            true
+        }
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        assertThat(snapshots).containsExactly(
+            0.0 to Duration.ofSeconds(100),
+            0.25 to Duration.ofSeconds(15),
+            0.75 to Duration.ofSeconds(5),
+            1.0 to Duration.ZERO,
+        )
+    }
+
+    @Test
+    fun shouldTrackByteWeightedProgressAndEtaAcrossMultipleFiles() {
+        val subtitleSize = 1_000L
+        val episodeSize = 500L * 1024 * 1024
+        val speed = 50L * 1024 * 1024
+        val transfer = Transfer(
+            name = "Bacozami.Bap.S01",
+            transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
+            remoteId = "remote-123",
+            source = "Premiumize",
+        )
+        stubTransfers(listOf(transfer))
+        every { cloudService.buildDestinationPath(any(), any()) } returns Pair("B", "/destination/Series-Shows/B/Bacozami.Bap/")
+        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
+            "{\"id\":\"f0\",\"name\":\"Bacozami.Bap.S01E01.srt\",\"type\":\"file\",\"size\":$subtitleSize,\"link\":\"http://premiumize.me/dl/bb01.srt\"}," +
+            "{\"id\":\"f1\",\"name\":\"Bacozami.Bap.S01E01.mkv\",\"type\":\"file\",\"size\":$episodeSize,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
+            "{\"id\":\"f2\",\"name\":\"Bacozami.Bap.S01E02.mkv\",\"type\":\"file\",\"size\":$episodeSize,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}" +
+            "]}"
+
+        val snapshots = mutableListOf<Pair<Double, Duration>>()
+        every { transferService.save(any()) } answers {
+            val saved = firstArg<Transfer>()
+            snapshots.add(saved.progressInPercentage to saved.eta)
+        }
+        multifileHosterService.progressUpdateIntervalNanos = 0L
+        every { rcloneUploader.copyUrl("http://premiumize.me/dl/bb01.mkv", any(), any(), any()) } answers {
+            val onProgress = arg<(RcloneProgress) -> Unit>(3)
+            onProgress(RcloneProgress(transferredBytes = 250L * 1024 * 1024, totalBytes = episodeSize, speedBytesPerSecond = speed, eta = Duration.ofSeconds(5)))
+            true
+        }
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        // start of srt, start of ep1 (srt did not skew ETA), mid-ep1 (ETA uses total remaining 750 MiB / 50 MiB/s = 15s), start of ep2, done
+        assertThat(snapshots).hasSize(5)
+        assertThat(snapshots[0]).isEqualTo(0.0 to Duration.ofSeconds(100))
+        assertThat(snapshots[1].first).isBetween(0.0, 0.001)
+        assertThat(snapshots[1].second).isEqualTo(Duration.ofSeconds(100))
+        assertThat(snapshots[2].first).isBetween(0.24, 0.26)
+        assertThat(snapshots[2].second).isEqualTo(Duration.ofSeconds(15))
+        assertThat(snapshots[3].first).isBetween(0.49, 0.51)
+        assertThat(snapshots[4]).isEqualTo(1.0 to Duration.ZERO)
+    }
+
+    @Test
+    fun shouldClearLocalUploadStatusWhenDownloadFails() {
+        val transfer = Transfer(
+            name = "Ivakisaka.2010.1080p.mkv",
+            transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
+            remoteId = "remote-123",
+            uri = "magnet:?xt=urn:btih:abcdef1234",
+            source = "Premiumize",
+        )
+        stubTransfers(listOf(transfer))
+        every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
+        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns
+            "{\"status\":\"success\",\"transfers\":[{\"id\":\"remote-123\",\"name\":\"Ivakisaka\",\"folder_id\":\"\",\"file_id\":\"f1\",\"status\":\"finished\",\"src\":\"magnet:?xt=urn:btih:abcdef1234\",\"message\":\"\",\"progress\":1.0}]}"
+        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+            "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        multifileHosterService.refreshTorrents()
+
+        assertThat(transfer.eta).isEqualTo(Duration.ZERO)
+        assertThat(multifileHosterService.activeTorrents.single().remoteStatusText).isEqualTo("finished")
     }
 }
