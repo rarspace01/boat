@@ -2,6 +2,7 @@ package boat.utilities
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Duration
 
 class RcloneUploaderTest {
 
@@ -32,5 +33,37 @@ class RcloneUploaderTest {
             .isEqualTo("rclone --retries 1 copyurl https://cdn42.example.org/… remote:Movies/N/Name.mkv")
         assertThat(RcloneUploader.withoutLink("ERROR : Failed to copyurl: Get \"$url\": EOF", url)).doesNotContain("Tok3nAbc")
         assertThat(RcloneUploader.withoutLink("no link here", "")).isEqualTo("no link here")
+    }
+
+    @Test
+    fun shouldParseRcloneStatsOneLineOutput() {
+        val progress = RcloneUploader.parseProgress("2026/12/01 09:33:04 NOTICE:       100 MiB / 500 MiB, 20%, 25.500 MiB/s, ETA 16s")
+
+        assertThat(progress).isEqualTo(
+            RcloneProgress(
+                transferredBytes = 100L * 1024 * 1024,
+                totalBytes = 500L * 1024 * 1024,
+                speedBytesPerSecond = (25.5 * 1024 * 1024).toLong(),
+                eta = Duration.ofSeconds(16),
+            )
+        )
+    }
+
+    @Test
+    fun shouldParseCompoundEtaUnitsAndUnknownEta() {
+        val compound = RcloneUploader.parseProgress("2026/12/01 09:33:04 NOTICE: 1.500 GiB / 2.000 GiB, 75%, 10 MiB/s, ETA 1h2m3s")
+        assertThat(compound?.eta).isEqualTo(Duration.ofHours(1).plusMinutes(2).plusSeconds(3))
+        assertThat(compound?.transferredBytes).isEqualTo((1.5 * 1024 * 1024 * 1024).toLong())
+
+        val unknown = RcloneUploader.parseProgress("Transferred: 1.907 MiB / 1.907 MiB, 100%, 0 B/s, ETA -")
+        assertThat(unknown).isNotNull
+        assertThat(unknown?.speedBytesPerSecond).isZero()
+        assertThat(unknown?.eta).isNull()
+    }
+
+    @Test
+    fun shouldIgnoreNonProgressLogLines() {
+        assertThat(RcloneUploader.parseProgress("2026/12/01 09:33:04 INFO  : movie.mkv: Copied (new)")).isNull()
+        assertThat(RcloneUploader.parseProgress("2026/12/01 09:33:04 ERROR : Attempt 1/3 failed")).isNull()
     }
 }
