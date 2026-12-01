@@ -84,4 +84,20 @@ class ContentRenamerMovieInSeriesTest {
         assertThat(listOf(theatrical, openMatte).count { it.exists() }).isEqualTo(1)
         assertThat(movieFile.readText()).isIn("theatrical", "open matte")
     }
+
+    @Test
+    fun usesTheLookedUpYearWhenThePathHasNone(@TempDir tempDir: File) {
+        val show = File(tempDir, "Series-Shows/M/Mudeto").apply { mkdirs() }
+        File(show, "Mudeto - S01E01 - Pilot.mkv").apply { writeText("episode") }
+        val series = MediaItem("Mudeto", year = 1996, type = MediaType.Series, id = "{tvdb-76111}")
+        every { mediaProxyService.search(any(), MediaType.Series) } returns listOf(series)
+        val log = File(tempDir, "rename.log")
+
+        contentRenamer.processFilesFromDirectory(
+            File(tempDir, "Series-Shows").absolutePath, log, isTestRun = true, basePath = File(tempDir, "PFDB").absolutePath
+        )
+
+        // the file name carries no year, so the year of the looked up show is logged
+        assertThat(log.readText()).contains("Y: 1996")
+    }
 }
