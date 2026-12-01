@@ -124,7 +124,13 @@ object MediaNameParser {
                         pName.matches(rangeSinglePattern) || categoryFolderNames.contains(pName)
                     } == true)
 
-            if (!isExtrasContainer && cleanedParentName.isNotBlank() && (!isJunk(cleanedParentName) && !isJunk(parentName) || isParentNumericShowName)) {
+            // a show can be named like an extras folder, e.g. "Extras [Ricky Gervais] (2005-2007) Complete Series DVDRip";
+            // its year tells it apart from the plain role folder "Extras", which is an extras container
+            val isShowNamedLikeJunkWord = isJunk(cleanedParentName) && !isExtrasContainer && parenthesizedYearExtractorRegex.containsMatchIn(parentName)
+
+            if (!isExtrasContainer && cleanedParentName.isNotBlank() &&
+                ((!isJunk(cleanedParentName) && !isJunk(parentName)) || isParentNumericShowName || isShowNamedLikeJunkWord)
+            ) {
                 names.add(cleanedParentName)
             }
             currentFile = currentFile.parentFile
