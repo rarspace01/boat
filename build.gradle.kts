@@ -25,7 +25,7 @@ repositories {
 }
 
 val springBootVersion = "4.2.0"
-val mockitoVersion = "5.24.0"
+val mockitoVersion = "5.25.0"
 val kotlinVersion = "2.4.21"
 
 dependencies {
