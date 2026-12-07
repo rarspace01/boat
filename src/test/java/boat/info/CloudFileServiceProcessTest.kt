@@ -1,5 +1,6 @@
 package boat.info
 
+import boat.expectedErrors
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -60,7 +61,11 @@ internal class CloudFileServiceProcessTest {
 
     @Test
     fun `should return nothing if rclone is not installed`() {
-        assertThat(CloudFileService("rclone-which-does-not-exist").getFilesInPathWithRetries("remote:Movies/A/", 0)).isEmpty()
+        val errors = expectedErrors(CloudFileService::class.java) {
+            assertThat(CloudFileService("rclone-which-does-not-exist").getFilesInPathWithRetries("remote:Movies/A/", 0)).isEmpty()
+        }
+
+        assertThat(errors).isNotEmpty()
     }
 
     @Test

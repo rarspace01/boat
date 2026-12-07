@@ -15,7 +15,7 @@ internal class QueueServiceTest {
     private val repository: QueueRepository = mockk<QueueRepository>().also { repo ->
         every { repo.existsById(any()) } answers { stored.containsKey(firstArg()) }
         every { repo.save(any<QueueEntry>()) } answers { firstArg<QueueEntry>().also { stored[it.id] = it } }
-        every { repo.deleteById(any()) } answers { stored.remove(firstArg<String>()); Unit }
+        every { repo.deleteById(any()) } answers { stored.remove(firstArg<String>()) }
         every { repo.findAllByOrderBySequenceAsc() } answers { stored.values.sortedBy { it.sequence } }
     }
 

@@ -1,5 +1,6 @@
 package boat.multifileHoster
 
+import boat.expectedErrors
 import boat.model.TransferStatus
 import boat.torrent.Torrent
 import boat.utilities.HttpHelper
@@ -40,7 +41,8 @@ internal class AlldebridTest {
         val headers = slot<Map<String, String>>()
         every { httpHelper.getPage(capture(url), any<String>(), capture(headers)) } returns statusAnswer
 
-        alldebrid.getRemoteTorrents()
+        // the answer has a broken magnet
+        expectedErrors(Alldebrid::class.java) { alldebrid.getRemoteTorrents() }
 
         assertThat(url.captured).isEqualTo("https://api.alldebrid.com/v4.1/magnet/status").doesNotContain("secret-key")
         assertThat(headers.captured).containsEntry("Authorization", "Bearer secret-key")
@@ -51,9 +53,11 @@ internal class AlldebridTest {
     fun shouldReadTheMagnetsOfTheStatus() {
         answer("v4.1/magnet/status", statusAnswer)
 
-        val torrents = alldebrid.getRemoteTorrents()
+        var torrents = emptyList<Torrent>()
+        val errors = expectedErrors(Alldebrid::class.java) { torrents = alldebrid.getRemoteTorrents() }
 
         // the broken one is skipped, not all of them
+        assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse magnet")
         assertThat(torrents).hasSize(3)
         val downloading = torrents[0]
         assertThat(downloading.remoteId).isEqualTo("123456")

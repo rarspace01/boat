@@ -130,14 +130,14 @@ tasks.test {
     }
     // the dummy settings of the offline tests, a boat.cfg of the developer is not used (environment variables still win)
     systemProperty("boat.config", file("src/test/resources/boat.test.cfg").absolutePath)
-    jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off")
+    jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off", "--sun-misc-unsafe-memory-access=allow")
     testLogging {
         events("standardOut", "started", "passed", "skipped", "failed")
         showStandardStreams = true
     }
 }
 
-val liveTest by tasks.registering(Test::class) {
+val liveTest = tasks.register<Test>("liveTest") {
     description = "Runs the tests which talk to the real search engines, metadata services and trackers."
     group = "verification"
     testClassesDirs = sourceSets["test"].output.classesDirs
@@ -145,7 +145,7 @@ val liveTest by tasks.registering(Test::class) {
     useJUnitPlatform {
         includeTags("live")
     }
-    jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off")
+    jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off", "--sun-misc-unsafe-memory-access=allow")
     testLogging {
         events("started", "passed", "skipped", "failed")
     }

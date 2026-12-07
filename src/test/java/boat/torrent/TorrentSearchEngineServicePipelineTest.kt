@@ -1,5 +1,6 @@
 package boat.torrent
 
+import boat.expectedErrors
 import boat.multifileHoster.MultifileHosterService
 import boat.utilities.HttpHelper
 import io.mockk.every
@@ -111,7 +112,11 @@ internal class TorrentSearchEngineServicePipelineTest {
     fun shouldSurviveAnEngineWhichFails() {
         val service = service(engine { throw IllegalStateException("down") }, engine { listOf(torrent(1)) })
 
-        assertThat(service.searchTorrents("Daca 2021")).hasSize(1)
+        val errors = expectedErrors(TorrentSearchEngineService::class.java) {
+            assertThat(service.searchTorrents("Daca 2021")).hasSize(1)
+        }
+
+        assertThat(errors.map { it.formattedMessage }).singleElement().asString().contains("failed for [Daca 2021]")
     }
 
     @Test
