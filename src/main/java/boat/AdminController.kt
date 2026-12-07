@@ -32,7 +32,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Administration of boat, only for users with the role ADMIN (see [SecurityConfiguration]): add users, reset passwords,
- * clear the media cache and browse the library (`RCLONEDIR`) to delete files.
+ * clear the media cache and browse the library (`RCLONEDIR`) to delete files or identify and rename them again.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -44,6 +44,7 @@ class AdminController internal constructor(
     private val cloudFileService: CloudFileService,
     private val cacheManager: CacheManager?,
     private val torrentSearchEngineService: TorrentSearchEngineService,
+    private val contentRenamer: ContentRenamer,
     /** The rclone path of the library, e.g. `remote:Library`. */
     private val libraryRoot: () -> String?,
 ) {
@@ -56,9 +57,10 @@ class AdminController internal constructor(
         cloudFileService: CloudFileService,
         cacheManager: CacheManager,
         torrentSearchEngineService: TorrentSearchEngineService,
+        contentRenamer: ContentRenamer,
     ) : this(
         userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
-        torrentSearchEngineService,
+        torrentSearchEngineService, contentRenamer,
         { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) },
     )
 
@@ -147,7 +149,10 @@ class AdminController internal constructor(
                     "<tr><td>📄 $name</td><td style=\"text-align:right\">$size</td><td>$modified</td><td>" +
                             """<form method="post" action="./deleteFile" style="display:inline" onsubmit="$CONFIRM_DELETE_FILE_SCRIPT">""" +
                             """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(childPath)}">""" +
-                            """<button type="submit" title="delete">🗑</button></form></td></tr>"""
+                            """<button type="submit" title="delete">🗑</button></form> """ +
+                            """<form method="get" action="./reidentify" style="display:inline">""" +
+                            """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(childPath)}">""" +
+                            """<button type="submit" title="reidentify">🔍</button></form></td></tr>"""
                 }
             } + "</table>"
         }
@@ -276,11 +281,83 @@ class AdminController internal constructor(
             return redirectToFiles(parent, "could not delete [$relativePath]: $error")
         }
         logger.info("deleted [{}] (admin {})", remote, authentication?.name)
-        // the search shows the existing files of the library from this cache, keyed by the letter folders like "remote:Library/Movies/A/"
+        forgetCachedListing(root, relativePath)
+        return redirectToFiles(parent, "deleted [$relativePath]")
+    }
+
+    /** Identifies a file of the library again and offers to rename it to the result, nothing changes yet. */
+    @GetMapping("/reidentify")
+    fun reidentify(@RequestParam("path") path: String): String {
+        val header = page + "<a href=\"../admin\">Back to admin</a>"
+        val footer = "</body>\n</html>\n"
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return header + "<h3>Reidentify</h3>RCLONEDIR is not set" + footer
+        val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return header + "<h3>Reidentify</h3>invalid path" + footer
+        val parent = parentPath(relativePath)
+        val back = "<a href=\"${HtmlUtils.htmlEscape(filesLink(parent))}\">Back to the folder</a>"
+        val title = "<h3>Reidentify</h3>current: ${HtmlUtils.htmlEscape(relativePath)}<br/>"
+        // the other files tell e.g. whether numbered files are episodes
+        val entries = cloudFileService.listDirectory(remotePath(root, parent))
+            ?: return header + title + "the folder can't be listed<br/>" + back + footer
+        if (entries.none { !it.isDirectory && it.name == relativePath.substringAfterLast('/') }) {
+            return header + title + "the file doesn't exist<br/>" + back + footer
+        }
+        val suggestion = contentRenamer.suggestRename(relativePath, entries.filterNot { it.isDirectory }.map { it.name })
+        return header + title + suggestionHtml(relativePath, suggestion) + back + footer
+    }
+
+    private fun suggestionHtml(relativePath: String, suggestion: ContentRenamer.RenameSuggestion): String {
+        val match = suggestion.mediaItem?.let { item ->
+            "found: " + HtmlUtils.htmlEscape(item.title) + (item.year?.let { " ($it)" } ?: "") + (item.type?.let { " [$it]" } ?: "") +
+                    (item.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") +
+                    (BoatController.mediaDatabaseUrl(item)?.let {
+                        " <a href=\"${HtmlUtils.htmlEscape(it)}\" target=\"_blank\" rel=\"noopener noreferrer\">check</a>"
+                    } ?: "") + "<br/>"
+        } ?: ""
+        val target = suggestion.targetPath ?: return match + HtmlUtils.htmlEscape(suggestion.problem ?: "no suggestion") + "<br/>"
+        if (target == relativePath) return match + "the file already has the suggested name<br/>"
+        return match + (if (suggestion.isUnsure) "<b>unsure, the title differs</b><br/>" else "") +
+                "suggested: <b>${HtmlUtils.htmlEscape(target)}</b><br/>" +
+                """<form method="post" action="./renameFile">""" +
+                """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(relativePath)}">""" +
+                """<input type="hidden" name="target" value="${HtmlUtils.htmlEscape(target)}">""" +
+                """<button type="submit">rename</button></form>"""
+    }
+
+    /** Moves one file of the library to [target], an existing file is never overwritten. */
+    @PostMapping("/renameFile")
+    fun renameFile(
+        @RequestParam("path") path: String,
+        @RequestParam("target") target: String,
+        authentication: Authentication?,
+    ): ResponseEntity<Void> {
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return redirectToFiles("", "RCLONEDIR is not set")
+        val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return redirectToFiles("", "invalid path")
+        val targetPath = normalizeLibraryPath(target)?.takeIf { it.isNotEmpty() } ?: return redirectToFiles("", "invalid path")
+        val parent = parentPath(relativePath)
+        fun failed(reason: String) = redirectToFiles(parent, "could not rename [$relativePath]: $reason")
+        if (targetPath == relativePath) return failed("it already has this name")
+        val source = remotePath(root, relativePath)
+        val destination = remotePath(root, targetPath)
+        when (cloudFileService.exists(destination)) {
+            true -> return failed("[$targetPath] already exists")
+            null -> return failed("can't check whether [$targetPath] exists")
+            false -> Unit
+        }
+        cloudFileService.moveFile(source, destination)?.let { error ->
+            logger.warn("renaming [{}] to [{}] failed: {}", source, destination, error)
+            return failed(error)
+        }
+        logger.info("renamed [{}] to [{}] (admin {})", source, destination, authentication?.name)
+        forgetCachedListing(root, relativePath)
+        forgetCachedListing(root, targetPath)
+        return redirectToFiles(parentPath(targetPath), "renamed [$relativePath] to [$targetPath]")
+    }
+
+    /** The search shows the existing files of the library from this cache, keyed by the letter folders like "remote:Library/Movies/A/". */
+    private fun forgetCachedListing(root: String, relativePath: String) {
         relativePath.split('/').takeIf { it.size > 2 }?.let { segments ->
             cacheManager?.getCache("filesCache")?.evictIfPresent(remotePath(root, segments.take(2).joinToString("/")) + "/")
         }
-        return redirectToFiles(parent, "deleted [$relativePath]")
     }
 
     private fun redirectToFiles(relativePath: String, message: String): ResponseEntity<Void> =

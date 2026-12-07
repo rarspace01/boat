@@ -23,6 +23,7 @@ import boat.utilities.LoggerDelegate
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
+import kotlin.io.path.createTempDirectory
 import kotlin.io.path.moveTo
 import org.springframework.stereotype.Service
 
@@ -115,6 +116,131 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
         }
     }
 
+    private class Identification(
+        val extractedName: String, val year: Int?, val season: Int?, val episode: Int?, val mediaResult: MediaItem?,
+        /** Why the file is left alone without a lookup. */
+        val skipReason: String? = null,
+    )
+
+    /**
+     * What [file] is, from its path and the files next to it. Without [trustRemoteMediaId] an id like `{tmdb-123}` in
+     * the path is ignored and the title is searched again.
+     */
+    private fun identify(file: File, skipFilesWithRemoteId: Boolean, trustRemoteMediaId: Boolean): Identification {
+        val fullName = file.absolutePath
+        var season = extractSeason(file)
+        var episode = extractEpisode(file)
+
+        val isSeriesPath = file.absolutePath.contains("/Series-Shows/", ignoreCase = true) ||
+                file.absolutePath.contains("\\Series-Shows\\", ignoreCase = true) ||
+                file.absolutePath.contains("/Series/", ignoreCase = true) ||
+                file.absolutePath.contains("/TV/", ignoreCase = true) ||
+                file.absolutePath.contains("/Shows/", ignoreCase = true) ||
+                file.absolutePath.contains("/Anime/", ignoreCase = true) ||
+                file.absolutePath.contains("/Cartoons/", ignoreCase = true)
+
+        val isMoviePath = file.absolutePath.contains("/Movies/", ignoreCase = true) ||
+                file.absolutePath.contains("\\Movies\\", ignoreCase = true) ||
+                file.absolutePath.contains("/Films/", ignoreCase = true) ||
+                file.absolutePath.contains("/Documentaries/", ignoreCase = true)
+
+        // the folder wins over season/episode detection, titles like "Apitig 13" would be detected as episode,
+        // only explicit series markers move a file from the movies folder to the series
+        val isSeriesInMoviePath = isMoviePath && !isSeriesPath && hasSeriesMarkers(file)
+        val isMovieInSeriesPath = isSeriesPath && !isMoviePath && isMovieInSeriesFolder(file)
+        val mediaIndicator = when {
+            isMovieInSeriesPath -> MediaType.Movie
+            isSeriesPath || isSeriesInMoviePath -> MediaType.Series
+            isMoviePath -> MediaType.Movie
+            episode != null || season != null -> MediaType.Series
+            else -> null
+        }
+
+        // extract Movie or TV show name from full path
+        val nameAndYear = if (isMovieInSeriesPath) {
+            extractMovieInSeriesNameAndYear(file)
+        } else if (mediaIndicator == MediaType.Movie) {
+            // a year from the future is part of a hash like [6D2027D6]
+            val currentYear = java.time.Year.now().value
+            extractMovieNameAndYear(file).let { (name, movieYear) -> Pair(name, movieYear ?: extractYear(fullName)?.takeIf { it <= currentYear }) }
+        } else {
+            val seriesName = if (isSeriesInMoviePath) removeEpisodeNumber(extractName(file), file) else extractName(file)
+            // a year from the future is part of a hash like [6D2027D6]
+            val currentYear = java.time.Year.now().value
+            Pair(seriesName, extractYear(fullName)?.takeIf { it <= currentYear })
+        }
+        val extractedName = nameAndYear.first
+        var year = nameAndYear.second
+
+        val skipReason = getSkipReason(file)
+            ?: if (isMoviePath && (isInExtrasFolder(file) || isInExtrasReleaseFolder(file) || plexExtraSuffixPattern.containsMatchIn(file.nameWithoutExtension))) "extras" else if (mediaIndicator == MediaType.Movie && !isMovieFile(file)) "no movie file" else null
+        if (skipReason != null) return Identification(extractedName, year, season, episode, null, skipReason)
+
+        // already renamed files carry their remote media id, the one closest to the file wins
+        val remoteMediaId = if (trustRemoteMediaId) remoteMediaIdPattern.findAll(fullName).lastOrNull()?.value else null
+        if (skipFilesWithRemoteId && remoteMediaId != null) {
+            return Identification(extractedName, year, season, episode, null, "already has $remoteMediaId")
+        }
+        val mediaResult = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, extractedName, mediaIndicator) }
+            ?: if (isMovieInSeriesPath && year == null) movieMatcher.searchMovieByTitle(extractedName)
+            else movieMatcher.searchMediaForFile(extractedName, year, mediaIndicator, (isSeriesPath && !isMovieInSeriesPath) || isSeriesInMoviePath)
+
+        if (mediaResult != null) {
+            val seasonAndEpisode = extractSeasonAndEpisode(file, mediaResult)
+            season = seasonAndEpisode.first
+            episode = seasonAndEpisode.second
+            // the path has no year, so take the year of the looked up show (but not a future one from a hash)
+            if (year == null) {
+                year = mediaResult.year?.takeIf { it <= java.time.Year.now().value }
+            }
+        }
+        return Identification(extractedName, year, season, episode, mediaResult)
+    }
+
+    private fun isUnsureMovie(mediaResult: MediaItem, extractedName: String) =
+        mediaResult.type == MediaType.Movie && listOfNotNull(mediaResult.title, mediaResult.originalTitle).none {
+            normalizeMovieTitle(it) == normalizeMovieTitle(extractedName)
+        }
+
+    /** The result of [suggestRename]: [targetPath] is relative to the library, null with the [problem] why there is none. */
+    data class RenameSuggestion(
+        val targetPath: String?, val mediaItem: MediaItem? = null, val isUnsure: Boolean = false, val problem: String? = null,
+    )
+
+    /**
+     * Identifies the file at [relativePath] of the library again, ignoring its remote media id, and tells where the
+     * renaming would put it. Nothing is moved. The file doesn't need to be on a disk: empty stand-ins of it and of the
+     * [siblingFiles] of its folder are enough, the names are all the renaming looks at.
+     */
+    fun suggestRename(relativePath: String, siblingFiles: List<String> = emptyList()): RenameSuggestion {
+        val temporaryFolder = createTempDirectory("reidentify").toFile()
+        try {
+            // a category folder, so the folders above are never taken as the name of a show
+            val library = File(temporaryFolder, "media")
+            val file = File(library, relativePath)
+            file.parentFile.mkdirs()
+            file.createNewFile()
+            siblingFiles.filter { '/' !in it && it != "." && it != ".." }.forEach { File(file.parentFile, it).createNewFile() }
+
+            val identification = identify(file, skipFilesWithRemoteId = false, trustRemoteMediaId = false)
+            identification.skipReason?.let { return RenameSuggestion(null, problem = "the renaming leaves this file alone: $it") }
+            val mediaResult = identification.mediaResult
+                ?: return RenameSuggestion(null, problem = "nothing found for [${identification.extractedName}]")
+            if (mediaResult.type == MediaType.Movie && !isMovieFile(file)) {
+                return RenameSuggestion(null, mediaResult, problem = "the renaming leaves this file alone: no movie file")
+            }
+            val target = getTargetFile(
+                file, mediaResult, identification.extractedName, identification.season, identification.episode, library.absolutePath
+            )
+            return RenameSuggestion(
+                target.removePrefix(library.absolutePath + "/"), mediaResult, isUnsureMovie(mediaResult, identification.extractedName)
+            )
+        } finally {
+            temporaryFolder.deleteRecursively()
+            mediaProxyService.saveCache()
+        }
+    }
+
     private fun isInExtrasReleaseFolder(file: File) = file.parentFile?.name?.let { extrasReleaseFolderPattern.containsMatchIn(it) } == true
 
     /**
@@ -131,83 +257,20 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
             for (file in fileList) {
                 if (file.isFile) {
                     val fullName = file.absolutePath
-                    var season = extractSeason(file)
-                    var episode = extractEpisode(file)
-
-                    val isSeriesPath = file.absolutePath.contains("/Series-Shows/", ignoreCase = true) ||
-                            file.absolutePath.contains("\\Series-Shows\\", ignoreCase = true) ||
-                            file.absolutePath.contains("/Series/", ignoreCase = true) ||
-                            file.absolutePath.contains("/TV/", ignoreCase = true) ||
-                            file.absolutePath.contains("/Shows/", ignoreCase = true) ||
-                            file.absolutePath.contains("/Anime/", ignoreCase = true) ||
-                            file.absolutePath.contains("/Cartoons/", ignoreCase = true)
-
-                    val isMoviePath = file.absolutePath.contains("/Movies/", ignoreCase = true) ||
-                            file.absolutePath.contains("\\Movies\\", ignoreCase = true) ||
-                            file.absolutePath.contains("/Films/", ignoreCase = true) ||
-                            file.absolutePath.contains("/Documentaries/", ignoreCase = true)
-
-                    // the folder wins over season/episode detection, titles like "Apitig 13" would be detected as episode,
-                    // only explicit series markers move a file from the movies folder to the series
-                    val isSeriesInMoviePath = isMoviePath && !isSeriesPath && hasSeriesMarkers(file)
-                    val isMovieInSeriesPath = isSeriesPath && !isMoviePath && isMovieInSeriesFolder(file)
-                    val mediaIndicator = when {
-                        isMovieInSeriesPath -> MediaType.Movie
-                        isSeriesPath || isSeriesInMoviePath -> MediaType.Series
-                        isMoviePath -> MediaType.Movie
-                        episode != null || season != null -> MediaType.Series
-                        else -> null
-                    }
-
-                    // extract Movie or TV show name from full path
-                    val nameAndYear = if (isMovieInSeriesPath) {
-                        extractMovieInSeriesNameAndYear(file)
-                    } else if (mediaIndicator == MediaType.Movie) {
-                        // a year from the future is part of a hash like [6D2027D6]
-                        val currentYear = java.time.Year.now().value
-                        extractMovieNameAndYear(file).let { (name, movieYear) -> Pair(name, movieYear ?: extractYear(fullName)?.takeIf { it <= currentYear }) }
-                    } else {
-                        val seriesName = if (isSeriesInMoviePath) removeEpisodeNumber(extractName(file), file) else extractName(file)
-                        // a year from the future is part of a hash like [6D2027D6]
-                        val currentYear = java.time.Year.now().value
-                        Pair(seriesName, extractYear(fullName)?.takeIf { it <= currentYear })
-                    }
-                    val extractedName = nameAndYear.first
-                    var year = nameAndYear.second
-
-                    val skipReason = getSkipReason(file)
-                        ?: if (isMoviePath && (isInExtrasFolder(file) || isInExtrasReleaseFolder(file) || plexExtraSuffixPattern.containsMatchIn(file.nameWithoutExtension))) "extras" else if (mediaIndicator == MediaType.Movie && !isMovieFile(file)) "no movie file" else null
-                    if (skipReason != null) {
-                        val logLine = "F:'$fullName'→'$extractedName'→'null' (Y: $year, S: $season, E: $episode)  skipped, $skipReason"
-                        logWriter?.write(logLine + "\n")
+                    val identification = identify(file, skipFilesWithRemoteId, trustRemoteMediaId = true)
+                    val extractedName = identification.extractedName
+                    val year = identification.year
+                    val season = identification.season
+                    val episode = identification.episode
+                    val mediaResult = identification.mediaResult
+                    if (identification.skipReason != null) {
+                        logWriter?.write("F:'$fullName'→'$extractedName'→'null' (Y: $year, S: $season, E: $episode)  skipped, ${identification.skipReason}\n")
                         continue
-                    }
-
-                    // already renamed files carry their remote media id, the one closest to the file wins
-                    val remoteMediaId = remoteMediaIdPattern.findAll(fullName).lastOrNull()?.value
-                    if (skipFilesWithRemoteId && remoteMediaId != null) {
-                        logWriter?.write("F:'$fullName'→'$extractedName'→'null' (Y: $year, S: $season, E: $episode)  skipped, already has $remoteMediaId\n")
-                        continue
-                    }
-                    val mediaResult = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, extractedName, mediaIndicator) }
-                        ?: if (isMovieInSeriesPath && year == null) movieMatcher.searchMovieByTitle(extractedName)
-                        else movieMatcher.searchMediaForFile(extractedName, year, mediaIndicator, (isSeriesPath && !isMovieInSeriesPath) || isSeriesInMoviePath)
-
-                    if (mediaResult != null) {
-                        val seasonAndEpisode = extractSeasonAndEpisode(file, mediaResult)
-                        season = seasonAndEpisode.first
-                        episode = seasonAndEpisode.second
-                        // the path has no year, so take the year of the looked up show (but not a future one from a hash)
-                        if (year == null) {
-                            year = mediaResult.year?.takeIf { it <= java.time.Year.now().value }
-                        }
                     }
 
                     val idString = mediaResult?.id ?: ""
                     val isSkippedMovieFile = mediaResult?.type == MediaType.Movie && !isMovieFile(file)
-                    val isUnsureMovie = mediaResult?.type == MediaType.Movie && listOfNotNull(mediaResult.title, mediaResult.originalTitle).none {
-                        normalizeMovieTitle(it) == normalizeMovieTitle(extractedName)
-                    }
+                    val isUnsureMovie = mediaResult != null && isUnsureMovie(mediaResult, extractedName)
                     val logLine =
                         "F:'$fullName'→'$extractedName'→'$mediaResult' (Y: $year, S: $season, E: $episode) $idString" +
                                 if (isSkippedMovieFile) " skipped, no movie file" else if (isUnsureMovie) " unsure, title differs" else ""

@@ -34,6 +34,11 @@ class CloudFileService(
         private const val ABOUT_TIMEOUT_SECONDS = 60L
         private const val BROWSE_TIMEOUT_SECONDS = 60L
         private const val DELETE_TIMEOUT_SECONDS = 60L
+        private const val STAT_TIMEOUT_SECONDS = 60L
+        /** A remote without server side moves copies the file, which takes a while. */
+        private const val MOVE_TIMEOUT_SECONDS = 300L
+        // the exit codes of rclone for "directory not found" and "file not found"
+        private val NOT_FOUND_EXIT_CODES = setOf(3, 4)
 
         /** Reading the output blocks until rclone ends, so not on the common pool, where it would hold threads others need. */
         private val outputReaders = Executors.newVirtualThreadPerTaskExecutor()
@@ -117,6 +122,38 @@ class CloudFileService(
             else result.error.trim().lines().lastOrNull { it.isNotBlank() }?.takeIf { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
         } catch (e: Exception) {
             logger.warn("rclone can't delete [{}]: {}", path, e.message)
+            e.message ?: "rclone failed"
+        }
+    }
+
+    /** Whether there is a file or folder at [path], null if rclone can't tell. */
+    fun exists(path: String): Boolean? {
+        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("lsjson", "--stat", path)
+        return try {
+            val result = run(command, STAT_TIMEOUT_SECONDS) ?: return null
+            when (result.exitCode) {
+                0 -> true
+                in NOT_FOUND_EXIT_CODES -> false
+                else -> null.also { logger.warn("rclone can't stat [{}]: {}", path, result.error.trim()) }
+            }
+        } catch (e: Exception) {
+            logger.warn("rclone can't stat [{}]: {}", path, e.message)
+            null
+        }
+    }
+
+    /**
+     * Moves the single file [source] to [target] with `rclone moveto`. It overwrites, so check [exists] first. Null on
+     * success, otherwise why it failed.
+     */
+    fun moveFile(source: String, target: String): String? {
+        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("moveto", source, target)
+        return try {
+            val result = run(command, MOVE_TIMEOUT_SECONDS) ?: return "rclone took too long"
+            if (result.exitCode == 0) null
+            else result.error.trim().lines().lastOrNull { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
+        } catch (e: Exception) {
+            logger.warn("rclone can't move [{}] to [{}]: {}", source, target, e.message)
             e.message ?: "rclone failed"
         }
     }
