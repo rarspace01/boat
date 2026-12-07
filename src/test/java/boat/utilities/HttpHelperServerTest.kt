@@ -41,6 +41,7 @@ internal class HttpHelperServerTest {
                 )
             )
             when {
+                exchange.requestURI.path == "/bot-check" -> respond(exchange, 403, "<html><head><title>Just a moment...</title></head></html>".toByteArray())
                 exchange.requestURI.path == "/ok" -> respond(exchange, 200, "hello".toByteArray())
                 exchange.requestURI.path == "/latin" -> respond(exchange, 200, "Café".toByteArray(Charsets.ISO_8859_1), "text/html; charset=ISO-8859-1")
                 exchange.requestURI.path == "/utf8" -> respond(exchange, 200, "Café".toByteArray(Charsets.UTF_8), "text/html")
@@ -63,6 +64,18 @@ internal class HttpHelperServerTest {
     @AfterEach
     fun stopServer() {
         server.stop(0)
+    }
+
+    @Test
+    fun shouldRememberABotCheckUntilTheHostAnswersAgain() {
+        helper.getPage(url("/missing"))
+        assertThat(helper.isBlockedByBotCheck(url("/"))).isFalse()
+
+        assertThat(helper.getPage(url("/bot-check"))).isEmpty()
+        assertThat(helper.isBlockedByBotCheck(url("/"))).isTrue()
+
+        helper.getPage(url("/ok"))
+        assertThat(helper.isBlockedByBotCheck(url("/"))).isFalse()
     }
 
     @Test

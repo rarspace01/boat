@@ -12,6 +12,7 @@ import java.net.http.HttpResponse
 import java.nio.charset.Charset
 import java.security.cert.X509Certificate
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.TrustManager
@@ -37,6 +38,11 @@ class HttpHelper {
 
     /** Whether local addresses may be fetched, the tests use a local server. */
     internal var allowPrivateAddresses: () -> Boolean = { PropertiesHelper.getProperty("ALLOW_PRIVATE_URLS") == "true" }
+
+    private val botCheckHosts = ConcurrentHashMap.newKeySet<String>()
+
+    /** Whether the last page of the host of [url] was refused with a bot check (Cloudflare "Just a moment..."). */
+    fun isBlockedByBotCheck(url: String): Boolean = hostOf(url) in botCheckHosts
 
     fun getPage(url: String): String = fetchPage(url, null, null, DEFAULT_TIMEOUT, null)
 
@@ -127,6 +133,7 @@ class HttpHelper {
 
     private fun readPage(url: String, response: HttpResponse<ByteArray>): String {
         val text = String(response.body(), charsetOf(response))
+        if (isBotCheck(response, text)) botCheckHosts.add(hostOf(url)) else botCheckHosts.remove(hostOf(url))
         if (response.statusCode() !in 200..299) {
             // the answer often tells what is wrong (invalid key, blocked, rate limit)
             log.warn("HttpHelper [{}]: HTTP {} {}", hostOf(url), response.statusCode(), redactSecrets(text.take(200).replace(Regex("\\s+"), " ")))
@@ -134,6 +141,10 @@ class HttpHelper {
         }
         return text
     }
+
+    private fun isBotCheck(response: HttpResponse<ByteArray>, text: String): Boolean =
+        response.statusCode() in listOf(403, 503) &&
+            (response.headers().firstValue("cf-mitigated").orElse("") == "challenge" || text.contains("<title>Just a moment"))
 
     private fun charsetOf(response: HttpResponse<ByteArray>): Charset {
         val contentType = response.headers().firstValue("Content-Type").orElse("")

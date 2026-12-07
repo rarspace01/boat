@@ -77,6 +77,10 @@ class TorrentSearchEngineService(
             return allSearchEngines.filter { torrentSearchEngine: TorrentSearchEngine -> !currentActiveSearchEngines.contains(torrentSearchEngine) }
         }
 
+    /** The inactive engines whose site refuses boat with a bot check. */
+    val blockedSearchEngines: List<TorrentSearchEngine>
+        get() = inActiveSearchEngines.filter { httpHelper.isBlockedByBotCheck(it.baseUrl) }
+
     fun searchTorrents(searchString: String): List<Torrent> {
         val activeSearchEngines: List<TorrentSearchEngine> = getActiveSearchEngines()
         if (activeSearchEngines.isEmpty()) {

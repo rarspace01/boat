@@ -37,3 +37,8 @@ jobs:
           ALLDEBRID_APIKEY: ${{ secrets.ALLDEBRID_APIKEY }}
           MONGO_URI: ${{ secrets.MONGO_URI }}
         run: ./gradlew liveTest
+
+      # also after failed tests: a site which moved is a likely reason for them
+      - name: Check the search engine URLs against Prowlarr
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-engine-urls.py

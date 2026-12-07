@@ -361,6 +361,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
         val startTime = runtimeBean.startTime
         val startDate = Date(startTime)
         val transfers = transferService.getAll()
+        val blockedSearchEngines = torrentSearchEngineService.blockedSearchEngines
         return htmlHeader + (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
                 ("v:" + PropertiesHelper.version + " started: " + startDate
                 + "<br/>MODE: " + configurationService.getServiceMode()
@@ -368,7 +369,8 @@ $switchToSearchList$switchToProgress""" + htmlFooter
                 + "<br/>search Cache: " + (if (cloudFileService.isCacheFilled) "✅" else "❌")
                 + (if (AdminController.isAdmin(authentication)) " <a href=\"./admin\">Admin</a>" else "")
                 + "<br/>ActiveSearchEngines: " + torrentSearchEngineService.getActiveSearchEngines()
-                + "<br/>InActiveSearchEngines: " + torrentSearchEngineService.inActiveSearchEngines
+                + "<br/>InActiveSearchEngines: " + (torrentSearchEngineService.inActiveSearchEngines - blockedSearchEngines.toSet())
+                + "<br/>BlockedSearchEngines: " + blockedSearchEngines
                 + "<br/>Active MultifileHoster: " + multifileHosterService.getActiveMultifileHosters()
                 + "<br/>Active DL MultifileHoster: " + multifileHosterService.getActiveMultifileHosterForDownloads()
                 + "<br/>TrafficLeft: " + multifileHosterService.getRemainingTrafficInMBByHoster().entries
