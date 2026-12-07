@@ -43,7 +43,6 @@ class TorrentSearchEngineService(
         NekoBT(httpHelper),
         NyaaSi(httpHelper),
         PirateBay(httpHelper),
-        TorrentProject(httpHelper),
         TorrentsCSV(httpHelper),
         YTS(httpHelper),
     )

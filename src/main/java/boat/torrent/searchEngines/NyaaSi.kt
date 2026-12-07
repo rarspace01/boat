@@ -15,13 +15,14 @@ import java.util.stream.Collectors
 class NyaaSi internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
 
     override fun searchTorrents(searchName: String): List<Torrent> {
-        return SearchPaging.collect { page -> parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName, page)), searchName) }
+        // only the first page (the best seeded torrents), every further one takes as long again
+        return parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName)), searchName)
     }
 
-    private fun buildSearchUrl(searchName: String, page: Int): String {
+    private fun buildSearchUrl(searchName: String): String {
         return String.format(
-            "%s/?f=0&c=0_0&q=%s&s=seeders&o=desc&p=%d", baseUrl,
-            URLEncoder.encode(searchName, StandardCharsets.UTF_8), page
+            "%s/?f=0&c=0_0&q=%s&s=seeders&o=desc&p=1", baseUrl,
+            URLEncoder.encode(searchName, StandardCharsets.UTF_8)
         )
     }
 

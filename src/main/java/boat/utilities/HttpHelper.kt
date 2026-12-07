@@ -292,19 +292,6 @@ class HttpHelper {
             }
         }
 
-        /**
-         * A link ([href]) of a page of a search site ([baseUrl]) as url, null if it points to another host: a page of a
-         * search site must not get boat to fetch something elsewhere (`baseUrl + "@10.0.0.1/"` is the host 10.0.0.1).
-         */
-        fun linkOnSameHost(baseUrl: String, href: String): String? {
-            // without a path "https://site" resolves "x" to "https://sitex"
-            val base = runCatching { toUri(baseUrl).let { if (it.rawPath.isNullOrEmpty()) it.resolve("/") else it } }.getOrNull() ?: return null
-            val link = runCatching { base.resolve(toUri(href.trim())) }.getOrNull() ?: return null
-            if (link.scheme?.lowercase() !in listOf("http", "https") || link.rawUserInfo != null) return null
-            fun withoutWww(host: String?) = host?.lowercase()?.removePrefix("www.")
-            return link.toString().takeIf { link.host != null && withoutWww(link.host) == withoutWww(base.host) }
-        }
-
         private fun isPublicIpv4(bytes: ByteArray): Boolean {
             val first = bytes[0].toInt() and 0xff
             val second = bytes[1].toInt() and 0xff
