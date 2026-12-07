@@ -31,7 +31,7 @@ class YTS internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), T
     }
 
     override fun getBaseUrl(): String {
-        return "https://yts.bz"
+        return "https://movies-api.accel.li"
     }
 
     private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<Torrent> {
