@@ -267,7 +267,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
         val season = selectedSeason?.takeIf { it > 0 }
         val midParam = (if (mediaId != null) "&mid=" + urlEncode(mediaId) else "") + (mediaType?.let { "&mt=${it.name}" } ?: "")
         return if (!searchString.isNullOrBlank()) {
-            val torrentList = torrentSearchEngineService.searchTorrents(searchString)
+            val torrentList = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType))
             logger.info(
                 "Took: [{}]ms for [{}]{} found [{}]", System.currentTimeMillis() - startTime, searchString,
                 mediaId ?: "", torrentList.size

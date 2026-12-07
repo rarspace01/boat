@@ -21,7 +21,9 @@ internal class BoatControllerSearchTest {
 
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk()
     private val cloudService: CloudService = mockk()
-    private val mediaProxyService: MediaProxyService = mockk()
+    private val mediaProxyService: MediaProxyService = mockk {
+        every { seriesImdbIdOf(any(), any()) } returns null
+    }
 
     private val controller = BoatController(
         mockk<HttpHelper>(), torrentSearchEngineService, cloudService, mediaProxyService, mockk<MultifileHosterService>(),

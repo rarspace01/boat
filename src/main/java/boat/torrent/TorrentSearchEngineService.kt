@@ -53,7 +53,7 @@ class TorrentSearchEngineService(
         activeSearchEngines = searchPool.submit(Callable {
             allSearchEngines.parallelStream()
                 .filter { torrentSearchEngine: TorrentSearchEngine ->
-                    runCatching { torrentSearchEngine.searchTorrents("blue").isNotEmpty() }.getOrDefault(false)
+                    runCatching { torrentSearchEngine.isAvailable() }.getOrDefault(false)
                 }
                 .collect(Collectors.toList())
         }).get()
@@ -78,7 +78,8 @@ class TorrentSearchEngineService(
     val blockedSearchEngines: List<TorrentSearchEngine>
         get() = inActiveSearchEngines.filter { httpHelper.isBlockedByBotCheck(it.baseUrl) }
 
-    fun searchTorrents(searchString: String): List<Torrent> {
+    /** [imdbId] of the wanted movie or series, if known: some engines only search by it. */
+    fun searchTorrents(searchString: String, imdbId: String? = null): List<Torrent> {
         val activeSearchEngines: List<TorrentSearchEngine> = getActiveSearchEngines()
         if (activeSearchEngines.isEmpty()) {
             logger.warn("no active search engines for [{}]", searchString)
@@ -92,7 +93,7 @@ class TorrentSearchEngineService(
                         .map { torrentSearchEngine: TorrentSearchEngine ->
                             val start = Instant.now()
                             // one failing search engine doesn't drop the results of the others
-                            val torrents = runCatching { torrentSearchEngine.searchTorrents(searchString) }
+                            val torrents = runCatching { torrentSearchEngine.searchTorrents(searchString, imdbId) }
                                 .onFailure { logger.error("{} failed for [{}]", torrentSearchEngine, searchString, it) }
                                 .getOrDefault(emptyList())
                             logger.info(

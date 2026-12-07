@@ -5,68 +5,71 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
-import boat.utilities.LoggerDelegate
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Element
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.function.Consumer
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 
+/** Uses the API of the site, which only lists the torrents of an IMDb id, there is no search by name. */
 class EZTV internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
 
     companion object {
-        private val logger by LoggerDelegate()
-        private const val COOKIES =
-            "sort_no=100; q_filter=all; q_filter_web=on; q_filter_reality=on; q_filter_x265=on; layout=def_wlinks"
+        private const val PAGE_SIZE = 100
+        private const val MAX_PAGES = 10
+        // "S02", "S02E05" or "Season 2"
+        private val seasonPattern = Regex("\\b(?:S|Season )(\\d{1,3})(?:E(\\d{1,4}))?\\b", RegexOption.IGNORE_CASE)
     }
 
-    override fun searchTorrents(searchName: String): List<Torrent> {
-        val torrentList = CopyOnWriteArrayList<Torrent>()
-        val resultString = httpHelper.getPageWithCookies(buildSearchUrl(searchName), COOKIES)
-        torrentList.addAll(parseTorrentsOnResultPage(resultString, searchName))
-        return torrentList
+    override fun searchTorrents(searchName: String): List<Torrent> = emptyList()
+
+    override fun searchTorrents(searchName: String, imdbId: String?): List<Torrent> {
+        val id = imdbId?.removePrefix("tt")?.trimStart('0')?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            ?: return emptyList()
+        val wanted = seasonPattern.find(searchName)
+        val season = wanted?.groupValues?.get(1)?.toIntOrNull()
+        val episode = wanted?.groupValues?.get(2)?.toIntOrNull()
+        val hits = mutableListOf<JsonObject>()
+        for (page in 1..MAX_PAGES) {
+            val pageHits = fetch("imdb_id=${imdbId.removePrefix("tt")}&limit=$PAGE_SIZE&page=$page")
+            // for an id it doesn't know the site may answer with other torrents
+            val matching = pageHits.filter { it.text("imdb_id")?.trimStart('0') == id }
+            hits += matching
+            if (pageHits.size < PAGE_SIZE || matching.isEmpty()) break
+        }
+        val selected = hits.filter { hit ->
+            (season == null || hit.text("season")?.toIntOrNull() == season) &&
+                (episode == null || hit.text("episode")?.toIntOrNull() == episode)
+        }
+        return SearchHits.parseEach(this, selected) { hit -> parse(hit) }
     }
 
-    private fun buildSearchUrl(searchName: String): String {
-        // the site search doesn't support season tags without episode and expects dashes instead of spaces
-        val cleanedSearchName = searchName
-            .replace("\\bS\\d{2,3}\\b".toRegex(RegexOption.IGNORE_CASE), "")
-            .trim { it <= ' ' }
-            .replace("-", "")
-            .replace("&", "")
-            .replace("\\s+".toRegex(), "-")
-        return String.format("%s/search/%s", baseUrl, URLEncoder.encode(cleanedSearchName, StandardCharsets.UTF_8))
+    override fun isAvailable(): Boolean = fetch("limit=1").isNotEmpty()
+
+    private fun fetch(query: String): List<JsonObject> {
+        val json = httpHelper.getPage("$baseUrl/api/get-torrents?$query")
+        if (json.isBlank()) return emptyList()
+        return try {
+            JsonParser.parseString(json).asJsonObject["torrents"]?.asJsonArray?.map { it.asJsonObject } ?: emptyList()
+        } catch (exception: Exception) {
+            SearchHits.logUnreadablePage(this, json, exception)
+            emptyList()
+        }
+    }
+
+    private fun JsonObject.text(field: String): String? = get(field)?.takeIf { !it.isJsonNull }?.asString
+
+    private fun parse(hit: JsonObject): Torrent {
+        val torrent = Torrent(toString())
+        torrent.name = hit["title"].asString.replace("(?i)\\s*\\[?eztvx?(\\.to)?]?\\s*$".toRegex(), "").trim()
+        torrent.magnetUri = hit.text("magnet_url") ?: TorrentHelper.buildMagnetUriFromHash(hit["hash"].asString, torrent.name)
+        val sizeInBytes = hit.text("size_bytes")?.toLongOrNull() ?: 0L
+        torrent.size = TorrentHelper.humanReadableByteCountBinary(sizeInBytes)
+        torrent.sizeInMB = sizeInBytes / 1024.0 / 1024.0
+        torrent.seeder = hit.text("seeds")?.toIntOrNull() ?: 0
+        torrent.leecher = hit.text("peers")?.toIntOrNull() ?: 0
+        return torrent
     }
 
     override fun getBaseUrl(): String {
         return "https://eztvx.to"
-    }
-
-    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<Torrent> {
-        val torrentList = ArrayList<Torrent>()
-        try {
-            val doc = Jsoup.parse(pageContent)
-            val torrentListOnPage = doc.select("table.forum_header_border tr[name=\"hover\"].forum_header_border:has(a.magnet)")
-            torrentListOnPage.forEach(Consumer { torrentElement: Element ->
-                val tempTorrent = Torrent(toString())
-                tempTorrent.name = (torrentElement.selectFirst("td:nth-child(2) a")?.attr("title") ?: "")
-                    .replace("[eztv]", "")
-                    .replace("\\(.*\\)$".toRegex(), "")
-                    .trim { it <= ' ' }
-                tempTorrent.magnetUri = torrentElement.selectFirst("a.magnet")?.attr("href")?.trim { it <= ' ' } ?: ""
-                tempTorrent.size = torrentElement.selectFirst("td:nth-child(4)")?.text()?.replace('\u00a0', ' ') ?: ""
-                tempTorrent.sizeInMB = TorrentHelper.extractTorrentSizeFromString(tempTorrent)
-                tempTorrent.seeder = TorrentHelper.cleanNumberString(
-                    torrentElement.selectFirst("td:nth-child(6)")?.text() ?: ""
-                ).toIntOrNull() ?: 0
-                tempTorrent.leecher = 0
-                torrentList.add(tempTorrent)
-            })
-        } catch (exception: Exception) {
-            logger.error("[{}] couldn't parse search results", this, exception)
-        }
-        return torrentList
     }
 
     override fun toString(): String {

@@ -188,6 +188,7 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
             series["originalLanguage"]?.let { mapped.add("primary_language", it) }
             series["originalCountry"]?.let { mapped.add("country", it) }
             series["aliases"]?.let { mapped.add("aliases", it) }
+            series["remoteIds"]?.let { mapped.add("remote_ids", it) }
             officialSeasonCount(series["seasons"])?.let { mapped.addProperty("season_count", it) }
             val translations = series["translations"]
             if (translations != null && translations.isJsonObject) {
@@ -226,6 +227,7 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
         val titleToUse = extractTitle(jsonMediaObject, name)
         val mediaItem = MediaItem(titleToUse, name, year, determineMediaType(type))
         mediaItem.aliases = parseAliases(jsonMediaObject)
+        mediaItem.imdbId = parseImdbId(jsonMediaObject)
         if (seasonCount != null) {
             mediaItem.seasonCount = seasonCount
         }
@@ -246,6 +248,13 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
             val name = if (alias.isJsonObject) alias.asJsonObject["name"] else alias
             name?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
         }.takeIf { it.isNotEmpty() }
+    }
+
+    private fun parseImdbId(jsonMediaObject: JsonObject): String? {
+        val remoteIds = jsonMediaObject["remote_ids"]?.takeIf { it.isJsonArray } ?: return null
+        return remoteIds.asJsonArray.mapNotNull { it.takeIf { element -> element.isJsonObject }?.asJsonObject }
+            .firstOrNull { it["sourceName"]?.takeIf { name -> !name.isJsonNull }?.asString == "IMDB" }
+            ?.get("id")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.startsWith("tt") }
     }
 
     private fun isOriginallyGerman(jsonMediaObject: JsonObject): Boolean {

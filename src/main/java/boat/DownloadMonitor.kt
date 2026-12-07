@@ -217,7 +217,8 @@ class DownloadMonitor(
                 val existingFiles = (cloudService.findExistingFiles(cleanedTitle) +
                         (remoteMediaId?.let { cloudService.findExistingFiles(it) } ?: emptyList())).distinct()
                 if (existingFiles.isEmpty()) {
-                    val torrents = torrentSearchEngineService.searchTorrents(torrentSearchString)
+                    val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, matchedMediaItem?.type)
+                    val torrents = torrentSearchEngineService.searchTorrents(torrentSearchString, imdbId)
                     when (val result = multifileHosterService.addQueuedTorrentToTransfer(torrents, remoteMediaId, matchedMediaItem?.type)) {
                         is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
                         QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
