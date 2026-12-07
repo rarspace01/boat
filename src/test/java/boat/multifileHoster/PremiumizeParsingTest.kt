@@ -1,5 +1,6 @@
 package boat.multifileHoster
 
+import boat.expectedErrors
 import boat.model.TransferStatus
 import boat.torrent.Torrent
 import boat.utilities.HttpHelper
@@ -109,8 +110,10 @@ internal class PremiumizeParsingTest {
         val transferWithoutMessage = "{\"id\":\"2\",\"name\":\"Broken\",\"status\":\"running\",\"progress\":0.1}"
         givenTransferList(transferJson("1", "Downloading, 50% done, 1 hour left"), transferWithoutMessage, transferJson("3", ""))
         // When
-        val remoteTorrents = premiumize.getRemoteTorrents()
+        var remoteTorrents = emptyList<Torrent>()
+        val errors = expectedErrors(Premiumize::class.java) { remoteTorrents = premiumize.getRemoteTorrents() }
         // Then
+        assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse transfer:")
         assertThat(remoteTorrents.map { it.remoteId }).containsExactly("1", "3")
     }
 
@@ -119,8 +122,10 @@ internal class PremiumizeParsingTest {
         // Given
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns "<html>502 Bad Gateway</html>"
         // When
-        val remoteTorrents = premiumize.getRemoteTorrents()
+        var remoteTorrents = emptyList<Torrent>()
+        val errors = expectedErrors(Premiumize::class.java) { remoteTorrents = premiumize.getRemoteTorrents() }
         // Then
+        assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse transfers:")
         assertThat(remoteTorrents).isEmpty()
     }
 
