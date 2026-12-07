@@ -38,6 +38,7 @@ internal class DownloadMonitorTest {
 
     @BeforeEach
     fun setUp() {
+        every { mediaProxyService.seriesImdbIdOf(any(), any()) } returns null
         downloadMonitor = DownloadMonitor(
             torrentSearchEngineService,
             cloudService,

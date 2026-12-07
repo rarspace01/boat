@@ -376,6 +376,38 @@ class MediaProxyService(
         return mediaItem
     }
 
+    private val imdbIds = ConcurrentHashMap<String, String>()
+
+    /**
+     * The IMDb id of a series, for the search engines. Null for movies: the only engine using it (EZTV) has none. TVDB
+     * ids are series and TheTVDB tells their IMDb id, often already with the search results. TMDB needs the [mediaType]
+     * and a request of its own. Null if it can't be told.
+     */
+    fun seriesImdbIdOf(remoteMediaId: String?, mediaType: MediaType?): String? {
+        if (mediaType == MediaType.Movie) return null
+        val match = remoteMediaId?.let { REMOTE_MEDIA_ID_PATTERN.find(it.trim()) } ?: return null
+        val (provider, id) = match.destructured
+        val isTvdb = provider.lowercase() == "tvdb"
+        if (isTvdb) {
+            cache.values.asSequence().flatMap { it.items.asSequence() }
+                .firstOrNull { it.id == remoteMediaId && it.imdbId != null }?.let { return it.imdbId }
+        }
+        val cacheKey = "${provider.lowercase()}-$id"
+        if (isTvdb || mediaType != null) imdbIds[cacheKey]?.let { return it }
+        val imdbId = try {
+            when {
+                isTvdb -> theTVDBService.findById(id)?.imdbId
+                mediaType == MediaType.Series -> theMovieDataBaseService.imdbId(id)
+                else -> null
+            }
+        } catch (e: Exception) {
+            logger.warn("Failed to look up the IMDb id of $remoteMediaId: ${e.message}")
+            null
+        }
+        imdbId?.let { imdbIds[cacheKey] = it }
+        return imdbId
+    }
+
     private val seasonCounts = ConcurrentHashMap<String, Pair<Long, Int>>()
 
     /**

@@ -87,6 +87,16 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
         }
     }
 
+    /** The IMDb id (like "tt0123456") of a series, null if TMDB doesn't know it or doesn't answer. */
+    fun imdbId(id: String): String? =
+        parseImdbId(httpHelper.getPage("$apiRootUrl/tv/${urlEncode(id)}/external_ids?api_key=$apiKey"))
+
+    fun parseImdbId(pageContent: String?): String? {
+        if (pageContent.isNullOrBlank()) return null
+        return runCatching { JsonParser.parseString(pageContent).asJsonObject["imdb_id"]?.takeIf { !it.isJsonNull }?.asString }
+            .getOrNull()?.takeIf { it.startsWith("tt") }
+    }
+
     /** The runtime of a movie in minutes, null if TMDB doesn't know it. */
     fun movieRuntime(id: String): Int? =
         parseRuntime(httpHelper.getPage("$apiRootUrl/movie/${urlEncode(id)}?api_key=$apiKey"))

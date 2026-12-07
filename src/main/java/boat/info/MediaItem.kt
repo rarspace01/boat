@@ -15,6 +15,9 @@ data class MediaItem(
 
     var seasonCount: Int? = null
 
+    /** Like "tt0123456", as far as TheTVDB tells it. */
+    var imdbId: String? = null
+
     override fun toString(): String {
         return StringBuilder().append("[$title]")
             .append(if (originalTitle != null) "[$originalTitle]" else "")
