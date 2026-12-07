@@ -24,7 +24,6 @@ IDS = {
     "NekoBT": "nekobt",
     "NyaaSi": "nyaasi",
     "PirateBay": "thepiratebay",
-    "TorrentProject": "torrentproject2",
     "TorrentsCSV": "torrentscsv",
     "YTS": "yts",
 }
