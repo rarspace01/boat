@@ -6,6 +6,7 @@ import boat.info.MediaProxyService
 import boat.model.User
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
+import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import boat.utilities.LoggerDelegate
 import boat.utilities.PropertiesHelper
@@ -42,6 +43,7 @@ class AdminController internal constructor(
     private val mediaProxyService: MediaProxyService,
     private val cloudFileService: CloudFileService,
     private val cacheManager: CacheManager?,
+    private val torrentSearchEngineService: TorrentSearchEngineService,
     /** The rclone path of the library, e.g. `remote:Library`. */
     private val libraryRoot: () -> String?,
 ) {
@@ -53,8 +55,10 @@ class AdminController internal constructor(
         mediaProxyService: MediaProxyService,
         cloudFileService: CloudFileService,
         cacheManager: CacheManager,
+        torrentSearchEngineService: TorrentSearchEngineService,
     ) : this(
         userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
+        torrentSearchEngineService,
         { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) },
     )
 
@@ -83,6 +87,12 @@ class AdminController internal constructor(
             return "admins: ${users.count { ADMIN_ROLE in it.roles }}<br/>" +
                     "logged in within 24 hours: ${loggedInWithin(1)}, 7 days: ${loggedInWithin(7)}, 30 days: ${loggedInWithin(30)}<br/>" +
                     "no login known: ${users.count { it.lastLogin == null }}<br/>"
+        }
+
+        internal fun searchEngineTimesHtml(times: TorrentSearchEngineService.ResponseTimes?): String {
+            if (times == null) return "not measured yet<br/>"
+            return "checked: ${LAST_LOGIN_FORMAT.format(times.measuredAt)}<br/>" +
+                    times.engines.joinToString("") { "${HtmlUtils.htmlEscape(it.engine)}: ${it.millis} ms<br/>" }
         }
 
         private fun urlEncode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
@@ -172,6 +182,7 @@ class AdminController internal constructor(
                 """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
                 """<input type="password" name="password" placeholder="new password" required minlength="$MIN_PASSWORD_LENGTH" autocomplete="new-password"> """ +
                 """<button type="submit">reset</button></form>""" +
+                "<h3>Active search engines</h3>" + searchEngineTimesHtml(torrentSearchEngineService.responseTimes) +
                 "<h3>Media cache</h3>" + cacheStatisticsHtml(mediaProxyService.cacheStatistics()) +
                 """<form method="post" action="./admin/clearMediaCache"><button type="submit">clear media cache</button></form>""" +
                 "<h3>Users [${users.size}]</h3>" + userStatisticsHtml(users, Instant.now()) +

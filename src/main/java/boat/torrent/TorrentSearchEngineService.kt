@@ -6,8 +6,10 @@ import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import jakarta.annotation.PreDestroy
 import org.springframework.stereotype.Service
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ForkJoinPool
 import java.util.stream.Collectors
@@ -49,14 +51,35 @@ class TorrentSearchEngineService(
     @Volatile
     private var activeSearchEngines: List<TorrentSearchEngine> = allSearchEngines
 
+    /** How long the availability check of an active engine took. */
+    data class ResponseTime(val engine: String, val millis: Long)
+
+    class ResponseTimes(val measuredAt: Instant, val engines: List<ResponseTime>)
+
+    @Volatile
+    private var lastResponseTimes: ResponseTimes? = null
+
+    /** The times of the last refresh, the slowest first, null before the first one. Gone after a restart. */
+    val responseTimes: ResponseTimes?
+        get() = lastResponseTimes
+
     fun refreshTorrentSearchEngines() {
+        val millisByEngine = ConcurrentHashMap<TorrentSearchEngine, Long>()
         activeSearchEngines = searchPool.submit(Callable {
             allSearchEngines.parallelStream()
                 .filter { torrentSearchEngine: TorrentSearchEngine ->
-                    runCatching { torrentSearchEngine.isAvailable() }.getOrDefault(false)
+                    val start = System.nanoTime()
+                    val isAvailable = runCatching { torrentSearchEngine.isAvailable() }.getOrDefault(false)
+                    if (isAvailable) millisByEngine[torrentSearchEngine] = Duration.ofNanos(System.nanoTime() - start).toMillis()
+                    isAvailable
                 }
                 .collect(Collectors.toList())
         }).get()
+        lastResponseTimes = ResponseTimes(
+            Instant.now(),
+            millisByEngine.map { (engine, millis) -> ResponseTime(engine.javaClass.simpleName, millis) }
+                .sortedByDescending { it.millis }
+        )
     }
 
     @PreDestroy

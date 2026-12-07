@@ -133,4 +133,14 @@ internal class TorrentSearchEngineServicePipelineTest {
         assertThat(pools.first()!!.parallelism).isEqualTo(TorrentSearchEngineService.SEARCH_PARALLELISM)
         service.shutdown()
     }
+
+    @Test
+    fun shouldKeepTheResponseTimesOfTheActiveEnginesOnly() {
+        val service = service(engine { listOf(Torrent("test")) }, engine { emptyList() })
+        assertThat(service.responseTimes).isNull()
+
+        service.refreshTorrentSearchEngines()
+
+        assertThat(service.responseTimes!!.engines).hasSize(1)
+    }
 }
