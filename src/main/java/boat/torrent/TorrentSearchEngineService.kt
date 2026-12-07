@@ -35,8 +35,10 @@ class TorrentSearchEngineService(
 
     private val allSearchEngines: List<TorrentSearchEngine> = searchEngines ?: listOf<TorrentSearchEngine>(
         EZTV(httpHelper),
+        FileMood(httpHelper),
         Knaben(httpHelper),
         LimeTorrents(httpHelper),
+        NekoBT(httpHelper),
         NyaaSi(httpHelper),
         PirateBay(httpHelper),
         TorrentProject(httpHelper),
