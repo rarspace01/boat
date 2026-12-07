@@ -20,12 +20,13 @@ class LimeTorrents internal constructor(httpHelper: HttpHelper) : HttpUser(httpH
     }
 
     override fun searchTorrents(searchName: String): List<Torrent> {
-        return SearchPaging.collect { page -> parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName, page)), searchName) }
+        // only the first page (the best seeded torrents), the site is too slow to read further ones
+        return parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName)), searchName)
     }
 
-    private fun buildSearchUrl(searchName: String, page: Int): String {
+    private fun buildSearchUrl(searchName: String): String {
         val encodedSearch = URLEncoder.encode(searchName, StandardCharsets.UTF_8)
-        return String.format("%s/search/all/%s/seeds/%d/", baseUrl, encodedSearch, page)
+        return String.format("%s/search/all/%s/seeds/1/", baseUrl, encodedSearch)
     }
 
     override fun getBaseUrl(): String {
