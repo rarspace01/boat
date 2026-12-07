@@ -5,6 +5,7 @@ import boat.info.MediaProxyService
 import boat.model.User
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
+import boat.torrent.TorrentSearchEngineService
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -28,8 +29,9 @@ internal class AdminControllerTest {
     private val cloudFileService: CloudFileService = mockk()
     private val filesCache: Cache = mockk(relaxed = true)
     private val cacheManager: CacheManager = mockk { every { getCache("filesCache") } returns filesCache }
+    private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
     private var libraryRoot: String? = "remote:Library"
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager) { libraryRoot }
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService) { libraryRoot }
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -39,6 +41,17 @@ internal class AdminControllerTest {
     private fun location(response: org.springframework.http.ResponseEntity<Void>): String {
         assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
         return response.headers.getFirst(HttpHeaders.LOCATION)!!
+    }
+
+    @Test
+    fun shouldShowTheResponseTimesOfTheSearchEngines() {
+        assertThat(AdminController.searchEngineTimesHtml(null)).contains("not measured yet")
+
+        val times = TorrentSearchEngineService.ResponseTimes(
+            java.time.Instant.parse("2026-01-02T03:04:00Z"), listOf(TorrentSearchEngineService.ResponseTime("Knaben", 870))
+        )
+
+        assertThat(AdminController.searchEngineTimesHtml(times)).contains("2026-01-02 03:04 UTC", "Knaben: 870 ms")
     }
 
     @Test
