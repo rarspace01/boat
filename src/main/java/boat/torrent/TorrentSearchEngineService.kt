@@ -34,7 +34,6 @@ class TorrentSearchEngineService(
     private val searchPool = ForkJoinPool(SEARCH_PARALLELISM)
 
     private val allSearchEngines: List<TorrentSearchEngine> = searchEngines ?: listOf<TorrentSearchEngine>(
-        AnyBT(httpHelper),
         EZTV(httpHelper),
         ExtraTorrent(httpHelper),
         Kat(httpHelper),
