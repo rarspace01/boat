@@ -35,17 +35,12 @@ class TorrentSearchEngineService(
 
     private val allSearchEngines: List<TorrentSearchEngine> = searchEngines ?: listOf<TorrentSearchEngine>(
         EZTV(httpHelper),
-        ExtraTorrent(httpHelper),
-        Kat(httpHelper),
         Knaben(httpHelper),
         LimeTorrents(httpHelper),
         NyaaSi(httpHelper),
         PirateBay(httpHelper),
-        TorrentDownload(httpHelper),
-        TorrentDownloads(httpHelper),
         TorrentProject(httpHelper),
         TorrentsCSV(httpHelper),
-        Uindex(httpHelper),
         YTS(httpHelper),
     )
     // replaced as a whole, so searches running at the same time keep a consistent list

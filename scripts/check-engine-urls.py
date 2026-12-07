@@ -18,17 +18,12 @@ ENGINES = Path(__file__).resolve().parent.parent / "src/main/java/boat/torrent/s
 # engine class -> id of the Prowlarr definition
 IDS = {
     "EZTV": "eztv",
-    "ExtraTorrent": "extratorrent-st",
-    "Kat": "kickasstorrents-to",
     "Knaben": "knaben",
     "LimeTorrents": "limetorrents",
     "NyaaSi": "nyaasi",
     "PirateBay": "thepiratebay",
-    "TorrentDownload": "torrentdownload",
-    "TorrentDownloads": "torrentdownloads",
     "TorrentProject": "torrentproject2",
     "TorrentsCSV": "torrentscsv",
-    "Uindex": "uindex",
     "YTS": "yts",
 }
 
