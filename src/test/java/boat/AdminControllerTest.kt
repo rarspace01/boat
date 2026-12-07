@@ -1,7 +1,9 @@
 package boat
 
 import boat.info.CloudFileService
+import boat.info.MediaItem
 import boat.info.MediaProxyService
+import boat.info.MediaType
 import boat.model.User
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
@@ -30,8 +32,9 @@ internal class AdminControllerTest {
     private val filesCache: Cache = mockk(relaxed = true)
     private val cacheManager: CacheManager = mockk { every { getCache("filesCache") } returns filesCache }
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
+    private val contentRenamer: ContentRenamer = mockk()
     private var libraryRoot: String? = "remote:Library"
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService) { libraryRoot }
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer) { libraryRoot }
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -290,6 +293,67 @@ internal class AdminControllerTest {
 
         assertThat(location(controller.deleteFile("Movies/A", auth("root")))).contains("could+not+delete", "is+a+directory")
         verify(exactly = 0) { filesCache.evictIfPresent(any()) }
+    }
+
+    private fun givenFileInLetterFolder() {
+        every { cloudFileService.listDirectory("remote:Library/Movies/A") } returns listOf(
+            CloudFileService.RemoteEntry("a.mkv", false, 1, null),
+        )
+    }
+
+    @Test
+    fun shouldOfferToRenameAFileToTheSuggestedName() {
+        givenFileInLetterFolder()
+        every { contentRenamer.suggestRename("Movies/A/a.mkv", listOf("a.mkv")) } returns ContentRenamer.RenameSuggestion(
+            "Movies/S/Some \"Title\" (2001) {tmdb-1}.mkv", MediaItem("Some \"Title\"", year = 2001, type = MediaType.Movie, id = "{tmdb-1}"), isUnsure = true
+        )
+
+        val html = controller.reidentify("Movies/A/a.mkv")
+
+        assertThat(html).contains(
+            "https://www.themoviedb.org/movie/1",
+            "unsure, the title differs",
+            "action=\"./renameFile\"",
+            "name=\"target\" value=\"Movies/S/Some &quot;Title&quot; (2001) {tmdb-1}.mkv\"",
+        )
+        verify(exactly = 0) { cloudFileService.moveFile(any(), any()) }
+    }
+
+    @Test
+    fun shouldOfferNoRenameWithoutASuggestionOrForTheSameName() {
+        givenFileInLetterFolder()
+        every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion(null, problem = "nothing found for [a]")
+        assertThat(controller.reidentify("Movies/A/a.mkv")).contains("nothing found for [a]").doesNotContain("renameFile")
+
+        every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv")
+        assertThat(controller.reidentify("Movies/A/a.mkv")).contains("already has the suggested name").doesNotContain("renameFile")
+
+        assertThat(controller.reidentify("Movies/A/gone.mkv")).contains("the file doesn't exist")
+        assertThat(controller.reidentify("../a.mkv")).contains("invalid path")
+    }
+
+    @Test
+    fun shouldRenameAFileAndForgetTheCachedListings() {
+        every { cloudFileService.exists("remote:Library/Movies/S/b.mkv") } returns false
+        every { cloudFileService.moveFile("remote:Library/Movies/A/a.mkv", "remote:Library/Movies/S/b.mkv") } returns null
+
+        val response = controller.renameFile("Movies/A/a.mkv", "Movies/S/b.mkv", auth("root"))
+
+        assertThat(location(response)).startsWith("./files?path=Movies%2FS&message=renamed")
+        verify { filesCache.evictIfPresent("remote:Library/Movies/A/") }
+        verify { filesCache.evictIfPresent("remote:Library/Movies/S/") }
+    }
+
+    @Test
+    fun shouldNeverOverwriteOnRename() {
+        every { cloudFileService.exists(any()) } returns true
+        assertThat(location(controller.renameFile("Movies/A/a.mkv", "Movies/A/b.mkv", null))).contains("already+exists")
+
+        every { cloudFileService.exists(any()) } returns null
+        assertThat(location(controller.renameFile("Movies/A/a.mkv", "Movies/A/b.mkv", null))).contains("can%27t+check")
+
+        assertThat(location(controller.renameFile("Movies/A/a.mkv", "../b.mkv", null))).contains("invalid+path")
+        verify(exactly = 0) { cloudFileService.moveFile(any(), any()) }
     }
 
     @Test
