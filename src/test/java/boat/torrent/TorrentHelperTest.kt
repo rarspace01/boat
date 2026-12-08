@@ -450,6 +450,33 @@ internal class TorrentHelperTest {
     }
 
     @Test
+    fun shouldDetectFullBluRayDiscs() {
+        listOf(
+            "Kiru.Fu.Hgamot.2004.COMPLETE.BLURAY-GRP", "Kiru Fu Hgamot 2004 1080p Complete Blu-ray AVC DTS-HD MA 5.1",
+            "Kiru.Fu.Hgamot.2004.COMPLETE.UHD.BLURAY-GRP", "Kiru.Fu.Hgamot.2004.2160p.UHD.BluRay.BD66", "Kiru Fu Hgamot (2004) BD50",
+            "Kiru.Fu.Hgamot.2004.BDMV", "Kiru Fu Hgamot 2004 Full BD", "Kiru.Fu.Hgamot.2004.1080p.BluRay.ISO", "Kiru.Fu.Hgamot.2004.BD-ISO",
+        ).forEach { Assertions.assertTrue(TorrentHelper.isFullDisc(it), it) }
+        listOf(
+            "Kiru.Fu.Hgamot.2004.1080p.BluRay.x264-GRP", "Kiru.Fu.Hgamot.2004.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP",
+            "Kiru.Fu.Hgamot.2004.Complete.Series.1080p.WEB", "Isola.2004.1080p.BluRay", "Kiru.Fu.Hgamot.BD25th.Anniversary.1080p",
+            "Kiru.Fu.Hgamot.2004.1080p.BDRip",
+        ).forEach { Assertions.assertFalse(TorrentHelper.isFullDisc(it), it) }
+    }
+
+    @Test
+    fun shouldRateFullDiscsBehindReleases() {
+        val disc = Torrent("Test").apply { name = "Kiru.Fu.Hgamot.2004.COMPLETE.BLURAY-GRP"; seeder = 50; leecher = 1; sizeInMB = 45000.0 }
+        val release = Torrent("Test").apply { name = "Kiru.Fu.Hgamot.2004.1080p.BluRay.x264-GRP"; seeder = 10; leecher = 1; sizeInMB = 9000.0 }
+
+        evaluateRating(disc, "Kiru Fu Hgamot 2004")
+        evaluateRating(release, "Kiru Fu Hgamot 2004")
+
+        Assertions.assertTrue(disc.searchRating < release.searchRating)
+        Assertions.assertTrue(disc.debugRating.contains("💿"))
+        Assertions.assertFalse(release.debugRating.contains("💿"))
+    }
+
+    @Test
     fun shouldKeepGoodTorrentsContainingBadQualityLetters() {
         Assertions.assertTrue(TorrentHelper.isValidTorrent(withName("Movie.2020.1080p.BluRay.x264")))
         Assertions.assertTrue(TorrentHelper.isValidTorrent(withName("Sika.2020.1080p.WEB")))
