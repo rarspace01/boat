@@ -626,6 +626,60 @@ internal class MultifileHosterServiceTest {
         verify(exactly = 3 * TorrentType.entries.size) { cloudFileService.getFilesInPath(any()) }
     }
 
+    private fun stubUploadableTransfers(vararg names: String): MutableList<Transfer> {
+        val transfers = names.map {
+            Transfer(name = it, transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-$it", source = "Premiumize")
+        }.toMutableList()
+        every { transferService.getAll() } answers { transfers.toList() }
+        every { transferService.getById(any()) } answers { transfers.firstOrNull { it.id == firstArg<String>() } }
+        every { transferService.delete(any()) } answers { transfers.remove(firstArg<Transfer>()) }
+        every { multifileHosterService.isRcloneInstalled() } returns true
+        every { cloudService.isTargetFolderReady } returns true
+        every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
+        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+                "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
+        return transfers
+    }
+
+    @Test
+    fun shouldUploadTheWaitingTransfersOneAfterAnother() {
+        val transfers = stubUploadableTransfers("Ivakisaka", "Arapef")
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownload()
+
+        assertThat(transfers).isEmpty()
+        verify(exactly = 2) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun shouldNotContinueWithTheNextTransferAfterAFailedUpload() {
+        val transfers = stubUploadableTransfers("Ivakisaka", "Arapef")
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownload()
+
+        assertThat(transfers).hasSize(2)
+        verify(exactly = 1) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun shouldTellOnceThatATransferBecameReady() {
+        val transfer = Transfer(name = "Ivakisaka", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "remote-123", source = "Premiumize")
+        stubTransfers(listOf(transfer))
+        stubRemoteTransfers(
+            "{\"id\":\"remote-123\",\"name\":\"Ivakisaka\",\"status\":\"finished\",\"folder_id\":\"folder-1\",\"file_id\":null," +
+                    "\"src\":\"magnet:?xt=urn:btih:${"a".repeat(40)}\",\"message\":\"\",\"progress\":1}"
+        )
+        var calls = 0
+        multifileHosterService.onTransferReady = { calls++ }
+
+        multifileHosterService.updateTransferStatus()
+        multifileHosterService.updateTransferStatus()
+
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+        assertThat(calls).isEqualTo(1)
+    }
+
     @Test
     fun shouldUpdateIndexOfLetterAfterSuccessfulDownload() {
         val transfer = Transfer(
@@ -641,7 +695,7 @@ internal class MultifileHosterServiceTest {
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
-        verify { multifileHosterService.updateIndexForLetters(setOf("I")) }
+        verify(timeout = 2000) { multifileHosterService.updateIndexForLetters(setOf("I")) }
     }
 
     @Test

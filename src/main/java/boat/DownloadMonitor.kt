@@ -19,6 +19,7 @@ import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentType
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
+import boat.utilities.Parallel
 import boat.utilities.PropertiesHelper
 import com.google.gson.JsonParser
 import org.apache.logging.log4j.util.Strings
@@ -62,6 +63,16 @@ class DownloadMonitor(
             block()
         } finally {
             runningJobs.remove(job)
+        }
+    }
+
+    init {
+        // on a thread of its own: an upload takes hours and must not hold up the status updates
+        multifileHosterService.onTransferReady = {
+            Parallel.async {
+                runCatching { checkForDownloadableTorrents() }
+                    .onFailure { logger.error("download of a ready transfer failed", it) }
+            }
         }
     }
 
