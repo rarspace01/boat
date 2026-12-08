@@ -10,7 +10,6 @@ import boat.multifileHoster.MultifileHosterService
 import boat.services.ConfigurationService
 import boat.services.TransferService
 import boat.torrent.TorrentSearchEngineService
-import boat.utilities.HttpHelper
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -26,7 +25,7 @@ internal class BoatControllerSearchTest {
     }
 
     private val controller = BoatController(
-        mockk<HttpHelper>(), torrentSearchEngineService, cloudService, mediaProxyService, mockk<MultifileHosterService>(),
+        torrentSearchEngineService, cloudService, mediaProxyService, mockk<MultifileHosterService>(),
         mockk<QueueService>(), mockk<CloudFileService>(), mockk<TransferService>(), mockk<ConfigurationService>()
     )
 

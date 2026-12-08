@@ -98,7 +98,7 @@ internal class DownloadMonitorTest {
         val torrent = Torrent("Arapef 2009 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { mediaProxyService.findBestMatch("Arapef", 2009) } returns resolvedMedia
+        every { mediaProxyService.findExactMatch("Arapef", 2009) } returns resolvedMedia
         every { cloudService.findExistingFiles("Arapef") } returns emptyList()
         every { cloudService.findExistingFiles("{tmdb-19995}") } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Arapef 2009") } returns listOf(torrent)
@@ -117,7 +117,7 @@ internal class DownloadMonitorTest {
         val torrent = Torrent("Bacozami Bap S01 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { mediaProxyService.findBestMatch("Bacozami Bap: Season 1", 2008) } returns resolvedMedia
+        every { mediaProxyService.findExactMatch("Bacozami Bap: Season 1", 2008) } returns resolvedMedia
         every { cloudService.findExistingFiles("Bacozami Bap Season 1") } returns emptyList()
         every { cloudService.findExistingFiles("{tvdb-81189}") } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Bacozami Bap Season 1") } returns listOf(torrent)
@@ -135,7 +135,7 @@ internal class DownloadMonitorTest {
         val resolvedMedia = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { mediaProxyService.findBestMatch("Arapef", 2009) } returns resolvedMedia
+        every { mediaProxyService.findExactMatch("Arapef", 2009) } returns resolvedMedia
         every { cloudService.findExistingFiles("Arapef") } returns emptyList()
         every { cloudService.findExistingFiles("{tmdb-19995}") } returns listOf("Arapef (2009) {tmdb-19995}.mkv")
 
@@ -158,7 +158,7 @@ internal class DownloadMonitorTest {
 
         downloadMonitor.checkForQueueEntries()
 
-        verify(exactly = 0) { mediaProxyService.findBestMatch(any(), any()) }
+        verify(exactly = 0) { mediaProxyService.findExactMatch(any(), any()) }
         verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(torrent), "{tmdb-19995}", MediaType.Movie) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
@@ -169,7 +169,7 @@ internal class DownloadMonitorTest {
         val torrent = Torrent("Custom Show 2021")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { mediaProxyService.findBestMatch("Custom Show!", 2021) } returns null
+        every { mediaProxyService.findExactMatch("Custom Show!", 2021) } returns null
         every { cloudService.findExistingFiles("Custom Show") } returns emptyList()
         every { cloudService.findExistingFiles("{custom-id}") } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Custom Show 2021") } returns listOf(torrent)
@@ -188,7 +188,7 @@ internal class DownloadMonitorTest {
         val torrent = Torrent("Space 1999 S01")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { mediaProxyService.findBestMatch("Space", 1999) } returns resolvedMedia
+        every { mediaProxyService.findExactMatch("Space", 1999) } returns resolvedMedia
         every { torrentSearchEngineService.searchTorrents("Space 1999") } returns listOf(torrent)
 
         downloadMonitor.checkForQueueEntries()
@@ -260,5 +260,18 @@ internal class DownloadMonitorTest {
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Daca 2021") }
         verify(exactly = 1) { queueService.remove(next) }
         verify(exactly = 0) { queueService.remove(waiting) }
+    }
+
+    @Test
+    fun shouldDropAnEntryWithoutAMatchWithoutSearchingTorrents() {
+        val queueItem = MediaItem(title = "</head>", type = MediaType.Other)
+        every { queueService.getQueue() } returns listOf(queueItem)
+        every { mediaProxyService.findExactMatch("</head>", null) } returns null
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 0) { torrentSearchEngineService.searchTorrents(any()) }
+        verify(exactly = 0) { multifileHosterService.addQueuedTorrentToTransfer(any(), any(), any()) }
+        verify(exactly = 1) { queueService.remove(queueItem) }
     }
 }

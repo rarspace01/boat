@@ -37,6 +37,7 @@ class MediaProxyService(
         private val ACRONYM_PATTERN = "(?<=(?:^|[^a-zA-Z0-9]))(?:[a-zA-Z][.*]){1,}[a-zA-Z](?:[.*](?=[^a-zA-Z0-9]|$)|(?=[^a-zA-Z0-9]|$))".toRegex()
         private val NON_ALPHANUMERIC_PATTERN = "[^a-z0-9]+".toRegex()
         private val TRAILING_YEAR_PATTERN = "^(.*\\S)\\s+\\(?((?:19|20)\\d{2})\\)?$".toRegex()
+        private val YEAR_SUFFIX_PATTERN = "\\s*\\((?:19|20)\\d{2}\\)$".toRegex()
         private const val SEARCH_KEY_PREFIX = "search:"
         private const val REMOTE_ID_KEY_PREFIX = "id:"
         private val YEAR_SEARCH_KEY_PATTERN = "^yearSearch:(.+):(\\d+):(\\w+)$".toRegex()
@@ -434,10 +435,24 @@ class MediaProxyService(
         return count
     }
 
-    /** Best match for a title with an optional year; the year might be part of the title (e.g. "Space 1999"). */
-    fun findBestMatch(title: String, year: Int?): MediaItem? =
-        if (year != null) search(title, year).firstOrNull() ?: search("$title $year").firstOrNull()
-        else search(title).firstOrNull()
+    /**
+     * The best result which is called [title] (or known under that name) and, with a [year], is from that year; the
+     * year might be part of the title (e.g. "Space 1999"). Null otherwise: the first result of a search can be anything
+     * which shares a word with the title, too little to download it unattended.
+     */
+    fun findExactMatch(title: String, year: Int?): MediaItem? {
+        if (year == null) return search(title).firstOrNull { isCalled(it, title) }
+        return search(title, year).firstOrNull { it.year == year && isCalled(it, title) }
+            ?: search("$title $year").firstOrNull { isCalled(it, "$title $year") }
+    }
+
+    private fun isCalled(item: MediaItem, name: String): Boolean {
+        val normalizedName = normalizeTitle(name)
+        if (normalizedName.isEmpty()) return false
+        // TVDB tells remakes apart with the year in the title, "Daca (2021)"
+        return (listOfNotNull(item.title, item.originalTitle) + item.aliases.orEmpty())
+            .any { isSameName(it.replace(YEAR_SUFFIX_PATTERN, ""), normalizedName) }
+    }
 
     fun search(name: String?, year: Int): List<MediaItem> {
         if (name.isNullOrBlank()) return emptyList()

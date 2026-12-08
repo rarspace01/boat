@@ -36,7 +36,7 @@ its dummy values are not used:
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
 | `HTPASSWD_FILE` | `~/tmp/htpasswd` | where the users are written for a reverse proxy, in the home of the user boat runs as (not in `/tmp`, where other users of the machine could link or create the file); only written when the users changed |
-| `ALLOW_PRIVATE_URLS` | `false` | allow local addresses in search list urls |
+| `ALLOW_PRIVATE_URLS` | `false` | allow local addresses in urls from search sites and their redirects |
 | `RCLONE_NO_CHECK_CERTIFICATE` | `false` | pass `--no-check-certificate` to rclone |
 | `DUPLICATE_BETTER_CODEC_MARGIN_PERCENT` | `20` | duplicates of the same resolution: the head start (in %) of the better codec per generation against a version with a higher quality bitrate, `0` = none |
 | `DUPLICATE_CODEC_WEIGHT_PERCENT` | `100` | duplicates of the same resolution: how much the efficiency of the codec counts against the bitrate, `100` fully, `0` only the plain bitrate |
@@ -127,11 +127,12 @@ without verification, calls to the multifilehosters, TMDB, TVDB, GitHub and ever
 rclone verifies certificates as well, set `RCLONE_NO_CHECK_CERTIFICATE=true` in `boat.cfg` (or as environment
 variable) to pass `--no-check-certificate`, e.g. for a webdav remote with a self-signed certificate.
 
-## Search list urls
+## Search list and queue
 
-The search list accepts a url instead of titles. Only http(s) urls to public addresses are fetched (also after
-redirects), at most 1 MB. Set `ALLOW_PRIVATE_URLS=true` in `boat.cfg` (or as environment variable) to allow
-addresses in the local network.
+The search list takes up to 100 titles (admins: 1000), one per line, optionally with the year. It shows the movie or series of every
+line, only the selected ones are queued. A title has to match, lines without a match are listed and not queued. The
+queue job drops an entry without such a match instead of searching torrents for its text. Entries can be removed one
+by one or all at once on the info page.
 
 ## Duplicates in the library
 

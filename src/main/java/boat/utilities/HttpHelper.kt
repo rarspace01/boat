@@ -25,7 +25,7 @@ private const val ACCEPT_HEADER =
 /**
  * Fetches pages for the search engines, hosters and metadata services on top of [java.net.http.HttpClient].
  * The page methods return an empty string if the page can't be read (the reason is logged, including the start of the
- * answer of the server), [getBinary] and [getPublicPage] are for callers which need to tell failures apart.
+ * answer of the server), [getBinary] is for callers which need to tell failures apart.
  * Certificates are verified, only torrent search sites fall back to an unverified connection ([mayFallBackToUnverifiedTls]).
  * https uses HTTP/2 where the server supports it, plain http uses HTTP/1.1.
  * Only public addresses are fetched, also after redirects (unless `ALLOW_PRIVATE_URLS=true`): the urls come from search
@@ -154,53 +154,6 @@ class HttpHelper {
     }
 
     /**
-     * Fetches a page from a url given by a user. Only http(s) urls to public addresses are fetched, redirects are
-     * followed by hand so every hop is checked, and at most [maxBytes] are read. Returns null if the url is not
-     * allowed or the page can't be read. Set `ALLOW_PRIVATE_URLS=true` to also allow addresses in the local network.
-     */
-    fun getPublicPage(url: String, maxBytes: Int = 1024 * 1024, timeout: Int = SHORT_TIMEOUT): String? {
-        val allowPrivate = PropertiesHelper.getProperty("ALLOW_PRIVATE_URLS") == "true"
-        var currentUrl = url
-        repeat(MAX_REDIRECTS + 1) {
-            if (!isAllowedPublicUrl(currentUrl, allowPrivate)) {
-                log.warn("refusing to fetch [{}]", hostOf(currentUrl))
-                return null
-            }
-            try {
-                val request = HttpRequest.newBuilder(URI.create(currentUrl))
-                    .timeout(Duration.ofMillis(timeout.toLong()))
-                    .setHeader("User-Agent", USER_AGENT_BROWSER)
-                    .GET()
-                    .build()
-                val response = noRedirectClientFor(currentUrl).send(request, HttpResponse.BodyHandlers.ofInputStream())
-                response.body().use { stream ->
-                    val status = response.statusCode()
-                    if (status in 300..399) {
-                        val location = response.headers().firstValue("Location").orElse(null) ?: return null
-                        currentUrl = URI.create(currentUrl).resolve(location).toString()
-                        return@repeat
-                    }
-                    if (status !in 200..299) return null
-                    val bytes = stream.readNBytes(maxBytes + 1)
-                    if (bytes.size > maxBytes) {
-                        log.warn("[{}] is larger than {} bytes, not reading it", hostOf(currentUrl), maxBytes)
-                        return null
-                    }
-                    return String(bytes, Charsets.UTF_8)
-                }
-            } catch (exception: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return null
-            } catch (exception: Exception) {
-                log.error("HttpHelper [{}]: {} {}", hostOf(currentUrl), exception.javaClass.simpleName, redactSecrets(exception.message))
-                return null
-            }
-        }
-        log.warn("too many redirects for [{}]", hostOf(url))
-        return null
-    }
-
-    /**
      * Fetches a url without decoding the answer, for binary content like tracker answers or pages with their own
      * charset. [headers] replace the default ones (e.g. the User-Agent). Certificates are verified.
      * Unlike the page methods this doesn't hide failures: connection problems and timeouts are thrown as
@@ -253,7 +206,7 @@ class HttpHelper {
         private fun clientBuilder(version: HttpClient.Version) =
             HttpClient.newBuilder().version(version).connectTimeout(Duration.ofSeconds(10))
 
-        // redirects are followed by hand, every address is checked first (sendFollowingRedirects, getPublicPage)
+        // redirects are followed by hand, every address is checked first (sendFollowingRedirects)
         private val httpsClientWithoutRedirects: HttpClient by lazy {
             clientBuilder(HttpClient.Version.HTTP_2).followRedirects(HttpClient.Redirect.NEVER).build()
         }

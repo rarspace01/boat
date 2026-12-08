@@ -5,6 +5,7 @@ import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaItem
 import boat.info.QueueService
+import boat.model.QueueEntry
 import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.multifileHoster.MultifileHosterService
@@ -16,10 +17,9 @@ import boat.torrent.TorrentHelper
 import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import boat.torrent.TorrentHelper.removeSpecialCharacters
 import boat.torrent.TorrentSearchEngineService
-import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import boat.utilities.PropertiesHelper
-import org.apache.commons.validator.routines.UrlValidator
+import com.google.gson.Gson
 import org.apache.logging.log4j.util.Strings
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
@@ -46,7 +46,6 @@ import kotlin.system.exitProcess
 
 @RestController
 class BoatController @Autowired constructor(
-    private val httpHelper: HttpHelper,
     private val torrentSearchEngineService: TorrentSearchEngineService,
     private val cloudService: CloudService,
     private val mediaProxyService: MediaProxyService,
@@ -58,9 +57,60 @@ class BoatController @Autowired constructor(
 ) {
 
     companion object {
-        /** The titles come from TMDB/TVDB or a pasted list. */
-        internal fun queueHtml(queue: List<MediaItem>): String =
-            String.format("<br/>Queue [%d]: %s", queue.size, HtmlUtils.htmlEscape(queue.toString()))
+        /** The titles of older entries and of releases are not from TMDB/TVDB, so everything is escaped. */
+        internal fun queueHtml(queue: List<MediaItem>): String {
+            val clearButton = if (queue.isEmpty()) "" else
+                """ <form method="post" action="./queueClear" class="transfer-control" onsubmit="$CONFIRM_CLEAR_QUEUE_SCRIPT">""" +
+                        """<button type="submit">Clear queue</button></form>"""
+            return "<br/>Queue [${queue.size}]:$clearButton" + queue.joinToString(separator = "") {
+                "<br/>" + HtmlUtils.htmlEscape(describe(it)) +
+                        """ <form method="post" action="./queueRemove" class="transfer-control">""" +
+                        """<input type="hidden" name="id" value="${HtmlUtils.htmlEscape(QueueEntry.idOf(it))}">""" +
+                        """<button type="submit" title="remove">🗑</button></form>"""
+            }
+        }
+
+        private fun describe(mediaItem: MediaItem): String =
+            mediaItem.title + (mediaItem.year?.let { " ($it)" } ?: "") +
+                    (mediaItem.type?.takeIf { it != boat.info.MediaType.Other }?.let { " [$it]" } ?: "")
+
+        /** More lines than this are rather a pasted document than a list of titles. */
+        const val MAX_SEARCH_LIST_LINES = 100
+        /** Not higher without raising the 1000 parameters Tomcat takes, every selected title is one. */
+        const val MAX_SEARCH_LIST_LINES_ADMIN = 1000
+
+        private fun maxSearchListLines(authentication: Authentication?): Int =
+            if (AdminController.isAdmin(authentication)) MAX_SEARCH_LIST_LINES_ADMIN else MAX_SEARCH_LIST_LINES
+        private const val MAX_TITLE_LENGTH = 200
+        private const val PARALLEL_LOOKUPS = 8
+        private val webPagePattern = "<!doctype|<html[\\s>]".toRegex(RegexOption.IGNORE_CASE)
+        private val codePattern = "[<>{}]|://|;$|^//".toRegex()
+        private val remoteMediaIdPattern = "\\{(tmdb|tvdb)-\\d+}".toRegex()
+        private val gson = Gson()
+
+        /** False for lines of markup, scripts and urls. They are not searched, the search would ignore the punctuation and find a title for a tag. */
+        internal fun isPlausibleTitle(line: String): Boolean =
+            line.length <= MAX_TITLE_LENGTH && line.any { it.isLetterOrDigit() } && !codePattern.containsMatchIn(line)
+
+        /** A title of the preview as the value of its checkbox. */
+        internal fun encodeSelection(mediaItem: MediaItem): String {
+            val selection = MediaItem(
+                title = mediaItem.title, originalTitle = mediaItem.originalTitle, year = mediaItem.year,
+                type = mediaItem.type, id = mediaItem.id,
+            )
+            return Base64.getUrlEncoder().encodeToString(gson.toJson(selection).toByteArray(StandardCharsets.UTF_8))
+        }
+
+        /** Null unless it is a movie or series with its TMDB/TVDB id. */
+        internal fun decodeSelection(value: String): MediaItem? = runCatching {
+            val item = gson.fromJson(String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8), MediaItem::class.java)
+            // gson doesn't care that the title can't be null
+            val title: String? = item.title
+            item.takeIf {
+                !title.isNullOrBlank() && (it.type == boat.info.MediaType.Movie || it.type == boat.info.MediaType.Series) &&
+                        it.id?.matches(remoteMediaIdPattern) == true
+            }?.let { MediaItem(title = it.title, originalTitle = it.originalTitle, year = it.year, type = it.type, id = it.id) }
+        }.getOrNull()
 
         private val logger by LoggerDelegate()
         const val BREAK_LINK_HTML = "  <br>\n"
@@ -93,8 +143,10 @@ class BoatController @Autowired constructor(
             return boat.info.MediaType.entries.firstOrNull { it.name.equals(mediaType, ignoreCase = true) }
         }
 
-        /** The only script of the pages, the Content-Security-Policy allows it by its hash ([SecurityConfiguration]). */
+        /** The scripts of the pages are confirmations, the Content-Security-Policy allows them by their hashes ([SecurityConfiguration]). */
         const val CONFIRM_DELETE_SCRIPT = "return confirm('Delete this transfer and its files on the multifilehoster?')"
+
+        const val CONFIRM_CLEAR_QUEUE_SCRIPT = "return confirm('Remove all entries from the queue?')"
 
         /**
          * Restart and delete buttons of a transfer on the info page, not while it is uploading to the drive.
@@ -175,39 +227,100 @@ $switchToSearch$switchToSearchList$switchToProgress""" + htmlFooter
     }
 
     @GetMapping("/boat/searchList")
-    fun searchList(): String {
+    fun searchList(authentication: Authentication? = null): String {
         return htmlHeader + """
 <h2>Here to serve you</h2>
 <form action="./queueList" target="_blank" method="POST">
-Download multiple movies (one per line):<br>
+Titles (one per line, at most ${maxSearchListLines(authentication)}), you select what is queued on the next page:<br>
 <textarea id="qqq" name="qqq" rows="25" cols="25">
 </textarea>
 $BREAK_LINK_HTML  <input type="reset" value="Reset">
-  <input type="submit" value="Download">
+  <input type="submit" value="Preview">
 </form>
 <br/>
 $switchToSearch${switchToProgress}""" + htmlFooter
     }
 
-    /** Adds the entries of a list (one title per line, or the url of such a list) to the queue. */
+    /**
+     * Shows the movie or series of every line of a list (one title per line, optionally with its year). Nothing is
+     * queued before [queueConfirm] gets the selected ones.
+     */
     @PostMapping("/boat/queueList")
-    fun queueList(@RequestParam(value = "qqq", required = false) luckySearchList: String?): String {
-        if (luckySearchList.isNullOrEmpty()) return htmlHeader + "Error: nothing to search" + htmlFooter
-        val urlValidator = UrlValidator(arrayOf("http", "https"))
-        val pageWithEntries: String = if (urlValidator.isValid(luckySearchList)) {
-            // the url is given by the user, so only public addresses are fetched
-            httpHelper.getPublicPage(luckySearchList) ?: return htmlHeader + "Error: could not read the remote url" + htmlFooter
-        } else {
-            luckySearchList
+    fun queueList(
+        @RequestParam(value = "qqq", required = false) searchList: String?,
+        authentication: Authentication? = null,
+    ): String {
+        val maxLines = maxSearchListLines(authentication)
+        val lines = searchList.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val error = when {
+            lines.isEmpty() -> "nothing to search"
+            webPagePattern.containsMatchIn(searchList.orEmpty()) -> "this is the source of a web page, not a list of titles"
+            lines.size > maxLines -> "${lines.size} lines, at most $maxLines titles at once"
+            else -> null
         }
-        if (pageWithEntries.isEmpty()) return htmlHeader + "Error: nothing in remote url" + htmlFooter
-        val titles = pageWithEntries.split("\n".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()
-        // no lookups here, the queue job matches an entry and checks for existing files when it is its turn
-        val listOfMediaItems = titles.mapNotNull { splitSearchListEntry(it) }
-            .map { (title, year) -> MediaItem(title, title, year, boat.info.MediaType.Other) }
-        queueService.addAll(listOfMediaItems)
-        return htmlHeader + (switchToProgress + HtmlUtils.htmlEscape(listOfMediaItems.toString()).replace("\n", "<br/>")) + htmlFooter
+        if (error != null) return htmlHeader + "Error: $error" + htmlFooter
+
+        val (titles, noTitles) = lines.partition { isPlausibleTitle(it) }
+        val executor = Executors.newFixedThreadPool(PARALLEL_LOOKUPS)
+        val matches = try {
+            titles.map { line ->
+                executor.submit<MediaItem?> {
+                    splitSearchListEntry(line)?.let { (title, year) -> mediaProxyService.findExactMatch(title, year) }
+                }
+            }.map { it.get() }
+        } finally {
+            executor.shutdown()
+        }
+        val found = matches.filterNotNull().filter { decodeSelection(encodeSelection(it)) != null }.distinctBy { it.id to it.type }
+        val notFound = titles.filterIndexed { index, _ -> matches[index] == null }
+
+        val html = StringBuilder()
+        if (found.isNotEmpty()) {
+            html.append("<form method=\"post\" action=\"./queueConfirm\">\nSelect what to queue:<br/>\n")
+            found.forEach { item ->
+                html.append("<label><input type=\"checkbox\" name=\"item\" value=\"${encodeSelection(item)}\" checked> ")
+                    .append(HtmlUtils.htmlEscape(describe(item))).append("</label>")
+                mediaDatabaseUrl(item)?.let { html.append(" ").append(mediaDatabaseLink(it)) }
+                html.append("<br/>\n")
+            }
+            html.append("<input type=\"submit\" value=\"Queue selected\">\n</form>\n")
+        }
+        if (notFound.isNotEmpty()) {
+            html.append("<br/>Not found, these are not queued:<br/>\n")
+            notFound.forEach { html.append("<a href=\"./query?qq=${urlEncode(it)}\">${HtmlUtils.htmlEscape(it)}</a><br/>\n") }
+        }
+        if (noTitles.isNotEmpty()) html.append("<br/>${noTitles.size} line(s) skipped which are no titles.<br/>\n")
+        return htmlHeader + html + "<br/>$switchToSearchList$switchToProgress" + htmlFooter
     }
+
+    /** Queues the titles selected on the preview of [queueList]. */
+    @PostMapping("/boat/queueConfirm")
+    fun queueConfirm(
+        @RequestParam(value = "item", required = false) selections: List<String>?,
+        authentication: Authentication? = null,
+    ): ResponseEntity<Void> {
+        val mediaItems = selections.orEmpty().take(maxSearchListLines(authentication)).mapNotNull { decodeSelection(it) }
+        queueService.addAll(mediaItems)
+        logger.info("queued {} titles of a list: {}", mediaItems.size, mediaItems)
+        return redirectToInfo("queued ${mediaItems.size} title(s)")
+    }
+
+    @PostMapping("/boat/queueRemove")
+    fun removeFromQueue(@RequestParam(value = "id") id: String): ResponseEntity<Void> {
+        logger.info("remove from queue request received: {}", id)
+        queueService.removeById(id)
+        return redirectToInfo("removed $id from the queue")
+    }
+
+    @PostMapping("/boat/queueClear")
+    fun clearQueue(): ResponseEntity<Void> {
+        val removed = queueService.clear()
+        logger.info("cleared the queue, {} entries removed", removed)
+        return redirectToInfo("removed $removed entries from the queue")
+    }
+
+    private fun mediaDatabaseLink(url: String): String =
+        "<a href=\"${HtmlUtils.htmlEscape(url)}\" target=\"_blank\" rel=\"noopener noreferrer\">${if (url.contains("themoviedb")) "TMDB" else "TVDB"}</a>"
 
     /**
      * A title to select: the link of the title does the search for the whole series or the movie, then the link to the
@@ -222,7 +335,7 @@ $switchToSearch${switchToProgress}""" + htmlFooter
                 (mediaItem.year?.let { " ($it)" } ?: "") +
                 (mediaItem.type?.let { " [$it]" } ?: "") +
                 (mediaItem.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") + "</a>")
-        mediaDatabaseUrl(mediaItem)?.let { line.append(" <a href=\"${HtmlUtils.htmlEscape(it)}\" target=\"_blank\" rel=\"noopener noreferrer\">${if (it.contains("themoviedb")) "TMDB" else "TVDB"}</a>") }
+        mediaDatabaseUrl(mediaItem)?.let { line.append(" ").append(mediaDatabaseLink(it)) }
         if (seasonCount != null && seasonCount > 0) {
             line.append(" ")
             line.append((1..seasonCount).joinToString(" ") { season -> "<a href=\"$searchLink&s=$season\">S$season</a>" })

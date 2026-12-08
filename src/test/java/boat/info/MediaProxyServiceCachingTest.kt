@@ -29,14 +29,31 @@ class MediaProxyServiceCachingTest {
     }
 
     @Test
-    fun `findBestMatch falls back to the full name if the year is part of the title`() {
+    fun `findExactMatch falls back to the full name if the year is part of the title`() {
         val space = MediaItem("Space 1999", "Space 1999", 1975, MediaType.Series)
         every { tmdbService.search("Space", 1999) } returns emptyList()
         every { tvdbService.search("Space", 1999) } returns emptyList()
         every { tmdbService.search("Space 1999") } returns listOf(space)
         every { tvdbService.search("Space 1999") } returns emptyList()
 
-        assertThat(mediaProxyService.findBestMatch("Space", 1999)).isEqualTo(space)
+        assertThat(mediaProxyService.findExactMatch("Space", 1999)).isEqualTo(space)
+    }
+
+    @Test
+    fun `findExactMatch needs the whole title and the year`() {
+        val dacaCase = MediaItem("Daca Case", "Daca Case", 2005, MediaType.Series)
+        every { tmdbService.search("Daca") } returns listOf(dacaCase)
+        every { tvdbService.search("Daca") } returns emptyList()
+        every { tmdbService.search("Daca Case") } returns listOf(dacaCase)
+        every { tvdbService.search("Daca Case") } returns emptyList()
+        every { tmdbService.search("Daca Case", 2009) } returns listOf(dacaCase)
+        every { tvdbService.search("Daca Case", 2009) } returns emptyList()
+        every { tmdbService.search("Daca Case 2009") } returns emptyList()
+        every { tvdbService.search("Daca Case 2009") } returns emptyList()
+
+        assertThat(mediaProxyService.findExactMatch("Daca", null)).isNull()
+        assertThat(mediaProxyService.findExactMatch("Daca Case", null)).isEqualTo(dacaCase)
+        assertThat(mediaProxyService.findExactMatch("Daca Case", 2009)).isNull()
     }
 
     @Test

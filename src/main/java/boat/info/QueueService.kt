@@ -29,6 +29,19 @@ class QueueService(private val queueRepository: QueueRepository) {
         queueRepository.deleteById(QueueEntry.idOf(mediaItem))
     }
 
+    @Synchronized
+    fun removeById(id: String) {
+        queueRepository.deleteById(id)
+    }
+
+    /** Returns the number of removed entries. */
+    @Synchronized
+    fun clear(): Long {
+        val entries = queueRepository.count()
+        queueRepository.deleteAll()
+        return entries
+    }
+
     /** A copy, oldest first. */
     @Synchronized
     fun getQueue(): List<MediaItem> = queueRepository.findAllByOrderBySequenceAsc().map { it.toMediaItem() }

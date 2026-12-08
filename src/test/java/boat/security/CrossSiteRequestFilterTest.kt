@@ -91,7 +91,7 @@ internal class CrossSiteRequestFilterTest {
 
     @Test
     fun shouldRejectCrossSiteNavigationsToEndpointsChangingState() {
-        listOf("/boat/download", "/boat/queueList", "/boat/transferDelete", "/boat/transferRestart", "/boat/admin/clearMediaCache", "/boat/shutdown").forEach { path ->
+        listOf("/boat/download", "/boat/queueList", "/boat/queueConfirm", "/boat/queueRemove", "/boat/queueClear", "/boat/transferDelete", "/boat/transferRestart", "/boat/admin/clearMediaCache", "/boat/shutdown").forEach { path ->
             assertThat(call("GET", "cross-site", path, "navigate", "document").first.status).describedAs(path).isEqualTo(403)
         }
     }
