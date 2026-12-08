@@ -47,7 +47,8 @@ import kotlin.math.pow
  * mount) may be fine, its group is [UnsureGroup]. A version shorter than half of the longest one is an incomplete file (or another cut) and is deleted too.
  *
  * Episodes whose file names have different titles in front of the episode number ("Bogabo TAS.S01E02" and "The New
- * Bogabo Adventures.S01E02" in the same show) are not the same episode, such a group is [UnsureGroup].
+ * Bogabo Adventures.S01E02" in the same show) are not the same episode, such a group is [UnsureGroup]. Spellings of a
+ * title and a left out possessive in front of it don't count as different.
  *
  * Shifted episode numbers: if the versions of a decided episode differ in length by more than [SHIFT_MIN_DIFFERENCE]
  * and one of them has (to the second, [SHIFT_TOLERANCE_SECONDS]) the length of a version of exactly one other episode of
@@ -198,7 +199,7 @@ class DuplicateCleaner(
             if (++decided % 250 == 0) {
                 logger.info("decided {} of {} groups after {} s, {} runtime lookups so far", decided, sameByName.size, (System.nanoTime() - decideStart) / 1_000_000_000, lookups)
             }
-            val titles = files.mapNotNull { episodeTitleOf(it) }.distinctBy { normalizedTitle(it) }
+            val titles = differentTitlesOf(files)
             if (titles.size > 1) {
                 unsure.add(UnsureGroup(key, files, "different titles (${titles.joinToString(" / ") { "'$it'" }})", files.mapNotNull { file -> infos[file]?.let { Version(file, it) } }))
                 return@forEach
@@ -565,12 +566,34 @@ class DuplicateCleaner(
         }
 
         /** Whether the files of an episode have different titles in front of their numbers, then they may not be the same. */
-        internal fun haveDifferentTitles(files: List<File>): Boolean =
-            files.mapNotNull { episodeTitleOf(it) }.distinctBy { normalizedTitle(it) }.size > 1
+        internal fun haveDifferentTitles(files: List<File>): Boolean = differentTitlesOf(files).size > 1
 
-        /** The title without case, punctuation and a leading "the", so "The.Cike.Gofe" and "The Cike Gofe" are the same. */
-        private fun normalizedTitle(title: String): String =
-            title.lowercase().replace("&", " and ").replace("[^\\p{L}\\p{N}]+".toRegex(), " ").trim().removePrefix("the ")
+        /** The titles of the files, one for all spellings of the same title. */
+        private fun differentTitlesOf(files: List<File>): List<String> =
+            files.mapNotNull { episodeTitleOf(it) }.fold(emptyList()) { titles, title ->
+                if (titles.any { isSameTitle(it, title) }) titles else titles + title
+            }
+
+        /**
+         * Case, punctuation, spacing and a leading "the" don't count, so "The.C.I.K.E" and "Cike" are the same. One of
+         * the titles may start with a possessive the other leaves out ("Bogabo's Nuk Apuziperot", "Nuk Apuziperot").
+         */
+        private fun isSameTitle(first: String, second: String): Boolean {
+            val firstWords = titleWords(first)
+            val secondWords = titleWords(second)
+            val firstTitle = firstWords.joinToString("")
+            val secondTitle = secondWords.joinToString("")
+            return firstTitle == secondTitle || withoutPossessive(firstWords) == secondTitle || withoutPossessive(secondWords) == firstTitle
+        }
+
+        private fun titleWords(title: String): List<String> =
+            title.lowercase().replace("&", " and ").replace("['’]".toRegex(), "").replace("[^\\p{L}\\p{N}]+".toRegex(), " ")
+                .trim().removePrefix("the ").split(" ")
+
+        // the apostrophe is not part of the names in the library, so a first word ending in "s" counts. At least two
+        // words have to remain, a single one says too little.
+        private fun withoutPossessive(words: List<String>): String? =
+            words.takeIf { it.size > 2 && it.first().endsWith("s") }?.drop(1)?.joinToString("")
 
         private fun episodeKey(file: File): String? {
             // the id is in the name of the folder of the show

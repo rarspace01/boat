@@ -315,6 +315,16 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
+    fun `should take spellings of a title and a left out possessive as the same`() {
+        fun differ(vararg titles: String) = DuplicateCleaner.haveDifferentTitles(titles.map { File("$it.S06E06.mkv") })
+
+        assertThat(differ("Bogabos Nuk of D.O.B.I", "Bogabos Nuk Of DOBI", "Nuk of DOBI", "Bogabo's Nuk of DOBI")).isFalse()
+        assertThat(differ("Nuk of DOBI", "Cike of DOBI")).isTrue()
+        assertThat(differ("Bogabo Nuk of DOBI", "Nuk of DOBI")).isTrue()
+        assertThat(differ("Bogabos Dobi", "Dobi")).isTrue()
+    }
+
+    @Test
     fun `should decide versions which differ in length by up to 5 percent but not by more`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
         val a = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mkv", video(height = 1080, seconds = 2800.0))
