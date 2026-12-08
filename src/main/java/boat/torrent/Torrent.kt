@@ -29,6 +29,7 @@ data class Torrent(
     var remoteProgressInPercent: Double = 0.0,
     var progress: String? = null,
     var eta: Duration = Duration.ZERO,
+    var speedBytesPerSecond: Long = 0,
     var remoteId: String = "",
     var folder_id: String? = null,
     var file_id: String = "",

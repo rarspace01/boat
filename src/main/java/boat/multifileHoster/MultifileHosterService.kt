@@ -201,6 +201,7 @@ class MultifileHosterService(
                 transfer.transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED
                 transfer.progressInPercentage = 0.0
                 transfer.eta = Duration.ZERO
+                transfer.speedBytesPerSecond = 0
                 transfer.feedbackMessage = "upload interrupted by a restart"
                 transferService.save(transfer)
             }
@@ -350,6 +351,7 @@ class MultifileHosterService(
         transfer.failedAddsToHoster = 0
         transfer.progressInPercentage = 0.0
         transfer.eta = Duration.ZERO
+        transfer.speedBytesPerSecond = 0
         val message = if (remoteTorrent?.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED) {
             transfer.transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED
             "restarted ${transfer.name}, uploading to the drive again"
@@ -427,6 +429,7 @@ class MultifileHosterService(
         transfer.progressInPercentage = torrent.remoteProgressInPercent
         transfer.updateHosterName(TorrentHelper.resolveDownloadName(torrent, transfer.hosterName()))
         transfer.eta = torrent.eta
+        transfer.speedBytesPerSecond = torrent.speedBytesPerSecond
         transfer.remoteId = torrent.remoteId
         transferService.save(transfer)
     }
@@ -611,6 +614,7 @@ class MultifileHosterService(
         currentTransfer.failedUploadsToDrive++
         currentTransfer.progressInPercentage = 0.0
         currentTransfer.eta = Duration.ZERO
+        currentTransfer.speedBytesPerSecond = 0
         if (currentTransfer.failedUploadsToDrive > MAX_UPLOAD_TO_DRIVE_RETRIES) {
             currentTransfer.transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED
             currentTransfer.feedbackMessage = "$reason ${currentTransfer.failedUploadsToDrive} times, files kept on the multifilehoster"
@@ -744,6 +748,7 @@ class MultifileHosterService(
             transfer.transferStatus = TransferStatus.UPLOADING_TO_DRIVE
             transfer.progressInPercentage = tracker.progressInPercentage()
             transfer.eta = tracker.remainingDuration()
+            transfer.speedBytesPerSecond = tracker.speedBytesPerSecond()
             transferService.save(transfer)
         } else {
             log.warn("couldn't update transfer: $transferToBeDownloaded")

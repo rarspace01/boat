@@ -69,6 +69,7 @@ class Alldebrid(
         torrent.remoteProgressInPercent = if (size > 0) downloaded.toDouble() / size else 0.0
         torrent.remoteProgress = String.format("%f", torrent.remoteProgressInPercent)
         val downloadSpeed = magnet.path("downloadSpeed").asLong()
+        torrent.speedBytesPerSecond = downloadSpeed
         torrent.eta = if (downloadSpeed > 0 && size > downloaded) Duration.ofSeconds((size - downloaded) / downloadSpeed) else Duration.ZERO
         // documented without, but the status has it
         magnet.path("hash").asString().takeIf { it.isNotBlank() }?.let {

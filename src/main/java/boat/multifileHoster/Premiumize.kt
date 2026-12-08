@@ -8,6 +8,7 @@ import boat.torrent.TorrentHelper
 import boat.utilities.HttpHelper
 import boat.utilities.Parallel
 import boat.utilities.PropertiesHelper
+import boat.utilities.RcloneUploader
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import org.apache.logging.log4j.util.Strings
@@ -254,6 +255,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
                     if (src.contains("btih")) {
                         tempTorrent.magnetUri = src
                     }
+                    tempTorrent.speedBytesPerSecond = extractSpeedFromString(localNode["message"].asString())
                     val messages = localNode["message"].asString().split(",").toTypedArray()
                     if (messages.size == 3) {
                         val extractDurationFromString = extractDurationFromString(messages[2])
@@ -271,6 +273,12 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
             log.error("couldn't parse transfers: {}", pageContent, e)
         }
         return remoteTorrentList
+    }
+
+    /** The speed in a transfer message like "3.5 MB/s from 12 peers", 0 without one. */
+    private fun extractSpeedFromString(message: String): Long {
+        val match = SPEED_PATTERN.find(message) ?: return 0
+        return RcloneUploader.parseByteSize(match.groupValues[1], match.groupValues[2]) ?: 0
     }
 
     /**
@@ -345,6 +353,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
     }
 
     companion object {
+        private val SPEED_PATTERN = Regex("(\\d+(?:\\.\\d+)?)\\s*((?:[KMGT]i?)?B)/s", RegexOption.IGNORE_CASE)
         private const val MAXIMUM_QUERY_CACHE_SIZE = 100
         private val log = LoggerFactory.getLogger(Premiumize::class.java)
         private val durationPattern = Regex("(\\d+)\\s*(day|hour|min|sec)", RegexOption.IGNORE_CASE)
