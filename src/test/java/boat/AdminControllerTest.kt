@@ -395,6 +395,12 @@ internal class AdminControllerTest {
         assertThat(page).contains("A/Arapef.&lt;2009&gt;.mkv", "<b>1 file(s)</b>", "I/Ivakisaka/", "Opave Show/", "I/loose.mkv", "stray.mkv",
             "<b>2 folder(s), 2 loose file(s)</b>", "Done.")
         assertThat(page).doesNotContain("{tmdb-1}", "extra.mkv", "{tvdb-3}", "{tmdb-4}")
+        // the files can be deleted from the list, in a new tab so the list stays, the show folders can't
+        fun deleteForm(path: String) = "target=\"_blank\"><input type=\"hidden\" name=\"path\" value=\"$path\">"
+        assertThat(page).contains(
+            deleteForm("Movies/A/Arapef.&lt;2009&gt;.mkv"), deleteForm("Series-Shows/I/loose.mkv"), deleteForm("Series-Shows/stray.mkv")
+        )
+        assertThat(page.split("action=\"./deleteFile\"")).hasSize(4)
     }
 
     @Test
