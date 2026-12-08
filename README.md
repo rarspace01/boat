@@ -152,7 +152,11 @@ per generation (modern: AV1/HEVC/VP9, H.264 class, older): it stays against an H
 bitrate, above that the higher bitrate wins. `DUPLICATE_BETTER_CODEC_MARGIN_PERCENT` changes the 20 (`0` = none),
 `DUPLICATE_CODEC_WEIGHT_PERCENT` says how much the efficiency of the codec counts at all (`100` fully, `0` only the
 plain bitrate, the most material for a later re-encode). A file which can't be read is broken and a version shorter than half of the longest one is incomplete, both are deleted when a complete version exists. If versions differ in length, the runtime of TMDB/TVDB (needs the API keys) decides which ones are the whole episode or movie (15% shorter to 30% longer than it); shorter ones are deleted, a longer one (several episodes in one file) leaves the group undecided. Without a runtime, versions which are not equally long (more than 5%) or can't be read otherwise are left alone and listed as
-`UNSURE`. The subtitles of a deleted version move to the version which stays.
+`UNSURE`. In a group left undecided because of the lengths, the versions which are equally long among each other (1%)
+are still the same content: the worse of them are deleted, the others stay undecided. Episodes whose file names carry
+different titles may not be the same episode and are left alone too; spellings, a country behind the title (`US`), an
+abbreviation (`DS9`) and words in front of the title of the show (the creator or the franchise) don't count as
+different. The subtitles of a deleted version move to the version which stays.
 
 Start with a test run: the manual tests in `DuplicateCleanerIntegrationTest` (remove the `@Disabled`) write
 `duplicates.log` and delete nothing. The first line of the log tells how fast `ffprobe` was (files per second, average,

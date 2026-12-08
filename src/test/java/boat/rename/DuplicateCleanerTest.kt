@@ -357,6 +357,25 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
+    fun `should take a country, words in front of the title of the show and a digit in an abbreviation as the same title`() {
+        fun differ(folder: String, vararg titles: String) =
+            DuplicateCleaner.haveDifferentTitles(titles.map { File("Series-Shows/B/$folder/Season 1/$it.S01E01.mkv") })
+
+        assertThat(differ("Bogabo (US) {tvdb-1}", "Bogabo US", "Bogabo")).isFalse()
+        assertThat(differ("Bogabo {tvdb-1}", "Bogabo UK", "Bogabo")).isFalse()
+        // the creator or the franchise in front of the title of the show
+        assertThat(differ("Dobi (2001) {tvdb-2}", "Nuk Cikes Dobi", "Dobi")).isFalse()
+        assertThat(differ("Dobi {tvdb-2}", "Gofe Wars Dobi", "Dobi")).isFalse()
+        assertThat(differ("Bogabo Deep Space Nine {tvdb-3}", "Bogabo DS9", "Bogabo Deep Space Nine")).isFalse()
+        // words behind the title are a sequel or a season
+        assertThat(differ("Dobi {tvdb-2}", "Dobi III", "Dobi")).isTrue()
+        assertThat(differ("Dobi {tvdb-2}", "Dobi - OAV", "Dobi")).isTrue()
+        // words in front of a title which is not the one of the show
+        assertThat(differ("Nuk Dobi {tvdb-2}", "Gofe Dobi", "Dobi")).isTrue()
+        assertThat(differ("Bogabo Deep Space Nine {tvdb-3}", "Bogabo DS8", "Bogabo Deep Space Nine")).isTrue()
+    }
+
+    @Test
     fun `should decide versions which differ in length by up to 5 percent but not by more`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
         val a = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mkv", video(height = 1080, seconds = 2800.0))
@@ -410,6 +429,48 @@ internal class DuplicateCleanerTest {
         assertThat(result.groups.map { it.key }).contains("series {tvdb-73871} S02E04", "series {tvdb-73871} S02E05")
         assertThat(full).exists()
         assertThat(sample).doesNotExist()
+    }
+
+    @Test
+    fun `should not take an equally long episode of the same release for shifted numbering`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val dir = "Series-Shows/B/Bogabo {tvdb-80379}/Season 5"
+        // E20 and E22 of the mkv release are equally long by chance, the avi is a PAL version
+        val mkv = file(base, "$dir/Bogabo.S05E20.mkv", video(seconds = 1301.0))
+        val avi = file(base, "$dir/Bogabo.S05E20.avi", video(codec = "mpeg4", height = 480, seconds = 1250.0))
+        file(base, "$dir/Bogabo.S05E22.mkv", video(seconds = 1301.5))
+        file(base, "$dir/Bogabo.S05E22.avi", video(codec = "mpeg4", height = 480, seconds = 1262.0))
+
+        val result = run(base)
+
+        assertThat(result.unsureGroups).isEmpty()
+        assertThat(result.groups.map { it.key }).containsExactlyInAnyOrder("series {tvdb-80379} S05E20", "series {tvdb-80379} S05E22")
+        assertThat(mkv).exists()
+        assertThat(avi).doesNotExist()
+    }
+
+    @Test
+    fun `should decide the equally long versions of a group which is not decided because of the lengths`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        // two encodings of the extended cut, 7 seconds apart, and the theatrical cut
+        val extended = file(base, "Movies/A/Arapef (2002) {tmdb-121}.2160p.x265.mkv", video(codec = "hevc", height = 2160, seconds = 14132.0))
+        val extendedWorse = file(base, "Movies/A/Arapef (2002) {tmdb-121}.1080p.x264.mkv", video(seconds = 14125.0))
+        val theatrical = file(base, "Movies/A/Arapef (2002) {tmdb-121}.1080p.x264.mp4", video(seconds = 13429.0))
+        // two encodings of an episode and one of another length
+        val dir = "Series-Shows/I/Isatuno {tvdb-71361}/Season 1"
+        val episode = file(base, "$dir/Isatuno.S01E29.x265.mkv", video(codec = "hevc", seconds = 1454.0))
+        val episodeWorse = file(base, "$dir/Isatuno.S01E29.avi", video(codec = "mpeg4", height = 480, seconds = 1454.0))
+        val shorter = file(base, "$dir/Isatuno.S01E29.ogm", video(codec = "mpeg4", height = 480, seconds = 1234.0))
+
+        val result = run(base)
+
+        assertThat(result.groups.map { it.keep.file }).containsExactlyInAnyOrder(extended, episode)
+        assertThat(result.groups.first().reasons.values.single()).contains("other versions are not decided")
+        assertThat(result.unsureGroups.map { it.files.toSet() }).containsExactlyInAnyOrder(setOf(extended, theatrical), setOf(episode, shorter))
+        assertThat(result.unsureGroups).allSatisfy { assertThat(it.reason).contains("not equally long") }
+        assertThat(extendedWorse).doesNotExist()
+        assertThat(episodeWorse).doesNotExist()
+        listOf(extended, theatrical, episode, shorter).forEach { assertThat(it).exists() }
     }
 
     @Test
