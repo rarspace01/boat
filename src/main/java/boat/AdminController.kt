@@ -4,12 +4,16 @@ import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaProxyService
 import boat.model.User
+import boat.rename.LibraryFolders
+import boat.rename.remoteMediaIdPattern
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
 import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentHelper.humanReadableByteCountBinary
+import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import boat.utilities.PropertiesHelper
+import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.cache.CacheManager
 import org.springframework.http.HttpHeaders
@@ -23,6 +27,8 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.util.HtmlUtils
+import java.io.File
+import java.io.PrintWriter
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Duration
@@ -32,7 +38,8 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Administration of boat, only for users with the role ADMIN (see [SecurityConfiguration]): add users, reset passwords,
- * clear the media cache and browse the library (`RCLONEDIR`) to delete files or identify and rename them again.
+ * clear the media cache, browse the library (`RCLONEDIR`) to delete files or identify and rename them again, and list
+ * what has no TMDB or TVDB id.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -136,6 +143,8 @@ class AdminController internal constructor(
             }.joinToString("")
         }
 
+        private fun hasMediaId(path: String) = remoteMediaIdPattern.containsMatchIn(path)
+
         internal fun fileEntriesHtml(relativePath: String, entries: List<CloudFileService.RemoteEntry>): String {
             if (entries.isEmpty()) return "<i>empty folder</i>"
             return "<table>" + entries.joinToString("") { entry ->
@@ -177,6 +186,7 @@ class AdminController internal constructor(
         return page +
                 (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
                 "<a href=\"./info\">Back to info</a> <a href=\"./admin/files\">Browse library</a>" +
+                " <a href=\"./admin/missingIds\">Check for missing IDs</a>" +
                 "<h3>Add user</h3>" +
                 """<form method="post" action="./admin/addUser">""" +
                 """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
@@ -267,6 +277,112 @@ class AdminController internal constructor(
                 (if (relativePath.isNotEmpty()) "<a href=\"${HtmlUtils.htmlEscape(filesLink(parentPath(relativePath)))}\">⬆ up</a><br/>" else "") +
                 (entries?.let { fileEntriesHtml(relativePath, it) } ?: "the folder can't be listed") +
                 "</body>\n</html>\n"
+    }
+
+    /**
+     * Lists the files of the movies, and the show folders and loose files of the series, without a TMDB or TVDB id,
+     * nothing changes. A movie in a folder with an id has one. Listing the whole library takes a while, so the page is written folder by
+     * folder, like the preview of a search list.
+     */
+    @GetMapping("/missingIds")
+    fun missingIds(response: HttpServletResponse) {
+        response.contentType = "text/html;charset=UTF-8"
+        // nginx collects an answer before it passes it on unless told otherwise
+        response.setHeader("X-Accel-Buffering", "no")
+        val output = response.writer
+        output.write(page + "<a href=\"../admin\">Back to admin</a>")
+        val root = libraryRoot()?.takeIf { it.isNotBlank() }
+        if (root == null) {
+            output.write("<h3>Missing IDs</h3>RCLONEDIR is not set</body>\n</html>\n")
+            return
+        }
+        if (writeMoviesWithoutId(output, root) && writeSeriesWithoutId(output, root)) {
+            output.write("<br/>Done.</body>\n</html>\n")
+        }
+    }
+
+    /** False if the browser is gone, the rest doesn't have to be listed then. */
+    private fun writeMoviesWithoutId(output: PrintWriter, root: String): Boolean {
+        val movies = TorrentType.MOVIES.type
+        output.write("<h3>Movie files without ID</h3>\n")
+        if (output.checkError()) return false
+        val entries = cloudFileService.listDirectory(remotePath(root, movies))
+        if (entries == null) {
+            output.write("$movies can't be listed<br/>\n")
+            return true
+        }
+        var count = 0
+        var failed = 0
+        fun write(path: String) {
+            if (hasMediaId(path)) return
+            count++
+            output.write(fileWithoutIdHtml(movies, path))
+        }
+        for (entry in entries) {
+            if (!entry.isDirectory) {
+                write(entry.name)
+                continue
+            }
+            val files = cloudFileService.listFilesRecursively(remotePath(root, "$movies/${entry.name}"))
+            if (files == null) {
+                failed++
+                output.write("<b>${HtmlUtils.htmlEscape(entry.name)} can't be listed</b><br/>\n")
+            } else {
+                files.forEach { write("${entry.name}/$it") }
+            }
+            if (output.checkError()) return false
+        }
+        output.write("<b>$count file(s)</b>" + (if (failed > 0) ", $failed folder(s) not checked" else "") + "<br/>\n")
+        return true
+    }
+
+    private fun fileWithoutIdHtml(topFolder: String, path: String): String =
+        HtmlUtils.htmlEscape(path) + " <a href=\"./reidentify?path=${urlEncode("$topFolder/$path")}\" " +
+                "target=\"_blank\" title=\"reidentify\">🔍</a><br/>\n"
+
+    /**
+     * The show folders are in the letter folders, some directly in the series folder. A file next to them is loose, it
+     * belongs to no show.
+     */
+    private fun writeSeriesWithoutId(output: PrintWriter, root: String): Boolean {
+        val series = TorrentType.SERIES_SHOWS.type
+        output.write("<h3>Series folders and loose files without ID</h3>\n")
+        if (output.checkError()) return false
+        val entries = cloudFileService.listDirectory(remotePath(root, series))
+        if (entries == null) {
+            output.write("$series can't be listed<br/>\n")
+            return true
+        }
+        var folderCount = 0
+        var fileCount = 0
+        var failed = 0
+        fun write(path: String, isDirectory: Boolean) {
+            if (hasMediaId(path)) return
+            if (isDirectory) {
+                folderCount++
+                output.write("<a href=\"${HtmlUtils.htmlEscape(filesLink("$series/$path"))}\" target=\"_blank\">" +
+                        "${HtmlUtils.htmlEscape(path)}/</a><br/>\n")
+            } else {
+                fileCount++
+                output.write(fileWithoutIdHtml(series, path))
+            }
+        }
+        for (entry in entries) {
+            if (!entry.isDirectory || !LibraryFolders.isLibraryGroupFolder(File(entry.name))) {
+                write(entry.name, entry.isDirectory)
+                continue
+            }
+            val shows = cloudFileService.listDirectory(remotePath(root, "$series/${entry.name}"))
+            if (shows == null) {
+                failed++
+                output.write("<b>${HtmlUtils.htmlEscape(entry.name)} can't be listed</b><br/>\n")
+            } else {
+                shows.forEach { write("${entry.name}/${it.name}", it.isDirectory) }
+            }
+            if (output.checkError()) return false
+        }
+        output.write("<b>$folderCount folder(s), $fileCount loose file(s)</b>" + (if (failed > 0) ", $failed letter folder(s) not checked" else "") + "<br/>\n")
+        return true
     }
 
     /** Deletes one file of the library, folders can't be deleted. */
