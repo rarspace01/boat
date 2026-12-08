@@ -409,6 +409,34 @@ internal class MultifileHosterServiceTest {
     }
 
     @Test
+    fun shouldNotDownloadTheExtrasOfAMovie() {
+        val transfer = Transfer(
+            name = "Ivakisaka.2010.1080p",
+            transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
+            remoteId = "remote-123",
+            remoteMediaId = "{tmdb-27205}",
+            source = "Premiumize"
+        )
+        val mediaItem = MediaItem(title = "Ivakisaka", year = 2010, type = MediaType.Movie, id = "{tmdb-27205}")
+
+        stubTransfers(listOf(transfer))
+        every { mediaProxyService.findByRemoteMediaId("{tmdb-27205}", any(), any()) } returns mediaItem
+        every { contentRenamer.getSafeTitle(mediaItem) } returns "Ivakisaka"
+        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(null, null)
+        every { contentRenamer.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) } returns "/destination/Movies/I/Ivakisaka {tmdb-27205}.mkv"
+        val folderResponse = "{\"status\":\"success\",\"content\":[" +
+                "{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":800,\"link\":\"http://premiumize.me/dl/movie.mkv\"}," +
+                "{\"id\":\"f2\",\"name\":\"Trailer.mkv\",\"type\":\"file\",\"size\":200,\"link\":\"http://premiumize.me/dl/trailer.mkv\"}]}"
+        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        verify(exactly = 1) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
+        verify { rcloneUploader.copyUrl("http://premiumize.me/dl/movie.mkv", any(), any(), any()) }
+        verify { transferService.delete(transfer) }
+    }
+
+    @Test
     fun shouldUseStoredMediaTypeForRemoteMediaIdLookup() {
         val transfer = Transfer(
             name = "Ivakisaka | Ivakisaka.2010.1080p",

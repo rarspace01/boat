@@ -546,7 +546,8 @@ class MultifileHosterService(
                     )
                 } else {
                     log.info("MFD - {}", transferToBeDownloaded)
-                    val targets = filesFromTorrent.map { torrentFile ->
+                    val filesToDownload = if (mediaItem?.type == MediaType.Movie) withoutMovieExtras(filesFromTorrent) else filesFromTorrent
+                    val targets = filesToDownload.map { torrentFile ->
                         val file = File(if (!torrentFile.name.isNullOrBlank()) torrentFile.name!! else DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
                         if (mediaItem != null) {
                             buildMediaTargetFile(file, mediaItem, basePath)
@@ -563,11 +564,11 @@ class MultifileHosterService(
                             Pair(targetFilePath, destination.first)
                         }
                     }
-                    val targetFilePaths = uniqueTargetFilePaths(filesFromTorrent, targets.map { it.first }, mediaItem, basePath)
+                    val targetFilePaths = uniqueTargetFilePaths(filesToDownload, targets.map { it.first }, mediaItem, basePath)
                     wasDownloadSuccessful = uploadFiles(
                         transferToBeDownloaded,
                         remoteTorrent,
-                        filesFromTorrent,
+                        filesToDownload,
                         targetFilePaths,
                         targets.map { it.second },
                         listOfCharactersToIndexUpdate,
@@ -606,6 +607,12 @@ class MultifileHosterService(
             }
             return null
         }
+    }
+
+    private fun withoutMovieExtras(files: List<TorrentFile>): List<TorrentFile> {
+        val extras = MovieExtras.find(files)
+        if (extras.isNotEmpty()) log.info("not downloading {} extras: {}", extras.size, extras.map { it.name })
+        return files.filterNot { it in extras }
     }
 
     /** Listing the folders takes a while, the next upload doesn't wait for it. */
