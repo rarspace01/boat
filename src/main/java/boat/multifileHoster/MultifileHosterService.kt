@@ -66,6 +66,9 @@ class MultifileHosterService(
 
     private val localStatusStorage = ConcurrentHashMap<String, String>()
 
+    /** Called when [updateTransferStatus] finds a transfer which just became ready, so its upload can start right away. */
+    var onTransferReady: () -> Unit = {}
+
     @Volatile
     var activeTorrents: List<Torrent> = emptyList()
 
@@ -388,6 +391,7 @@ class MultifileHosterService(
                 .filter { transfer -> multifileHosterListForDownloads.any { multifileHoster -> multifileHoster.getName() == transfer.source } }
                 // the multifilehoster still reports these as ready, which would start the download again
                 .filter { transfer -> transfer.transferStatus !in listOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.UPLOADED, TransferStatus.UPLOAD_TO_DRIVE_FAILED) }
+        val readyBefore = transfers.filter { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }.map { it.id }.toSet()
         val matchedTransfers = mutableListOf<Transfer>()
         val matchedTorrents = mutableListOf<Torrent>()
         val torrentsForDownload = remoteTorrents
@@ -421,6 +425,9 @@ class MultifileHosterService(
         if (unmatchedTransfers().isNotEmpty() || unmatchedTorrents().isNotEmpty()) {
             log.warn("listOfUnmatchedTransfers: [{}]", unmatchedTransfers())
             log.warn("listOfUnmatchedTorrents: [{}]", unmatchedTorrents())
+        }
+        if (matchedTransfers.any { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED && it.id !in readyBefore }) {
+            onTransferReady()
         }
     }
 
@@ -457,17 +464,26 @@ class MultifileHosterService(
         }
     }
 
+    /**
+     * Uploads the waiting transfers one after another. It stops after a failed one, which is retried at the next check
+     * and not right away.
+     */
     fun checkForDownloadableTorrentsAndDownload() {
         if (isRcloneInstalled() && cloudService.isTargetFolderReady && isDownloadInProgress.compareAndSet(false, true)) {
             try {
-                checkForDownloadableTorrentsAndDownloadTheFirst()
+                val uploaded = mutableSetOf<String>()
+                do {
+                    val transferId = checkForDownloadableTorrentsAndDownloadTheFirst()
+                    // a transfer which is still there after its upload is not uploaded again in this run
+                } while (transferId != null && uploaded.add(transferId) && cloudService.isTargetFolderReady)
             } finally {
                 isDownloadInProgress.set(false)
             }
         }
     }
 
-    internal fun checkForDownloadableTorrentsAndDownloadTheFirst() {
+    /** The id of the transfer which was uploaded, null if there was none or it failed. */
+    internal fun checkForDownloadableTorrentsAndDownloadTheFirst(): String? {
         val transferToBeDownloaded = getTransferToBeDownloaded()
         if (transferToBeDownloaded != null) {
             val remoteTorrentsList = remoteTorrents
@@ -497,7 +513,7 @@ class MultifileHosterService(
                     // might be a temporary hoster failure, so it is retried like a failed upload, but not forever
                     log.warn("No files found to download for transfer: {}", transferToBeDownloaded)
                     handleFailedUploadToDrive(transferToBeDownloaded, "no files found at the multifilehoster")
-                    return
+                    return null
                 }
 
                 val basePath = PropertiesHelper.requireProperty(CloudService.RCLONE_DIR)
@@ -563,18 +579,20 @@ class MultifileHosterService(
                     delete(remoteTorrent)
                     transferService.delete(transferToBeDownloaded)
                 }
-                updateIndexForLetters(listOfCharactersToIndexUpdate)
+                updateIndexInBackground(listOfCharactersToIndexUpdate.toSet())
             } catch (exception: Exception) {
                 log.error(String.format("Couldn't download Transfer: %s", transferToBeDownloaded), exception)
             } finally {
-                // the download used some of it, the next one is checked against the space which is left now
+                // the download used some of both, the next one is checked against what is left now
                 cloudService.forgetFreeSpace()
+                cachedRemainingTraffic = null
             }
             if (!wasDownloadSuccessful) {
                 log.error("Couldn't download Transfer: {}", transferToBeDownloaded)
                 localStatusStorage.remove(remoteTorrent.torrentId)
                 handleFailedUploadToDrive(transferToBeDownloaded)
             }
+            return transferToBeDownloaded.id.takeIf { wasDownloadSuccessful }
         } else {
             val optionalTransfer = transferService.getAll().stream()
                     .filter { transfer: Transfer -> TransferStatus.READY_TO_BE_DOWNLOADED == transfer.transferStatus }
@@ -586,6 +604,15 @@ class MultifileHosterService(
                         transfer
                 )
             }
+            return null
+        }
+    }
+
+    /** Listing the folders takes a while, the next upload doesn't wait for it. */
+    private fun updateIndexInBackground(indexLetters: Set<String>) {
+        Parallel.async {
+            runCatching { updateIndexForLetters(indexLetters) }
+                .onFailure { log.warn("could not refresh the cache for letters {}: {}", indexLetters, it.message) }
         }
     }
 
