@@ -78,9 +78,13 @@ class ContentRenamerMovieTest {
         createFile(base, "Movies/I/Ivakisaka (2010)/Ivakisaka (2010).mkv")
         every { mediaProxyService.search("Ivakisaka", 2010, MediaType.Movie) } returns listOf(ivakisaka)
 
-        contentRenamer.processFilesFromDirectory(File(base, "Movies").absolutePath, null, isTestRun = true, basePath = base.absolutePath)
+        val result = contentRenamer.processFilesFromDirectory(File(base, "Movies").absolutePath, null, isTestRun = true, basePath = base.absolutePath)
 
         assertThat(File(base, "Movies/I/Ivakisaka (2010)/Ivakisaka (2010).mkv")).exists()
+        // the test run tells what it would move
+        assertThat(result.moves).containsExactly(
+            ContentRenamer.Move(File(base, "Movies/I/Ivakisaka (2010)/Ivakisaka (2010).mkv"), File(base, "Movies/I/Ivakisaka (2010) {tmdb-27205}.mkv"))
+        )
     }
 
     @Test

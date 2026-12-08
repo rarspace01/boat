@@ -276,6 +276,21 @@ class ContentRenamerTest {
     }
 
     @Test
+    fun `should leave out a placeholder of a naming template which was never filled in`() {
+        val httpHelper = HttpHelper()
+        val contentRenamer = ContentRenamer(
+            MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
+        )
+
+        val inLibrary = File("~/Series-Shows/B/Bogabo Dobi {tmdb-12345}/Season 1/}{serie}{ Bogabo Dobi.S01E01.avi")
+        assertThat(contentRenamer.extractName(inLibrary)).isEqualTo("Bogabo Dobi")
+        val download = File("~/Downloads/{serie} Bogabo.Dobi.S01E02.720p.mkv")
+        assertThat(contentRenamer.extractName(download)).isEqualTo("Bogabo Dobi")
+        val stray = File("~/Downloads/}{ Bogabo.Dobi.S01E03.mkv")
+        assertThat(contentRenamer.extractName(stray)).isEqualTo("Bogabo Dobi")
+    }
+
+    @Test
     fun `should take a show named like an extras folder for the show`() {
         val httpHelper = HttpHelper()
         val contentRenamer = ContentRenamer(

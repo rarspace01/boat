@@ -58,6 +58,9 @@ object NameCleaner {
         // Remove remote media ids of already renamed files like {tmdb-27205}
         name = name.replace(remoteMediaIdPattern, " ").trim()
 
+        // Remove placeholders of a naming template which were never filled in like "}{serie}{ Title", and their braces
+        name = name.replace(templatePlaceholderPattern, " ").replace("{", " ").replace("}", " ").trim()
+
         // Remove release tag prefix like (B-A) or [GAX]
         name = name.replace(parenthesizedPrefixPattern, "")
 
