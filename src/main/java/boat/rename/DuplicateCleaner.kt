@@ -51,16 +51,20 @@ import kotlin.math.pow
  * them are equally long ([SAME_LENGTH_TOLERANCE_SECONDS]) and the longer title is the shorter one with an addition after
  * a dash ("Bogabo - Nuk Apuziperot"), then they are one episode under two names. The length alone says too little, the
  * episodes of a show and of its sequel are often equally long. Spellings of a title, a left out possessive in front
- * of it, abbreviations and left over placeholders of a naming template ("}{serie}{ Bogabo") don't count as different.
+ * of it, abbreviations (also with a digit for a number word, "DS9"), a country behind the title ("Bogabo US"), words in
+ * front of the title of the show in whose folder the files are (the creator or the franchise, "Nuk Bogabo" in the folder
+ * "Bogabo") and left over placeholders of a naming template ("}{serie}{ Bogabo") don't count as different.
  *
  * Shifted episode numbers: if the versions of a decided episode differ in length by more than [SHIFT_MIN_DIFFERENCE]
  * and one of them has (to the second, [SHIFT_TOLERANCE_SECONDS]) the length of a version of exactly one other episode of
- * the same season (incomplete files and lengths which many episodes have don't count), one of the files is probably numbered differently (S06E01 of one release is S06E04 of the other). The
+ * the same season (incomplete files, lengths which many episodes have and files of the same release, with the same tags
+ * behind the episode number, don't count), one of the files is probably numbered differently (S06E01 of one release is S06E04 of the other). The
  * official runtime doesn't help there, all episodes have about the same one. Such a group is [UnsureGroup].
  *
  * A group is otherwise only decided if the codecs are known and they are about equally long (5%, a PAL speed-up of 4% or other credits differ by that much; more is another cut or episode, a mislabeled number). Otherwise it is
- * [UnsureGroup] and nothing of it is deleted: a file which is much shorter might be cut or damaged, or a different
- * cut or a double episode. The subtitles next to a deleted version are moved to the version which stays if it has
+ * [UnsureGroup]: a file which is much shorter might be cut or damaged, or a different cut or a double episode. Only
+ * the versions of such a group which are equally long among each other (1%, [PARTIAL_SAME_LENGTH]) are decided, they
+ * are the same content: the worse of them are deleted, the others stay. The subtitles next to a deleted version are moved to the version which stays if it has
  * none for that language, otherwise they are deleted with it.
  *
  * Run it as a test run first, it only writes what it would delete to the log. The log also tells how fast the probe is.
@@ -231,18 +235,30 @@ class DuplicateCleaner(
                 else -> versions.filter { (it.info.durationSeconds ?: longest) < longest * MIN_COMPLETE_LENGTH }
             }
             val complete = if (byRuntime) matching else versions - incomplete.toSet()
-            val reason = when {
+            val otherReason = when {
                 unreadable.isNotEmpty() -> "ffprobe could not read ${unreadable.joinToString { "'${it.name}' (${results[it]?.let(::probeProblem) ?: "?"})" }}"
                 versions.any { it.info.durationSeconds == null } -> "the length of a version is not known"
                 versions.any { bitrateNeededByCodec(it.info.codec) == null } ->
                     "the codec is not known (${versions.joinToString { it.info.codec ?: "?" }})"
+                else -> null
+            }
+            val lengthReason = when {
+                otherReason != null -> null
                 byRuntime && tooLong.isNotEmpty() ->
                     "longer than the official runtime of ${formatDuration(official!!)} (several episodes?) (${versions.joinToString(" / ") { formatDuration(it.info.durationSeconds!!) }})"
                 !byRuntime && differentLength(complete) -> "the versions are not equally long (${versions.joinToString(" / ") { formatDuration(it.info.durationSeconds!!) }})"
                 else -> null
             }
-            if (reason != null) {
-                unsure.add(UnsureGroup(key, files, reason, versions))
+            if (otherReason != null) {
+                unsure.add(UnsureGroup(key, files, otherReason, versions))
+            } else if (lengthReason != null) {
+                // the versions which are equally long are the same content, the worse of them go, the others stay
+                val decided = equallyLongVersions(versions).map { it.sortedWith(bestFirst) }
+                decided.forEach { ranked ->
+                    groups.add(DuplicateGroup(key, ranked.first(), ranked.drop(1), ranked.drop(1).associate { it.file to "as long as the version which is kept, the other versions are not decided" }))
+                }
+                val removed = decided.flatMap { it.drop(1) }.map { it.file }.toSet()
+                unsure.add(UnsureGroup(key, files - removed, lengthReason, versions.filterNot { it.file in removed }))
             } else {
                 val ranked = complete.sortedWith(bestFirst)
                 val brokenVersions = broken.map { Version(it, VideoInfo(null, null, null, null, null)) }
@@ -303,18 +319,44 @@ class DuplicateCleaner(
         }
         for (version in versions) {
             val length = version.info.durationSeconds!!
-            val matching = otherEpisodes.filter { files -> files.any { kotlin.math.abs(infos.getValue(it).durationSeconds!! - length) <= SHIFT_TOLERANCE_SECONDS } }
+            // a file of the same release ("Bogabo.S01E02.720p.mkv" and "Bogabo.S01E04.720p.mkv") can't be shifted against
+            // this one, the same length is a coincidence
+            val tags = releaseTagsOf(version.file)
+            fun isMatch(file: File) = releaseTagsOf(file) != tags && kotlin.math.abs(infos.getValue(file).durationSeconds!! - length) <= SHIFT_TOLERANCE_SECONDS
+            val matching = otherEpisodes.filter { files -> files.any { isMatch(it) } }
             if (matching.size == 1) {
-                val match = matching.single().first { kotlin.math.abs(infos.getValue(it).durationSeconds!! - length) <= SHIFT_TOLERANCE_SECONDS }
+                val match = matching.single().first { isMatch(it) }
                 return "the episode numbering is probably shifted: '${version.file.name}' (${formatDuration(length)}) has the length of '${match.name}'"
             }
         }
         return null
     }
 
+    // what follows the episode number in the name of a renamed file, the resolution, codec and extension of its release
+    private fun releaseTagsOf(file: File): String =
+        episodePattern.find(file.name)?.let { file.name.substring(it.range.last + 1) }?.lowercase() ?: file.name.lowercase()
+
     private fun completeVersions(versions: List<Version>): List<Version> {
         val longest = versions.mapNotNull { it.info.durationSeconds }.maxOrNull() ?: return emptyList()
         return versions.filter { (it.info.durationSeconds ?: 0.0) >= longest * MIN_COMPLETE_LENGTH }
+    }
+
+    /**
+     * The versions which are equally long among each other ([PARTIAL_SAME_LENGTH], at least [SAME_LENGTH_TOLERANCE_SECONDS]),
+     * groups of at least two. Stricter than [MAX_LENGTH_DIFFERENCE], the other versions of the episode differ already.
+     */
+    private fun equallyLongVersions(versions: List<Version>): List<List<Version>> {
+        val clusters = mutableListOf<MutableList<Version>>()
+        versions.sortedBy { it.info.durationSeconds!! }.forEach { version ->
+            val cluster = clusters.lastOrNull()
+            val shortest = cluster?.first()?.info?.durationSeconds
+            if (shortest != null && version.info.durationSeconds!! - shortest <= maxOf(SAME_LENGTH_TOLERANCE_SECONDS, shortest * PARTIAL_SAME_LENGTH)) {
+                cluster.add(version)
+            } else {
+                clusters.add(mutableListOf(version))
+            }
+        }
+        return clusters.filter { it.size > 1 }
     }
 
     private fun haveSameLength(files: List<File>, infos: Map<File, VideoInfo>): Boolean {
@@ -529,6 +571,9 @@ class DuplicateCleaner(
         /** Versions which differ more in length are not the same content. */
         private const val MAX_LENGTH_DIFFERENCE = 0.05
 
+        /** In a group which is not decided because of the lengths, versions which differ less are the same content (other logos or credits). */
+        private const val PARTIAL_SAME_LENGTH = 0.01
+
         private val standardHeights = listOf(4320, 2160, 1440, 1080, 720, 576, 480, 360, 240)
 
         /**
@@ -578,10 +623,32 @@ class DuplicateCleaner(
         internal fun haveDifferentTitles(files: List<File>): Boolean = differentTitlesOf(files).size > 1
 
         /** The titles of the files, one for all spellings of the same title. */
-        private fun differentTitlesOf(files: List<File>): List<String> =
-            files.mapNotNull { episodeTitleOf(it) }.fold(emptyList()) { titles, title ->
-                if (titles.any { isSameTitle(it, title) }) titles else titles + title
+        private fun differentTitlesOf(files: List<File>): List<String> {
+            val show = files.firstNotNullOfOrNull { showTitleOf(it) }
+            return files.mapNotNull { episodeTitleOf(it) }.fold(emptyList()) { titles, title ->
+                if (titles.any { isSameTitle(it, title) || isShowTitleWithWordsInFront(it, title, show) || isShowTitleWithWordsInFront(title, it, show) }) titles
+                else titles + title
             }
+        }
+
+        /** The title of the show from the name of its folder ("The Office (US)" of "The Office (US) {tvdb-73244}"), null if there is none. */
+        private fun showTitleOf(file: File): String? =
+            generateSequence(file.parentFile) { it.parentFile }.firstOrNull { remoteMediaIdPattern.containsMatchIn(it.name) }?.name
+                ?.replace(remoteMediaIdPattern, " ")?.replace(parenthesizedYearPattern, " ")?.trim()?.takeIf { it.isNotEmpty() }
+
+        private val parenthesizedYearPattern = "\\((?:19|20)\\d{2}\\)".toRegex()
+
+        /**
+         * Whether [title] is the title of the [show] and [other] is it with words in front, the creator or the franchise
+         * ("Frank Herberts Dune", "Star Wars Andor"). Words behind it are not the same, they are a sequel or a season
+         * ("Overlord III", "Hunter x Hunter - OAV").
+         */
+        private fun isShowTitleWithWordsInFront(title: String, other: String, show: String?): Boolean {
+            if (show == null || !isSameTitle(title, show)) return false
+            val showWords = titleWords(show)
+            val otherWords = titleWords(other)
+            return otherWords.size > showWords.size && otherWords.takeLast(showWords.size) == showWords
+        }
 
         /** Whether all titles are the shortest one, some with an alternative title after a dash. */
         private fun haveAlternativeTitles(titles: List<String>): Boolean {
@@ -608,20 +675,29 @@ class DuplicateCleaner(
         }
 
         // "Nuk BAD" for "Nuk Bogabo Apuziperot Dobi": one word stands for the initials of at least three words, the
-        // others are the same
+        // others are the same. A number word may be a digit in it ("DS9" for "Deep Space Nine").
         private fun isAbbreviation(short: List<String>, long: List<String>): Boolean {
             val replaced = long.size - short.size + 1
             return replaced >= 3 && short.indices.any { index ->
                 short[index].length == replaced &&
                         short.take(index) == long.take(index) &&
                         short.drop(index + 1) == long.drop(index + replaced) &&
-                        short[index] == long.subList(index, index + replaced).joinToString("") { it.take(1) }
+                        long.subList(index, index + replaced).withIndex().all { (position, word) ->
+                            val letter = short[index][position]
+                            letter == word.first() || (letter.isDigit() && numberWords[letter.digitToInt()] == word)
+                        }
             }
         }
 
+        private val numberWords = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+        // the country of a show behind its title ("The Office US", "The Office (US)"), it tells the show apart from
+        // another one of the same title, the folder of the show does that already
+        private val countryCodes = setOf("us", "uk", "au", "nz", "ca")
+
         private fun titleWords(title: String): List<String> =
             title.lowercase().replace(templatePlaceholder, " ").replace("&", " and ").replace("['’]".toRegex(), "").replace("[^\\p{L}\\p{N}]+".toRegex(), " ")
-                .trim().removePrefix("the ").split(" ")
+                .trim().removePrefix("the ").split(" ").let { words -> if (words.size > 1 && words.last() in countryCodes) words.dropLast(1) else words }
 
         // a placeholder of a naming template which was never filled in ("}{serie}{ Bogabo"), its braces go with the punctuation
         private val templatePlaceholder = "\\{[^{}]*}".toRegex()
