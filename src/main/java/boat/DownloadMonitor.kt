@@ -82,7 +82,7 @@ class DownloadMonitor(
             val startOfCache = System.currentTimeMillis()
             if (multifileHosterService.isRcloneInstalled()) {
                 val filesCache = cacheManager.getCache("filesCache")
-                "abcdefghijklmnopqrstuvwxyz+0".split(Regex("")).filter { it.isNotBlank() }.map { searchName: String ->
+                "abcdefghijklmnopqrstuvwxyz+0".split(Regex("")).filter { it.isNotBlank() }.forEach { searchName: String ->
                     TorrentType.entries
                         .forEach { torrentType: TorrentType ->
                             val destinationPath = cloudService
