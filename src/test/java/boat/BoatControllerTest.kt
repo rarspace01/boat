@@ -63,6 +63,12 @@ internal class BoatControllerTest {
         assertThat(BoatController.splitSearchListEntry("1917")).isEqualTo("1917" to null)
         assertThat(BoatController.splitSearchListEntry("Ivakisaka")).isEqualTo("Ivakisaka" to null)
         assertThat(BoatController.splitSearchListEntry("   ")).isNull()
+        assertThat(BoatController.splitSeason("Dobi S07")).isEqualTo("Dobi" to 7)
+        assertThat(BoatController.splitSeason("Dobi (2001) Season 2")).isEqualTo("Dobi (2001)" to 2)
+        assertThat(BoatController.splitSeason("Dobi")).isNull()
+        assertThat(BoatController.splitSeason("Dobi 2")).isNull()
+        val selection = BoatController.encodeSelection(MediaItem("Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 7))
+        assertThat(BoatController.decodeSelection(selection)?.season).isEqualTo(7)
     }
 
     @Test

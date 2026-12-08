@@ -75,7 +75,8 @@ class BoatController @Autowired constructor(
 
         private fun describe(mediaItem: MediaItem): String =
             mediaItem.title + (mediaItem.year?.let { " ($it)" } ?: "") +
-                    (mediaItem.type?.takeIf { it != boat.info.MediaType.Other }?.let { " [$it]" } ?: "")
+                    (mediaItem.type?.takeIf { it != boat.info.MediaType.Other }?.let { " [$it]" } ?: "") +
+                    (mediaItem.season?.let { " S%02d".format(it) } ?: "")
 
         /** More lines than this are rather a pasted document than a list of titles. */
         const val MAX_SEARCH_LIST_LINES = 100
@@ -99,7 +100,7 @@ class BoatController @Autowired constructor(
         internal fun encodeSelection(mediaItem: MediaItem): String {
             val selection = MediaItem(
                 title = mediaItem.title, originalTitle = mediaItem.originalTitle, year = mediaItem.year,
-                type = mediaItem.type, id = mediaItem.id,
+                type = mediaItem.type, id = mediaItem.id, season = mediaItem.season,
             )
             return Base64.getUrlEncoder().encodeToString(gson.toJson(selection).toByteArray(StandardCharsets.UTF_8))
         }
@@ -111,8 +112,11 @@ class BoatController @Autowired constructor(
             val title: String? = item.title
             item.takeIf {
                 !title.isNullOrBlank() && (it.type == boat.info.MediaType.Movie || it.type == boat.info.MediaType.Series) &&
-                        it.id?.matches(remoteMediaIdPattern) == true
-            }?.let { MediaItem(title = it.title, originalTitle = it.originalTitle, year = it.year, type = it.type, id = it.id) }
+                        it.id?.matches(remoteMediaIdPattern) == true &&
+                        (it.season == null || (it.type == boat.info.MediaType.Series && it.season in 1..99))
+            }?.let {
+                MediaItem(title = it.title, originalTitle = it.originalTitle, year = it.year, type = it.type, id = it.id, season = it.season)
+            }
         }.getOrNull()
 
         private val logger by LoggerDelegate()
@@ -129,6 +133,16 @@ class BoatController @Autowired constructor(
             val match = trailingYearPattern.find(entry)
             val year = match?.groupValues?.get(2)?.toInt()?.takeIf { it <= Calendar.getInstance().get(Calendar.YEAR) + 1 }
             return (if (year != null) match.groupValues[1].trim() else entry) to year
+        }
+
+        // "S07" or "Season 7" at the end of a line
+        private val trailingSeasonPattern = "(?i)^(.+?)[\\s.\\-]+[(\\[]?(?:S([0-9]{2})|Season[\\s.]*([0-9]{1,2}))[)\\]]?$".toRegex()
+
+        /** Splits "Title S07" into the title and the season, null if the line names none. */
+        internal fun splitSeason(line: String): Pair<String, Int>? {
+            val match = trailingSeasonPattern.find(line.trim()) ?: return null
+            val season = (match.groupValues[2].ifEmpty { match.groupValues[3] }).toInt()
+            return if (season > 0) match.groupValues[1].trim() to season else null
         }
 
         /** The page of a title at TMDB or TVDB, from its id like `{tmdb-27205}`. */
@@ -236,7 +250,7 @@ $switchToSearch$switchToSearchList$switchToProgress""" + htmlFooter
         return htmlHeader + """
 <h2>Here to serve you</h2>
 <form action="./queueList" target="_blank" method="POST">
-Titles (one per line, at most ${maxSearchListLines(authentication)}), you select what is queued on the next page:<br>
+Titles (one per line, at most ${maxSearchListLines(authentication)}), a series optionally with a season like S02, you select what is queued on the next page:<br>
 <textarea id="qqq" name="qqq" rows="25" cols="25">
 </textarea>
 $BREAK_LINK_HTML  <input type="reset" value="Reset">
@@ -286,11 +300,9 @@ $switchToSearch${switchToProgress}""" + htmlFooter
         var found = 0
         try {
             val lookups = titles.map { line ->
-                line to executor.submit<MediaItem?> {
-                    splitSearchListEntry(line)?.let { (title, year) -> mediaProxyService.findExactMatch(title, year) }
-                }
+                line to executor.submit<MediaItem?> { lookUp(line) }
             }
-            val shown = HashSet<Pair<String?, boat.info.MediaType?>>()
+            val shown = HashSet<Triple<String?, boat.info.MediaType?, Int?>>()
             for ((line, lookup) in lookups) {
                 val item = runCatching { lookup.get() }
                     .onFailure { logger.warn("couldn't look up [{}]", line, it) }
@@ -298,7 +310,7 @@ $switchToSearch${switchToProgress}""" + htmlFooter
                     ?.takeIf { decodeSelection(encodeSelection(it)) != null }
                 if (item == null) {
                     page.write("Not found, not queued: <a href=\"./query?qq=${urlEncode(line)}\" target=\"_blank\">${HtmlUtils.htmlEscape(line)}</a><br/>\n")
-                } else if (shown.add(item.id to item.type)) {
+                } else if (shown.add(Triple(item.id, item.type, item.season))) {
                     found++
                     page.write("<label><input type=\"checkbox\" name=\"item\" value=\"${encodeSelection(item)}\" checked> " +
                             HtmlUtils.htmlEscape(describe(item)) + "</label>" +
@@ -313,6 +325,17 @@ $switchToSearch${switchToProgress}""" + htmlFooter
         if (noTitles.isNotEmpty()) page.write("${noTitles.size} line(s) skipped which are no titles.<br/>\n")
         page.write(if (found > 0) "<input type=\"submit\" value=\"Queue selected\">\n" else "Nothing to queue.<br/>\n")
         page.write("</form>\n<br/>$switchToSearchList$switchToProgress" + htmlFooter)
+    }
+
+    /** The movie or series of a line, with the season if the line names one of a series. */
+    private fun lookUp(line: String): MediaItem? {
+        fun find(text: String) = splitSearchListEntry(text)?.let { (title, year) -> mediaProxyService.findExactMatch(title, year) }
+        splitSeason(line)?.let { (title, season) ->
+            find(title)?.takeIf { it.type == boat.info.MediaType.Series }
+                ?.let { return MediaItem(it.title, it.originalTitle, it.year, it.type, it.id, season) }
+        }
+        // no series of that name, the season might be part of the title
+        return find(line)
     }
 
     /** Queues the titles selected on the preview of [queueList]. */

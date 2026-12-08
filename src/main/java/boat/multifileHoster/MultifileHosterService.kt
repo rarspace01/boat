@@ -118,7 +118,9 @@ class MultifileHosterService(
      * A cached torrent without seeders can only come from a hoster which has it cached, so without one that has
      * enough traffic it is skipped for the next.
      */
-    fun addQueuedTorrentToTransfer(torrents: List<Torrent>, remoteMediaId: String? = null, mediaType: MediaType? = null): QueuedTorrentResult {
+    fun addQueuedTorrentToTransfer(
+        torrents: List<Torrent>, remoteMediaId: String? = null, mediaType: MediaType? = null, season: Int? = null,
+    ): QueuedTorrentResult {
         var waitsForCachedHoster = false
         for (torrent in torrents) {
             val cachedHoster = cachedHosterWithTrafficFor(torrent, MIN_TRAFFIC_FOR_CACHED_MB)
@@ -130,7 +132,7 @@ class MultifileHosterService(
             }
             log.info("queued torrent [{}] goes to {}{} (traffic left: {})", torrent.name, hoster.getName(),
                     if (cachedHoster != null) ", cached there" else "", getRemainingTrafficInMBByHoster())
-            saveTransfer(torrent, hoster, remoteMediaId, mediaType)
+            saveTransfer(torrent, hoster, remoteMediaId, mediaType, season)
             return QueuedTorrentResult.Added(torrent, hoster.getName())
         }
         return if (waitsForCachedHoster) QueuedTorrentResult.WaitsForTrafficOfCachedHoster else QueuedTorrentResult.NothingDownloadable
@@ -169,7 +171,7 @@ class MultifileHosterService(
         return potentialMultiHosters.minByOrNull { it.getPrio() } ?: potentialMultiHosters.first()
     }
 
-    private fun saveTransfer(torrent: Torrent, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?) {
+    private fun saveTransfer(torrent: Torrent, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?, season: Int? = null) {
         val hosterName = TorrentHelper.extractTorrentName(torrent)
         val mediaItem = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, hosterName, mediaType) }
         val transfer = Transfer(
@@ -180,7 +182,8 @@ class MultifileHosterService(
                 uri = torrent.magnetUri,
                 remoteMediaId = remoteMediaId,
                 mediaType = mediaItem?.type ?: mediaType,
-                sizeInBytes = torrent.getByteSize()
+                sizeInBytes = torrent.getByteSize(),
+                season = season,
         )
         transferService.save(transfer)
     }
@@ -527,7 +530,7 @@ class MultifileHosterService(
                     val indexLetter: String
 
                     if (mediaItem != null) {
-                        val mediaTarget = buildMediaTargetFile(file, mediaItem, basePath)
+                        val mediaTarget = buildMediaTargetFile(file, mediaItem, basePath, transferToBeDownloaded.season)
                         targetFilePath = mediaTarget.first
                         indexLetter = mediaTarget.second
                     } else {
@@ -550,7 +553,7 @@ class MultifileHosterService(
                     val targets = filesToDownload.map { torrentFile ->
                         val file = File(if (!torrentFile.name.isNullOrBlank()) torrentFile.name!! else DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
                         if (mediaItem != null) {
-                            buildMediaTargetFile(file, mediaItem, basePath)
+                            buildMediaTargetFile(file, mediaItem, basePath, transferToBeDownloaded.season)
                         } else {
                             val destination = cloudService.buildDestinationPath(remoteTorrent.name, filesFromTorrent)
                             val destinationPath: String = destination.second
@@ -688,11 +691,14 @@ class MultifileHosterService(
     }
 
     /**
-     * Builds the target path and index letter for a file of a known media item.
+     * Builds the target path and index letter for a file of a known media item. Releases of a later season often count
+     * from season 1 or name none, their episodes go to the [queuedSeason].
      */
-    private fun buildMediaTargetFile(file: File, mediaItem: MediaItem, basePath: String): Pair<String, String> {
+    private fun buildMediaTargetFile(file: File, mediaItem: MediaItem, basePath: String, queuedSeason: Int?): Pair<String, String> {
         val safeTitle = contentRenamer.getSafeTitle(mediaItem)
-        val (season, episode) = contentRenamer.extractSeasonAndEpisode(file, mediaItem)
+        val (namedSeason, episode) = contentRenamer.extractSeasonAndEpisode(file, mediaItem)
+        val isNumberedFromTheStart = episode != null && (namedSeason == null || namedSeason == 1)
+        val season = if (queuedSeason != null && isNumberedFromTheStart) queuedSeason else namedSeason
         val targetFilePath = contentRenamer.getTargetFile(file, mediaItem, safeTitle, season, episode, basePath)
         return Pair(targetFilePath, StringUtil.deductFirstTorrentLetter(safeTitle))
     }
