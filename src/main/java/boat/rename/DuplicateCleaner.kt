@@ -51,7 +51,7 @@ import kotlin.math.pow
  * them are equally long ([SAME_LENGTH_TOLERANCE_SECONDS]) and the longer title is the shorter one with an addition after
  * a dash ("Bogabo - Nuk Apuziperot"), then they are one episode under two names. The length alone says too little, the
  * episodes of a show and of its sequel are often equally long. Spellings of a title, a left out possessive in front
- * of it and abbreviations don't count as different.
+ * of it, abbreviations and left over placeholders of a naming template ("}{serie}{ Bogabo") don't count as different.
  *
  * Shifted episode numbers: if the versions of a decided episode differ in length by more than [SHIFT_MIN_DIFFERENCE]
  * and one of them has (to the second, [SHIFT_TOLERANCE_SECONDS]) the length of a version of exactly one other episode of
@@ -620,8 +620,11 @@ class DuplicateCleaner(
         }
 
         private fun titleWords(title: String): List<String> =
-            title.lowercase().replace("&", " and ").replace("['’]".toRegex(), "").replace("[^\\p{L}\\p{N}]+".toRegex(), " ")
+            title.lowercase().replace(templatePlaceholder, " ").replace("&", " and ").replace("['’]".toRegex(), "").replace("[^\\p{L}\\p{N}]+".toRegex(), " ")
                 .trim().removePrefix("the ").split(" ")
+
+        // a placeholder of a naming template which was never filled in ("}{serie}{ Bogabo"), its braces go with the punctuation
+        private val templatePlaceholder = "\\{[^{}]*}".toRegex()
 
         // the apostrophe is not part of the names in the library, so a first word ending in "s" counts. At least two
         // words have to remain, a single one says too little.

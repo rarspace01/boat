@@ -351,6 +351,9 @@ internal class DuplicateCleanerTest {
         assertThat(differ("Nuk Cike Tag", "Nuk Cike The Apuziperot Gofe")).isFalse()
         assertThat(differ("Nuk Cike Tag", "Nuk Cike The Apuziperot Dobi")).isTrue()
         assertThat(differ("Nuk Cike Tag", "Nuk Dobi The Apuziperot Gofe")).isTrue()
+        assertThat(differ("}{serie}{ Bogabo Dobi", "Bogabo Dobi")).isFalse()
+        assertThat(differ("{serie} Bogabo Dobi", "Bogabo.Dobi")).isFalse()
+        assertThat(differ("}{serie}{ Bogabo Dobi", "Cike Dobi")).isTrue()
     }
 
     @Test
