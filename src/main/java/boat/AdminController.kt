@@ -148,6 +148,13 @@ class AdminController internal constructor(
 
         private fun hasMediaId(path: String) = remoteMediaIdPattern.containsMatchIn(path)
 
+        /** The button which deletes a file after a confirmation, [target] "_blank" keeps the page it is on. */
+        private fun deleteFileFormHtml(relativePath: String, target: String? = null): String =
+            """<form method="post" action="./deleteFile" style="display:inline" onsubmit="$CONFIRM_DELETE_FILE_SCRIPT"""" +
+                    (target?.let { """ target="$it"""" } ?: "") + ">" +
+                    """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(relativePath)}">""" +
+                    """<button type="submit" title="delete">🗑</button></form>"""
+
         internal fun fileEntriesHtml(relativePath: String, entries: List<CloudFileService.RemoteEntry>): String {
             if (entries.isEmpty()) return "<i>empty folder</i>"
             return "<table>" + entries.joinToString("") { entry ->
@@ -159,9 +166,7 @@ class AdminController internal constructor(
                 } else {
                     val size = if (entry.size >= 0) humanReadableByteCountBinary(entry.size) else ""
                     "<tr><td>📄 $name</td><td style=\"text-align:right\">$size</td><td>$modified</td><td>" +
-                            """<form method="post" action="./deleteFile" style="display:inline" onsubmit="$CONFIRM_DELETE_FILE_SCRIPT">""" +
-                            """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(childPath)}">""" +
-                            """<button type="submit" title="delete">🗑</button></form> """ +
+                            deleteFileFormHtml(childPath) + " " +
                             """<form method="get" action="./reidentify" style="display:inline">""" +
                             """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(childPath)}">""" +
                             """<button type="submit" title="reidentify">🔍</button></form></td></tr>"""
@@ -340,9 +345,11 @@ class AdminController internal constructor(
         return true
     }
 
+    /** A file with the buttons to identify and to delete it, both open a new tab so the list stays. */
     private fun fileWithoutIdHtml(topFolder: String, path: String): String =
         HtmlUtils.htmlEscape(path) + " <a href=\"./reidentify?path=${urlEncode("$topFolder/$path")}\" " +
-                "target=\"_blank\" title=\"reidentify\">🔍</a><br/>\n"
+                "target=\"_blank\" title=\"reidentify\">🔍</a> " +
+                deleteFileFormHtml("$topFolder/$path", target = "_blank") + "<br/>\n"
 
     /**
      * The show folders are in the letter folders, some directly in the series folder. A file next to them is loose, it
