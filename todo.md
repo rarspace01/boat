@@ -57,8 +57,6 @@ Ordered by how much they matter, from the review of 2026-10-23 (on top of #581).
   from them are limited to the site's host and to public addresses, and many of these sites have broken certificates,
   which would stop working. If it becomes a problem: an allow-list of hosts (`UNVERIFIED_TLS_HOSTS`, see the closed
   PR #614) for the fallback, empty by default.
-- Search list urls: only public addresses are fetched (`ALLOW_PRIVATE_URLS=true` to allow local ones). A DNS rebinding
-  race between the check and the connection is possible, the endpoint needs a login.
 - Downloads: a transfer whose upload to the drive failed, or whose hoster returned no files, is retried
   `MAX_UPLOAD_TO_DRIVE_RETRIES` (2) times, then it is `UPLOAD_TO_DRIVE_FAILED` and the files stay on the hoster
   (restart on the info page). The torrent is only deleted at the hoster after all files are uploaded. A transfer the hoster

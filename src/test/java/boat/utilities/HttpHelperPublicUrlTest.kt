@@ -50,9 +50,4 @@ internal class HttpHelperPublicUrlTest {
         assertThat(HttpHelper.isAllowedPublicUrl("http://192.168.1.10/list", allowPrivate = true)).isTrue()
         assertThat(HttpHelper.isAllowedPublicUrl("file:///etc/passwd", allowPrivate = true)).isFalse()
     }
-
-    @Test
-    fun shouldNotFetchPrivateUrls() {
-        assertThat(HttpHelper().getPublicPage("http://127.0.0.1:1/list")).isNull()
-    }
 }

@@ -8,7 +8,6 @@ import boat.multifileHoster.MultifileHosterService
 import boat.services.ConfigurationService
 import boat.services.TransferService
 import boat.torrent.TorrentSearchEngineService
-import boat.utilities.HttpHelper
 import boat.info.MediaItem
 import boat.info.MediaType
 import boat.model.Transfer
@@ -19,13 +18,14 @@ import io.mockk.slot
 import io.mockk.verify
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.util.Base64
 
 internal class BoatControllerTest {
 
-    private val httpHelper: HttpHelper = mockk()
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk()
     private val cloudService: CloudService = mockk()
     private val mediaProxyService: MediaProxyService = mockk {
@@ -38,7 +38,6 @@ internal class BoatControllerTest {
     private val configurationService: ConfigurationService = mockk()
 
     private val boatController = BoatController(
-        httpHelper,
         torrentSearchEngineService,
         cloudService,
         mediaProxyService,
@@ -147,18 +146,84 @@ internal class BoatControllerTest {
         assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./info?message=restarted+Ivakisaka")
     }
 
+    private val daca = MediaItem("Daca", "Daca", 1984, MediaType.Movie, "{tmdb-1}")
+
     @Test
-    fun shouldQueuePlainEntriesOfTheSearchListWithoutLookups() {
+    fun shouldPreviewTheSearchListWithoutQueueingAnything() {
+        every { mediaProxyService.findExactMatch("Daca", 1984) } returns daca
+        every { mediaProxyService.findExactMatch("Ivakisaka", null) } returns null
+
+        val response = boatController.queueList("Daca 1984\nIvakisaka\n</head>\n\n")
+
+        assertThat(response).contains("action=\"./queueConfirm\"", "Daca (1984) [Movie]", BoatController.encodeSelection(daca))
+            .contains("Not found, these are not queued", "./query?qq=Ivakisaka", "1 line(s) skipped")
+        verify(exactly = 0) { queueService.addAll(any()) }
+        verify(exactly = 2) { mediaProxyService.findExactMatch(any(), any()) }
+    }
+
+    @Test
+    fun shouldRejectTheSourceOfAWebPage() {
+        val response = boatController.queueList("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<title>Daca</title>")
+
+        assertThat(response).contains("source of a web page")
+        verify(exactly = 0) { mediaProxyService.findExactMatch(any(), any()) }
+    }
+
+    @Test
+    fun shouldRejectATooLongSearchList() {
+        val response = boatController.queueList((1..101).joinToString("\n") { "Daca $it" })
+
+        assertThat(response).contains("101 lines, at most 100")
+        verify(exactly = 0) { mediaProxyService.findExactMatch(any(), any()) }
+    }
+
+    @Test
+    fun shouldAllowAdminsLongerSearchLists() {
+        val admin = UsernamePasswordAuthenticationToken("admin", "", listOf(SimpleGrantedAuthority("ROLE_ADMIN")))
+        every { mediaProxyService.findExactMatch(any(), any()) } returns null
         every { queueService.addAll(any()) } returns Unit
+        val selections = (1..150).map { BoatController.encodeSelection(MediaItem("Daca $it", type = MediaType.Movie, id = "{tmdb-$it}")) }
 
-        val response = boatController.queueList("Daca 1984\nIvakisaka\n\n")
+        assertThat(boatController.queueList((1..101).joinToString("\n") { "Daca $it" }, admin)).contains("Not found")
+        assertThat(boatController.queueList((1..1001).joinToString("\n") { "Daca $it" }, admin)).contains("at most 1000")
+        assertThat(boatController.searchList(admin)).contains("at most 1000")
+        assertThat(boatController.searchList()).contains("at most 100)")
+        boatController.queueConfirm(selections, admin)
+        boatController.queueConfirm(selections)
 
-        verify(exactly = 1) {
-            queueService.addAll(listOf(MediaItem("Daca", "Daca", 1984, MediaType.Other), MediaItem("Ivakisaka", "Ivakisaka", null, MediaType.Other)))
+        verify(exactly = 1) { queueService.addAll(match { it.size == 150 }) }
+        verify(exactly = 1) { queueService.addAll(match { it.size == 100 }) }
+    }
+
+    @Test
+    fun shouldNotTakeMarkupScriptsOrUrlsForTitles() {
+        listOf("</head>", "<div id=\"container\">", "autoOpen: false, {", "var a = 1;", "//if (top != self)", "https://example.org/list", "---")
+            .forEach { assertThat(BoatController.isPlausibleTitle(it)).describedAs(it).isFalse() }
+        listOf("Daca", "1917", "Daca: Ivakisaka (2021)", "Daca & Co.").forEach {
+            assertThat(BoatController.isPlausibleTitle(it)).describedAs(it).isTrue()
         }
-        verify(exactly = 0) { mediaProxyService.findBestMatch(any(), any()) }
-        verify(exactly = 0) { cloudService.findExistingFiles(any()) }
-        assertThat(response).contains("Daca")
+    }
+
+    @Test
+    fun shouldQueueTheSelectedTitlesOnly() {
+        every { queueService.addAll(any()) } returns Unit
+        val unmatched = BoatController.encodeSelection(MediaItem("Ivakisaka", type = MediaType.Other))
+
+        val response = boatController.queueConfirm(listOf(BoatController.encodeSelection(daca), unmatched, "not base64!"))
+
+        assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
+        verify(exactly = 1) { queueService.addAll(listOf(daca)) }
+    }
+
+    @Test
+    fun shouldRemoveAndClearQueueEntries() {
+        every { queueService.removeById("Daca (1984)") } returns Unit
+        every { queueService.clear() } returns 3
+
+        assertThat(boatController.removeFromQueue("Daca (1984)").statusCode).isEqualTo(HttpStatus.SEE_OTHER)
+        assertThat(boatController.clearQueue().headers.getFirst(HttpHeaders.LOCATION)).contains("removed+3+entries")
+        assertThat(BoatController.queueHtml(listOf(daca)))
+            .contains("action=\"./queueClear\"", "action=\"./queueRemove\"", "value=\"Daca (1984)\"", BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT)
     }
 
     @Test

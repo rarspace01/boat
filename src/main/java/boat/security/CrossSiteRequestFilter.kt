@@ -18,7 +18,7 @@ import java.net.URI
  * The search results (`/boat/query`) only read as well: Safari on iOS sends the search form of a page saved to the home
  * screen as `cross-site`, since its `target="_blank"` opens the results in Safari, which is another app.
  *
- * The download forms of `/boat/direct` and `/boat/searchList` open a new tab the same way, but they change state. Their
+ * The download forms of `/boat/direct` and `/boat/searchList` open a new tab the same way, but they are POSTs. Their
  * POST still names boat's page in `Origin`, which other sites can't set, so it passes when `Origin` is boat itself.
  * Only these two endpoints accept that, the others (delete, restart, ...) stay same origin only.
  */

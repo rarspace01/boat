@@ -198,28 +198,31 @@ class DownloadMonitor(
             queue.firstOrNull { !waitingForCachedHoster.containsKey(QueueEntry.idOf(it)) }?.let { mediaItem: MediaItem ->
                 logger.info("picked {} ({} entries in the queue)", mediaItem, queue.size)
                 logger.info("picked {}", mediaItem)
-                // items from the search list are already matched, older queue entries are matched now
+                // items of the search list are already matched, other entries are matched now
                 val matchedMediaItem = if (isMatched(mediaItem)) {
                     mediaItem
                 } else {
-                    mediaProxyService.findBestMatch(mediaItem.title, mediaItem.year)
+                    mediaProxyService.findExactMatch(mediaItem.title, mediaItem.year)
+                        // with an id the title was selected before
+                        ?: mediaItem.takeIf { !it.id.isNullOrBlank() }
                 }
-                val selectedTitle = matchedMediaItem?.title ?: mediaItem.title
-                val selectedYear = if (matchedMediaItem != null) {
-                    matchedMediaItem.year?.takeIf { matchedMediaItem.type == MediaType.Movie }
-                } else {
-                    mediaItem.year
+                val cleanedTitle = removeSpecialCharacters(matchedMediaItem?.title.orEmpty())
+                if (matchedMediaItem == null || cleanedTitle.isBlank()) {
+                    logger.warn("no movie or series is called like this, removed {} from the queue without searching torrents", mediaItem)
+                    removeFromQueue(mediaItem)
+                    return
                 }
-                val remoteMediaId = (matchedMediaItem?.id ?: mediaItem.id)?.ifBlank { null }
+                val selectedYear = matchedMediaItem.year?.takeIf { matchedMediaItem.type != MediaType.Series }
+                val mediaType = matchedMediaItem.type?.takeIf { it != MediaType.Other }
+                val remoteMediaId = (matchedMediaItem.id ?: mediaItem.id)?.ifBlank { null }
 
-                val cleanedTitle = removeSpecialCharacters(selectedTitle)
                 val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "")
                 val existingFiles = (cloudService.findExistingFiles(cleanedTitle) +
                         (remoteMediaId?.let { cloudService.findExistingFiles(it) } ?: emptyList())).distinct()
                 if (existingFiles.isEmpty()) {
-                    val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, matchedMediaItem?.type)
+                    val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
                     val torrents = torrentSearchEngineService.searchTorrents(torrentSearchString, imdbId)
-                    when (val result = multifileHosterService.addQueuedTorrentToTransfer(torrents, remoteMediaId, matchedMediaItem?.type)) {
+                    when (val result = multifileHosterService.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType)) {
                         is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
                         QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
                             logger.info("[{}] is only cached without seeders, at hosters without enough traffic, it stays in the queue for {}h",
