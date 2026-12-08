@@ -367,4 +367,44 @@ internal class AdminControllerTest {
         assertThat(AdminController.parentPath("Movies/A")).isEqualTo("Movies")
         assertThat(AdminController.parentPath("Movies")).isEqualTo("")
     }
+
+    private fun folder(name: String) = CloudFileService.RemoteEntry(name, true, -1, null)
+
+    private fun missingIdsPage(): String {
+        val response = org.springframework.mock.web.MockHttpServletResponse()
+        controller.missingIds(response)
+        return response.contentAsString
+    }
+
+    @Test
+    fun shouldListTheMovieFilesSeriesFoldersAndLooseFilesWithoutAnId() {
+        every { cloudFileService.listDirectory("remote:Library/Movies") } returns listOf(folder("A"))
+        every { cloudFileService.listFilesRecursively("remote:Library/Movies/A") } returns listOf(
+            "Arapef (2009) {tmdb-1}.mkv", "Arapef Pack {tvdb-2}/extra.mkv", "Arapef.<2009>.mkv"
+        )
+        every { cloudFileService.listDirectory("remote:Library/Series-Shows") } returns listOf(
+            folder("I"), folder("Opave Show"), CloudFileService.RemoteEntry("stray.mkv", false, 1, null)
+        )
+        every { cloudFileService.listDirectory("remote:Library/Series-Shows/I") } returns listOf(
+            folder("Ivakisaka"), folder("Ivakisaka Two {tvdb-3}"), CloudFileService.RemoteEntry("loose.mkv", false, 1, null),
+            CloudFileService.RemoteEntry("matched {tmdb-4}.mkv", false, 1, null)
+        )
+
+        val page = missingIdsPage()
+
+        assertThat(page).contains("A/Arapef.&lt;2009&gt;.mkv", "<b>1 file(s)</b>", "I/Ivakisaka/", "Opave Show/", "I/loose.mkv", "stray.mkv",
+            "<b>2 folder(s), 2 loose file(s)</b>", "Done.")
+        assertThat(page).doesNotContain("{tmdb-1}", "extra.mkv", "{tvdb-3}", "{tmdb-4}")
+    }
+
+    @Test
+    fun shouldTellWhichFoldersCouldNotBeCheckedForIds() {
+        every { cloudFileService.listDirectory("remote:Library/Movies") } returns listOf(folder("A"))
+        every { cloudFileService.listFilesRecursively("remote:Library/Movies/A") } returns null
+        every { cloudFileService.listDirectory("remote:Library/Series-Shows") } returns null
+
+        val page = missingIdsPage()
+
+        assertThat(page).contains("A can't be listed", "1 folder(s) not checked", "Series-Shows can't be listed")
+    }
 }

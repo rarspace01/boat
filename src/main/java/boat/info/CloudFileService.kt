@@ -110,6 +110,25 @@ class CloudFileService(
         }
     }
 
+    /** The files in [path] and its folders, relative to it, null if rclone can't list it. */
+    fun listFilesRecursively(path: String): List<String>? {
+        val command = listOf("rclone") + RcloneUploader.certificateArguments() +
+                listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
+        return try {
+            val result = run(command, listingTimeoutSeconds) ?: return null
+            if (result.exitCode != 0) {
+                logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
+                return null
+            }
+            val json = JsonParser.parseString(result.output)
+            if (!json.isJsonArray) return null
+            json.asJsonArray.map { it.asJsonObject["Path"].asString }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        } catch (e: Exception) {
+            logger.warn("rclone can't list [{}]: {}", path, e.message)
+            null
+        }
+    }
+
     /**
      * Deletes the single file at [path] with `rclone deletefile`, which refuses folders. Null on success, otherwise
      * why it failed.
