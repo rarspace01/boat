@@ -5,7 +5,9 @@ data class MediaItem(
     var originalTitle: String? = null,
     val year: Int? = null,
     var type: MediaType? = null,
-    var id: String? = null
+    var id: String? = null,
+    /** Only this season of a series is wanted, null for the whole title. */
+    val season: Int? = null,
 ) {
     /**
      * The other names a title is known under (the aliases TheTVDB returns), only used to match a search query. Null for
@@ -23,6 +25,7 @@ data class MediaItem(
             .append(if (originalTitle != null) "[$originalTitle]" else "")
             .append(if (year != null) "[$year]" else "")
             .append(if (type != null) "[$type]" else "")
+            .append(if (season != null) "[S$season]" else "")
             .append(if (seasonCount != null) "[SC:$seasonCount]" else "")
             .append(if (id != null) "[ID:$id]" else "")
             .append("\n")

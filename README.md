@@ -130,7 +130,9 @@ variable) to pass `--no-check-certificate`, e.g. for a webdav remote with a self
 ## Search list and queue
 
 The search list takes up to 100 titles (admins: 1000), one per line, optionally with the year. It shows the movie or series of every
-line while it looks them up, only the selected ones are queued. A title has to match, lines without a match are listed and not queued. The
+line while it looks them up, only the selected ones are queued. A series can be followed by a season (`Title S02` or
+`Title Season 2`), then only releases which name that one season are taken, and only the files of that season count as
+already downloaded. A title has to match, lines without a match are listed and not queued. The
 queue job drops an entry without such a match instead of searching torrents for its text. Entries can be removed one
 by one or all at once on the info page.
 

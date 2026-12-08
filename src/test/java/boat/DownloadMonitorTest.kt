@@ -160,6 +160,23 @@ internal class DownloadMonitorTest {
     }
 
     @Test
+    fun shouldTakeOnlyTheQueuedSeasonEvenIfOtherSeasonsExist() {
+        val queueItem = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2)
+        val season = Torrent(name = "Dobi S02 1080p")
+
+        every { queueService.getQueue() } returns listOf(queueItem)
+        every { cloudService.findExistingFiles(listOf("{tvdb-1}")) } returns
+                listOf("/Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv")
+        every { torrentSearchEngineService.searchTorrents("Dobi S02", any()) } returns
+                listOf(Torrent(name = "Dobi S01-S02"), Torrent(name = "Dobi S02E01"), season)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(season), "{tvdb-1}", MediaType.Series, 2) }
+        verify(exactly = 1) { queueService.remove(queueItem) }
+    }
+
+    @Test
     fun shouldFallbackWhenMediaProxyReturnsNoResults() {
         val queueItem = MediaItem(title = "Custom Show!", year = 2021, id = "{custom-id}")
         val torrent = Torrent("Custom Show 2021")

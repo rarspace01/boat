@@ -409,6 +409,27 @@ internal class MultifileHosterServiceTest {
     }
 
     @Test
+    fun shouldPutEpisodesNumberedFromSeasonOneIntoTheQueuedSeason() {
+        val transfer = Transfer(
+            name = "Dobi.S07", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-123",
+            remoteMediaId = "{tvdb-1}", source = "Premiumize", season = 7
+        )
+        val mediaItem = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}")
+
+        stubTransfers(listOf(transfer))
+        every { mediaProxyService.findByRemoteMediaId("{tvdb-1}", any(), any()) } returns mediaItem
+        every { contentRenamer.getSafeTitle(mediaItem) } returns "Dobi"
+        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 3)
+        every { contentRenamer.getTargetFile(any(), mediaItem, "Dobi", 7, 3, any()) } returns "/destination/Dobi.S07E03.mkv"
+        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+                "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Dobi.S01E03.mkv\",\"type\":\"file\",\"size\":800,\"link\":\"http://premiumize.me/dl/e.mkv\"}]}"
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        verify { rcloneUploader.copyUrl(any(), "/destination/Dobi.S07E03.mkv", any(), any()) }
+    }
+
+    @Test
     fun shouldNotDownloadTheExtrasOfAMovie() {
         val transfer = Transfer(
             name = "Ivakisaka.2010.1080p",

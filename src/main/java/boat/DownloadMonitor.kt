@@ -13,7 +13,9 @@ import boat.multifileHoster.MultifileHosterService
 import boat.multifileHoster.MultifileHosterService.QueuedTorrentResult
 import boat.services.ConfigurationService
 import boat.services.TransferService
+import boat.torrent.SeasonRelease
 import boat.torrent.Torrent
+import boat.torrent.TorrentHelper
 import boat.torrent.TorrentHelper.removeSpecialCharacters
 import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentType
@@ -227,12 +229,21 @@ class DownloadMonitor(
                 val mediaType = matchedMediaItem.type?.takeIf { it != MediaType.Other }
                 val remoteMediaId = (matchedMediaItem.id ?: mediaItem.id)?.ifBlank { null }
 
-                val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "")
-                val existingFiles = cloudService.findExistingFiles(listOfNotNull(cleanedTitle, remoteMediaId))
+                val season = mediaItem.season
+                val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") +
+                        (season?.let { " S%02d".format(it) } ?: "")
+                val existingFiles = if (season == null) {
+                    cloudService.findExistingFiles(listOfNotNull(cleanedTitle, remoteMediaId))
+                } else {
+                    // other seasons of the show don't count, only the folder of this one
+                    cloudService.findExistingFiles(listOf(remoteMediaId ?: cleanedTitle))
+                        .filter { it.contains("/Season $season/") }
+                }
                 if (existingFiles.isEmpty()) {
                     val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
-                    val torrents = torrentSearchEngineService.searchTorrents(torrentSearchString, imdbId)
-                    when (val result = multifileHosterService.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType)) {
+                    val found = torrentSearchEngineService.searchTorrents(torrentSearchString, imdbId)
+                    val torrents = if (season == null) found else found.filter { SeasonRelease.isSeason(TorrentHelper.extractTorrentName(it), season) }
+                    when (val result = multifileHosterService.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)) {
                         is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
                         QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
                             logger.info("[{}] is only cached without seeders, at hosters without enough traffic, it stays in the queue for {}h",
