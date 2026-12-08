@@ -18,6 +18,8 @@ import io.mockk.slot
 import io.mockk.verify
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
+import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.security.core.Authentication
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.assertj.core.api.Assertions.assertThat
@@ -146,6 +148,12 @@ internal class BoatControllerTest {
         assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./info?message=restarted+Ivakisaka")
     }
 
+    private fun preview(searchList: String?, authentication: Authentication? = null): String {
+        val response = MockHttpServletResponse()
+        boatController.queueList(searchList, response, authentication)
+        return response.contentAsString
+    }
+
     private val daca = MediaItem("Daca", "Daca", 1984, MediaType.Movie, "{tmdb-1}")
 
     @Test
@@ -153,17 +161,45 @@ internal class BoatControllerTest {
         every { mediaProxyService.findExactMatch("Daca", 1984) } returns daca
         every { mediaProxyService.findExactMatch("Ivakisaka", null) } returns null
 
-        val response = boatController.queueList("Daca 1984\nIvakisaka\n</head>\n\n")
+        val response = preview("Daca 1984\nIvakisaka\n</head>\n\n")
 
         assertThat(response).contains("action=\"./queueConfirm\"", "Daca (1984) [Movie]", BoatController.encodeSelection(daca))
-            .contains("Not found, these are not queued", "./query?qq=Ivakisaka", "1 line(s) skipped")
+            .contains("Not found, not queued", "./query?qq=Ivakisaka", "1 line(s) skipped", "value=\"Queue selected\"")
         verify(exactly = 0) { queueService.addAll(any()) }
         verify(exactly = 2) { mediaProxyService.findExactMatch(any(), any()) }
     }
 
     @Test
+    fun shouldSendEveryRowAsSoonAsItsLineIsLookedUp() {
+        val response = MockHttpServletResponse()
+        var firstRowWasSent = false
+        every { mediaProxyService.findExactMatch("Daca", 1984) } returns daca
+        every { mediaProxyService.findExactMatch("Ivakisaka", null) } answers {
+            // this lookup only ends after the row of the first line is on its way
+            val end = System.currentTimeMillis() + 5_000
+            while (!firstRowWasSent && System.currentTimeMillis() < end) {
+                firstRowWasSent = response.isCommitted && response.contentAsString.contains("Daca (1984)")
+                Thread.sleep(10)
+            }
+            null
+        }
+
+        boatController.queueList("Daca 1984\nIvakisaka", response)
+
+        assertThat(firstRowWasSent).isTrue()
+        assertThat(response.getHeader("X-Accel-Buffering")).isEqualTo("no")
+    }
+
+    @Test
+    fun shouldShowALineWhoseLookupFailsAsNotFound() {
+        every { mediaProxyService.findExactMatch("Ivakisaka", null) } throws IllegalStateException("no answer")
+
+        assertThat(preview("Ivakisaka")).contains("Not found, not queued", "Nothing to queue", "</html>")
+    }
+
+    @Test
     fun shouldRejectTheSourceOfAWebPage() {
-        val response = boatController.queueList("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<title>Daca</title>")
+        val response = preview("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<title>Daca</title>")
 
         assertThat(response).contains("source of a web page")
         verify(exactly = 0) { mediaProxyService.findExactMatch(any(), any()) }
@@ -171,7 +207,7 @@ internal class BoatControllerTest {
 
     @Test
     fun shouldRejectATooLongSearchList() {
-        val response = boatController.queueList((1..101).joinToString("\n") { "Daca $it" })
+        val response = preview((1..101).joinToString("\n") { "Daca $it" })
 
         assertThat(response).contains("101 lines, at most 100")
         verify(exactly = 0) { mediaProxyService.findExactMatch(any(), any()) }
@@ -184,8 +220,8 @@ internal class BoatControllerTest {
         every { queueService.addAll(any()) } returns Unit
         val selections = (1..150).map { BoatController.encodeSelection(MediaItem("Daca $it", type = MediaType.Movie, id = "{tmdb-$it}")) }
 
-        assertThat(boatController.queueList((1..101).joinToString("\n") { "Daca $it" }, admin)).contains("Not found")
-        assertThat(boatController.queueList((1..1001).joinToString("\n") { "Daca $it" }, admin)).contains("at most 1000")
+        assertThat(preview((1..101).joinToString("\n") { "Daca $it" }, admin)).contains("Not found")
+        assertThat(preview((1..1001).joinToString("\n") { "Daca $it" }, admin)).contains("at most 1000")
         assertThat(boatController.searchList(admin)).contains("at most 1000")
         assertThat(boatController.searchList()).contains("at most 100)")
         boatController.queueConfirm(selections, admin)
@@ -228,8 +264,8 @@ internal class BoatControllerTest {
 
     @Test
     fun shouldRejectEmptySearchList() {
-        assertThat(boatController.queueList("")).contains("nothing to search")
-        assertThat(boatController.queueList(null)).contains("nothing to search")
+        assertThat(preview("")).contains("nothing to search")
+        assertThat(preview(null)).contains("nothing to search")
     }
 
     @Test
