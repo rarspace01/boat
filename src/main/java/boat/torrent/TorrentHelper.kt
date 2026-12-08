@@ -25,6 +25,17 @@ object TorrentHelper {
     private val aiUpscaleRegex: Regex = Regex("(?<![a-z0-9])ai(?![a-z0-9])|upscal|esrgan|topaz")
     private val aiWordRegex: Regex = Regex("(?<![a-z0-9])a\\.?i\\.?(?![a-z0-9])")
     const val AI_UPSCALE_RATING_FACTOR = 0.1
+
+    /**
+     * Full Blu-ray and DVD discs ("Movie.2010.COMPLETE.BLURAY-GRP", BDMV folders, BD25/BD50/BD66/BD100, DVD5/DVD9, DVDR,
+     * VIDEO_TS folders, ISO images): the whole disc with menus and extras, far bigger than a release of the movie, and the library takes only the movie file of
+     * it. They come after the real releases but are not filtered, they might be all there is.
+     */
+    private val fullDiscRegex: Regex = Regex(
+        "complete[ ._-]*(?:(?:uhd|4k)[ ._-]*)?blu-?ray|(?<![a-z0-9])(?:bdmv|bd[ ._-]?(?:25|50|66|100)|full[ ._-]?bd|(?:bd|blu-?ray|uhd)[ ._-]?iso|iso|" +
+            "dvd[ ._-]?[59]|dvd[ ._-]?r|video[ ._-]ts|(?:full|complete)[ ._-]*dvd)(?![a-z0-9])"
+    )
+    const val FULL_DISC_RATING_FACTOR = 0.1
     const val REGEX_RELEASE_GROUP = "(-[A-Za-z\\s]+)"
     private val torrentService = TorrentService(null)
     const val SIZE_UPPER_LIMIT = 15000.0
@@ -166,6 +177,10 @@ object TorrentHelper {
             searchRating *= AI_UPSCALE_RATING_FACTOR
             debugAdditional += "🤖"
         }
+        if (isFullDisc(torrentName)) {
+            searchRating *= FULL_DISC_RATING_FACTOR
+            debugAdditional += "💿"
+        }
         tempTorrent.searchRating = searchRating
         tempTorrent.debugRating = String.format(
             "<!-- 🔍%.2f * 📶%.2f * (🔦%.2f + 📦%.2f + 🚄%.2f (%.2f) + 🧮%.2f - %s) -->",
@@ -235,6 +250,8 @@ object TorrentHelper {
     /** Not if the search itself is about "AI" (A.I. Artificial Intelligence). */
     internal fun isAiUpscale(torrentName: String, searchName: String): Boolean =
         aiUpscaleRegex.containsMatchIn(torrentName.lowercase(Locale.ROOT)) && !aiWordRegex.containsMatchIn(searchName.lowercase(Locale.ROOT))
+
+    internal fun isFullDisc(torrentName: String): Boolean = fullDiscRegex.containsMatchIn(torrentName.lowercase(Locale.ROOT))
 
     private fun isBadQualityName(torrentNameLowerCased: String) =
         torrentNameLowerCased.contains(badQualityRegex)
