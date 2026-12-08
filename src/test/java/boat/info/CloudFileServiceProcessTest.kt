@@ -60,6 +60,15 @@ internal class CloudFileServiceProcessTest {
     }
 
     @Test
+    fun `should tell an empty folder apart from a failed listing`(@TempDir tempDir: Path) {
+        val dir = tempDir.toFile()
+
+        assertThat(CloudFileService(fakeRclone(dir, "echo '[]'")).getFilesInPath("remote:Movies/Q/")).isNotNull().isEmpty()
+        assertThat(CloudFileService(fakeRclone(dir, """echo "directory not found" >&2; exit 3""")).getFilesInPath("remote:Movies/Q/")).isNotNull().isEmpty()
+        assertThat(CloudFileService(fakeRclone(dir, """echo "couldn't connect" >&2; exit 1""")).getFilesInPath("remote:Movies/Q/")).isNull()
+    }
+
+    @Test
     fun `should return nothing if rclone is not installed`() {
         val errors = expectedErrors(CloudFileService::class.java) {
             assertThat(CloudFileService("rclone-which-does-not-exist").getFilesInPathWithRetries("remote:Movies/A/", 0)).isEmpty()

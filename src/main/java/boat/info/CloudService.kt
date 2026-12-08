@@ -127,19 +127,23 @@ class CloudService internal constructor(
     }
 
     /**
-     * The files of the library for a name, whole words only, otherwise short titles like "It" or "Up" match nearly every
-     * file. The library has no apostrophes in its names, so "Opave's Etifan" finds "Opaves Etifan" (and the other way round).
+     * The files of the library for any of the names (e.g. a title and its id), whole words only, otherwise short titles
+     * like "It" or "Up" match nearly every file. The library has no apostrophes in its names, so "Opave's Etifan" finds
+     * "Opaves Etifan" (and the other way round). The names are looked for in one pass over the files.
      */
-    fun findExistingFiles(searchName: String): List<String> {
+    fun findExistingFiles(searchNames: List<String>): List<String> {
         val start = Instant.now()
-        val words = withoutApostrophes(searchName).split(Regex("\\s")).filter { it.isNotEmpty() }
-        if (words.isEmpty()) return emptyList()
-        val wordPatterns = words.map { Regex("(?iu)(?<![\\p{L}\\p{N}])" + Regex.escape(it) + "(?![\\p{L}\\p{N}])") }
+        val names = searchNames.map { name -> withoutApostrophes(name).split(Regex("\\s")).filter { it.isNotEmpty() } }
+            .filter { it.isNotEmpty() }
+            .map { words -> words to words.map { Regex("(?iu)(?<![\\p{L}\\p{N}])" + Regex.escape(it) + "(?![\\p{L}\\p{N}])") } }
+        if (names.isEmpty()) return emptyList()
         val basePath = PropertiesHelper.getProperty(RCLONE_DIR) ?: ""
-        // the plain contains rules out nearly all files before the slower whole word patterns
         return getAllFiles().filter { file ->
-            val name = withoutApostrophes(file)
-            words.all { name.contains(it, ignoreCase = true) } && wordPatterns.all { it.containsMatchIn(name) }
+            val fileName = withoutApostrophes(file)
+            // the plain contains rules out nearly all files before the slower whole word patterns
+            names.any { (words, patterns) ->
+                words.all { fileName.contains(it, ignoreCase = true) } && patterns.all { it.containsMatchIn(fileName) }
+            }
         }.map { it.replace(basePath, "") }
             .also { logger.info("Find files took: {}", Duration.between(start, Instant.now())) }
     }
@@ -151,7 +155,7 @@ class CloudService internal constructor(
             TorrentType.entries.map {
                 val destinationPath = buildDestinationPathWithTypeOfMediaWithoutSubFolders(searchName, it)
                 logger.debug("Searching for: [$searchName] with $it in $destinationPath")
-                cloudFileService.getFilesInPath(destinationPath)
+                cloudFileService.getFilesInPath(destinationPath).orEmpty()
             }.flatten()
         }.flatten()
     }

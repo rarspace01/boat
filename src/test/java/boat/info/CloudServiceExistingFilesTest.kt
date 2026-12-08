@@ -32,28 +32,28 @@ internal class CloudServiceExistingFilesTest {
 
     @Test
     fun shouldFindNoFilesForEmptySearch() {
-        assertThat(cloudService.findExistingFiles("")).isEmpty()
-        assertThat(cloudService.findExistingFiles("   ")).isEmpty()
+        assertThat(cloudService.findExistingFiles(listOf(""))).isEmpty()
+        assertThat(cloudService.findExistingFiles(listOf("   "))).isEmpty()
     }
 
     @Test
     fun shouldMatchWholeWordsOnly() {
-        assertThat(cloudService.findExistingFiles("It")).hasSize(1)
-        assertThat(cloudService.findExistingFiles("It 2017")).hasSize(1)
-        assertThat(cloudService.findExistingFiles("Job")).hasSize(1)
-        assertThat(cloudService.findExistingFiles("Itali")).isEmpty()
+        assertThat(cloudService.findExistingFiles(listOf("It"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("It 2017"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("Job"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("Itali"))).isEmpty()
     }
 
     @Test
     fun shouldMatchCaseInsensitive() {
-        assertThat(cloudService.findExistingFiles("italian JOB")).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("italian JOB"))).hasSize(1)
     }
 
     @Test
     fun shouldFindTitlesWithApostropheWithoutOneInTheLibrary() {
-        assertThat(cloudService.findExistingFiles("I'm Sitak Hzec")).hasSize(1)
-        assertThat(cloudService.findExistingFiles("Im Sitak Hzec")).hasSize(1)
-        assertThat(cloudService.findExistingFiles("Igi Suri Menopul")).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("I'm Sitak Hzec"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("Im Sitak Hzec"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("Igi Suri Menopul"))).hasSize(1)
     }
 
     @Test
@@ -61,7 +61,7 @@ internal class CloudServiceExistingFilesTest {
         val moviesPath = cloudService.buildDestinationPathWithTypeOfMediaWithoutSubFolders("D", TorrentType.MOVIES)
         every { cloudFileService.getFilesInPath(moviesPath) } returns listOf(moviesPath + "Doce Levu Up {tmdb-3}.mkv")
 
-        val found = cloudService.findExistingFiles("Doce Levu Up")
+        val found = cloudService.findExistingFiles(listOf("Doce Levu Up"))
 
         assertThat(found).hasSize(1)
         assertThat(found.single()).contains("Doce Levu Up")
@@ -69,13 +69,18 @@ internal class CloudServiceExistingFilesTest {
 
     @Test
     fun shouldMatchRemoteMediaId() {
-        assertThat(cloudService.findExistingFiles("{tmdb-27205}")).hasSize(1)
-        assertThat(cloudService.findExistingFiles("{tmdb-2720}")).isEmpty()
+        assertThat(cloudService.findExistingFiles(listOf("{tmdb-27205}"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("{tmdb-2720}"))).isEmpty()
     }
 
     @Test
     fun shouldListTheFilesIfCacheIsNotFilledYet() {
         every { cloudFileService.isCacheFilled } returns false
-        assertThat(cloudService.findExistingFiles("It")).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("It"))).hasSize(1)
+    }
+
+    @Test
+    fun shouldFindTheFilesOfAnyNameOnce() {
+        assertThat(cloudService.findExistingFiles(listOf("Ivakisaka", "{tmdb-27205}", "{tmdb-1}"))).hasSize(2)
     }
 }

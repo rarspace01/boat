@@ -18,6 +18,8 @@ import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import boat.torrent.TorrentHelper.removeSpecialCharacters
 import boat.torrent.TorrentSearchEngineService
 import boat.utilities.LoggerDelegate
+import boat.utilities.Parallel
+import boat.utilities.Parallel.await
 import boat.utilities.PropertiesHelper
 import com.google.gson.Gson
 import jakarta.servlet.http.HttpServletResponse
@@ -409,8 +411,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
             val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) } ?: "")
-            val existingFiles = (cloudService.findExistingFiles(cleanedTitle) +
-                    (mediaId?.let { cloudService.findExistingFiles(it) } ?: emptyList())).distinct()
+            val existingFiles = cloudService.findExistingFiles(listOfNotNull(cleanedTitle, mediaId))
             if (existingFiles.isNotEmpty()) {
                 htmlHeader + ("We already found some files:<br/>" + existingFiles.joinToString("<br/>") { HtmlUtils.htmlEscape(it) }
                         + "<br/>Still want to search? <a href=\"?q=" + urlEncode(torrentSearchString) + midParam + "\">Yes</a>") + htmlFooter
@@ -488,7 +489,12 @@ $switchToSearchList$switchToProgress""" + htmlFooter
 
     @GetMapping("/boat/info")
     fun info(@RequestParam(value = "message", required = false) message: String?, authentication: Authentication? = null): String {
-        multifileHosterService.refreshTorrents()
+        // the hosters and the drive are asked at the same time
+        val torrentRefresh = Parallel.async { multifileHosterService.refreshTorrents() }
+        val traffic = Parallel.async { multifileHosterService.getRemainingTrafficInMBByHoster() }
+        val targetFolderReady = Parallel.async { cloudService.isTargetFolderReady }
+        val freeSpace = Parallel.async { cloudService.freeSpaceInBytes }
+        torrentRefresh.await()
         val remoteTorrents: List<Torrent> = multifileHosterService.activeTorrents
         val runtimeBean = ManagementFactory.getRuntimeMXBean()
         val startTime = runtimeBean.startTime
@@ -498,7 +504,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
         return htmlHeader + backToSearchButton + (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
                 ("v:" + PropertiesHelper.version + " started: " + startDate
                 + "<br/>MODE: " + configurationService.getServiceMode()
-                + "<br/>target folder: " + (if (cloudService.isTargetFolderReady) "✅" else "❌")
+                + "<br/>target folder: " + (if (targetFolderReady.await()) "✅" else "❌")
                 + "<br/>search Cache: " + (if (cloudFileService.isCacheFilled) "✅" else "❌")
                 + (if (AdminController.isAdmin(authentication)) " <a href=\"./admin\">Admin</a>" else "")
                 + "<br/>ActiveSearchEngines: " + torrentSearchEngineService.getActiveSearchEngines()
@@ -506,9 +512,9 @@ $switchToSearchList$switchToProgress""" + htmlFooter
                 + "<br/>BlockedSearchEngines: " + blockedSearchEngines
                 + "<br/>Active MultifileHoster: " + multifileHosterService.getActiveMultifileHosters()
                 + "<br/>Active DL MultifileHoster: " + multifileHosterService.getActiveMultifileHosterForDownloads()
-                + "<br/>TrafficLeft: " + multifileHosterService.getRemainingTrafficInMBByHoster().entries
+                + "<br/>TrafficLeft: " + traffic.await().entries
                     .joinToString(", ") { (hoster, trafficInMB) -> hoster + ": " + humanReadableByteCountBinary(trafficInMB.toLong() * 1024 * 1024) }
-                + "<br/>SpaceLeft: " + (cloudService.freeSpaceInBytes?.let { humanReadableByteCountBinary(it) } ?: "unknown")
+                + "<br/>SpaceLeft: " + (freeSpace.await()?.let { humanReadableByteCountBinary(it) } ?: "unknown")
                 + String.format(
             "<br/>Transfers [%d]: %s",
             transfers.size,

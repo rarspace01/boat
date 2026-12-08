@@ -6,6 +6,7 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.TorrentHelper
 import boat.utilities.HttpHelper
+import boat.utilities.Parallel
 import boat.utilities.PropertiesHelper
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
@@ -101,10 +102,13 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
     }
 
     override fun getRemainingTrafficInMB(): Double {
-        val responseAccount: String =
-            httpHelper.getPage("https://www.premiumize.me/api/account/info?apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY"))
-        val boostAccount: String =
-            httpHelper.getPage("https://www.premiumize.me/account?apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY"))
+        val apiKey = PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
+        val (responseAccount, boostAccount) = Parallel.all(
+            listOf(
+                "https://www.premiumize.me/api/account/info?apikey=$apiKey",
+                "https://www.premiumize.me/account?apikey=$apiKey",
+            ).map { url -> { httpHelper.getPage(url) } }
+        )
         return parseRemainingTrafficInMB(responseAccount) + parseRemainingBoostTrafficInMB(boostAccount)
     }
 

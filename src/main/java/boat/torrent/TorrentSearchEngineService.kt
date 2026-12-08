@@ -12,6 +12,9 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ForkJoinPool
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.stream.Collectors
 
 @Service
@@ -34,6 +37,9 @@ class TorrentSearchEngineService(
 
     // one pool for all searches, the parallel streams of the engines run in it too instead of the small common pool
     private val searchPool = ForkJoinPool(SEARCH_PARALLELISM)
+
+    /** A search waits no longer than this for an engine. */
+    internal var engineDeadline: Duration = Duration.ofSeconds(8)
 
     private val allSearchEngines: List<TorrentSearchEngine> = searchEngines ?: listOf<TorrentSearchEngine>(
         EZTV(httpHelper),
@@ -107,39 +113,48 @@ class TorrentSearchEngineService(
             logger.warn("no active search engines for [{}]", searchString)
             return emptyList()
         }
-        var combineResults: List<Torrent> = emptyList()
-        try {
-            combineResults = searchPool.submit(
-                Callable {
-                    activeSearchEngines.parallelStream()
-                        .map { torrentSearchEngine: TorrentSearchEngine ->
-                            val start = Instant.now()
-                            // one failing search engine doesn't drop the results of the others
-                            val torrents = runCatching { torrentSearchEngine.searchTorrents(searchString, imdbId) }
-                                .onFailure { logger.error("{} failed for [{}]", torrentSearchEngine, searchString, it) }
-                                .getOrDefault(emptyList())
-                            logger.info(
-                                "{} took {}ms", torrentSearchEngine,
-                                Instant.now().toEpochMilli() - start.toEpochMilli()
-                            )
-                            torrents
-                        }
-                        .collect(Collectors.toList())
-                        .flatten()
-                }
-            ).get()
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            logger.error("Parallel search execution failed", e)
-        } catch (e: ExecutionException) {
-            logger.error("Parallel search execution failed", e)
+        val searches = activeSearchEngines.map { torrentSearchEngine: TorrentSearchEngine ->
+            torrentSearchEngine to searchPool.submit(Callable {
+                val start = Instant.now()
+                // one failing search engine doesn't drop the results of the others
+                val torrents = runCatching { torrentSearchEngine.searchTorrents(searchString, imdbId) }
+                    .onFailure { logger.error("{} failed for [{}]", torrentSearchEngine, searchString, it) }
+                    .getOrDefault(emptyList())
+                logger.info("{} took {}ms", torrentSearchEngine, Instant.now().toEpochMilli() - start.toEpochMilli())
+                torrents
+            })
         }
+        val combineResults = resultsWithinDeadline(searches, searchString)
         val returnResults: List<Torrent> = ArrayList(cleanDuplicates(prepareCandidates(combineResults, searchString)))
         val cacheStateOfTorrents = mutableListOf<Torrent>()
         cacheStateOfTorrents.addAll(multifileHosterService.getCachedStateOfTorrents(returnResults))
 
         // the search engines return as many results as they have, only now the list is cut to what is shown
         return rateResults(cacheStateOfTorrents, searchString).take(MAX_SEARCH_RESULTS)
+    }
+
+    /** The results of the engines which answered within [engineDeadline], the search doesn't wait for the others. */
+    private fun resultsWithinDeadline(
+        searches: List<Pair<TorrentSearchEngine, Future<List<Torrent>>>>,
+        searchString: String
+    ): List<Torrent> {
+        val end = System.nanoTime() + engineDeadline.toNanos()
+        return searches.flatMap { (torrentSearchEngine, search) ->
+            try {
+                search.get(maxOf(0, end - System.nanoTime()), TimeUnit.NANOSECONDS)
+            } catch (e: TimeoutException) {
+                logger.warn("{} didn't answer within {}s for [{}]", torrentSearchEngine, engineDeadline.toSeconds(), searchString)
+                search.cancel(true)
+                emptyList()
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                logger.error("Parallel search execution failed", e)
+                emptyList()
+            } catch (e: ExecutionException) {
+                logger.error("{} failed for [{}]", torrentSearchEngine, searchString, e)
+                emptyList()
+            }
+        }
     }
 
     /**

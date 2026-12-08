@@ -42,6 +42,18 @@ internal class TorrentSearchEngineServicePipelineTest {
     }
 
     @Test
+    fun shouldNotWaitForAnEngineWhichMissesTheDeadline() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val service = service(engine { listOf(torrent(1)) }, engine { release.await(); listOf(torrent(2)) })
+        service.engineDeadline = java.time.Duration.ofMillis(300)
+
+        val results = service.searchTorrents("Daca 2021")
+        release.countDown()
+
+        assertThat(results).containsExactly(torrent(1))
+    }
+
+    @Test
     fun shouldReturnAtMost100ResultsAndCutOnlyAfterRatingAndSorting() {
         // 300 torrents with different seeders and sizes
         val torrents = (1..300).map { torrent(it, seeders = (it * 7) % 61 + 1, sizeInMB = 700.0 + (it * 13) % 9000) }
