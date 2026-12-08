@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service
 import java.io.File
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -71,6 +72,7 @@ class MediaProxyService(
     private val logger by LoggerDelegate()
     private val gson = GsonBuilder().setPrettyPrinting().create()
     private val cacheLock = Any()
+    private val tvdbLookups = Executors.newVirtualThreadPerTaskExecutor()
     internal val cache = ConcurrentHashMap<String, CacheEntry>()
     internal var maxCacheEntries = MAX_CACHE_ENTRIES
     internal var clock: () -> Long = System::currentTimeMillis
@@ -322,7 +324,18 @@ class MediaProxyService(
     }
 
     private fun fetch(name: String): FetchResult =
-        combine(theMovieDataBaseService.search(name), theTVDBService.search(name))
+        searchBoth({ theMovieDataBaseService.search(name) }, { theTVDBService.search(name) })
+
+    /** Asks TMDB and TVDB at the same time and combines their results. */
+    private fun searchBoth(tmdb: () -> List<MediaItem>?, tvdb: () -> List<MediaItem>?): FetchResult {
+        val tvdbResults = tvdbLookups.submit<List<MediaItem>?> { tvdb() }
+        val tmdbResults = tmdb()
+        return try {
+            combine(tmdbResults, tvdbResults.get())
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
 
     /**
      * Searches user input like "Pevusizas 2025". TMDB and TVDB treat a year in the query as part of the title, so a
@@ -462,7 +475,7 @@ class MediaProxyService(
     }
 
     private fun fetch(name: String, year: Int): FetchResult =
-        combine(theMovieDataBaseService.search(name, year), theTVDBService.search(name, year))
+        searchBoth({ theMovieDataBaseService.search(name, year) }, { theTVDBService.search(name, year) })
 
     fun search(name: String?, type: MediaType?): List<MediaItem> {
         if (name.isNullOrBlank()) return emptyList()
@@ -475,7 +488,7 @@ class MediaProxyService(
         MediaType.Movie -> theMovieDataBaseService.search(name).let { tmdb ->
             FetchResult(tmdb?.filter { it.type == MediaType.Movie } ?: emptyList(), complete = tmdb != null)
         }
-        MediaType.Series -> combine(theMovieDataBaseService.search(name)?.filter { it.type == MediaType.Series }, theTVDBService.search(name))
+        MediaType.Series -> searchBoth({ theMovieDataBaseService.search(name)?.filter { it.type == MediaType.Series } }, { theTVDBService.search(name) })
         else -> fetch(name)
     }
 
@@ -494,7 +507,7 @@ class MediaProxyService(
 
     private fun fetchByYear(name: String, year: Int, type: MediaType?): FetchResult = when (type) {
         MediaType.Movie -> theMovieDataBaseService.search(name, year, MediaType.Movie).let { FetchResult(it ?: emptyList(), complete = it != null) }
-        MediaType.Series -> combine(theMovieDataBaseService.search(name, year, MediaType.Series), theTVDBService.search(name, year))
+        MediaType.Series -> searchBoth({ theMovieDataBaseService.search(name, year, MediaType.Series) }, { theTVDBService.search(name, year) })
         else -> fetch(name, year)
     }
 

@@ -2,15 +2,19 @@ package boat.info
 
 import boat.torrent.TorrentHelper.urlEncode
 import boat.utilities.HttpHelper
+import boat.utilities.LoggerDelegate
 import boat.utilities.PropertiesHelper
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import io.github.resilience4j.ratelimiter.RateLimiter
+import io.github.resilience4j.ratelimiter.RateLimiterConfig
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.text.ParseException
 import java.text.SimpleDateFormat
+import java.time.Duration
 import java.util.Calendar
 import java.util.Locale
 import java.util.function.Consumer
@@ -20,15 +24,49 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
     private val apiRootUrl = "https://api.themoviedb.org/3"
     private val apiKey = PropertiesHelper.getProperty("TMDB_APIKEY")
     private val baseUrl = String.format("%s/search/multi?api_key=%s", apiRootUrl, apiKey)
+    private val logger by LoggerDelegate()
+
+    /**
+     * TMDB allows about 50 requests per second. All requests of boat share this limit, a request over it waits for its
+     * turn. One every 25 ms instead of 40 at once at the start of every second, which could be 80 within a moment.
+     */
+    internal var rateLimiter: RateLimiter = RateLimiter.of(
+        "tmdb",
+        RateLimiterConfig.custom()
+            .limitForPeriod(1)
+            .limitRefreshPeriod(Duration.ofSeconds(1).dividedBy(REQUESTS_PER_SECOND.toLong()))
+            .timeoutDuration(MAX_WAIT_FOR_TURN)
+            .build()
+    )
+
+    internal var pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) }
+
+    /** An empty page if there is none. A request TMDB refuses for being one too many is tried once more. */
+    private fun getPage(url: String): String {
+        val response = request(url) ?: return ""
+        if (response.status != TOO_MANY_REQUESTS) return response.page
+        val wait = Duration.ofSeconds((response.retryAfterSeconds ?: 1).coerceIn(1, MAX_RETRY_AFTER_SECONDS))
+        logger.warn("TMDB refused a request as one too many, trying again in {}s", wait.toSeconds())
+        pause(wait)
+        return request(url)?.page ?: ""
+    }
+
+    private fun request(url: String): HttpHelper.PageResponse? {
+        if (!rateLimiter.acquirePermission()) {
+            logger.warn("gave up waiting for the turn of a TMDB request")
+            return null
+        }
+        return httpHelper.getPageResponse(url)
+    }
 
     fun search(name: String?): List<MediaItem>? {
-        return name?.let { val url = "$baseUrl&query=${urlEncode(name)}"
-            parseResponsePage(httpHelper.getPage(url)) } ?: emptyList()
+        if (name == null) return emptyList()
+        return parseResponsePage(getPage("$baseUrl&query=${urlEncode(name)}"))
     }
 
     fun search(name: String?, year: Int): List<MediaItem>? {
         val urlString = String.format("%s&query=%s&year=%d", baseUrl, urlEncode(name!!), year)
-        val page = httpHelper.getPage(urlString)
+        val page = getPage(urlString)
         return parseResponsePage(page)
     }
 
@@ -37,7 +75,7 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
      */
     fun search(name: String, year: Int, mediaType: MediaType): List<MediaItem>? {
         val (path, yearParameter) = if (mediaType == MediaType.Series) "tv" to "first_air_date_year" else "movie" to "year"
-        val page = httpHelper.getPage("$apiRootUrl/search/$path?api_key=$apiKey&query=${urlEncode(name)}&$yearParameter=$year")
+        val page = getPage("$apiRootUrl/search/$path?api_key=$apiKey&query=${urlEncode(name)}&$yearParameter=$year")
         return parseResponsePage(page, path)
     }
 
@@ -70,13 +108,13 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
 
     fun findById(id: String, mediaType: MediaType): MediaItem? {
         val path = if (mediaType == MediaType.Series) "tv" else "movie"
-        val page = httpHelper.getPage("$apiRootUrl/$path/${urlEncode(id)}?api_key=$apiKey")
+        val page = getPage("$apiRootUrl/$path/${urlEncode(id)}?api_key=$apiKey")
         return parseDetailsPage(page, mediaType)
     }
 
     /** The TVDB id of a series, null if TMDB doesn't know it or doesn't answer. */
     fun tvdbIdOfSeries(id: String): String? =
-        parseTvdbId(httpHelper.getPage("$apiRootUrl/tv/${urlEncode(id)}/external_ids?api_key=$apiKey"))
+        parseTvdbId(getPage("$apiRootUrl/tv/${urlEncode(id)}/external_ids?api_key=$apiKey"))
 
     fun parseTvdbId(pageContent: String?): String? {
         if (pageContent.isNullOrBlank()) return null
@@ -89,7 +127,7 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
 
     /** The IMDb id (like "tt0123456") of a series, null if TMDB doesn't know it or doesn't answer. */
     fun imdbId(id: String): String? =
-        parseImdbId(httpHelper.getPage("$apiRootUrl/tv/${urlEncode(id)}/external_ids?api_key=$apiKey"))
+        parseImdbId(getPage("$apiRootUrl/tv/${urlEncode(id)}/external_ids?api_key=$apiKey"))
 
     fun parseImdbId(pageContent: String?): String? {
         if (pageContent.isNullOrBlank()) return null
@@ -99,7 +137,7 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
 
     /** The runtime of a movie in minutes, null if TMDB doesn't know it. */
     fun movieRuntime(id: String): Int? =
-        parseRuntime(httpHelper.getPage("$apiRootUrl/movie/${urlEncode(id)}?api_key=$apiKey"))
+        parseRuntime(getPage("$apiRootUrl/movie/${urlEncode(id)}?api_key=$apiKey"))
 
     fun parseRuntime(pageContent: String?): Int? {
         if (pageContent.isNullOrBlank()) return null
@@ -112,7 +150,7 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
 
     /** The runtimes in minutes by episode number of a season of a series, empty if TMDB doesn't know them. */
     fun episodeRuntimes(id: String, season: Int): Map<Int, Int> =
-        parseEpisodeRuntimes(httpHelper.getPage("$apiRootUrl/tv/${urlEncode(id)}/season/$season?api_key=$apiKey"))
+        parseEpisodeRuntimes(getPage("$apiRootUrl/tv/${urlEncode(id)}/season/$season?api_key=$apiKey"))
 
     fun parseEpisodeRuntimes(pageContent: String?): Map<Int, Int> {
         if (pageContent.isNullOrBlank()) return emptyMap()
@@ -204,4 +242,11 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
         }
     }
 
+
+    companion object {
+        const val REQUESTS_PER_SECOND = 40
+        private val MAX_WAIT_FOR_TURN: Duration = Duration.ofMinutes(2)
+        private const val TOO_MANY_REQUESTS = 429
+        private const val MAX_RETRY_AFTER_SECONDS = 10L
+    }
 }

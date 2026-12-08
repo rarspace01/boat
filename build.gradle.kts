@@ -50,6 +50,7 @@ dependencies {
     implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")
     implementation("commons-io:commons-io:2.22.0")
     implementation("commons-codec:commons-codec:1.23.0")
+    implementation("io.github.resilience4j:resilience4j-ratelimiter:2.4.0")
 
     runtimeOnly("org.springframework.boot:spring-boot-properties-migrator")
 
