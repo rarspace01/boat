@@ -50,8 +50,8 @@ import kotlin.math.pow
  * Bogabo Adventures.S01E02" in the same show) may not be the same episode, such a group is [UnsureGroup] unless all of
  * them are equally long ([SAME_LENGTH_TOLERANCE_SECONDS]) and the longer title is the shorter one with an addition after
  * a dash ("Bogabo - Nuk Apuziperot"), then they are one episode under two names. The length alone says too little, the
- * episodes of a show and of its sequel are often equally long. Spellings of a title and a left out possessive in front
- * of it don't count as different.
+ * episodes of a show and of its sequel are often equally long. Spellings of a title, a left out possessive in front
+ * of it and abbreviations don't count as different.
  *
  * Shifted episode numbers: if the versions of a decided episode differ in length by more than [SHIFT_MIN_DIFFERENCE]
  * and one of them has (to the second, [SHIFT_TOLERANCE_SECONDS]) the length of a version of exactly one other episode of
@@ -603,7 +603,20 @@ class DuplicateCleaner(
             val secondWords = titleWords(second)
             val firstTitle = firstWords.joinToString("")
             val secondTitle = secondWords.joinToString("")
-            return firstTitle == secondTitle || withoutPossessive(firstWords) == secondTitle || withoutPossessive(secondWords) == firstTitle
+            return firstTitle == secondTitle || withoutPossessive(firstWords) == secondTitle || withoutPossessive(secondWords) == firstTitle ||
+                    isAbbreviation(firstWords, secondWords) || isAbbreviation(secondWords, firstWords)
+        }
+
+        // "Nuk BAD" for "Nuk Bogabo Apuziperot Dobi": one word stands for the initials of at least three words, the
+        // others are the same
+        private fun isAbbreviation(short: List<String>, long: List<String>): Boolean {
+            val replaced = long.size - short.size + 1
+            return replaced >= 3 && short.indices.any { index ->
+                short[index].length == replaced &&
+                        short.take(index) == long.take(index) &&
+                        short.drop(index + 1) == long.drop(index + replaced) &&
+                        short[index] == long.subList(index, index + replaced).joinToString("") { it.take(1) }
+            }
         }
 
         private fun titleWords(title: String): List<String> =
