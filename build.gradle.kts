@@ -117,6 +117,14 @@ tasks.classes {
     dependsOn("createProperties")
 }
 
+// version.properties carries the build time, it would change the test classpath of every build and the tests could
+// never come from the build cache
+normalization {
+    runtimeClasspath {
+        ignore("version.properties")
+    }
+}
+
 // Java takes the encoding of file names from the locale, with none (POSIX, e.g. in containers or CI) names like
 // "Lúro" or "²" can't be written. Only the test JVMs get it, the app runs with the locale of its environment.
 tasks.withType<Test>().configureEach {
@@ -131,9 +139,13 @@ tasks.test {
     // the dummy settings of the offline tests, a boat.cfg of the developer is not used (environment variables still win)
     systemProperty("boat.config", file("src/test/resources/boat.test.cfg").absolutePath)
     jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off", "--sun-misc-unsafe-memory-access=allow")
+    // the test classes share no files (temporary directories, ephemeral ports), each fork is its own JVM
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+    // only failures, with the whole stack trace; the output of every test is in build/reports/tests (CI uploads it
+    // when the build fails)
     testLogging {
-        events("standardOut", "started", "passed", "skipped", "failed")
-        showStandardStreams = true
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
 
