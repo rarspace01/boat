@@ -27,12 +27,13 @@ object TorrentHelper {
     const val AI_UPSCALE_RATING_FACTOR = 0.1
 
     /**
-     * Full Blu-ray discs ("Movie.2010.COMPLETE.BLURAY-GRP", BDMV folders, BD25/BD50/BD66/BD100, ISO images): the whole
-     * disc with menus and extras, far bigger than a release of the movie, and the library takes only the movie file of
+     * Full Blu-ray and DVD discs ("Movie.2010.COMPLETE.BLURAY-GRP", BDMV folders, BD25/BD50/BD66/BD100, DVD5/DVD9, DVDR,
+     * VIDEO_TS folders, ISO images): the whole disc with menus and extras, far bigger than a release of the movie, and the library takes only the movie file of
      * it. They come after the real releases but are not filtered, they might be all there is.
      */
     private val fullDiscRegex: Regex = Regex(
-        "complete[ ._-]*(?:(?:uhd|4k)[ ._-]*)?blu-?ray|(?<![a-z0-9])(?:bdmv|bd[ ._-]?(?:25|50|66|100)|full[ ._-]?bd|(?:bd|blu-?ray|uhd)[ ._-]?iso|iso)(?![a-z0-9])"
+        "complete[ ._-]*(?:(?:uhd|4k)[ ._-]*)?blu-?ray|(?<![a-z0-9])(?:bdmv|bd[ ._-]?(?:25|50|66|100)|full[ ._-]?bd|(?:bd|blu-?ray|uhd)[ ._-]?iso|iso|" +
+            "dvd[ ._-]?[59]|dvd[ ._-]?r|video[ ._-]ts|(?:full|complete)[ ._-]*dvd)(?![a-z0-9])"
     )
     const val FULL_DISC_RATING_FACTOR = 0.1
     const val REGEX_RELEASE_GROUP = "(-[A-Za-z\\s]+)"
