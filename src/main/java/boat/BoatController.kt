@@ -20,6 +20,7 @@ import boat.torrent.TorrentSearchEngineService
 import boat.utilities.LoggerDelegate
 import boat.utilities.PropertiesHelper
 import com.google.gson.Gson
+import jakarta.servlet.http.HttpServletResponse
 import org.apache.logging.log4j.util.Strings
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
@@ -244,12 +245,22 @@ $switchToSearch${switchToProgress}""" + htmlFooter
     /**
      * Shows the movie or series of every line of a list (one title per line, optionally with its year). Nothing is
      * queued before [queueConfirm] gets the selected ones.
+     *
+     * Looking up a long list takes minutes, so the page is written while it happens: a row as soon as its line is looked
+     * up, in the order of the list. A connection which is silent that long would be closed by a proxy. It is written to
+     * the response on the request thread, an asynchronous answer would have a timeout of its own.
      */
     @PostMapping("/boat/queueList")
     fun queueList(
         @RequestParam(value = "qqq", required = false) searchList: String?,
+        response: HttpServletResponse,
         authentication: Authentication? = null,
-    ): String {
+    ) {
+        response.contentType = "text/html;charset=UTF-8"
+        // nginx collects an answer before it passes it on unless told otherwise
+        response.setHeader("X-Accel-Buffering", "no")
+        val page = response.writer
+
         val maxLines = maxSearchListLines(authentication)
         val lines = searchList.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val error = when {
@@ -258,39 +269,46 @@ $switchToSearch${switchToProgress}""" + htmlFooter
             lines.size > maxLines -> "${lines.size} lines, at most $maxLines titles at once"
             else -> null
         }
-        if (error != null) return htmlHeader + "Error: $error" + htmlFooter
+        if (error != null) {
+            page.write(htmlHeader + "Error: $error" + htmlFooter)
+            return
+        }
 
         val (titles, noTitles) = lines.partition { isPlausibleTitle(it) }
+        page.write(htmlHeader + "Looking up ${titles.size} title(s), the button to queue them follows after the last one.<br/>\n" +
+                "<form method=\"post\" action=\"./queueConfirm\">\n")
+        page.flush()
         val executor = Executors.newFixedThreadPool(PARALLEL_LOOKUPS)
-        val matches = try {
-            titles.map { line ->
-                executor.submit<MediaItem?> {
+        var found = 0
+        try {
+            val lookups = titles.map { line ->
+                line to executor.submit<MediaItem?> {
                     splitSearchListEntry(line)?.let { (title, year) -> mediaProxyService.findExactMatch(title, year) }
                 }
-            }.map { it.get() }
-        } finally {
-            executor.shutdown()
-        }
-        val found = matches.filterNotNull().filter { decodeSelection(encodeSelection(it)) != null }.distinctBy { it.id to it.type }
-        val notFound = titles.filterIndexed { index, _ -> matches[index] == null }
-
-        val html = StringBuilder()
-        if (found.isNotEmpty()) {
-            html.append("<form method=\"post\" action=\"./queueConfirm\">\nSelect what to queue:<br/>\n")
-            found.forEach { item ->
-                html.append("<label><input type=\"checkbox\" name=\"item\" value=\"${encodeSelection(item)}\" checked> ")
-                    .append(HtmlUtils.htmlEscape(describe(item))).append("</label>")
-                mediaDatabaseUrl(item)?.let { html.append(" ").append(mediaDatabaseLink(it)) }
-                html.append("<br/>\n")
             }
-            html.append("<input type=\"submit\" value=\"Queue selected\">\n</form>\n")
+            val shown = HashSet<Pair<String?, boat.info.MediaType?>>()
+            for ((line, lookup) in lookups) {
+                val item = runCatching { lookup.get() }
+                    .onFailure { logger.warn("couldn't look up [{}]", line, it) }
+                    .getOrNull()
+                    ?.takeIf { decodeSelection(encodeSelection(it)) != null }
+                if (item == null) {
+                    page.write("Not found, not queued: <a href=\"./query?qq=${urlEncode(line)}\" target=\"_blank\">${HtmlUtils.htmlEscape(line)}</a><br/>\n")
+                } else if (shown.add(item.id to item.type)) {
+                    found++
+                    page.write("<label><input type=\"checkbox\" name=\"item\" value=\"${encodeSelection(item)}\" checked> " +
+                            HtmlUtils.htmlEscape(describe(item)) + "</label>" +
+                            (mediaDatabaseUrl(item)?.let { " " + mediaDatabaseLink(it) } ?: "") + "<br/>\n")
+                }
+                // true if the browser is gone, the rest doesn't have to be looked up then
+                if (page.checkError()) return
+            }
+        } finally {
+            executor.shutdownNow()
         }
-        if (notFound.isNotEmpty()) {
-            html.append("<br/>Not found, these are not queued:<br/>\n")
-            notFound.forEach { html.append("<a href=\"./query?qq=${urlEncode(it)}\">${HtmlUtils.htmlEscape(it)}</a><br/>\n") }
-        }
-        if (noTitles.isNotEmpty()) html.append("<br/>${noTitles.size} line(s) skipped which are no titles.<br/>\n")
-        return htmlHeader + html + "<br/>$switchToSearchList$switchToProgress" + htmlFooter
+        if (noTitles.isNotEmpty()) page.write("${noTitles.size} line(s) skipped which are no titles.<br/>\n")
+        page.write(if (found > 0) "<input type=\"submit\" value=\"Queue selected\">\n" else "Nothing to queue.<br/>\n")
+        page.write("</form>\n<br/>$switchToSearchList$switchToProgress" + htmlFooter)
     }
 
     /** Queues the titles selected on the preview of [queueList]. */
