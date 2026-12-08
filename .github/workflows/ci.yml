@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# a new push to a PR cancels its running build; on main every push is built (it tags and releases)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   buildFatJarForJVM:
     name: Build JVM jar application
@@ -33,13 +38,20 @@ jobs:
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # Setup Java with the Gradle cache (~/.gradle/caches and wrapper, keyed by the gradle files)
       - name: Set up JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: gradle
+
+      # caches the dependencies, the wrapper and the build cache: written on main, PRs read it. The cache of setup-java
+      # is keyed by the gradle files only and never saved again, so the task outputs of a build never came back.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # the configuration cache is only saved with a key (any random string, e.g. openssl rand -base64 16); without
+          # the secret it is skipped
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Grant execute permission
         run: chmod +x gradlew
@@ -58,16 +70,18 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           release_branches: main
 
-      # Build with strong Gradle optimizations
-      - name: Build with Gradle (PR)
-        if: github.event_name == 'pull_request'
+      - name: Build with Gradle
         # the offline tests need no secrets, the live tests get them (live-tests.yml)
         run: ./gradlew build --parallel --build-cache
 
-      - name: Build with Gradle (main)
-        if: github.ref == 'refs/heads/main'
-        # the offline tests need no secrets, the live tests get them (live-tests.yml)
-        run: ./gradlew build --parallel --build-cache
+      # the log only shows the failures, the report has the output of every test
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ github.sha }}
+          path: ./build/reports/tests/test
+          retention-days: 7
 
       # Upload artifact only for main
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
