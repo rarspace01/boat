@@ -172,6 +172,9 @@ internal val yearEpisodeInNamePattern = "(?<=[\\s_.-])(?:19[0-9]{2}|20[0-2][0-9]
 
 internal val remoteMediaIdPattern = "\\{(?:tmdb|tvdb)-[0-9]+}".toRegex(RegexOption.IGNORE_CASE)
 
+// a placeholder of a naming template which was never filled in, like "{serie}" in "}{serie}{ Title.S01E01.avi"
+internal val templatePlaceholderPattern = "\\{[^{}]*}".toRegex()
+
 internal val releaseGroups: Set<String> = MediaNameParser::class.java.getResourceAsStream("/releasegroups.txt")
     ?.bufferedReader()
     ?.useLines { lines -> lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.lowercase() }.toSet() }
