@@ -48,6 +48,25 @@ internal class MovieExtrasTest {
     }
 
     @Test
+    fun shouldTakeTheOtherVideosOfADiscStructureAndSmallVideosAsExtras() {
+        assertThat(
+            extrasOf(
+                file("Ivakisaka.2010.BluRay/BDMV/STREAM/00800.m2ts", 30_000),
+                file("Ivakisaka.2010.BluRay/BDMV/STREAM/00001.m2ts", 3),
+                file("Ivakisaka.2010.BluRay/BDMV/STREAM/00002.m2ts", 9_000),
+                file("Ivakisaka.2010.BluRay/BDMV/index.bdmv", 1),
+            )
+        ).containsExactly("Ivakisaka.2010.BluRay/BDMV/STREAM/00001.m2ts", "Ivakisaka.2010.BluRay/BDMV/STREAM/00002.m2ts")
+        // hosters which leave out the folders
+        assertThat(extrasOf(file("00800.m2ts", 30_000), file("00001.m2ts", 3), file("00002.m2ts", 4_000))).containsExactly("00001.m2ts")
+    }
+
+    @Test
+    fun shouldKeepSmallPartsAndVideosOfUnknownSize() {
+        assertThat(extrasOf(file("Ivakisaka.part1.mkv", 1000), file("Ivakisaka.part2.mkv", 50), file("Ivakisaka.Other.Cut.mkv", 0))).isEmpty()
+    }
+
+    @Test
     fun shouldKeepEverythingWithoutVideo() {
         assertThat(extrasOf(file("Extras/Clip.rar"))).isEmpty()
     }
