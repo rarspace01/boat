@@ -4,6 +4,7 @@ import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaProxyService
 import boat.model.User
+import boat.rename.DuplicateCleaner
 import boat.rename.LibraryFolders
 import boat.rename.remoteMediaIdPattern
 import boat.repositories.UserRepository
@@ -39,7 +40,7 @@ import java.time.format.DateTimeFormatter
 /**
  * Administration of boat, only for users with the role ADMIN (see [SecurityConfiguration]): add users, reset passwords,
  * clear the media cache, browse the library (`RCLONEDIR`) to delete files or identify and rename them again, and list
- * what has no TMDB or TVDB id.
+ * duplicates and what has no TMDB or TVDB id.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -52,6 +53,7 @@ class AdminController internal constructor(
     private val cacheManager: CacheManager?,
     private val torrentSearchEngineService: TorrentSearchEngineService,
     private val contentRenamer: ContentRenamer,
+    private val cloudService: CloudService,
     /** The rclone path of the library, e.g. `remote:Library`. */
     private val libraryRoot: () -> String?,
 ) {
@@ -65,9 +67,10 @@ class AdminController internal constructor(
         cacheManager: CacheManager,
         torrentSearchEngineService: TorrentSearchEngineService,
         contentRenamer: ContentRenamer,
+        cloudService: CloudService,
     ) : this(
         userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
-        torrentSearchEngineService, contentRenamer,
+        torrentSearchEngineService, contentRenamer, cloudService,
         { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) },
     )
 
@@ -192,6 +195,7 @@ class AdminController internal constructor(
                 (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
                 "<a href=\"./info\">Back to info</a> <a href=\"./admin/files\">Browse library</a>" +
                 " <a href=\"./admin/missingIds\">Check for missing IDs</a>" +
+                " <a href=\"./admin/duplicates\">Check for duplicates</a>" +
                 "<h3>Add user</h3>" +
                 """<form method="post" action="./admin/addUser">""" +
                 """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
@@ -390,6 +394,53 @@ class AdminController internal constructor(
         }
         output.write("<b>$folderCount folder(s), $fileCount loose file(s)</b>" + (if (failed > 0) ", $failed letter folder(s) not checked" else "") + "<br/>\n")
         return true
+    }
+
+    /**
+     * Lists the movies and episodes which are there more than once, matched like [DuplicateCleaner] does it, nothing
+     * changes. The files come from the cached listings of the letter folders, so the videos aren't read and it doesn't
+     * say which version is better. A folder which isn't cached is listed first, so the page is written meanwhile.
+     */
+    @GetMapping("/duplicates")
+    fun duplicates(response: HttpServletResponse) {
+        response.contentType = "text/html;charset=UTF-8"
+        response.setHeader("X-Accel-Buffering", "no")
+        val output = response.writer
+        output.write(page + "<a href=\"../admin\">Back to admin</a><h3>Duplicates</h3>")
+        val root = libraryRoot()?.takeIf { it.isNotBlank() }
+        if (root == null) {
+            output.write("RCLONEDIR is not set</body>\n</html>\n")
+            return
+        }
+        output.write("From the cached file list, changes of the last hours may be missing.<br/>\n")
+        val files = mutableListOf<String>()
+        for (folder in cloudService.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS))) {
+            if (output.checkError()) return
+            val listing = cloudFileService.getFilesInPath(folder)
+            if (listing == null) {
+                output.write("<b>${HtmlUtils.htmlEscape(folder.removePrefix("$root/"))} can't be listed, not checked</b><br/>\n")
+            } else {
+                files += listing
+            }
+            // keeps the connection busy while folders which aren't cached are listed
+            output.write("<!-- listed -->\n")
+        }
+        val groups = files.distinct()
+            .mapNotNull { path -> DuplicateCleaner.duplicateKey(File(path))?.let { key -> key to path } }
+            .groupBy({ it.first }, { it.second })
+            .filterValues { it.size > 1 }
+            .map { (key, paths) -> key to paths.map { it.removePrefix("$root/") }.sorted() }
+            .sortedBy { (_, paths) -> paths.first().lowercase() }
+        groups.forEach { (key, paths) -> output.write(duplicateGroupHtml(key, paths)) }
+        output.write("<br/><b>${groups.size} duplicate(s), ${groups.sumOf { it.second.size }} files</b></body>\n</html>\n")
+    }
+
+    private fun duplicateGroupHtml(key: String, paths: List<String>): String {
+        val unsure = if (DuplicateCleaner.haveDifferentTitles(paths.map { File(it) })) " (different titles, may not be the same)" else ""
+        return "<p><b>${HtmlUtils.htmlEscape(key)}</b>$unsure<br/>" + paths.joinToString("") {
+            "${HtmlUtils.htmlEscape(it)} <a href=\"${HtmlUtils.htmlEscape(filesLink(parentPath(it)))}\" " +
+                    "target=\"_blank\" title=\"open the folder\">📁</a><br/>"
+        } + "</p>\n"
     }
 
     /** Deletes one file of the library, folders can't be deleted. */

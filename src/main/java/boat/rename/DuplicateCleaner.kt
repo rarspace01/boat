@@ -543,6 +543,10 @@ class DuplicateCleaner(
             return episodePattern.find(name)?.let { name.substring(0, it.range.first) }?.trim(' ', '.', '-', '_')?.takeIf { it.isNotEmpty() }
         }
 
+        /** Whether the files of an episode have different titles in front of their numbers, then they may not be the same. */
+        internal fun haveDifferentTitles(files: List<File>): Boolean =
+            files.mapNotNull { episodeTitleOf(it) }.distinctBy { normalizedTitle(it) }.size > 1
+
         /** The title without case, punctuation and a leading "the", so "The.Cike.Gofe" and "The Cike Gofe" are the same. */
         private fun normalizedTitle(title: String): String =
             title.lowercase().replace("&", " and ").replace("[^\\p{L}\\p{N}]+".toRegex(), " ").trim().removePrefix("the ")
