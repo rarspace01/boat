@@ -167,7 +167,7 @@ class RcloneUploader internal constructor(
             )
         }
 
-        private fun parseByteSize(number: String, unit: String): Long? {
+        internal fun parseByteSize(number: String, unit: String): Long? {
             val value = number.toDoubleOrNull() ?: return null
             val multiplier = unitMultipliers[unit.lowercase()] ?: return null
             return (value * multiplier).roundToLong()

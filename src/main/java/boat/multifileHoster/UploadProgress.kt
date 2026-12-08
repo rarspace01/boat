@@ -38,6 +38,11 @@ object UploadProgress {
         private var activeFileStart: Instant? = null
         private var currentFileSpeedBytesPerSecond: Long = 0L
         private var currentFileEta: Duration? = null
+        // kept from one file to the next, otherwise a transfer of small files would hardly ever show one
+        private var lastSpeedBytesPerSecond: Long = 0L
+
+        /** The last speed rclone told, 0 before the first one and after the last file. */
+        fun speedBytesPerSecond(): Long = if (completedFiles >= files.size) 0L else lastSpeedBytesPerSecond
 
         fun startFile(index: Int) {
             activeFileStart = clock()
@@ -59,6 +64,7 @@ object UploadProgress {
             }
             currentFileSpeedBytesPerSecond = progress.speedBytesPerSecond.coerceAtLeast(0L)
             currentFileEta = progress.eta
+            if (currentFileSpeedBytesPerSecond > 0L) lastSpeedBytesPerSecond = currentFileSpeedBytesPerSecond
         }
 
         fun finishFile(index: Int, skipped: Boolean = false) {

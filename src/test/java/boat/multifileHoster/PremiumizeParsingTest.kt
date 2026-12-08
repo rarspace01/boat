@@ -72,6 +72,16 @@ internal class PremiumizeParsingTest {
     }
 
     @Test
+    fun shouldParseTheSpeedOfATransferMessage() {
+        givenTransferList(
+            transferJson("1", "3.5 MB/s from 12 peers, 50% done, 2 days left"),
+            transferJson("2", "Downloading, 50% done, 2 days left"),
+        )
+
+        assertThat(premiumize.getRemoteTorrents().map { it.speedBytesPerSecond }).containsExactly(3_500_000L, 0L)
+    }
+
+    @Test
     fun shouldParseRemoteTorrents() {
         // Given
         givenTransferList(transferJson("1", "Downloading, 50% done, 2 days left"))

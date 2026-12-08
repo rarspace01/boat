@@ -3,6 +3,7 @@ package boat.model
 import org.springframework.web.util.HtmlUtils
 import boat.info.MediaType
 import boat.torrent.TorrentHelper.formatDuration
+import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import org.springframework.data.annotation.Id
 import java.time.Duration
 import java.time.Instant
@@ -24,6 +25,8 @@ data class Transfer(
     var sizeInBytes: Long = 0,
     var feedbackMessage: String? = null,
     var eta: Duration = Duration.ZERO,
+    /** Of the download at the hoster or the upload to the drive, 0 if unknown. */
+    var speedBytesPerSecond: Long = 0,
     var failedUploadsToDrive: Int = 0,
     /** How often the hoster rejected the transfer in a row ([TransferStatus.SERVER_ERROR]). */
     var failedAddsToHoster: Int = 0,
@@ -33,7 +36,7 @@ data class Transfer(
         return String.format(
             "\n<br/>[<!-- ID:[%s]RID:[%s]MID:[%s]MT:[%s] -->%s%s,\uD83C\uDFE0%s,%s,%s,%s<!-- MSG: %s -->%s<!-- ,%s -->]", esc(id), esc(remoteId), esc(remoteMediaId), mediaType, esc(name), visibleMediaId(),
             esc(source.take(1)), transferStatus.string, type, percentageString, esc(feedbackMessage),
-            printDuration(),
+            printDuration() + printSpeed(),
             updated
         )
     }
@@ -72,6 +75,9 @@ data class Transfer(
         get() = transferType.string
     private val percentageString: String
         get() = String.format("%.2f%%", progressInPercentage * 100.0)
+
+    private fun printSpeed(): String =
+        if (speedBytesPerSecond > 0) ", " + humanReadableByteCountBinary(speedBytesPerSecond) + "/s" else ""
 
     private fun printDuration(): String {
         return if (eta == Duration.ZERO) {
