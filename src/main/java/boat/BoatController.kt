@@ -167,6 +167,8 @@ class BoatController @Autowired constructor(
     private val switchToSearchList = "<a href=\"./searchList\">Search a List</a> "
     private val switchToSearch = "<a href=\"./search\">Search a single Title</a> "
 
+    private val backToSearchButton = "<form action=\"./search\" method=\"get\"><button type=\"submit\">Back to search</button></form>\n"
+
     private val htmlHeader = """<!DOCTYPE html>
 <html>
 <head>
@@ -493,7 +495,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
         val startDate = Date(startTime)
         val transfers = transferService.getAll()
         val blockedSearchEngines = torrentSearchEngineService.blockedSearchEngines
-        return htmlHeader + (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
+        return htmlHeader + backToSearchButton + (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
                 ("v:" + PropertiesHelper.version + " started: " + startDate
                 + "<br/>MODE: " + configurationService.getServiceMode()
                 + "<br/>target folder: " + (if (cloudService.isTargetFolderReady) "✅" else "❌")
