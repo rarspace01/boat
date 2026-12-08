@@ -47,8 +47,11 @@ import kotlin.math.pow
  * mount) may be fine, its group is [UnsureGroup]. A version shorter than half of the longest one is an incomplete file (or another cut) and is deleted too.
  *
  * Episodes whose file names have different titles in front of the episode number ("Bogabo TAS.S01E02" and "The New
- * Bogabo Adventures.S01E02" in the same show) are not the same episode, such a group is [UnsureGroup]. Spellings of a
- * title and a left out possessive in front of it don't count as different.
+ * Bogabo Adventures.S01E02" in the same show) may not be the same episode, such a group is [UnsureGroup] unless all of
+ * them are equally long ([SAME_LENGTH_TOLERANCE_SECONDS]) and the longer title is the shorter one with an addition after
+ * a dash ("Bogabo - Nuk Apuziperot"), then they are one episode under two names. The length alone says too little, the
+ * episodes of a show and of its sequel are often equally long. Spellings of a title and a left out possessive in front
+ * of it don't count as different.
  *
  * Shifted episode numbers: if the versions of a decided episode differ in length by more than [SHIFT_MIN_DIFFERENCE]
  * and one of them has (to the second, [SHIFT_TOLERANCE_SECONDS]) the length of a version of exactly one other episode of
@@ -200,7 +203,7 @@ class DuplicateCleaner(
                 logger.info("decided {} of {} groups after {} s, {} runtime lookups so far", decided, sameByName.size, (System.nanoTime() - decideStart) / 1_000_000_000, lookups)
             }
             val titles = differentTitlesOf(files)
-            if (titles.size > 1) {
+            if (titles.size > 1 && !(haveAlternativeTitles(titles) && haveSameLength(files, infos))) {
                 unsure.add(UnsureGroup(key, files, "different titles (${titles.joinToString(" / ") { "'$it'" }})", files.mapNotNull { file -> infos[file]?.let { Version(file, it) } }))
                 return@forEach
             }
@@ -312,6 +315,11 @@ class DuplicateCleaner(
     private fun completeVersions(versions: List<Version>): List<Version> {
         val longest = versions.mapNotNull { it.info.durationSeconds }.maxOrNull() ?: return emptyList()
         return versions.filter { (it.info.durationSeconds ?: 0.0) >= longest * MIN_COMPLETE_LENGTH }
+    }
+
+    private fun haveSameLength(files: List<File>, infos: Map<File, VideoInfo>): Boolean {
+        val lengths = files.map { infos[it]?.durationSeconds ?: return false }
+        return lengths.max() - lengths.min() <= SAME_LENGTH_TOLERANCE_SECONDS
     }
 
     private fun differentLength(versions: List<Version>): Boolean {
@@ -516,6 +524,7 @@ class DuplicateCleaner(
         /** Versions of an episode which differ more than this in length and match another episode of the season by length are suspected to be numbered differently. */
         private const val SHIFT_MIN_DIFFERENCE = 0.03
         private const val SHIFT_TOLERANCE_SECONDS = 2.0
+        private const val SAME_LENGTH_TOLERANCE_SECONDS = 2.0
 
         /** Versions which differ more in length are not the same content. */
         private const val MAX_LENGTH_DIFFERENCE = 0.05
@@ -573,6 +582,17 @@ class DuplicateCleaner(
             files.mapNotNull { episodeTitleOf(it) }.fold(emptyList()) { titles, title ->
                 if (titles.any { isSameTitle(it, title) }) titles else titles + title
             }
+
+        /** Whether all titles are the shortest one, some with an alternative title after a dash. */
+        private fun haveAlternativeTitles(titles: List<String>): Boolean {
+            val shortest = titles.minBy { it.length }
+            return titles.all { title ->
+                isSameTitle(title, shortest) || alternativeTitleSeparator.findAll(title).any { isSameTitle(title.substring(0, it.range.first), shortest) }
+            }
+        }
+
+        // a dash between spaces, dots or underscores, not the one of a word like "Spider-Gofe"
+        private val alternativeTitleSeparator = "[ ._]+-[ ._]+".toRegex()
 
         /**
          * Case, punctuation, spacing and a leading "the" don't count, so "The.C.I.K.E" and "Cike" are the same. One of

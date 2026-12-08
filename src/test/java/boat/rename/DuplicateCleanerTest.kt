@@ -299,8 +299,8 @@ internal class DuplicateCleanerTest {
     @Test
     fun `should not decide episodes with different titles`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
-        val a = file(base, "Series-Shows/B/Bogabo {tvdb-77084}/Season 1/Bogabo TAS.S01E02.1080p.mp4", video(height = 1080))
-        val b = file(base, "Series-Shows/B/Bogabo {tvdb-77084}/Season 1/The Nuk Bogabo Apuziperot.S01E02.1080p.mp4", video(height = 720))
+        val a = file(base, "Series-Shows/B/Bogabo {tvdb-77084}/Season 1/Bogabo TAS.S01E02.1080p.mp4", video(height = 1080, seconds = 1500.0))
+        val b = file(base, "Series-Shows/B/Bogabo {tvdb-77084}/Season 1/The Nuk Bogabo Apuziperot.S01E02.1080p.mp4", video(height = 720, seconds = 1490.0))
         val c = file(base, "Series-Shows/C/The Cike Gofe {tvdb-447357}/Season 1/The.Cike.Gofe.S01E01.mkv", video(height = 1080))
         val d = file(base, "Series-Shows/C/The Cike Gofe {tvdb-447357}/Season 1/Cike Gofe.S01E01.mp4", video(height = 720))
 
@@ -312,6 +312,32 @@ internal class DuplicateCleanerTest {
         assertThat(b).exists()
         assertThat(c).exists()
         assertThat(d).doesNotExist()
+    }
+
+    @Test
+    fun `should decide episodes with different titles which are equally long`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val a = file(base, "Series-Shows/B/Bogabo {tvdb-77084}/Season 1/Bogabo - Nuk Apuziperot.S01E19.mkv", video(height = 720, seconds = 1420.0))
+        val b = file(base, "Series-Shows/B/Bogabo {tvdb-77084}/Season 1/Bogabo.S01E19.mkv", video(height = 1080, seconds = 1421.5))
+
+        val result = run(base)
+
+        assertThat(result.unsureGroups).isEmpty()
+        assertThat(a).doesNotExist()
+        assertThat(b).exists()
+    }
+
+    @Test
+    fun `should not decide a sequel which is equally long`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val a = file(base, "Series-Shows/B/Bogabo {tvdb-77084}/Season 1/Bogabo.S01E02.mkv", video(height = 720, seconds = 1420.0))
+        val b = file(base, "Series-Shows/B/Bogabo {tvdb-77084}/Season 1/Bogabo Nuk Apuziperot.S01E02.mkv", video(height = 1080, seconds = 1420.0))
+
+        val result = run(base)
+
+        assertThat(result.unsureGroups.single().reason).contains("different titles")
+        assertThat(a).exists()
+        assertThat(b).exists()
     }
 
     @Test
