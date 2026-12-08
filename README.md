@@ -136,6 +136,9 @@ by one or all at once on the info page.
 
 ## Duplicates in the library
 
+The admin panel lists them (*Check for duplicates*), from the cached file list: it neither reads the videos nor changes
+anything.
+
 `boat.rename.DuplicateCleaner` finds the same movie or episode more than once in the renamed library (same
 `{tmdb-…}`/`{tvdb-…}` id, same season and episode) and deletes the worse versions. It needs `ffprobe` (see
 requirements): the version with the higher resolution wins. At the same resolution the version with the higher quality
