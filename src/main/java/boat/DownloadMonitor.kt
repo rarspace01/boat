@@ -217,8 +217,7 @@ class DownloadMonitor(
                 val remoteMediaId = (matchedMediaItem.id ?: mediaItem.id)?.ifBlank { null }
 
                 val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "")
-                val existingFiles = (cloudService.findExistingFiles(cleanedTitle) +
-                        (remoteMediaId?.let { cloudService.findExistingFiles(it) } ?: emptyList())).distinct()
+                val existingFiles = cloudService.findExistingFiles(listOfNotNull(cleanedTitle, remoteMediaId))
                 if (existingFiles.isEmpty()) {
                     val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
                     val torrents = torrentSearchEngineService.searchTorrents(torrentSearchString, imdbId)

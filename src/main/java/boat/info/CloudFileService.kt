@@ -158,12 +158,17 @@ class CloudFileService(
         }
     }
 
-    @Cacheable("filesCache", unless = "#result.isEmpty()")
-    fun getFilesInPath(destinationPath: String): List<String> {
-        return getFilesInPathWithRetries(destinationPath, 3)
-    }
+    /**
+     * The files in the folder, null if rclone can't list it. An empty or missing folder is cached like any other, only a
+     * failed listing is tried again the next time.
+     */
+    @Cacheable("filesCache", unless = "#result == null")
+    fun getFilesInPath(destinationPath: String): List<String>? = listFiles(destinationPath, 3)
 
-    fun getFilesInPathWithRetries(destinationPath: String, retriesLeft: Int): List<String> {
+    fun getFilesInPathWithRetries(destinationPath: String, retriesLeft: Int): List<String> =
+        listFiles(destinationPath, retriesLeft).orEmpty()
+
+    private fun listFiles(destinationPath: String, retriesLeft: Int): List<String>? {
         val fileList: MutableList<String> = ArrayList()
         val startCounter = System.currentTimeMillis()
         logger.debug("Search in [$destinationPath]")
@@ -172,12 +177,12 @@ class CloudFileService(
         var output = ""
         var error = ""
         try {
-            val result = run(command, listingTimeoutSeconds) ?: return emptyList()
+            val result = run(command, listingTimeoutSeconds) ?: return null
             output = result.output
             error = result.error
             if (error.contains("limit") && output.isEmpty() && retriesLeft > 0) {
                 Thread.sleep(2000)
-                return getFilesInPathWithRetries(destinationPath, retriesLeft - 1)
+                return listFiles(destinationPath, retriesLeft - 1)
             }
             if (error.contains("directory not found")) {
                 return emptyList()
@@ -189,8 +194,13 @@ class CloudFileService(
             } else if (jsonElement.isJsonObject) {
                 fileList.add(destinationPath + jsonElement.asJsonObject["Path"].asString)
             }
+            if (fileList.isEmpty() && (result.exitCode != 0 || !jsonElement.isJsonArray)) {
+                logger.warn("rclone can't list [{}]: {}", destinationPath, error.trim())
+                return null
+            }
         } catch (e: Exception) {
             logger.error("{}\nPath: [$destinationPath]\nOutput from process:\n{}\nError from Process:\n{}", e.message, output, error, e)
+            return null
         }
         logger.info("Took {}ms with [$destinationPath] for ${fileList.size} files", System.currentTimeMillis() - startCounter)
         return fileList

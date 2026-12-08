@@ -20,6 +20,7 @@ import boat.torrent.TorrentHelper
 import boat.torrent.TorrentType
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
+import boat.utilities.Parallel
 import boat.utilities.ProcessUtil
 import boat.utilities.RcloneUploader
 import boat.utilities.PropertiesHelper
@@ -252,8 +253,8 @@ class MultifileHosterService(
     }
 
     val remoteTorrents: List<Torrent>
-        get() = multifileHosterListForDownloads
-                .flatMap { multifileHoster: MultifileHoster -> multifileHoster.getRemoteTorrents() }
+        get() = Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getRemoteTorrents() } })
+                .flatten()
 
     private fun isSingleFileDownload(torrentFiles: List<TorrentFile>): Boolean {
         var sumFileSize = 0L
@@ -281,7 +282,9 @@ class MultifileHosterService(
         if (cached != null && now - cached.first < TimeUnit.SECONDS.toNanos(TRAFFIC_CACHE_SECONDS)) {
             return cached.second
         }
-        val remainingTraffic = multifileHosterList.associate { multifileHoster -> multifileHoster.getName() to multifileHoster.getRemainingTrafficInMB() }
+        val remainingTraffic = Parallel.all(multifileHosterList.map { multifileHoster ->
+            { multifileHoster.getName() to multifileHoster.getRemainingTrafficInMB() }
+        }).toMap()
         cachedRemainingTraffic = now to remainingTraffic
         return remainingTraffic
     }

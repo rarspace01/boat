@@ -99,8 +99,7 @@ internal class DownloadMonitorTest {
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.findExactMatch("Arapef", 2009) } returns resolvedMedia
-        every { cloudService.findExistingFiles("Arapef") } returns emptyList()
-        every { cloudService.findExistingFiles("{tmdb-19995}") } returns emptyList()
+        every { cloudService.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Arapef 2009") } returns listOf(torrent)
 
         downloadMonitor.checkForQueueEntries()
@@ -118,8 +117,7 @@ internal class DownloadMonitorTest {
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.findExactMatch("Bacozami Bap: Season 1", 2008) } returns resolvedMedia
-        every { cloudService.findExistingFiles("Bacozami Bap Season 1") } returns emptyList()
-        every { cloudService.findExistingFiles("{tvdb-81189}") } returns emptyList()
+        every { cloudService.findExistingFiles(listOf("Bacozami Bap Season 1", "{tvdb-81189}")) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Bacozami Bap Season 1") } returns listOf(torrent)
 
         downloadMonitor.checkForQueueEntries()
@@ -136,8 +134,7 @@ internal class DownloadMonitorTest {
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.findExactMatch("Arapef", 2009) } returns resolvedMedia
-        every { cloudService.findExistingFiles("Arapef") } returns emptyList()
-        every { cloudService.findExistingFiles("{tmdb-19995}") } returns listOf("Arapef (2009) {tmdb-19995}.mkv")
+        every { cloudService.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns listOf("Arapef (2009) {tmdb-19995}.mkv")
 
         downloadMonitor.checkForQueueEntries()
 
@@ -152,8 +149,7 @@ internal class DownloadMonitorTest {
         val torrent = Torrent("Arapef 2009 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { cloudService.findExistingFiles("Arapef") } returns emptyList()
-        every { cloudService.findExistingFiles("{tmdb-19995}") } returns emptyList()
+        every { cloudService.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Arapef 2009") } returns listOf(torrent)
 
         downloadMonitor.checkForQueueEntries()
@@ -170,8 +166,7 @@ internal class DownloadMonitorTest {
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.findExactMatch("Custom Show!", 2021) } returns null
-        every { cloudService.findExistingFiles("Custom Show") } returns emptyList()
-        every { cloudService.findExistingFiles("{custom-id}") } returns emptyList()
+        every { cloudService.findExistingFiles(listOf("Custom Show", "{custom-id}")) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Custom Show 2021") } returns listOf(torrent)
 
         downloadMonitor.checkForQueueEntries()

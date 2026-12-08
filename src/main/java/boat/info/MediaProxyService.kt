@@ -1,6 +1,8 @@
 package boat.info
 
 import boat.utilities.LoggerDelegate
+import boat.utilities.Parallel
+import boat.utilities.Parallel.await
 import boat.utilities.PropertiesHelper
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
@@ -12,7 +14,6 @@ import org.springframework.stereotype.Service
 import java.io.File
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -72,7 +73,6 @@ class MediaProxyService(
     private val logger by LoggerDelegate()
     private val gson = GsonBuilder().setPrettyPrinting().create()
     private val cacheLock = Any()
-    private val tvdbLookups = Executors.newVirtualThreadPerTaskExecutor()
     internal val cache = ConcurrentHashMap<String, CacheEntry>()
     internal var maxCacheEntries = MAX_CACHE_ENTRIES
     internal var clock: () -> Long = System::currentTimeMillis
@@ -328,13 +328,8 @@ class MediaProxyService(
 
     /** Asks TMDB and TVDB at the same time and combines their results. */
     private fun searchBoth(tmdb: () -> List<MediaItem>?, tvdb: () -> List<MediaItem>?): FetchResult {
-        val tvdbResults = tvdbLookups.submit<List<MediaItem>?> { tvdb() }
-        val tmdbResults = tmdb()
-        return try {
-            combine(tmdbResults, tvdbResults.get())
-        } catch (e: ExecutionException) {
-            throw e.cause ?: e
-        }
+        val tvdbResults = Parallel.async(tvdb)
+        return combine(tmdb(), tvdbResults.await())
     }
 
     /**
@@ -347,8 +342,10 @@ class MediaProxyService(
         val match = TRAILING_YEAR_PATTERN.find(query.trim()) ?: return search(query)
         val name = match.groupValues[1]
         val year = match.groupValues[2].toInt()
-        val yearResults = search(name, year, MediaType.Movie) + search(name, year, MediaType.Series)
-        return (yearResults + search(query)).distinctBy(::distinctKey)
+        val results = Parallel.all(
+            listOf({ search(name, year, MediaType.Movie) }, { search(name, year, MediaType.Series) }, { search(query) })
+        )
+        return results.flatten().distinctBy(::distinctKey)
     }
 
     /**
