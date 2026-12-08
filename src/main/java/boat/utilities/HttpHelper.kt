@@ -36,6 +36,9 @@ class HttpHelper {
 
     class BinaryResponse(val status: Int, val body: ByteArray)
 
+    /** [page] is empty unless the answer was a success, [status] is 0 without an answer. */
+    class PageResponse(val status: Int, val page: String, val retryAfterSeconds: Long? = null)
+
     /** Whether local addresses may be fetched, the tests use a local server. */
     internal var allowPrivateAddresses: () -> Boolean = { PropertiesHelper.getProperty("ALLOW_PRIVATE_URLS") == "true" }
 
@@ -54,6 +57,24 @@ class HttpHelper {
 
     fun getPageWithCookies(url: String, cookies: String, timeout: Int = DEFAULT_TIMEOUT): String =
         fetchPage(url, cookies, null, timeout, null)
+
+    /**
+     * Like [getPage] for callers which need the status, e.g. to tell a rate limit apart. Certificates are verified,
+     * there is no fallback.
+     */
+    fun getPageResponse(url: String): PageResponse {
+        return try {
+            val response = sendFollowingRedirects(url, null, null, DEFAULT_TIMEOUT, null, verified = true)
+            val retryAfter = response.headers().firstValue("Retry-After").orElse(null)?.trim()?.toLongOrNull()
+            PageResponse(response.statusCode(), readPage(url, response), retryAfter)
+        } catch (exception: InterruptedException) {
+            Thread.currentThread().interrupt()
+            PageResponse(0, "")
+        } catch (exception: Exception) {
+            log.error("HttpHelper [{}]: {} {}", hostOf(url), exception.javaClass.simpleName, redactSecrets(exception.message))
+            PageResponse(0, "")
+        }
+    }
 
     private fun fetchPage(url: String, cookies: String?, body: String?, timeout: Int, headers: Map<String, String>?): String {
         return try {
