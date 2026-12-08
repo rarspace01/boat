@@ -9,6 +9,7 @@ import boat.rename.LibraryFolders
 import boat.rename.remoteMediaIdPattern
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
+import boat.services.DuplicateCleanupService
 import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import boat.torrent.TorrentType
@@ -40,7 +41,7 @@ import java.time.format.DateTimeFormatter
 /**
  * Administration of boat, only for users with the role ADMIN (see [SecurityConfiguration]): add users, reset passwords,
  * clear the media cache, browse the library (`RCLONEDIR`) to delete files or identify and rename them again, and list
- * duplicates and what has no TMDB or TVDB id.
+ * duplicates and what has no TMDB or TVDB id. Duplicates can be cleaned up if the library is a local folder.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -54,6 +55,7 @@ class AdminController internal constructor(
     private val torrentSearchEngineService: TorrentSearchEngineService,
     private val contentRenamer: ContentRenamer,
     private val cloudService: CloudService,
+    private val duplicateCleanup: DuplicateCleanupService,
     /** The rclone path of the library, e.g. `remote:Library`. */
     private val libraryRoot: () -> String?,
 ) {
@@ -68,9 +70,10 @@ class AdminController internal constructor(
         torrentSearchEngineService: TorrentSearchEngineService,
         contentRenamer: ContentRenamer,
         cloudService: CloudService,
+        duplicateCleanup: DuplicateCleanupService,
     ) : this(
         userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
-        torrentSearchEngineService, contentRenamer, cloudService,
+        torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup,
         { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) },
     )
 
@@ -111,6 +114,11 @@ class AdminController internal constructor(
 
         /** The only script of the file browser, allowed by its hash in [SecurityConfiguration.CONTENT_SECURITY_POLICY]. */
         const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
+
+        const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
+
+        /** The library as a local folder, e.g. a mount, null for an rclone remote like "remote:Library". */
+        internal fun localLibrary(root: String): File? = File(root).takeIf { it.isAbsolute && it.isDirectory }
 
         /**
          * A path below the library root as the file browser takes it, e.g. "Movies/A", without leading or trailing
@@ -412,6 +420,7 @@ class AdminController internal constructor(
             output.write("RCLONEDIR is not set</body>\n</html>\n")
             return
         }
+        output.write(cleanupStartHtml(root))
         output.write("From the cached file list, changes of the last hours may be missing.<br/>\n")
         val files = mutableListOf<String>()
         for (folder in cloudService.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS))) {
@@ -442,6 +451,83 @@ class AdminController internal constructor(
                     "target=\"_blank\" title=\"open the folder\">📁</a><br/>"
         } + "</p>\n"
     }
+
+    private fun cleanupStartHtml(root: String): String {
+        val isLocal = localLibrary(root) != null
+        return """<form method="post" action="./analyseDuplicates">""" +
+                """<button type="submit"${if (isLocal) "" else " disabled"}>Analyse for cleanup</button></form>""" +
+                (if (isLocal) "Reads the videos to find the better versions, you confirm before anything is deleted."
+                else "Cleanup needs RCLONEDIR to be a local folder, e.g. a mounted library.") +
+                (if (duplicateCleanup.state == DuplicateCleanupService.State.Idle) "" else " <a href=\"./duplicateCleanup\">Show the last analysis</a>") +
+                "<br/><br/>\n"
+    }
+
+    /** Starts reading the videos of the duplicates, nothing is deleted. */
+    @PostMapping("/analyseDuplicates")
+    fun analyseDuplicates(): ResponseEntity<Void> {
+        libraryRoot()?.let { localLibrary(it) }?.let { duplicateCleanup.analyse(it) }
+        return redirectToCleanup()
+    }
+
+    /** The progress of the cleanup, its preview with the button which deletes, or what was deleted. */
+    @GetMapping("/duplicateCleanup")
+    fun duplicateCleanupPage(): String {
+        val header = page + "<a href=\"../admin\">Back to admin</a> <a href=\"./duplicates\">Duplicates</a><h3>Duplicate cleanup</h3>"
+        val body = when (val state = duplicateCleanup.state) {
+            DuplicateCleanupService.State.Idle -> "Nothing analysed yet."
+            is DuplicateCleanupService.State.Running -> "<meta http-equiv=\"refresh\" content=\"10\">" +
+                    "${state.task} since ${LAST_LOGIN_FORMAT.format(state.since)}, this page reloads itself."
+            is DuplicateCleanupService.State.Failed -> HtmlUtils.htmlEscape(state.message)
+            is DuplicateCleanupService.State.Cleaned -> "<pre style=\"white-space:pre-wrap\">${HtmlUtils.htmlEscape(state.report)}</pre>"
+            is DuplicateCleanupService.State.Analysed -> cleanupPreviewHtml(state)
+        }
+        return header + body + "</body>\n</html>\n"
+    }
+
+    private fun cleanupPreviewHtml(analysis: DuplicateCleanupService.State.Analysed): String {
+        val root = libraryRoot()?.let { localLibrary(it) }
+        fun name(file: File) = HtmlUtils.htmlEscape(root?.let { file.path.removePrefix(it.path + "/") } ?: file.path)
+        val groups = analysis.groups.mapIndexed { index, group ->
+            "<p><label><input type=\"checkbox\" name=\"group\" value=\"$index\" checked> " +
+                    "<b>${HtmlUtils.htmlEscape(group.key)}</b></label><br/>" +
+                    "KEEP ${name(group.keep.file)} (${HtmlUtils.htmlEscape(group.keep.description())})<br/>" +
+                    group.remove.joinToString("") { loser ->
+                        "DELETE ${name(loser.file)} (${HtmlUtils.htmlEscape(loser.description())})" +
+                                (group.reasons[loser.file]?.let { " - ${HtmlUtils.htmlEscape(it)}" } ?: "") + "<br/>"
+                    } + "</p>\n"
+        }.joinToString("")
+        val clearCases = if (analysis.groups.isEmpty()) "No clear cases.<br/>\n" else
+            "${analysis.groups.size} clear case(s). The audio language is not compared, untick what you want to keep.<br/>" +
+                    """<form method="post" action="./cleanDuplicates" onsubmit="$CONFIRM_CLEAN_DUPLICATES_SCRIPT">""" +
+                    """<input type="hidden" name="id" value="${analysis.id}">""" +
+                    """<button type="submit">Delete the worse versions</button>$groups</form>"""
+        val unsure = analysis.unsureGroups.joinToString("") { group ->
+            "<p><b>${HtmlUtils.htmlEscape(group.key)}</b>: ${HtmlUtils.htmlEscape(group.reason)}<br/>" +
+                    group.files.joinToString("") { "${name(it)}<br/>" } + "</p>\n"
+        }
+        return clearCases + "<h3>Not decided, nothing of these is deleted [${analysis.unsureGroups.size}]</h3>" + unsure
+    }
+
+    /** Deletes the worse versions of the groups ticked in the preview. */
+    @PostMapping("/cleanDuplicates")
+    fun cleanDuplicates(
+        @RequestParam("id") id: String,
+        @RequestParam(value = "group", required = false) selected: List<Int>?,
+        authentication: Authentication?,
+    ): ResponseEntity<Void> {
+        val root = libraryRoot()?.takeIf { localLibrary(it) != null } ?: return redirectToCleanup()
+        if (!selected.isNullOrEmpty()) {
+            logger.info("cleanup of {} duplicates (admin {})", selected.size, authentication?.name)
+            duplicateCleanup.clean(id, selected.toSet()) { groups ->
+                groups.flatMap { it.remove }.forEach { forgetCachedListing(root, it.file.path.removePrefix(File(root).path + "/")) }
+            }
+        }
+        return redirectToCleanup()
+    }
+
+    // 303, so reloading the page doesn't send the form again
+    private fun redirectToCleanup(): ResponseEntity<Void> =
+        ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, "./duplicateCleanup").build()
 
     /** Deletes one file of the library, folders can't be deleted. */
     @PostMapping("/deleteFile")

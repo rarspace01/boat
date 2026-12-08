@@ -8,6 +8,7 @@ import boat.utilities.PropertiesHelper
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
+import java.io.StringWriter
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.Callable
@@ -152,6 +153,26 @@ class DuplicateCleaner(
             writer?.close()
         }
         return result
+    }
+
+    /**
+     * Deletes the worse versions of [groups] found before by [findDuplicates] and returns what happened. A group of
+     * which a file is gone or has another size by now is skipped, it isn't what was decided anymore.
+     */
+    fun deleteWorseVersions(groups: List<DuplicateGroup>): String {
+        val report = StringWriter()
+        BufferedWriter(report).use { writer ->
+            groups.forEach { group ->
+                val changed = (listOf(group.keep) + group.remove).firstOrNull { !it.file.isFile || it.file.length() != it.size }
+                if (changed != null) {
+                    writer.write("SKIPPED ${group.key}: '${changed.file.path}' changed since the analysis\n")
+                } else {
+                    writer.write("KEEP '${group.keep.file.path}' (${group.keep.description()})\n")
+                    group.remove.forEach { loser -> deleteVersion(group.keep, loser, group.reasons[loser.file], isTestRun = false, writer) }
+                }
+            }
+        }
+        return report.toString()
     }
 
     /** The files which are there more than once below [path], with the version to keep, and the groups which can't be decided. */
