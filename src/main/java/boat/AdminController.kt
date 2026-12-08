@@ -10,6 +10,7 @@ import boat.rename.remoteMediaIdPattern
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
 import boat.services.DuplicateCleanupService
+import boat.services.RenameRunService
 import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import boat.torrent.TorrentType
@@ -41,7 +42,8 @@ import java.time.format.DateTimeFormatter
 /**
  * Administration of boat, only for users with the role ADMIN (see [SecurityConfiguration]): add users, reset passwords,
  * clear the media cache, browse the library (`RCLONEDIR`) to delete files or identify and rename them again, and list
- * duplicates and what has no TMDB or TVDB id. Duplicates can be cleaned up if the library is a local folder.
+ * duplicates and what has no TMDB or TVDB id. Duplicates can be cleaned up and the whole library renamed again if the
+ * library is a local folder.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -56,6 +58,7 @@ class AdminController internal constructor(
     private val contentRenamer: ContentRenamer,
     private val cloudService: CloudService,
     private val duplicateCleanup: DuplicateCleanupService,
+    private val renameRun: RenameRunService,
     /** The rclone path of the library, e.g. `remote:Library`. */
     private val libraryRoot: () -> String?,
 ) {
@@ -71,9 +74,10 @@ class AdminController internal constructor(
         contentRenamer: ContentRenamer,
         cloudService: CloudService,
         duplicateCleanup: DuplicateCleanupService,
+        renameRun: RenameRunService,
     ) : this(
         userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
-        torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup,
+        torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun,
         { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) },
     )
 
@@ -116,6 +120,7 @@ class AdminController internal constructor(
         const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
 
         const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
+        const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
 
         /** The library as a local folder, e.g. a mount, null for an rclone remote like "remote:Library". */
         internal fun localLibrary(root: String): File? = File(root).takeIf { it.isAbsolute && it.isDirectory }
@@ -204,6 +209,7 @@ class AdminController internal constructor(
                 "<a href=\"./info\">Back to info</a> <a href=\"./admin/files\">Browse library</a>" +
                 " <a href=\"./admin/missingIds\">Check for missing IDs</a>" +
                 " <a href=\"./admin/duplicates\">Check for duplicates</a>" +
+                " <a href=\"./admin/renameRun\">Rename run</a>" +
                 "<h3>Add user</h3>" +
                 """<form method="post" action="./admin/addUser">""" +
                 """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
@@ -528,6 +534,80 @@ class AdminController internal constructor(
     // 303, so reloading the page doesn't send the form again
     private fun redirectToCleanup(): ResponseEntity<Void> =
         ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, "./duplicateCleanup").build()
+
+    /** The rename run: the button which starts its preview, its progress, the preview with the button which renames, or what was renamed. */
+    @GetMapping("/renameRun")
+    fun renameRunPage(): String {
+        val header = page + "<a href=\"../admin\">Back to admin</a><h3>Rename run</h3>"
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return header + "RCLONEDIR is not set</body>\n</html>\n"
+        val isLocal = localLibrary(root) != null
+        val isRunning = renameRun.state is RenameRunService.State.Running
+        val start = """<form method="post" action="./previewRename">""" +
+                """<label><input type="checkbox" name="checkRenamed" value="true"> also check the files which already have an id (slower)</label> """ +
+                """<button type="submit"${if (isLocal && !isRunning) "" else " disabled"}>Preview</button></form>""" +
+                (if (isLocal) "Identifies the movies and series again, you confirm before anything is renamed."
+                else "The rename run needs RCLONEDIR to be a local folder, e.g. a mounted library.") + "<br/><br/>\n"
+        val body = when (val state = renameRun.state) {
+            RenameRunService.State.Idle -> "Nothing previewed yet."
+            is RenameRunService.State.Running -> "<meta http-equiv=\"refresh\" content=\"10\">" +
+                    "${state.task} since ${LAST_LOGIN_FORMAT.format(state.since)}, this page reloads itself."
+            is RenameRunService.State.Failed -> HtmlUtils.htmlEscape(state.message)
+            is RenameRunService.State.Renamed -> "<pre style=\"white-space:pre-wrap\">${HtmlUtils.htmlEscape(state.report)}</pre>"
+            is RenameRunService.State.Previewed -> renamePreviewHtml(state)
+        }
+        return header + start + body + "</body>\n</html>\n"
+    }
+
+    private fun renamePreviewHtml(preview: RenameRunService.State.Previewed): String {
+        fun name(file: File) = HtmlUtils.htmlEscape(file.path.removePrefix(preview.libraryFolder.path + "/"))
+        val result = preview.result
+        val scope = if (preview.checkedRenamedFiles) "all files" else "the files without an id"
+        val moves = if (result.moves.isEmpty()) "Nothing to rename in $scope.<br/>\n" else
+            "${result.moves.size} file(s) to rename, checked $scope. Untick what should stay where it is.<br/>" +
+                    """<form method="post" action="./renameFiles" onsubmit="$CONFIRM_RENAME_SCRIPT">""" +
+                    """<input type="hidden" name="id" value="${preview.id}">""" +
+                    """<button type="submit">Rename the selected files</button>""" +
+                    result.moves.mapIndexed { index, move ->
+                        "<p><label><input type=\"checkbox\" name=\"move\" value=\"$index\" checked> ${name(move.source)}</label><br/>" +
+                                "&rarr; ${name(move.target)}</p>\n"
+                    }.joinToString("") + "</form>"
+        val collisions = result.collisions.joinToString("") { "<p>${name(it.source)}<br/>&rarr; ${name(it.target)}</p>\n" }
+        val unidentified = result.unidentified.joinToString("") { "${name(it)}<br/>\n" }
+        return moves +
+                "<h3>Not renamed, the target exists [${result.collisions.size}]</h3>" + collisions +
+                "<h3>Nothing found for these [${result.unidentified.size}]</h3>" + unidentified
+    }
+
+    /** Starts the preview of the rename run, nothing is renamed. */
+    @PostMapping("/previewRename")
+    fun previewRename(@RequestParam(value = "checkRenamed", required = false) checkRenamed: Boolean?): ResponseEntity<Void> {
+        libraryRoot()?.let { localLibrary(it) }?.let { renameRun.preview(it, checkRenamed == true) }
+        return redirectToRenameRun()
+    }
+
+    /** Renames the files ticked in the preview. */
+    @PostMapping("/renameFiles")
+    fun renameFiles(
+        @RequestParam("id") id: String,
+        @RequestParam(value = "move", required = false) selected: List<Int>?,
+        authentication: Authentication?,
+    ): ResponseEntity<Void> {
+        val root = libraryRoot()?.takeIf { localLibrary(it) != null } ?: return redirectToRenameRun()
+        if (!selected.isNullOrEmpty()) {
+            logger.info("rename run of {} files (admin {})", selected.size, authentication?.name)
+            val libraryPath = File(root).path + "/"
+            renameRun.rename(id, selected.toSet()) { moves ->
+                moves.forEach { move ->
+                    forgetCachedListing(root, move.source.path.removePrefix(libraryPath))
+                    forgetCachedListing(root, move.target.path.removePrefix(libraryPath))
+                }
+            }
+        }
+        return redirectToRenameRun()
+    }
+
+    private fun redirectToRenameRun(): ResponseEntity<Void> =
+        ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, "./renameRun").build()
 
     /** Deletes one file of the library, folders can't be deleted. */
     @PostMapping("/deleteFile")

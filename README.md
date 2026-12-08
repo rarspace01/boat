@@ -159,6 +159,15 @@ Start with a test run: the manual tests in `DuplicateCleanerIntegrationTest` (re
 median, 95th percentile and maximum per file). Look at the log, then run `deleteDuplicateMovies` or
 `deleteDuplicateSeries`.
 
+## Renaming the library again
+
+*Rename run* in the admin panel identifies the movies and series of the library again, like the renaming of new
+downloads does, if `RCLONEDIR` is a local folder (e.g. a mounted library). *Preview* only lists what would be renamed,
+what can't be renamed because the target exists and what nothing was found for. By default the files which already
+carry a TMDB or TVDB id are left out; tick *also check the files which already have an id* to check them too, e.g. to
+clean up odd names (slower, one lookup per show or movie). After a confirmation, only the ticked files are moved to
+the targets shown. Nothing is overwritten, and the folders the run empties are removed.
+
 ## Versions
 
 Every push to `main` is tagged and released by CI (`mathieudutour/github-tag-action`), the version is the latest tag.

@@ -10,6 +10,7 @@ import boat.model.User
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
 import boat.services.DuplicateCleanupService
+import boat.services.RenameRunService
 import boat.torrent.TorrentSearchEngineService
 import io.mockk.every
 import io.mockk.mockk
@@ -40,8 +41,11 @@ internal class AdminControllerTest {
     private val duplicateCleanup: DuplicateCleanupService = mockk(relaxed = true) {
         every { state } returns DuplicateCleanupService.State.Idle
     }
+    private val renameRun: RenameRunService = mockk(relaxed = true) {
+        every { state } returns RenameRunService.State.Idle
+    }
     private var libraryRoot: String? = "remote:Library"
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup) { libraryRoot }
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun) { libraryRoot }
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -450,5 +454,35 @@ internal class AdminControllerTest {
             "different titles", "Movies/B/ can't be listed", "<b>2 duplicate(s), 4 files</b>"
         )
         assertThat(response.contentAsString).doesNotContain(".srt", "Opave", "S01E02")
+    }
+
+    @Test
+    fun shouldNotStartARenameRunOnARemoteLibrary() {
+        assertThat(controller.renameRunPage()).contains("<button type=\"submit\" disabled>Preview</button>", "needs RCLONEDIR to be a local folder")
+
+        assertThat(location(controller.previewRename(true))).isEqualTo("./renameRun")
+        verify(exactly = 0) { renameRun.preview(any(), any()) }
+    }
+
+    @Test
+    fun shouldShowThePreviewOfTheRenameRunAndRenameTheSelectedFiles(@org.junit.jupiter.api.io.TempDir library: java.io.File) {
+        libraryRoot = library.path
+        val result = ContentRenamer.RunResult().apply {
+            moves += ContentRenamer.Move(java.io.File(library, "Movies/A/Arapef.2009.mkv"), java.io.File(library, "Movies/A/Arapef (2009) {tmdb-1}.mkv"))
+            collisions += ContentRenamer.Move(java.io.File(library, "Movies/O/Opave.mkv"), java.io.File(library, "Movies/O/Opave (2010) {tmdb-2}.mkv"))
+            unidentified += java.io.File(library, "Movies/X/Xyzzy.mkv")
+        }
+        every { renameRun.state } returns RenameRunService.State.Previewed("run-1", library, result, false)
+
+        assertThat(controller.renameRunPage()).contains(
+            "1 file(s) to rename, checked the files without an id", "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv",
+            "&rarr; Movies/A/Arapef (2009) {tmdb-1}.mkv", "the target exists [1]", "Movies/O/Opave.mkv",
+            "Nothing found for these [1]", "Movies/X/Xyzzy.mkv"
+        )
+
+        assertThat(location(controller.previewRename(null))).isEqualTo("./renameRun")
+        verify { renameRun.preview(library, false) }
+        assertThat(location(controller.renameFiles("run-1", listOf(0), null))).isEqualTo("./renameRun")
+        verify { renameRun.rename("run-1", setOf(0), any()) }
     }
 }

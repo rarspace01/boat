@@ -102,18 +102,35 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
      * Renames and moves the media files below [path] into the library at [basePath] (default ~/pfdb/PFDB).
      * With [skipFilesWithRemoteId] (the default) files that already carry a remote media id like `{tmdb-123}` are left
      * alone, so no lookups are made for the files that were renamed before. Turn it off to check them again.
+     * Returns what was moved, or what would be moved in a test run.
      */
     fun processFilesFromDirectory(
         path: String, logFile: File? = null, isTestRun: Boolean = true, basePath: String? = null, skipFilesWithRemoteId: Boolean = true
-    ) {
+    ): RunResult {
         val writer = logFile?.let { BufferedWriter(FileWriter(it, true)) }
         try {
-            processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), skipFilesWithRemoteId)
+            val result = RunResult()
+            processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), skipFilesWithRemoteId, result)
+            return result
         } finally {
             writer?.flush()
             writer?.close()
             mediaProxyService.saveCache()
         }
+    }
+
+    /** A file and where the renaming puts it. */
+    data class Move(val source: File, val target: File)
+
+    /**
+     * What a run of [processFilesFromDirectory] did: the [moves] (in a test run the ones it would do), the [collisions]
+     * which weren't moved because the target is taken, the [failed] moves and the files nothing was found for.
+     */
+    class RunResult {
+        val moves = mutableListOf<Move>()
+        val collisions = mutableListOf<Move>()
+        val failed = mutableListOf<Move>()
+        val unidentified = mutableListOf<File>()
     }
 
     private class Identification(
@@ -249,7 +266,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
      */
     private fun processFilesFromDirectoryInternal(
         path: String, logWriter: BufferedWriter?, isTestRun: Boolean, basePath: String?, assignedTargets: MutableSet<String>,
-        skipFilesWithRemoteId: Boolean
+        skipFilesWithRemoteId: Boolean, result: RunResult
     ): Boolean {
         var movedAny = false
         val files = File(path).listFiles()
@@ -274,6 +291,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                     val logLine =
                         "F:'$fullName'→'$extractedName'→'$mediaResult' (Y: $year, S: $season, E: $episode) $idString" +
                                 if (isSkippedMovieFile) " skipped, no movie file" else if (isUnsureMovie) " unsure, title differs" else ""
+                    if (mediaResult == null) result.unidentified += file
                     mediaResult?.takeUnless { isSkippedMovieFile }?.let {
                         val targetFile = getTargetFile(file, mediaResult, extractedName, season, episode, basePath)
                         // actual move
@@ -286,15 +304,21 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                         val isTargetTaken = !isSameFile && (newFile.exists() || !assignedTargets.add(newFile.absolutePath))
                         if (isTargetTaken) {
                             logWriter?.write("Not moved, target exists:\n'$file'\n'$newFile'\n")
+                            result.collisions += Move(file, newFile)
+                        } else if (isTestRun && !isSameFile) {
+                            logWriter?.write("Would move:\n'$file'\n'$newFile'\n")
+                            result.moves += Move(file, newFile)
                         } else if(!isTestRun && !isSameFile) {
                             newFile.parentFile?.mkdirs()
                             // Then move and rename
                             try {
                                 file.toPath().moveTo(newFile.toPath(), overwrite = false)
                                 movedAny = true
+                                result.moves += Move(file, newFile)
                                 logWriter?.write("Moved:\n'$file'\n'$newFile'\n")
                             } catch (e:Exception) {
                                 logger.error("Error moving file [{}]: {}", file, e.message)
+                                result.failed += Move(file, newFile)
                                 logWriter?.write("Failed to move:\n'$file'\n'$newFile'\n")
                             }
 
@@ -302,7 +326,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                     }
                     logWriter?.write(logLine + "\n")
                 } else {
-                    if (processFilesFromDirectoryInternal(file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, skipFilesWithRemoteId)) {
+                    if (processFilesFromDirectoryInternal(file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, skipFilesWithRemoteId, result)) {
                         movedAny = true
                         // only folders the run emptied, not the empty letter folders of the library
                         if (file.listFiles()?.isEmpty() == true && file.delete()) logWriter?.write("Removed empty folder '$file'\n")
