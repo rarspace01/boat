@@ -7,10 +7,10 @@ internal class SecurityConfigurationTest {
 
     @Test
     fun shouldAllowOnlyTheConfirmationOfTheDeleteButtonAsScript() {
-        // the sha256 of BoatController.CONFIRM_DELETE_SCRIPT , AdminController.CONFIRM_DELETE_FILE_SCRIPT and BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT as browsers compute it of the onsubmit attribute (Python's
+        // the sha256 of BoatController.CONFIRM_DELETE_SCRIPT , AdminController.CONFIRM_DELETE_FILE_SCRIPT, BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT and AdminController.CONFIRM_CLEAN_DUPLICATES_SCRIPT as browsers compute it of the onsubmit attribute (Python's
         // hashlib), update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY)
-            .contains("script-src 'unsafe-hashes' 'sha256-KJdddbuLVORNv/0OoRD0PUdaZ12zzA9lHi0L5rQaDCA=' 'sha256-3EquHzQTmBOi61oLhwh3z4Mynay5KWdSgHPRN7eF7Lk=' 'sha256-5qZ43l1tBOCMZL9BC0lBUd/4Gh4xTVDthgCrNBZYnYs='")
+            .contains("script-src 'unsafe-hashes' 'sha256-KJdddbuLVORNv/0OoRD0PUdaZ12zzA9lHi0L5rQaDCA=' 'sha256-3EquHzQTmBOi61oLhwh3z4Mynay5KWdSgHPRN7eF7Lk=' 'sha256-5qZ43l1tBOCMZL9BC0lBUd/4Gh4xTVDthgCrNBZYnYs=' 'sha256-moeJtezoLqom+EfIUi+SGFiMZMAOmixnfxJue76pBkk='")
             .contains("default-src 'none'", "form-action 'self'", "frame-ancestors 'none'")
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY.substringAfter("script-src").substringBefore(";"))
             .doesNotContain("'unsafe-inline'")

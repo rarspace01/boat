@@ -137,7 +137,8 @@ by one or all at once on the info page.
 ## Duplicates in the library
 
 The admin panel lists them (*Check for duplicates*), from the cached file list: it neither reads the videos nor changes
-anything.
+anything. If `RCLONEDIR` is a local folder (e.g. a mounted library) and `ffprobe` is there, *Analyse for cleanup* shows
+which version of each clear case would be kept, and deletes the others of the ticked ones after a confirmation.
 
 `boat.rename.DuplicateCleaner` finds the same movie or episode more than once in the renamed library (same
 `{tmdb-…}`/`{tvdb-…}` id, same season and episode) and deletes the worse versions. It needs `ffprobe` (see

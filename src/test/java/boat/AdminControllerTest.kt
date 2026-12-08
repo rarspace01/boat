@@ -9,6 +9,7 @@ import boat.info.MediaType
 import boat.model.User
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
+import boat.services.DuplicateCleanupService
 import boat.torrent.TorrentSearchEngineService
 import io.mockk.every
 import io.mockk.mockk
@@ -36,8 +37,11 @@ internal class AdminControllerTest {
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
     private val contentRenamer: ContentRenamer = mockk()
     private val cloudService: CloudService = mockk()
+    private val duplicateCleanup: DuplicateCleanupService = mockk(relaxed = true) {
+        every { state } returns DuplicateCleanupService.State.Idle
+    }
     private var libraryRoot: String? = "remote:Library"
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer, cloudService) { libraryRoot }
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup) { libraryRoot }
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -435,6 +439,11 @@ internal class AdminControllerTest {
         val response = org.springframework.mock.web.MockHttpServletResponse()
 
         controller.duplicates(response)
+
+        // the library is a remote here, so it can't be cleaned up
+        assertThat(response.contentAsString).contains("<button type=\"submit\" disabled>Analyse for cleanup</button>")
+        controller.analyseDuplicates()
+        verify(exactly = 0) { duplicateCleanup.analyse(any()) }
 
         assertThat(response.contentAsString).contains(
             "movie {tmdb-1} pt0", "Movies/A/Arapef (2009) {tmdb-1}.720p.mp4", "series {tvdb-3} S01E01",
