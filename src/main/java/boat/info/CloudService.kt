@@ -150,15 +150,17 @@ class CloudService internal constructor(
 
     private fun withoutApostrophes(value: String) = value.replace("'", "")
 
-    fun getAllFiles(): List<String> {
-        return "abcdefghijklmnopqrstuvwxyz+0".split(Regex("")).filter { it.isNotEmpty() }.map { searchName: String ->
-            TorrentType.entries.map {
-                val destinationPath = buildDestinationPathWithTypeOfMediaWithoutSubFolders(searchName, it)
-                logger.debug("Searching for: [$searchName] with $it in $destinationPath")
-                cloudFileService.getFilesInPath(destinationPath).orEmpty()
-            }.flatten()
-        }.flatten()
-    }
+    fun getAllFiles(): List<String> =
+        letterFolders(TorrentType.entries).flatMap { destinationPath ->
+            logger.debug("Searching in {}", destinationPath)
+            cloudFileService.getFilesInPath(destinationPath).orEmpty()
+        }
+
+    /** The letter folders of the [types], their listings are cached (see [CloudFileService.getFilesInPath]). */
+    fun letterFolders(types: List<TorrentType>): List<String> =
+        "abcdefghijklmnopqrstuvwxyz+0".map { it.toString() }.flatMap { letter ->
+            types.map { buildDestinationPathWithTypeOfMediaWithoutSubFolders(letter, it) }
+        }
 
     /** The folder of a download without a matched title, by the kind of files in it. */
     fun buildDestinationPath(name: String?, filesFromTorrent: List<TorrentFile>): Pair<String, String> =

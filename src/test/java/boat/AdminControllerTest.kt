@@ -1,6 +1,8 @@
 package boat
 
 import boat.info.CloudFileService
+import boat.info.CloudService
+import boat.torrent.TorrentType
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
@@ -33,8 +35,9 @@ internal class AdminControllerTest {
     private val cacheManager: CacheManager = mockk { every { getCache("filesCache") } returns filesCache }
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
     private val contentRenamer: ContentRenamer = mockk()
+    private val cloudService: CloudService = mockk()
     private var libraryRoot: String? = "remote:Library"
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer) { libraryRoot }
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer, cloudService) { libraryRoot }
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -406,5 +409,31 @@ internal class AdminControllerTest {
         val page = missingIdsPage()
 
         assertThat(page).contains("A can't be listed", "1 folder(s) not checked", "Series-Shows can't be listed")
+    }
+
+    @Test
+    fun shouldListMoviesAndEpisodesWhichAreThereMoreThanOnce() {
+        val movies = "remote:Library/Movies/A/"
+        val series = "remote:Library/Series-Shows/I/"
+        val broken = "remote:Library/Movies/B/"
+        every { cloudService.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS)) } returns listOf(movies, series, broken)
+        every { cloudFileService.getFilesInPath(movies) } returns listOf(
+            "${movies}Arapef (2009) {tmdb-1}.1080p.mkv", "${movies}Arapef (2009) {tmdb-1}.720p.mp4",
+            "${movies}Arapef (2009) {tmdb-1}.en.srt", "${movies}Opave (2010) {tmdb-2}.mkv"
+        )
+        val show = "${series}Ivakisaka {tvdb-3}/Season 1/"
+        every { cloudFileService.getFilesInPath(series) } returns listOf(
+            "${show}Ivakisaka.S01E01.mkv", "${show}Etifan.S01E01.mp4", "${show}Ivakisaka.S01E02.mkv"
+        )
+        every { cloudFileService.getFilesInPath(broken) } returns null
+        val response = org.springframework.mock.web.MockHttpServletResponse()
+
+        controller.duplicates(response)
+
+        assertThat(response.contentAsString).contains(
+            "movie {tmdb-1} pt0", "Movies/A/Arapef (2009) {tmdb-1}.720p.mp4", "series {tvdb-3} S01E01",
+            "different titles", "Movies/B/ can't be listed", "<b>2 duplicate(s), 4 files</b>"
+        )
+        assertThat(response.contentAsString).doesNotContain(".srt", "Opave", "S01E02")
     }
 }
