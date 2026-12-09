@@ -176,6 +176,42 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
         return parseEpisodeRuntimes(resetTokenIfEmpty(httpHelper.getPage(url, null, headers)), season)
     }
 
+    /** An episode of the aired order with its number within the season and its absolute number counted over all seasons, if TVDB has one. */
+    data class EpisodeNumbers(val season: Int, val episode: Int, val absolute: Int?)
+
+    /** All episodes of the aired order (no specials) of a series with their absolute numbers, empty if TVDB doesn't know them. */
+    fun episodeNumberTable(id: String): List<EpisodeNumbers> {
+        val jwtToken = getToken() ?: return emptyList()
+        val headers = mapOf("Authorization" to "Bearer $jwtToken")
+        val result = mutableListOf<EpisodeNumbers>()
+        for (page in 0 until MAX_EPISODE_PAGES) {
+            val url = "$baseUrl/series/${urlEncode(id)}/episodes/default?page=$page"
+            val (episodes, hasNext) = parseEpisodeTable(resetTokenIfEmpty(httpHelper.getPage(url, null, headers))) ?: break
+            result += episodes
+            if (!hasNext) break
+        }
+        return result
+    }
+
+    /** The episodes of a page and whether another page follows, null if the page is no usable answer. */
+    fun parseEpisodeTable(pageContent: String?): Pair<List<EpisodeNumbers>, Boolean>? {
+        if (pageContent.isNullOrBlank()) return null
+        return try {
+            val root = JsonParser.parseString(pageContent).asJsonObject
+            val episodes = root["data"].asJsonObject["episodes"].asJsonArray.mapNotNull { element ->
+                val episode = element.asJsonObject
+                val season = episode["seasonNumber"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 } ?: return@mapNotNull null
+                val number = episode["number"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 } ?: return@mapNotNull null
+                EpisodeNumbers(season, number, episode["absoluteNumber"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 })
+            }
+            val hasNext = root["links"]?.takeIf { it.isJsonObject }?.asJsonObject?.get("next")?.let { !it.isJsonNull } ?: false
+            episodes to hasNext
+        } catch (e: Exception) {
+            logger.warn("Error parsing TVDB episodes response: {}", e.message)
+            null
+        }
+    }
+
     /** The episode numbers of a season (aired order) of a series, also those without a runtime, empty if TVDB doesn't know them. */
     fun episodeNumbers(id: String, season: Int): Set<Int> {
         val jwtToken = getToken() ?: return emptySet()
@@ -441,5 +477,6 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
 
     private companion object {
         const val MAX_LOGIN_PAUSE_MINUTES = 30L
+        const val MAX_EPISODE_PAGES = 20
     }
 }
