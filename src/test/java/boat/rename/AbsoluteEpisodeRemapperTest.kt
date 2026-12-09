@@ -60,4 +60,45 @@ internal class AbsoluteEpisodeRemapperTest {
         assertThat(plan(show)["Dobi.S01E06.mkv"]).isEqualTo(null to "would collide with Dobi.S02E03.mkv")
         assertThat(plan(show, emptyList())["Dobi.S01E06.mkv"]).isEqualTo(null to "TVDB has no episodes for {tvdb-1}")
     }
+
+    @Test
+    fun `should move the planned files and the subtitles next to them`(@TempDir base: Path) {
+        val show = show(base, "Season 1/Dobi.S01E01.mkv", "Season 1/Dobi.S01E06.mkv", "Season 1/Dobi.S01E06.ass")
+        val remapper = AbsoluteEpisodeRemapper { episodes }
+
+        val result = remapper.apply(remapper.plan(show, "1"), isTestRun = false)
+
+        assertThat(result.moves).hasSize(2)
+        assertThat(result.left).isEmpty()
+        assertThat(show.walkTopDown().filter { it.isFile }.map { it.relativeTo(show).path }.sorted().toList())
+            .containsExactly("Season 1/Dobi.S01E01.mkv", "Season 2/Dobi.S02E03.ass", "Season 2/Dobi.S02E03.mkv")
+    }
+
+    @Test
+    fun `should not move anything in a test run`(@TempDir base: Path) {
+        val show = show(base, "Season 1/Dobi.S01E06.mkv")
+        val remapper = AbsoluteEpisodeRemapper { episodes }
+
+        val result = remapper.apply(remapper.plan(show, "1"), isTestRun = true)
+
+        assertThat(result.moves).hasSize(1)
+        assertThat(File(show, "Season 1/Dobi.S01E06.mkv")).exists()
+        assertThat(File(show, "Season 2")).doesNotExist()
+    }
+
+    @Test
+    fun `should never overwrite a file which is there since the plan was made and remove the empty season folder`(@TempDir base: Path) {
+        val show = show(base, "Season 1/Dobi.S01E01.mkv", "Season 1/Dobi.S01E06.mkv", "Season 1/Dobi.S01E07.mkv")
+        val remapper = AbsoluteEpisodeRemapper { episodes }
+        val plans = remapper.plan(show, "1")
+        File(show, "Season 2").mkdirs()
+        File(show, "Season 2/Dobi.S02E03.mkv").writeText("other")
+
+        val result = remapper.apply(plans, isTestRun = false)
+
+        assertThat(result.moves.map { it.file.name }).containsExactly("Dobi.S01E07.mkv")
+        assertThat(result.left.map { it.note }).containsExactly("would collide with Dobi.S02E03.mkv")
+        assertThat(File(show, "Season 2/Dobi.S02E03.mkv").readText()).isEqualTo("other")
+        assertThat(File(show, "Season 1/Dobi.S01E06.mkv")).exists()
+    }
 }
