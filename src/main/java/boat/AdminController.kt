@@ -638,9 +638,9 @@ class AdminController internal constructor(
     // (form="renameAll"): a ticked file is one parameter and Tomcat takes no more than 1000
     private fun renamePreviewStartHtml(preview: RenameRunService.State.Previewed): String =
         """<form id="renameAll" method="post" action="./renameAllFiles" onsubmit="$CONFIRM_RENAME_ALL_SCRIPT">""" +
-                """<input type="hidden" name="id" value="${preview.id}"></form>\n""" +
+                """<input type="hidden" name="id" value="${preview.id}"></form>""" + "\n" +
                 """<form method="post" action="./renameFiles" onsubmit="$CONFIRM_RENAME_SCRIPT">""" +
-                """<input type="hidden" name="id" value="${preview.id}">\n"""
+                """<input type="hidden" name="id" value="${preview.id}">""" + "\n"
 
     private fun renamePreviewSummaryHtml(preview: RenameRunService.State.Previewed): String {
         val result = preview.result
