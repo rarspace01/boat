@@ -660,7 +660,14 @@ class DuplicateCleaner(
         private fun isSameSpelling(first: String, second: String): Boolean =
             isSameTitle(first, second) || isCutAtDash(first, second) || isCutAtDash(second, first)
 
-        private fun isNameOfShow(title: String, names: List<String>): Boolean = names.any { isSameSpelling(title, it) }
+        /**
+         * Whether [title] is one of the [names] of the show, or names of it joined by a dash ("Bogabo - Nuk Apuziperot",
+         * the title and the original one), which is then the same title whatever the lengths of the versions.
+         */
+        private fun isNameOfShow(title: String, names: List<String>): Boolean {
+            fun isName(part: String) = names.any { isSameSpelling(part, it) }
+            return isName(title) || title.split(alternativeTitleSeparator).let { parts -> parts.size > 1 && parts.all(::isName) }
+        }
 
         /**
          * Whether [short] is [long] cut off at a dash inside its last word, as a renamer which ends the title at a dash

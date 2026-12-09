@@ -398,10 +398,34 @@ internal class DuplicateCleanerTest {
         assertThat(differ("Re Cike, Nuk Dobi {tvdb-2}", listOf("Re:Cike - Nuk Dobi", "Re:Cike kara Gofe Tag"), "Re Cike, Nuk Dobi", "Re Cike kara Gofe Tag")).isFalse()
         assertThat(differ("Hrefib {tvdb-1}", emptyList(), "Hrefib", "Hrefib MD")).isTrue()
         assertThat(differ("Hrefib {tvdb-1}", listOf("Hrefib", "Hrefib, M.D."), "Hrefib", "Hrefib Apuziperot")).isTrue()
+        // the title and the original one joined by a dash
+        assertThat(differ("Gofe on Tag {tvdb-4}", listOf("Gofe on Tag", "Nuk no Cike"), "Gofe on Tag", "Gofe on Tag - Nuk no Cike")).isFalse()
+        assertThat(differ("Gofe on Tag {tvdb-4}", listOf("Gofe on Tag", "Nuk no Cike"), "Gofe on Tag", "Gofe on Tag - OVA")).isTrue()
         // a sequel or a part the database lists as a name of the show is another work
         assertThat(differ("Dobi {tvdb-3}", listOf("Dobi", "Dobi III"), "Dobi III", "Dobi")).isTrue()
         assertThat(differ("Dobi Nuk Final {tvdb-3}", listOf("Dobi Nuk Final", "Dobi Nuk"), "Dobi Nuk", "Dobi Nuk Final")).isTrue()
         assertThat(differ("Dobi III {tvdb-3}", listOf("Dobi III", "Dobi"), "Dobi III", "Dobi")).isTrue()
+    }
+
+    @Test
+    fun `should decide the equally long versions of an episode with the title and the original one`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val dir = "Series-Shows/G/Gofe on Tag {tvdb-267440}/Season 2"
+        val a = file(base, "$dir/Gofe on Tag.S02E07.720p.x265.mkv", video(codec = "hevc", height = 720, seconds = 1420.0))
+        val b = file(base, "$dir/Gofe on Tag.S02E07.1080p.x265.mkv", video(codec = "hevc", seconds = 1421.0))
+        val c = file(base, "$dir/Gofe on Tag - Nuk no Cike.S02E07.1080p.x265.mkv", video(codec = "hevc", seconds = 1500.0))
+        val cleaner = DuplicateCleaner(
+            probe, probeThreads = 2, codecWeightPercent = 100, betterCodecMarginPercent = 20,
+            showNames = ShowNames { listOf("Gofe on Tag", "Nuk no Cike") },
+        )
+
+        val result = cleaner.processFilesFromDirectory(base.absolutePath, null, false)
+
+        // not "different titles": the lengths decide, the equally long versions are the same content
+        assertThat(result.unsureGroups.single().reason).contains("not equally long")
+        assertThat(a).doesNotExist()
+        assertThat(b).exists()
+        assertThat(c).exists()
     }
 
     @Test
