@@ -106,11 +106,12 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
      * Returns what was moved, or what would be moved in a test run.
      */
     fun processFilesFromDirectory(
-        path: String, logFile: File? = null, isTestRun: Boolean = true, basePath: String? = null, skipFilesWithRemoteId: Boolean = true
+        path: String, logFile: File? = null, isTestRun: Boolean = true, basePath: String? = null, skipFilesWithRemoteId: Boolean = true,
+        /** Filled while the run goes on, so its progress can be shown; another run may have filled it before. */
+        result: RunResult = RunResult(),
     ): RunResult {
         val writer = logFile?.let { BufferedWriter(FileWriter(it, true)) }
         try {
-            val result = RunResult()
             processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), skipFilesWithRemoteId, result)
             return result
         } finally {
@@ -125,13 +126,20 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
 
     /**
      * What a run of [processFilesFromDirectory] did: the [moves] (in a test run the ones it would do), the [collisions]
-     * which weren't moved because the target is taken, the [failed] moves and the files nothing was found for.
+     * which weren't moved because the target is taken, the [failed] moves and the files nothing was found for. It can be
+     * read while the run fills it: the lists only grow, [filesChecked] and [currentFolder] tell how far it is.
      */
     class RunResult {
-        val moves = mutableListOf<Move>()
-        val collisions = mutableListOf<Move>()
-        val failed = mutableListOf<Move>()
-        val unidentified = mutableListOf<File>()
+        val moves: MutableList<Move> = java.util.concurrent.CopyOnWriteArrayList()
+        val collisions: MutableList<Move> = java.util.concurrent.CopyOnWriteArrayList()
+        val failed: MutableList<Move> = java.util.concurrent.CopyOnWriteArrayList()
+        val unidentified: MutableList<File> = java.util.concurrent.CopyOnWriteArrayList()
+
+        @Volatile
+        var filesChecked: Int = 0
+
+        @Volatile
+        var currentFolder: File? = null
     }
 
     private class Identification(
@@ -293,9 +301,11 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
     ): Boolean {
         var movedAny = false
         val files = File(path).listFiles()
+        result.currentFolder = File(path)
         files?.let { fileList ->
             for (file in fileList) {
                 if (file.isFile) {
+                    result.filesChecked++
                     val fullName = file.absolutePath
                     val identification = identify(file, skipFilesWithRemoteId, trustRemoteMediaId = true)
                     val extractedName = identification.extractedName

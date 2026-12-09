@@ -32,7 +32,11 @@ internal class AdminControllerTest {
     private val passwordEncoder: PasswordEncoder = mockk()
     private val provider: CachedAuthenticationProvider = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk()
-    private val cloudFileService: CloudFileService = mockk()
+    private val cloudFileService: CloudFileService = mockk<CloudFileService>()
+        .also {
+            every { it.lastCacheBuild } returns null
+            every { it.cacheBuildStartedAt } returns null
+        }
     private val filesCache: Cache = mockk(relaxed = true)
     private val cacheManager: CacheManager = mockk { every { getCache("filesCache") } returns filesCache }
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
@@ -206,12 +210,33 @@ internal class AdminControllerTest {
         val html = controller.admin(null)
 
         assertThat(html).contains("entries: 5 of 100 (2 expired)", "media items: 17", "oldest entry: 2026-01-02 03:04 UTC")
+        assertThat(html).contains("<h3>Search cache</h3>not built yet since the start")
     }
 
     @Test
     fun shouldShowAnEmptyMediaCache() {
         assertThat(AdminController.cacheStatisticsHtml(MediaProxyService.CacheStatistics(0, 100, 0, 0, null)))
             .contains("entries: 0 of 100", "oldest entry: none")
+    }
+
+    @Test
+    fun shouldShowHowLongTheSearchCacheTookToBuild() {
+        val now = java.time.Instant.parse("2026-02-01T12:00:00Z")
+        val last = boat.info.CloudFileService.CacheBuild(java.time.Instant.parse("2026-02-01T06:02:15Z"), java.time.Duration.ofSeconds(135), 56)
+
+        assertThat(AdminController.searchCacheHtml(last, null, now))
+            .contains("last build: 2026-02-01 06:02 UTC, took 2 min 15 s for 56 folders (2.4 s per folder)")
+            .doesNotContain("building since")
+        assertThat(AdminController.searchCacheHtml(null, java.time.Instant.parse("2026-02-01T11:58:00Z"), now))
+            .contains("not built yet since the start", "building since 2026-02-01 11:58 UTC (2 min 00 s)")
+    }
+
+    @Test
+    fun shouldWriteDurationsReadably() {
+        assertThat(AdminController.durationText(java.time.Duration.ofMillis(850))).isEqualTo("850 ms")
+        assertThat(AdminController.durationText(java.time.Duration.ofMillis(12_340))).isEqualTo("12.3 s")
+        assertThat(AdminController.durationText(java.time.Duration.ofSeconds(245))).isEqualTo("4 min 05 s")
+        assertThat(AdminController.durationText(java.time.Duration.ofMinutes(62))).isEqualTo("1 h 02 min")
     }
 
     @Test
@@ -458,7 +483,7 @@ internal class AdminControllerTest {
 
     @Test
     fun shouldNotStartARenameRunOnARemoteLibrary() {
-        assertThat(controller.renameRunPage()).contains("<button type=\"submit\" disabled>Preview</button>", "needs RCLONEDIR to be a local folder")
+        assertThat(renameRunPage()).contains("<button type=\"submit\" disabled>Preview</button>", "needs RCLONEDIR to be a local folder")
 
         assertThat(location(controller.previewRename(true))).isEqualTo("./renameRun")
         verify(exactly = 0) { renameRun.preview(any(), any()) }
@@ -474,15 +499,50 @@ internal class AdminControllerTest {
         }
         every { renameRun.state } returns RenameRunService.State.Previewed("run-1", library, result, false)
 
-        assertThat(controller.renameRunPage()).contains(
-            "1 file(s) to rename, checked the files without an id", "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv",
-            "&rarr; Movies/A/Arapef (2009) {tmdb-1}.mkv", "the target exists [1]", "Movies/O/Opave.mkv",
-            "Nothing found for these [1]", "Movies/X/Xyzzy.mkv"
+        assertThat(renameRunPage()).contains(
+            "1 file(s) to rename, 1 not renamed as the target exists, nothing found for 1, checked the files without an id",
+            "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv", "&rarr; Movies/A/Arapef (2009) {tmdb-1}.mkv",
+            "Movies/O/Opave.mkv<br/>&rarr; Movies/O/Opave (2010) {tmdb-2}.mkv <i>(not renamed, the target exists)</i>",
+            "Movies/X/Xyzzy.mkv <i>(nothing found)</i>", "Rename the selected files", "name=\"id\" value=\"run-1\""
         )
 
         assertThat(location(controller.previewRename(null))).isEqualTo("./renameRun")
         verify { renameRun.preview(library, false) }
         assertThat(location(controller.renameFiles("run-1", listOf(0), null))).isEqualTo("./renameRun")
         verify { renameRun.rename("run-1", setOf(0), any()) }
+    }
+
+    private fun renameRunPage(): String {
+        val response = org.springframework.mock.web.MockHttpServletResponse()
+        controller.renameRunPage(response)
+        return response.contentAsString
+    }
+
+    @Test
+    fun shouldWriteTheFilesOfARunningPreviewAsTheyAreFound(@org.junit.jupiter.api.io.TempDir library: java.io.File) {
+        libraryRoot = library.path
+        controller.renameProgressPollMillis = 0
+        val result = ContentRenamer.RunResult()
+        val preview = RenameRunService.State.Previewed("run-2", library, result, true)
+        val running = RenameRunService.State.Running("identifying the files", java.time.Instant.parse("2026-02-01T12:00:00Z"), preview)
+        var looks = 0
+        // the preview finds a file between the looks of the page and is done at the third one
+        every { renameRun.state } answers {
+            looks++
+            if (looks == 3) result.moves += ContentRenamer.Move(java.io.File(library, "Movies/A/Arapef.2009.mkv"), java.io.File(library, "Movies/A/Arapef (2009) {tmdb-1}.mkv"))
+            if (looks == 4) result.unidentified += java.io.File(library, "Movies/X/Xyzzy.mkv")
+            if (looks < 5) running else preview
+        }
+
+        val html = renameRunPage()
+
+        assertThat(html).contains(
+            "<button type=\"submit\" disabled>Preview</button>", "<p id=\"progress\">identifying the files since 2026-02-01 12:00 UTC",
+            "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv", "Movies/X/Xyzzy.mkv <i>(nothing found)</i>",
+            "done, checked 0 files", "1 file(s) to rename", "Rename the selected files", "name=\"id\" value=\"run-2\"",
+        )
+        // the button which renames comes after the files, when the preview is done
+        assertThat(html.indexOf(">Rename the selected files</button>")).isGreaterThan(html.indexOf("Xyzzy.mkv"))
+        assertThat(html.split("Arapef.2009.mkv</label>").size).isEqualTo(2)
     }
 }

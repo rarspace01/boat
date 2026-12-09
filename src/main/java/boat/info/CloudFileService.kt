@@ -20,6 +20,17 @@ class CloudFileService(
 ) {
     var isCacheFilled = false
 
+    /** A build of the search cache (the listings of all letter folders): when it ended, how long it took and how many folders it listed. */
+    data class CacheBuild(val finishedAt: java.time.Instant, val duration: java.time.Duration, val folders: Int)
+
+    /** The last build of the search cache which finished, null before the first one. */
+    @Volatile
+    var lastCacheBuild: CacheBuild? = null
+
+    /** When the build of the search cache which is running started, null if none is running. */
+    @Volatile
+    var cacheBuildStartedAt: java.time.Instant? = null
+
     private class RcloneResult(val output: String, val error: String, val exitCode: Int)
 
     /** A file or folder directly in a folder of the remote, [size] is -1 for folders and unknown sizes. */

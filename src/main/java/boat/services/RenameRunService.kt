@@ -27,7 +27,8 @@ class RenameRunService internal constructor(
 
     sealed interface State {
         data object Idle : State
-        data class Running(val task: String, val since: Instant) : State
+        /** [preview] is the preview filled while it is identifying the files, null while renaming. */
+        data class Running(val task: String, val since: Instant, val preview: Previewed? = null) : State
 
         /** [id] tells which preview was shown, so nothing else is moved than what was seen. */
         class Previewed(
@@ -54,20 +55,24 @@ class RenameRunService internal constructor(
     @Synchronized
     fun preview(libraryFolder: File, checkRenamedFiles: Boolean): Boolean {
         if (state is State.Running) return false
-        run("identifying the files") {
+        // the files found are shown while it runs, the preview gets its id right away
+        val result = ContentRenamer.RunResult()
+        val preview = State.Previewed(UUID.randomUUID().toString(), libraryFolder, result, checkRenamedFiles)
+        run("identifying the files", preview) {
             val folders = listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS).map { File(libraryFolder, it.type) }.filter { it.isDirectory }
             check(folders.isNotEmpty()) { "no movies or series folder in $libraryFolder" }
-            val result = ContentRenamer.RunResult()
             folders.forEach { folder ->
                 val folderResult = contentRenamer.processFilesFromDirectory(
-                    folder.path, isTestRun = true, basePath = libraryFolder.path, skipFilesWithRemoteId = !checkRenamedFiles
+                    folder.path, isTestRun = true, basePath = libraryFolder.path, skipFilesWithRemoteId = !checkRenamedFiles, result = result
                 )
-                result.moves += folderResult.moves
-                result.collisions += folderResult.collisions
-                result.failed += folderResult.failed
-                result.unidentified += folderResult.unidentified
+                if (folderResult !== result) {
+                    result.moves += folderResult.moves
+                    result.collisions += folderResult.collisions
+                    result.failed += folderResult.failed
+                    result.unidentified += folderResult.unidentified
+                }
             }
-            State.Previewed(UUID.randomUUID().toString(), libraryFolder, result, checkRenamedFiles)
+            preview
         }
         return true
     }
@@ -127,8 +132,8 @@ class RenameRunService internal constructor(
         }
     }
 
-    private fun run(task: String, work: () -> State) {
-        currentState = State.Running(task, Instant.now())
+    private fun run(task: String, preview: State.Previewed? = null, work: () -> State) {
+        currentState = State.Running(task, Instant.now(), preview)
         executor.execute {
             currentState = try {
                 work()
