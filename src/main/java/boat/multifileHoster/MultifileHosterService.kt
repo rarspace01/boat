@@ -549,7 +549,11 @@ class MultifileHosterService(
                     )
                 } else {
                     log.info("MFD - {}", transferToBeDownloaded)
-                    val filesToDownload = if (mediaItem?.type == MediaType.Movie) withoutMovieExtras(filesFromTorrent) else filesFromTorrent
+                    val filesToDownload = when (mediaItem?.type) {
+                        MediaType.Movie -> withoutMovieExtras(filesFromTorrent)
+                        MediaType.Series, MediaType.Documentary -> withoutNonMediaFiles(filesFromTorrent)
+                        else -> filesFromTorrent
+                    }
                     val targets = filesToDownload.map { torrentFile ->
                         val file = File(if (!torrentFile.name.isNullOrBlank()) torrentFile.name!! else DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
                         if (mediaItem != null) {
@@ -616,6 +620,12 @@ class MultifileHosterService(
         val extras = MovieExtras.find(files)
         if (extras.isNotEmpty()) log.info("not downloading {} extras: {}", extras.size, extras.map { it.name })
         return files.filterNot { it in extras }
+    }
+
+    private fun withoutNonMediaFiles(files: List<TorrentFile>): List<TorrentFile> {
+        val skipped = NonMediaFiles.find(files)
+        if (skipped.isNotEmpty()) log.info("not downloading {} files which are no video or subtitle: {}", skipped.size, skipped.map { it.name })
+        return files.filterNot { it in skipped }
     }
 
     /** Listing the folders takes a while, the next upload doesn't wait for it. */
