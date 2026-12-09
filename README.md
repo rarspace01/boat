@@ -171,8 +171,7 @@ what can't be renamed because the target exists and what nothing was found for. 
 it is found, with how many files were checked and the folder it is in; the button which renames comes when it's done. By default the files which already
 carry a TMDB or TVDB id are left out; tick *also check the files which already have an id* to check them too, e.g. to
 clean up odd names (slower, one lookup per show or movie). After a confirmation, only the ticked files are moved to
-the targets shown. Nothing is overwritten, and the folders the run empties are removed, letter folders too (never
-`Movies` or `Series-Shows`).
+the targets shown. Nothing is overwritten, and the folders the run empties are removed.
 
 The same run works from the command line, without the preview: it moves every file it identifies right away and prints
 each move, collision and file nothing was found for as it goes, with how many files were checked and, while nothing
@@ -183,8 +182,7 @@ java -jar boat.jar --rename-run=~/media [--check-renamed] [--dry-run]
 ```
 
 `--check-renamed` checks the files which already carry a TMDB or TVDB id as well, `--dry-run` only prints what would be
-moved. Start it in the folder of the server: it reads the settings from the same `boat.cfg` (or the file named with
-`-Dboat.config=...`, environment variables win) and it reuses the cached TMDB/TVDB lookups
+moved. Start it in the folder of the server, with the same `boat.cfg`: it reuses the cached TMDB/TVDB lookups
 (`mediaProxyCache`) and says how many it found. It may run next to the server, it starts no web server and no
 downloads or uploads; its log goes to `boat-rename-run.log`. The exit code is 0 if it went through, 1 if a move or the
 run failed. The server keeps listing the old names until its file cache is refreshed.

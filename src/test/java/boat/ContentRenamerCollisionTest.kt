@@ -149,7 +149,7 @@ class ContentRenamerCollisionTest {
     }
 
     @Test
-    fun liveRunRemovesTheLetterFoldersItEmptiesButNotTheCategoryFolder(@TempDir tempDir: File) {
+    fun liveRunKeepsTheLetterFoldersItEmpties(@TempDir tempDir: File) {
         val library = File(tempDir, "PFDB")
         val release = File(library, "Series-Shows/X/Bogabo.S01.1080p").apply { mkdirs() }
         File(release, "Bogabo.S01E01.1080p.mkv").writeText("episode")
@@ -162,8 +162,7 @@ class ContentRenamerCollisionTest {
         assertThat(library.walk().filter { it.isFile }.map { it.relativeTo(library).path }.toList())
             .containsExactly("Series-Shows/B/Bogabo {tvdb-1}/Season 1/Bogabo.S01E01.1080p.mkv")
         assertThat(release).doesNotExist()
-        assertThat(File(library, "Series-Shows/X")).doesNotExist()
-        assertThat(File(library, "Series-Shows")).isDirectory()
+        assertThat(File(library, "Series-Shows/X")).isDirectory()
     }
 
     @Test

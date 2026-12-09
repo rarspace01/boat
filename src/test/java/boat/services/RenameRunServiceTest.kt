@@ -53,27 +53,21 @@ internal class RenameRunServiceTest {
         assertThat(File(library, "Series-Shows/D/Dobi.S01.1080p")).doesNotExist()
         assertThat(notSelected).exists()
         assertThat(done).hasSize(2)
+        // the letter folders stay even if they are empty
         assertThat(File(library, "Series-Shows/D")).isDirectory()
         assertThat((service.state as RenameRunService.State.Renamed).report).contains("MOVED", "REMOVED empty folder")
     }
 
     @Test
-    fun shouldRemoveTheLetterFoldersItEmptiedButNotTheCategoryFolders() {
+    fun shouldRemoveTheTitleFolderItEmptiedButKeepTheLetterFolder() {
         val episode = file("Series-Shows/X/Bogabo.S01.1080p/Bogabo.S01E01.mkv")
-        val movie = file("Series-Shows/Y/Tadu.2001.mkv")
-        val preview = preview(
-            ContentRenamer.Move(episode, File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv")),
-            ContentRenamer.Move(movie, File(library, "Movies/T/Tadu (2001) {tmdb-5}.mkv")),
-        )
+        val preview = preview(ContentRenamer.Move(episode, File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv")))
 
-        service.rename(preview.id, setOf(0, 1))
+        service.rename(preview.id, setOf(0))
 
         assertThat(File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv")).exists()
-        assertThat(File(library, "Movies/T/Tadu (2001) {tmdb-5}.mkv")).exists()
-        assertThat(File(library, "Series-Shows/X")).doesNotExist()
-        assertThat(File(library, "Series-Shows/Y")).doesNotExist()
-        assertThat(File(library, "Series-Shows")).isDirectory()
-        assertThat((service.state as RenameRunService.State.Renamed).report).contains("REMOVED empty folder ${File(library, "Series-Shows/X").path}")
+        assertThat(File(library, "Series-Shows/X/Bogabo.S01.1080p")).doesNotExist()
+        assertThat(File(library, "Series-Shows/X")).isDirectory()
     }
 
     @Test
