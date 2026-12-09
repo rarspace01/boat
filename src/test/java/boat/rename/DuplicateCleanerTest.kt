@@ -56,6 +56,37 @@ internal class DuplicateCleanerTest {
         assertThat(markedEpisode).doesNotExist()
     }
 
+    @Test
+    fun `should delete the marked copy of identical versions and keep the plain name`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        // the path alone would keep the marked one, "X.dup1.mkv" sorts before "X.mkv"
+        val plain = file(base, "Movies/O/Opave (2010) {tmdb-2}.mkv", video(height = 1080), bytes = 100)
+        val marked = file(base, "Movies/O/Opave (2010) {tmdb-2}.dup1.mkv", video(height = 1080), bytes = 100)
+        val markedSubtitle = File(marked.parentFile, "Opave (2010) {tmdb-2}.dup1.en.srt").apply { writeText("1") }
+        val episode = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv", video(height = 720), bytes = 100)
+        val secondMark = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.dup2.mkv", video(height = 720), bytes = 100)
+        val firstMark = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.dup1.mkv", video(height = 720), bytes = 100)
+
+        val result = run(base)
+
+        assertThat(result.groups.map { it.keep.file }).containsExactlyInAnyOrder(plain, episode)
+        assertThat(plain).exists()
+        assertThat(episode).exists()
+        assertThat(marked).doesNotExist()
+        assertThat(firstMark).doesNotExist()
+        assertThat(secondMark).doesNotExist()
+        assertThat(markedSubtitle).doesNotExist()
+        assertThat(File(plain.parentFile, "Opave (2010) {tmdb-2}.en.srt")).exists()
+    }
+
+    @Test
+    fun `should read the duplicate mark of a file name`() {
+        assertThat(DuplicateCleaner.duplicateMarkOf(File("Opave (2010) {tmdb-2}.mkv"))).isEqualTo(0)
+        assertThat(DuplicateCleaner.duplicateMarkOf(File("Opave (2010) {tmdb-2}.dup1.mkv"))).isEqualTo(1)
+        assertThat(DuplicateCleaner.duplicateMarkOf(File("Dobi.S01E01.1080p.dup12.mkv"))).isEqualTo(12)
+        assertThat(DuplicateCleaner.duplicateMarkOf(File("Dupont.S01E01.mkv"))).isEqualTo(0)
+    }
+
     // ---- ranking by what the video really is
 
     @Test
