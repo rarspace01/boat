@@ -81,11 +81,21 @@ class RenameRunService internal constructor(
      * Moves the [selected] files (their indexes in the moves) of the preview [id], [afterwards] gets the moves which were
      * done. False if that preview is not the current one.
      */
+    fun rename(id: String, selected: Set<Int>, afterwards: (List<ContentRenamer.Move>) -> Unit = {}): Boolean =
+        rename(id, afterwards) { moves -> moves.filterIndexed { index, _ -> index in selected } }
+
+    /** Moves all files of the preview [id] like [rename]. */
+    fun renameAll(id: String, afterwards: (List<ContentRenamer.Move>) -> Unit = {}): Boolean = rename(id, afterwards) { it }
+
     @Synchronized
-    fun rename(id: String, selected: Set<Int>, afterwards: (List<ContentRenamer.Move>) -> Unit = {}): Boolean {
+    private fun rename(
+        id: String,
+        afterwards: (List<ContentRenamer.Move>) -> Unit,
+        select: (List<ContentRenamer.Move>) -> List<ContentRenamer.Move>,
+    ): Boolean {
         val preview = state as? State.Previewed ?: return false
         if (preview.id != id) return false
-        val moves = preview.result.moves.filterIndexed { index, _ -> index in selected }
+        val moves = select(preview.result.moves.toList())
         run("renaming the files") {
             val report = StringBuilder()
             val done = moves.filter { move -> move(move, preview.libraryFolder, report) }

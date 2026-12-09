@@ -85,6 +85,26 @@ internal class RenameRunServiceTest {
     }
 
     @Test
+    fun shouldRenameAllFilesOfThePreview() {
+        val first = file("Series-Shows/B/Bogabo.S01E01.mkv")
+        val second = file("Series-Shows/C/Cike.S01E01.mkv")
+        val preview = preview(
+            ContentRenamer.Move(first, File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv")),
+            ContentRenamer.Move(second, File(library, "Series-Shows/C/Cike {tmdb-3}/Season 1/Cike.S01E01.mkv")),
+        )
+        var done: List<ContentRenamer.Move> = emptyList()
+
+        assertThat(service.renameAll("another-preview")).isFalse
+        assertThat(service.renameAll(preview.id) { done = it }).isTrue
+
+        assertThat(first).doesNotExist()
+        assertThat(second).doesNotExist()
+        assertThat(File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv")).exists()
+        assertThat(File(library, "Series-Shows/C/Cike {tmdb-3}/Season 1/Cike.S01E01.mkv")).exists()
+        assertThat(done).hasSize(2)
+    }
+
+    @Test
     fun shouldNotRenameForAnotherPreviewThanTheCurrentOne() {
         val source = file("Series-Shows/B/Bogabo.S01E01.mkv")
         val move = ContentRenamer.Move(source, File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv"))

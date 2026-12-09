@@ -80,7 +80,7 @@ class BoatController @Autowired constructor(
 
         /** More lines than this are rather a pasted document than a list of titles. */
         const val MAX_SEARCH_LIST_LINES = 100
-        /** Not higher without raising the 1000 parameters Tomcat takes, every selected title is one. */
+        /** Every selected title is a form parameter, see server.tomcat.max-parameter-count. */
         const val MAX_SEARCH_LIST_LINES_ADMIN = 1000
 
         private fun maxSearchListLines(authentication: Authentication?): Int =

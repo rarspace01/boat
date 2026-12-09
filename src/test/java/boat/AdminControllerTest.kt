@@ -503,13 +503,17 @@ internal class AdminControllerTest {
             "1 file(s) to rename, 1 not renamed as the target exists, nothing found for 1, checked the files without an id",
             "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv", "&rarr; Movies/A/Arapef (2009) {tmdb-1}.mkv",
             "Movies/O/Opave.mkv<br/>&rarr; Movies/O/Opave (2010) {tmdb-2}.mkv <i>(not renamed, the target exists)</i>",
-            "Movies/X/Xyzzy.mkv <i>(nothing found)</i>", "Rename the selected files", "name=\"id\" value=\"run-1\""
+            "Movies/X/Xyzzy.mkv <i>(nothing found)</i>", "Rename the selected files", "name=\"id\" value=\"run-1\"",
+            // rename all posts a form of its own with only the id, not every file
+            "<form id=\"renameAll\" method=\"post\" action=\"./renameAllFiles\"", "<button type=\"submit\" form=\"renameAll\">Rename all 1 files</button>"
         )
 
         assertThat(location(controller.previewRename(null))).isEqualTo("./renameRun")
         verify { renameRun.preview(library, false) }
         assertThat(location(controller.renameFiles("run-1", listOf(0), null))).isEqualTo("./renameRun")
         verify { renameRun.rename("run-1", setOf(0), any()) }
+        assertThat(location(controller.renameAllFiles("run-1", null))).isEqualTo("./renameRun")
+        verify { renameRun.renameAll("run-1", any()) }
     }
 
     private fun renameRunPage(): String {

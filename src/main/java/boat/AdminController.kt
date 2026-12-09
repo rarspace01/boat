@@ -143,6 +143,7 @@ class AdminController internal constructor(
 
         const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
         const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
+        const val CONFIRM_RENAME_ALL_SCRIPT = "return confirm('Rename all files of the preview?')"
 
         /** The library as a local folder, e.g. a mount, null for an rclone remote like "remote:Library". */
         internal fun localLibrary(root: String): File? = File(root).takeIf { it.isAbsolute && it.isDirectory }
@@ -633,8 +634,12 @@ class AdminController internal constructor(
     private fun progressScript(text: String): String =
         "<script>document.getElementById('progress').textContent=${org.springframework.web.util.JavaScriptUtils.javaScriptEscape(text).let { "'$it'" }}</script>\n"
 
+    // "rename all" has a form of its own which only posts the id, its buttons are in the form of the preview
+    // (form="renameAll"): a ticked file is one parameter and Tomcat takes no more than 1000
     private fun renamePreviewStartHtml(preview: RenameRunService.State.Previewed): String =
-        """<form method="post" action="./renameFiles" onsubmit="$CONFIRM_RENAME_SCRIPT">""" +
+        """<form id="renameAll" method="post" action="./renameAllFiles" onsubmit="$CONFIRM_RENAME_ALL_SCRIPT">""" +
+                """<input type="hidden" name="id" value="${preview.id}"></form>\n""" +
+                """<form method="post" action="./renameFiles" onsubmit="$CONFIRM_RENAME_SCRIPT">""" +
                 """<input type="hidden" name="id" value="${preview.id}">\n"""
 
     private fun renamePreviewSummaryHtml(preview: RenameRunService.State.Previewed): String {
@@ -642,7 +647,8 @@ class AdminController internal constructor(
         val scope = if (preview.checkedRenamedFiles) "all files" else "the files without an id"
         return "<p>${result.moves.size} file(s) to rename, ${result.collisions.size} not renamed as the target exists, " +
                 "nothing found for ${result.unidentified.size}, checked $scope. Untick what should stay where it is.<br/>" +
-                (if (result.moves.isEmpty()) "Nothing to rename." else """<button type="submit">Rename the selected files</button>""") + "</p>\n"
+                (if (result.moves.isEmpty()) "Nothing to rename."
+                else """<button type="submit">Rename the selected files</button> <button type="submit" form="renameAll">Rename all ${result.moves.size} files</button>""") + "</p>\n"
     }
 
     /** Writes the entries of a preview which weren't written yet, in the order they were found within each kind. */
@@ -690,15 +696,28 @@ class AdminController internal constructor(
         val root = libraryRoot()?.takeIf { localLibrary(it) != null } ?: return redirectToRenameRun()
         if (!selected.isNullOrEmpty()) {
             logger.info("rename run of {} files (admin {})", selected.size, authentication?.name)
-            val libraryPath = File(root).path + "/"
-            renameRun.rename(id, selected.toSet()) { moves ->
-                moves.forEach { move ->
-                    forgetCachedListing(root, move.source.path.removePrefix(libraryPath))
-                    forgetCachedListing(root, move.target.path.removePrefix(libraryPath))
-                }
-            }
+            renameRun.rename(id, selected.toSet(), forgetCachedListings(root))
         }
         return redirectToRenameRun()
+    }
+
+    /** Renames all files of the preview, without posting each of them like [renameFiles]. */
+    @PostMapping("/renameAllFiles")
+    fun renameAllFiles(@RequestParam("id") id: String, authentication: Authentication?): ResponseEntity<Void> {
+        val root = libraryRoot()?.takeIf { localLibrary(it) != null } ?: return redirectToRenameRun()
+        logger.info("rename run of all files (admin {})", authentication?.name)
+        renameRun.renameAll(id, forgetCachedListings(root))
+        return redirectToRenameRun()
+    }
+
+    private fun forgetCachedListings(root: String): (List<ContentRenamer.Move>) -> Unit {
+        val libraryPath = File(root).path + "/"
+        return { moves ->
+            moves.forEach { move ->
+                forgetCachedListing(root, move.source.path.removePrefix(libraryPath))
+                forgetCachedListing(root, move.target.path.removePrefix(libraryPath))
+            }
+        }
     }
 
     private fun redirectToRenameRun(): ResponseEntity<Void> =
