@@ -101,6 +101,28 @@ class AdminController internal constructor(
                     "media items: ${stats.items}<br/>" +
                     "oldest entry: ${stats.oldestCachedAt?.let { LAST_LOGIN_FORMAT.format(Instant.ofEpochMilli(it)) } ?: "none"}<br/>"
 
+        /**
+         * When the search cache (the listings of the letter folders of the library) was built last and how long that took,
+         * and since when a build is running.
+         */
+        internal fun searchCacheHtml(last: CloudFileService.CacheBuild?, runningSince: Instant?, now: Instant): String =
+            (last?.let {
+                "last build: ${LAST_LOGIN_FORMAT.format(it.finishedAt)}, took ${durationText(it.duration)} for ${it.folders} folders" +
+                        (if (it.folders > 0) " (${durationText(it.duration.dividedBy(it.folders.toLong()))} per folder)" else "") + "<br/>"
+            } ?: "not built yet since the start<br/>") +
+                    (runningSince?.let { "building since ${LAST_LOGIN_FORMAT.format(it)} (${durationText(Duration.between(it, now))})<br/>" } ?: "")
+
+        /** "850 ms", "12.3 s", "4 min 05 s", "1 h 02 min". */
+        internal fun durationText(duration: Duration): String {
+            val millis = duration.toMillis().coerceAtLeast(0)
+            return when {
+                millis < 1_000 -> "$millis ms"
+                millis < 60_000 -> String.format(java.util.Locale.ROOT, "%.1f s", millis / 1000.0)
+                millis < 3_600_000 -> String.format(java.util.Locale.ROOT, "%d min %02d s", millis / 60_000, millis / 1000 % 60)
+                else -> String.format(java.util.Locale.ROOT, "%d h %02d min", millis / 3_600_000, millis / 60_000 % 60)
+            }
+        }
+
         internal fun userStatisticsHtml(users: List<User>, now: Instant): String {
             fun loggedInWithin(days: Long) = users.count { user -> user.lastLogin?.let { it >= now.minus(Duration.ofDays(days)) } == true }
             return "admins: ${users.count { ADMIN_ROLE in it.roles }}<br/>" +
@@ -221,6 +243,7 @@ class AdminController internal constructor(
                 """<input type="password" name="password" placeholder="new password" required minlength="$MIN_PASSWORD_LENGTH" autocomplete="new-password"> """ +
                 """<button type="submit">reset</button></form>""" +
                 "<h3>Active search engines</h3>" + searchEngineTimesHtml(torrentSearchEngineService.responseTimes) +
+                "<h3>Search cache</h3>" + searchCacheHtml(cloudFileService.lastCacheBuild, cloudFileService.cacheBuildStartedAt, Instant.now()) +
                 "<h3>Media cache</h3>" + cacheStatisticsHtml(mediaProxyService.cacheStatistics()) +
                 """<form method="post" action="./admin/clearMediaCache"><button type="submit">clear media cache</button></form>""" +
                 "<h3>Users [${users.size}]</h3>" + userStatisticsHtml(users, Instant.now()) +

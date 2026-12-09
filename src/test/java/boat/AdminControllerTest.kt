@@ -32,7 +32,11 @@ internal class AdminControllerTest {
     private val passwordEncoder: PasswordEncoder = mockk()
     private val provider: CachedAuthenticationProvider = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk()
-    private val cloudFileService: CloudFileService = mockk()
+    private val cloudFileService: CloudFileService = mockk<CloudFileService>()
+        .also {
+            every { it.lastCacheBuild } returns null
+            every { it.cacheBuildStartedAt } returns null
+        }
     private val filesCache: Cache = mockk(relaxed = true)
     private val cacheManager: CacheManager = mockk { every { getCache("filesCache") } returns filesCache }
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
@@ -206,12 +210,33 @@ internal class AdminControllerTest {
         val html = controller.admin(null)
 
         assertThat(html).contains("entries: 5 of 100 (2 expired)", "media items: 17", "oldest entry: 2026-01-02 03:04 UTC")
+        assertThat(html).contains("<h3>Search cache</h3>not built yet since the start")
     }
 
     @Test
     fun shouldShowAnEmptyMediaCache() {
         assertThat(AdminController.cacheStatisticsHtml(MediaProxyService.CacheStatistics(0, 100, 0, 0, null)))
             .contains("entries: 0 of 100", "oldest entry: none")
+    }
+
+    @Test
+    fun shouldShowHowLongTheSearchCacheTookToBuild() {
+        val now = java.time.Instant.parse("2026-02-01T12:00:00Z")
+        val last = boat.info.CloudFileService.CacheBuild(java.time.Instant.parse("2026-02-01T06:02:15Z"), java.time.Duration.ofSeconds(135), 56)
+
+        assertThat(AdminController.searchCacheHtml(last, null, now))
+            .contains("last build: 2026-02-01 06:02 UTC, took 2 min 15 s for 56 folders (2.4 s per folder)")
+            .doesNotContain("building since")
+        assertThat(AdminController.searchCacheHtml(null, java.time.Instant.parse("2026-02-01T11:58:00Z"), now))
+            .contains("not built yet since the start", "building since 2026-02-01 11:58 UTC (2 min 00 s)")
+    }
+
+    @Test
+    fun shouldWriteDurationsReadably() {
+        assertThat(AdminController.durationText(java.time.Duration.ofMillis(850))).isEqualTo("850 ms")
+        assertThat(AdminController.durationText(java.time.Duration.ofMillis(12_340))).isEqualTo("12.3 s")
+        assertThat(AdminController.durationText(java.time.Duration.ofSeconds(245))).isEqualTo("4 min 05 s")
+        assertThat(AdminController.durationText(java.time.Duration.ofMinutes(62))).isEqualTo("1 h 02 min")
     }
 
     @Test
