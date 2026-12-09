@@ -11,6 +11,7 @@ class TransferService(private val transferRepository: TransferRepository) {
 
     fun save(transfer: Transfer) {
         transfer.updated = Instant.now()
+        transfer.errorSince = if (transfer.transferStatus.isError()) transfer.errorSince ?: transfer.updated else null
         transferRepository.save(transfer)
     }
 
