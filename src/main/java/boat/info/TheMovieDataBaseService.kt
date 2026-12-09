@@ -168,6 +168,30 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
         }
     }
 
+    /**
+     * The years of the premiere and the theatrical releases (all countries) of a movie, ascending. TMDB's own release
+     * date of a movie is the first theatrical release it knows, which can be a year after the premiere IMDb names.
+     */
+    fun movieTheatricalYears(id: String): List<Int> =
+        parseTheatricalYears(getPage("$apiRootUrl/movie/${urlEncode(id)}/release_dates?api_key=$apiKey"))
+
+    fun parseTheatricalYears(pageContent: String?): List<Int> {
+        if (pageContent.isNullOrBlank()) return emptyList()
+        return try {
+            JsonParser.parseString(pageContent).asJsonObject["results"].asJsonArray.flatMap { country ->
+                country.asJsonObject["release_dates"].asJsonArray.mapNotNull { release ->
+                    val releaseObject = release.asJsonObject
+                    // 1 premiere, 2 limited theatrical, 3 theatrical; the rest are digital, physical and TV releases
+                    val type = releaseObject["type"]?.takeIf { !it.isJsonNull }?.asInt
+                    val date = releaseObject["release_date"]?.takeIf { !it.isJsonNull }?.asString
+                    if (type in 1..3) date?.take(4)?.toIntOrNull() else null
+                }
+            }.distinct().sorted()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     /** The runtime of a movie in minutes, null if TMDB doesn't know it. */
     fun movieRuntime(id: String): Int? =
         parseRuntime(getPage("$apiRootUrl/movie/${urlEncode(id)}?api_key=$apiKey"))

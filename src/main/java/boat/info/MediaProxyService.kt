@@ -441,6 +441,33 @@ class MediaProxyService(
         return imdbId
     }
 
+    private val theatricalYears = ConcurrentHashMap<String, Pair<Long, List<Int>>>()
+
+    /**
+     * The years of the premiere and theatrical releases of a TMDB movie which lie at most 3 years before TMDB's release
+     * date of it (and not after), ascending: "Casablanca" is 1943 at TMDB but premiered in 1942, "The Evil Dead" is
+     * 1983 but premiered in 1981. The release groups and IMDb name the premiere year. Empty for everything which is not
+     * a TMDB movie or if the lookup fails; kept for a day.
+     */
+    fun theatricalYearsOf(mediaItem: MediaItem): List<Int> {
+        if (mediaItem.type != MediaType.Movie) return emptyList()
+        val remoteMediaId = mediaItem.id?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val (provider, id) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim())?.destructured ?: return emptyList()
+        if (provider.lowercase() != "tmdb") return emptyList()
+        val mainYear = mediaItem.year ?: return emptyList()
+        theatricalYears[id]?.takeIf { clock() - it.first < TimeUnit.DAYS.toMillis(1) }?.let { return it.second.near(mainYear) }
+        val years = try {
+            theMovieDataBaseService.movieTheatricalYears(id)
+        } catch (e: Exception) {
+            logger.warn("Failed to look up the release years of $remoteMediaId: ${e.message}")
+            return emptyList()
+        }
+        if (years.isNotEmpty()) theatricalYears[id] = clock() to years
+        return years.near(mainYear)
+    }
+
+    private fun List<Int>.near(mainYear: Int) = filter { it in (mainYear - 3)..mainYear }
+
     private val seasonCounts = ConcurrentHashMap<String, Pair<Long, Int>>()
 
     /**

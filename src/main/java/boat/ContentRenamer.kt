@@ -207,7 +207,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
         if (skipFilesWithRemoteId && remoteMediaId != null) {
             return Identification(extractedName, year, season, episode, null, "already has $remoteMediaId")
         }
-        val mediaResult = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, extractedName, mediaIndicator) }
+        var mediaResult = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, extractedName, mediaIndicator) }
             ?: if (isMovieInSeriesPath && year == null) movieMatcher.searchMovieByTitle(extractedName)
             else movieMatcher.searchMediaForFile(extractedName, year, mediaIndicator, (isSeriesPath && !isMovieInSeriesPath) || isSeriesInMoviePath)
 
@@ -220,6 +220,21 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
             // the path has no year, so take the year of the looked up show (but not a future one from a hash)
             if (year == null) {
                 year = mediaResult.year?.takeIf { it <= java.time.Year.now().value }
+            }
+            // movies are named by the year of their premiere like IMDb and the release groups do, TMDB dates a movie
+            // by its first theatrical release, which can be later (Casablanca 1942 / 1943, The Evil Dead 1981 / 1983)
+            if (mediaResult.type == MediaType.Movie) {
+                val releaseYears = mediaProxyService.theatricalYearsOf(mediaResult)
+                val premiereYear = releaseYears.minOrNull()
+                if (premiereYear != null && (year == null || year in releaseYears)) {
+                    year = premiereYear
+                    // the name of the movie is built from the year of the item
+                    mediaResult = mediaResult.copy(year = premiereYear).also {
+                        it.aliases = mediaResult.aliases
+                        it.seasonCount = mediaResult.seasonCount
+                        it.imdbId = mediaResult.imdbId
+                    }
+                }
             }
         }
         return Identification(extractedName, year, season, episode, mediaResult)
