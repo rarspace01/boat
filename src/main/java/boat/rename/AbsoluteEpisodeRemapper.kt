@@ -2,6 +2,7 @@ package boat.rename
 
 import boat.info.TheTVDBService
 import java.io.File
+import java.nio.file.Files
 
 /** What [AbsoluteEpisodeRemapper] needs to know about a series, [OnlineEpisodeTable] asks TVDB. */
 fun interface EpisodeTable {
@@ -52,6 +53,40 @@ class AbsoluteEpisodeRemapper(private val table: EpisodeTable) {
                 Plan(plan.file, null, "would collide with ${plan.target.name}")
             } else plan
         }
+    }
+
+    /** What [apply] did: the [moves] and the files which stayed, with the reason. */
+    data class Result(val moves: List<Plan>, val left: List<Plan>)
+
+    /**
+     * Moves the files of the [plans] which have a target. Nothing is overwritten: a target which exists now (e.g. since the
+     * plan was made) leaves the file where it is. Folders which are empty afterwards are removed. With [isTestRun] nothing is
+     * moved, the result lists what would be.
+     */
+    fun apply(plans: List<Plan>, isTestRun: Boolean = true): Result {
+        val moves = mutableListOf<Plan>()
+        val left = mutableListOf<Plan>()
+        plans.forEach { plan ->
+            val target = plan.target
+            when {
+                target == null -> left += plan
+                target.exists() -> left += Plan(plan.file, null, "would collide with ${target.name}")
+                isTestRun -> moves += plan
+                else -> try {
+                    target.parentFile.mkdirs()
+                    Files.move(plan.file.toPath(), target.toPath())
+                    removeIfEmpty(plan.file.parentFile)
+                    moves += plan
+                } catch (e: Exception) {
+                    left += Plan(plan.file, null, "could not be moved: ${e.message}")
+                }
+            }
+        }
+        return Result(moves, left)
+    }
+
+    private fun removeIfEmpty(folder: File?) {
+        if (folder != null && folder.isDirectory && folder.list().isNullOrEmpty()) folder.delete()
     }
 
     private fun targetOf(file: File, episode: TheTVDBService.EpisodeNumbers): File {
