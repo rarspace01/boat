@@ -184,6 +184,8 @@ class AdminController internal constructor(
 
         private fun hasMediaId(path: String) = remoteMediaIdPattern.containsMatchIn(path)
 
+        private val lastSpacePattern = " (?=[^ ]*$)".toRegex()
+
         /** The button which deletes a file after a confirmation, [target] "_blank" keeps the page it is on. */
         private fun deleteFileFormHtml(relativePath: String, target: String? = null): String =
             """<form method="post" action="./deleteFile" style="display:inline" onsubmit="$CONFIRM_DELETE_FILE_SCRIPT"""" +
@@ -537,8 +539,10 @@ class AdminController internal constructor(
                     (group.officialSeconds?.let { "official runtime: ${DuplicateCleaner.formatDuration(it)}<br/>" } ?: "") +
                     group.files.joinToString("") { file ->
                         // the runtime shows which file is the odd one, the button deletes it (in a new tab, this page stays)
-                        val description = group.versions.firstOrNull { it.file == file }?.description()?.let { " (${HtmlUtils.htmlEscape(it)})" } ?: ""
-                        val delete = root?.let { " " + deleteFileFormHtml(file.path.removePrefix(it.path + "/"), target = "_blank") } ?: ""
+                        // the button sticks to the last words, a line which is too long must not leave it alone in the next one
+                        val description = group.versions.firstOrNull { it.file == file }?.description()
+                            ?.let { " (${HtmlUtils.htmlEscape(it).replace(lastSpacePattern, "&nbsp;")})" } ?: ""
+                        val delete = root?.let { "&nbsp;" + deleteFileFormHtml(file.path.removePrefix(it.path + "/"), target = "_blank") } ?: ""
                         val mark = if (odd?.file == file) " <b>⚠ differs most from the official runtime, delete this one?</b>" else ""
                         "${name(file)}$description$mark$delete<br/>"
                     } + "</p>\n"

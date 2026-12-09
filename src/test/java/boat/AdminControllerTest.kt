@@ -497,6 +497,9 @@ internal class AdminControllerTest {
 
         assertThat(page).contains("Series-Shows/S/Show {tvdb-1}/Season 4/Show.S04E14.mp4 (1080p, h264, 1.0 Mbit/s, 0:41:55")
         assertThat(page).contains("official runtime: 0:42:00")
+        // the delete button stays with the end of its line, the size and the button are not separated by a break
+        assertThat(page).containsPattern("""GB\)(</b>)?&nbsp;<form""")
+        assertThat(page).contains("&nbsp;GB)")
         assertThat(page).contains("0:41:55, ")
         assertThat(page.substringAfter("Show.S04E14.mp4")).contains("differs most from the official runtime")
         assertThat(page.substringAfter("Show.S04E14.mkv").substringBefore("Show.S04E14.mp4")).doesNotContain("differs most")
