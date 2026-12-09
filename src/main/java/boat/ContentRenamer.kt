@@ -6,6 +6,8 @@ import boat.info.MediaType
 import boat.rename.EpisodeParser
 import boat.rename.FileAttributes
 import boat.rename.FileAttributes.isMovieFile
+import boat.rename.FileAttributes.subtitleExtensions
+import boat.rename.FileAttributes.videoExtensions
 import boat.rename.JunkDetector
 import boat.rename.JunkDetector.getSkipReason
 import boat.rename.LibraryFolders
@@ -344,12 +346,28 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                         val targetFile = getTargetFile(file, mediaResult, extractedName, season, episode, basePath)
                         // actual move
                         // Create the parent directories if they don't exist
-                        val newFile = File(targetFile)
-                        val isSameFile = file.toPath().equals(newFile.toPath())
+                        var newFile = File(targetFile)
+                        var isSameFile = file.toPath().equals(newFile.toPath())
                         if (isSameFile) assignedTargets.add(newFile.absolutePath)
                         // nothing is ever overwritten, neither a file of the library nor one moved before in this run, e.g.
                         // two editions of a movie, two releases of an episode or the same episode number from two notations
-                        val isTargetTaken = !isSameFile && (newFile.exists() || !assignedTargets.add(newFile.absolutePath))
+                        var isTargetTaken = !isSameFile && (newFile.exists() || !assignedTargets.add(newFile.absolutePath))
+                        // a subtitle needs its language, which has to stay the last part of the name; without one it is no subtitle of a video
+                        val subtitleLanguage = if (file.extension.lowercase() in subtitleExtensions) {
+                            (if (mediaResult.type == MediaType.Movie) FileAttributes.extractSubtitleLanguage(file) else FileAttributes.extractSeriesSubtitleLanguage(file))
+                        } else null
+                        val canBeMarked = file.extension.lowercase() in videoExtensions || subtitleLanguage != null
+                        if (isTargetTaken && canBeMarked) {
+                            // a video gets the first free "name.dup1.ext", so it carries the id and the duplicate run can compare it,
+                            // its subtitles follow as "name.dup1.en.srt"; the next rename run moves them back to the plain name once that is free again
+                            val plain = newFile
+                            newFile = generateSequence(1) { it + 1 }.map { duplicateTarget(plain, it, subtitleLanguage) }.first { candidate ->
+                                candidate.toPath() == file.toPath() || !(candidate.exists() || assignedTargets.contains(candidate.absolutePath))
+                            }
+                            isSameFile = file.toPath().equals(newFile.toPath())
+                            assignedTargets.add(newFile.absolutePath)
+                            isTargetTaken = false
+                        }
                         if (isTargetTaken) {
                             logWriter?.write("Not moved, target exists:\n'$file'\n'$newFile'\n")
                             result.collisions += Move(file, newFile)
@@ -384,6 +402,11 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
             }
         }
         return movedAny
+    }
+
+    private fun duplicateTarget(target: File, number: Int, subtitleLanguage: String? = null): File {
+        val name = target.nameWithoutExtension.removeSuffix(subtitleLanguage?.let { ".$it" } ?: "")
+        return File(target.parentFile, name + ".dup$number" + (subtitleLanguage?.let { ".$it" } ?: "") + "." + target.extension)
     }
 
     private fun isCategoryOrLetterFolder(folder: File, basePath: String?): Boolean {
