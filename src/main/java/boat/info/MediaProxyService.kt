@@ -99,6 +99,9 @@ class MediaProxyService(
         loadCache()
     }
 
+    /** How many lookups are cached, e.g. to tell that the cache file was found. */
+    val cachedEntries: Int get() = cache.size
+
     private fun readDays(property: String, default: Long): Long =
         PropertiesHelper.getProperty(property)?.trim()?.toLongOrNull()?.takeIf { it >= 0 } ?: default
 

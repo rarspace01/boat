@@ -149,6 +149,23 @@ class ContentRenamerCollisionTest {
     }
 
     @Test
+    fun liveRunKeepsTheLetterFoldersItEmpties(@TempDir tempDir: File) {
+        val library = File(tempDir, "PFDB")
+        val release = File(library, "Series-Shows/X/Bogabo.S01.1080p").apply { mkdirs() }
+        File(release, "Bogabo.S01E01.1080p.mkv").writeText("episode")
+        val bogabo = MediaItem("Bogabo", year = 2001, type = MediaType.Series, id = "{tvdb-1}")
+        every { mediaProxyService.search(any(), any<MediaType>()) } returns listOf(bogabo)
+        every { mediaProxyService.search(any(), any<Int>(), any<MediaType>()) } returns listOf(bogabo)
+
+        contentRenamer.processFilesFromDirectory(File(library, "Series-Shows").absolutePath, isTestRun = false, basePath = library.absolutePath)
+
+        assertThat(library.walk().filter { it.isFile }.map { it.relativeTo(library).path }.toList())
+            .containsExactly("Series-Shows/B/Bogabo {tvdb-1}/Season 1/Bogabo.S01E01.1080p.mkv")
+        assertThat(release).doesNotExist()
+        assertThat(File(library, "Series-Shows/X")).isDirectory()
+    }
+
+    @Test
     fun testRunReportsCollisions(@TempDir tempDir: File) {
         val incoming = File(tempDir, "incoming/Series-Shows/B/Bozekiri").apply { mkdirs() }
         File(incoming, "Bozekiri.S04E06.HDTV.x264-SVA[ettv].mkv").writeText("ettv")
