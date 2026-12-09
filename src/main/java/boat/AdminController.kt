@@ -451,17 +451,16 @@ class AdminController internal constructor(
             return
         }
         output.write(cleanupStartHtml(root))
-        output.write("From the cached file list, changes of the last hours may be missing.<br/>\n")
-        val files = mutableListOf<String>()
+                val files = mutableListOf<String>()
         for (folder in cloudService.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS))) {
             if (output.checkError()) return
-            val listing = cloudFileService.getFilesInPath(folder)
+            val listing = cloudFileService.getFilesInPathUncached(folder)
             if (listing == null) {
                 output.write("<b>${HtmlUtils.htmlEscape(folder.removePrefix("$root/"))} can't be listed, not checked</b><br/>\n")
             } else {
                 files += listing
             }
-            // keeps the connection busy while folders which aren't cached are listed
+            // keeps the connection busy while the folders are listed
             output.write("<!-- listed -->\n")
         }
         val groups = files.distinct()
