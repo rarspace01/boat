@@ -124,19 +124,26 @@ class ContentRenamerMovieInSeriesTest {
     }
 
     @Test
-    fun leavesSubtitlesWithATakenNameAsCollision(@TempDir tempDir: File) {
+    fun marksSubtitlesLikeTheirVideoAndLeavesThoseWithoutLanguageAsCollision(@TempDir tempDir: File) {
         val pupilemo = MediaItem("Pupilemo", year = 1993, type = MediaType.Movie, id = "{tmdb-14919}")
         every { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) } returns listOf(pupilemo)
         every { mediaProxyService.search(any(), MediaType.Movie) } returns listOf(pupilemo)
         val library = File(tempDir, "PFDB")
-        File(library, "Movies/P").apply { mkdirs() }.let { File(it, "Pupilemo (1993) {tmdb-14919}.en.srt").writeText("library") }
+        val libraryFolder = File(library, "Movies/P").apply { mkdirs() }
+        File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.mkv").writeText("library")
+        File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.en.srt").writeText("library")
+        File(libraryFolder, "Pupilemo (1993) 1080p.srt").writeText("library")
         val incoming = File(tempDir, "Movies/Pupilemo (1993)").apply { mkdirs() }
-        val subtitle = File(incoming, "Pupilemo (1993).en.srt").apply { writeText("incoming") }
+        File(incoming, "Pupilemo (1993) 1080p.mkv").writeText("incoming")
+        File(incoming, "Pupilemo (1993) 1080p.en.srt").writeText("incoming")
+        File(incoming, "Pupilemo (1993) 1080p.srt").writeText("incoming")
 
         val result = contentRenamer.processFilesFromDirectory(File(tempDir, "Movies").path, isTestRun = false, basePath = library.path)
 
-        assertThat(result.collisions).hasSize(1)
-        assertThat(subtitle).exists()
-        assertThat(File(library, "Movies/P").list()!!.filter { it.contains("dup") }).isEmpty()
+        assertThat(libraryFolder.list()).contains(
+            "Pupilemo (1993) {tmdb-14919}.1080p.dup1.mkv", "Pupilemo (1993) {tmdb-14919}.1080p.dup1.en.srt"
+        )
+        // a subtitle without language keeps its name, which is taken: it is reported
+        assertThat(result.collisions.map { it.source.name }).containsExactly("Pupilemo (1993) 1080p.srt")
     }
 }
