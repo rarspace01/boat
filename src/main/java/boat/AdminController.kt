@@ -532,8 +532,16 @@ class AdminController internal constructor(
                     """<input type="hidden" name="id" value="${analysis.id}">""" +
                     """<button type="submit">Delete the worse versions</button>$groups</form>"""
         val unsure = analysis.unsureGroups.joinToString("") { group ->
+            val odd = group.oddOneOut()
             "<p><b>${HtmlUtils.htmlEscape(group.key)}</b>: ${HtmlUtils.htmlEscape(group.reason)}<br/>" +
-                    group.files.joinToString("") { "${name(it)}<br/>" } + "</p>\n"
+                    (group.officialSeconds?.let { "official runtime: ${DuplicateCleaner.formatDuration(it)}<br/>" } ?: "") +
+                    group.files.joinToString("") { file ->
+                        // the runtime shows which file is the odd one, the button deletes it (in a new tab, this page stays)
+                        val description = group.versions.firstOrNull { it.file == file }?.description()?.let { " (${HtmlUtils.htmlEscape(it)})" } ?: ""
+                        val delete = root?.let { " " + deleteFileFormHtml(file.path.removePrefix(it.path + "/"), target = "_blank") } ?: ""
+                        val mark = if (odd?.file == file) " <b>⚠ differs most from the official runtime, delete this one?</b>" else ""
+                        "${name(file)}$description$mark$delete<br/>"
+                    } + "</p>\n"
         }
         return clearCases + "<h3>Not decided, nothing of these is deleted [${analysis.unsureGroups.size}]</h3>" + unsure
     }

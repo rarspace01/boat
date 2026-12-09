@@ -10,6 +10,7 @@ import boat.model.User
 import boat.repositories.UserRepository
 import boat.security.CachedAuthenticationProvider
 import boat.services.DuplicateCleanupService
+import boat.rename.DuplicateCleaner
 import boat.services.RenameRunService
 import boat.torrent.TorrentSearchEngineService
 import io.mockk.every
@@ -479,6 +480,28 @@ internal class AdminControllerTest {
             "different titles", "Movies/B/ can't be listed", "<b>2 duplicate(s), 4 files</b>"
         )
         assertThat(response.contentAsString).doesNotContain(".srt", "Opave", "S01E02")
+    }
+
+    @Test
+    fun shouldOfferToDeleteEachFileOfAnUndecidedGroupWithItsRuntime(@org.junit.jupiter.api.io.TempDir library: java.io.File) {
+        libraryRoot = library.path
+        val season = java.io.File(library, "Series-Shows/S/Show {tvdb-1}/Season 4").also { it.mkdirs() }
+        val files = listOf("Show.S04E14.mkv", "Show.S04E14.mp4").map { java.io.File(season, it).also { file -> file.writeText("x") } }
+        val versions = files.mapIndexed { index, file ->
+            DuplicateCleaner.Version(file, boat.rename.VideoInfo("h264", 1920, 1080, 1_000_000, if (index == 0) 2520.0 else 2515.0))
+        }
+        val group = DuplicateCleaner.UnsureGroup("series {tvdb-1} S04E14", files, "the episode numbering is probably shifted", versions, officialSeconds = 2520.0)
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group))
+
+        val page = controller.duplicateCleanupPage()
+
+        assertThat(page).contains("Series-Shows/S/Show {tvdb-1}/Season 4/Show.S04E14.mp4 (1080p, h264, 1.0 Mbit/s, 0:41:55")
+        assertThat(page).contains("official runtime: 0:42:00")
+        assertThat(page).contains("0:41:55, ")
+        assertThat(page.substringAfter("Show.S04E14.mp4")).contains("differs most from the official runtime")
+        assertThat(page.substringAfter("Show.S04E14.mkv").substringBefore("Show.S04E14.mp4")).doesNotContain("differs most")
+        assertThat(page).contains("""<input type="hidden" name="path" value="Series-Shows/S/Show {tvdb-1}/Season 4/Show.S04E14.mkv">""")
+        assertThat(page).contains("""<input type="hidden" name="path" value="Series-Shows/S/Show {tvdb-1}/Season 4/Show.S04E14.mp4">""")
     }
 
     @Test

@@ -115,7 +115,19 @@ class DuplicateCleaner(
     class DuplicateGroup(val key: String, val keep: Version, val remove: List<Version>, val reasons: Map<File, String> = emptyMap())
 
     /** Files which are the same by name, but can't be decided: [reason] says why. Nothing of it is deleted. */
-    class UnsureGroup(val key: String, val files: List<File>, val reason: String, val versions: List<Version>)
+    class UnsureGroup(
+        val key: String, val files: List<File>, val reason: String, val versions: List<Version>,
+        /** The runtime of the movie or episode from TMDB/TVDB, null if unknown. */
+        val officialSeconds: Double? = null,
+    ) {
+        /** The version which is the furthest off the official runtime, null if that is unknown or no version is clearly further off than the others. */
+        fun oddOneOut(): Version? {
+            val official = officialSeconds ?: return null
+            val deviations = versions.mapNotNull { v -> v.info.durationSeconds?.let { v to kotlin.math.abs(it - official) } }.sortedByDescending { it.second }
+            if (deviations.size < 2 || deviations[0].second - deviations[1].second <= SHIFT_TOLERANCE_SECONDS) return null
+            return deviations[0].first
+        }
+    }
 
     /** How long ffprobe took for the files of a run. */
     class ProbeStats(val files: Int, val failed: Int, val threads: Int, val wallMillis: Long, val durationsMillis: List<Long>) {
@@ -276,7 +288,7 @@ class DuplicateCleaner(
         }
         val (consistent, shifted) = groups.partition { group -> shiftedNumbering(group, sameByName, infos) == null }
         shifted.forEach { group ->
-            unsure.add(UnsureGroup(group.key, (listOf(group.keep) + group.remove).map { it.file }, shiftedNumbering(group, sameByName, infos)!!, listOf(group.keep) + group.remove))
+            unsure.add(UnsureGroup(group.key, (listOf(group.keep) + group.remove).map { it.file }, shiftedNumbering(group, sameByName, infos)!!, listOf(group.keep) + group.remove, officialRuntimeSeconds(group.key)))
         }
         groups.clear()
         groups.addAll(consistent)
@@ -605,7 +617,7 @@ class DuplicateCleaner(
             return standardHeights.firstOrNull { height >= it * 0.9 } ?: if (height > 0) height else 0
         }
 
-        private fun formatDuration(seconds: Double): String {
+        internal fun formatDuration(seconds: Double): String {
             val total = seconds.toLong()
             return String.format(Locale.ROOT, "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
         }
