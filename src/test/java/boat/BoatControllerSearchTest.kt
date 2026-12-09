@@ -54,10 +54,10 @@ internal class BoatControllerSearchTest {
     fun shouldOfferTheSeasonsOfASeries() {
         val html = search(listOf(dark, daca), mapOf(dark to 3))
 
-        assertThat(html).contains("</a> <a href=\"https://thetvdb.com/dereferrer/series/334824\" target=\"_blank\" rel=\"noopener noreferrer\">TVDB</a> <a href=\"?t=Dobi&mid=%7Btvdb-334824%7D&mt=Series&s=1\">S1</a> <a href=\"?t=Dobi&mid=%7Btvdb-334824%7D&mt=Series&s=2\">S2</a> <a href=\"?t=Dobi&mid=%7Btvdb-334824%7D&mt=Series&s=3\">S3</a>")
+        assertThat(html).contains("</a> <a href=\"https://thetvdb.com/dereferrer/series/334824\" target=\"_blank\" rel=\"noopener noreferrer\">TVDB</a> <a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=1\">S1</a> <a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=2\">S2</a> <a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=3\">S3</a>")
         assertThat(html).doesNotContain("s=4")
         // the title itself searches the whole series, movies have no seasons
-        assertThat(html).contains("<a href=\"?t=Dobi&mid=%7Btvdb-334824%7D&mt=Series\">Dobi (2017) [Series] {tvdb-334824}</a>")
+        assertThat(html).contains("<a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series\">Dobi (2017) [Series] {tvdb-334824}</a>")
         assertThat(html.substringAfter("Daca").substringBefore("<br/>")).doesNotContain(">S1<")
     }
 
@@ -65,7 +65,7 @@ internal class BoatControllerSearchTest {
     fun shouldOfferAllSeasonsOfASeriesWithMoreThanTenSeasons() {
         val html = search(listOf(dark), mapOf(dark to 17))
 
-        (1..17).forEach { season -> assertThat(html).contains("<a href=\"?t=Dobi&mid=%7Btvdb-334824%7D&mt=Series&s=$season\">S$season</a>") }
+        (1..17).forEach { season -> assertThat(html).contains("<a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=$season\">S$season</a>") }
         assertThat(html).doesNotContain("s=18")
     }
 
@@ -147,5 +147,34 @@ internal class BoatControllerSearchTest {
         assertThat(BoatController.mediaDatabaseUrl(MediaItem("A", type = MediaType.Series, id = "{tvdb-34}"))).isEqualTo("https://thetvdb.com/dereferrer/series/34")
         assertThat(BoatController.mediaDatabaseUrl(MediaItem("A", type = MediaType.Series, id = "custom"))).isNull()
         assertThat(BoatController.mediaDatabaseUrl(MediaItem("A", type = MediaType.Series))).isNull()
+    }
+
+    @Test
+    fun shouldLinkASeriesWithItsYearToRateTheReleases() {
+        val html = search(listOf(dark, daca))
+
+        // a movie has its year in the search, a series only rates by it
+        assertThat(html).contains("?t=Dobi&my=2017&mid=", "?t=Daca&y=2021&mid=")
+        assertThat(html).doesNotContain("my=2021")
+    }
+
+    @Test
+    fun shouldRateByTheYearOfTheSelectedSeriesWithoutSearchingForIt() {
+        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { torrentSearchEngineService.searchTorrents("Dobi S03", null, 2017) } returns emptyList()
+
+        val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, 2017)
+
+        verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S03", null, 2017) }
+        assertThat(html).contains("name=\"my\" value=\"2017\"")
+    }
+
+    @Test
+    fun shouldKeepTheYearWhenSearchingAgainDespiteExistingFiles() {
+        every { cloudService.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 1/Dobi.S01E01.mkv")
+
+        val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null, 2017)
+
+        assertThat(html).contains("?q=Dobi&mid=%7Btvdb-334824%7D&mt=Series&my=2017\"")
     }
 }

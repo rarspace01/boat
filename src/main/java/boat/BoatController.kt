@@ -163,6 +163,8 @@ class BoatController @Autowired constructor(
         /** The scripts of the pages are confirmations, the Content-Security-Policy allows them by their hashes ([SecurityConfiguration]). */
         const val CONFIRM_DELETE_SCRIPT = "return confirm('Delete this transfer and its files on the multifilehoster?')"
 
+        const val CONFIRM_OTHER_YEAR_SCRIPT = "return confirm('The year in the name of this release is not the one of the selected title, it is probably another title. Download anyway?')"
+
         const val CONFIRM_CLEAR_QUEUE_SCRIPT = "return confirm('Remove all entries from the queue?')"
 
         /**
@@ -373,8 +375,8 @@ $switchToSearch${switchToProgress}""" + htmlFooter
      */
     private fun mediaItemLine(mediaItem: MediaItem, seasonCount: Int?): String {
         val itemMidParam = (mediaItem.id?.let { "&mid=" + urlEncode(it) } ?: "") + (mediaItem.type?.let { "&mt=${it.name}" } ?: "")
-        val itemYearParam = mediaItem.year?.takeIf { mediaItem.type == boat.info.MediaType.Movie }
-            ?.let { "&y=$it" } ?: ""
+        // the year of a movie is part of the search, the one of a series only rates the releases (most have none in their name)
+        val itemYearParam = mediaItem.year?.let { if (mediaItem.type == boat.info.MediaType.Movie) "&y=$it" else "&my=$it" } ?: ""
         val searchLink = "?t=" + urlEncode(mediaItem.title) + itemYearParam + itemMidParam
         val line = StringBuilder("<a href=\"$searchLink\">" + HtmlUtils.htmlEscape(mediaItem.title) +
                 (mediaItem.year?.let { " ($it)" } ?: "") +
@@ -418,19 +420,22 @@ $switchToSearchList$switchToProgress""" + htmlFooter
         @RequestParam(value = "mid", required = false) remoteMediaId: String?,
         @RequestParam(value = "mt", required = false) mediaTypeString: String?,
         @RequestParam(value = "s", required = false) selectedSeason: Int?,
+        @RequestParam(value = "my", required = false) selectedMediaYear: Int? = null,
     ): String {
         val startTime = System.currentTimeMillis()
         val mediaId = remoteMediaId?.ifBlank { null }
         val mediaType = parseMediaType(mediaTypeString)
         val season = selectedSeason?.takeIf { it > 0 }
-        val midParam = (if (mediaId != null) "&mid=" + urlEncode(mediaId) else "") + (mediaType?.let { "&mt=${it.name}" } ?: "")
+        val mediaYear = selectedMediaYear ?: selectedYear
+        val midParam = (if (mediaId != null) "&mid=" + urlEncode(mediaId) else "") + (mediaType?.let { "&mt=${it.name}" } ?: "") +
+                (mediaYear?.let { "&my=$it" } ?: "")
         return if (!searchString.isNullOrBlank()) {
-            val torrentList = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType))
+            val torrentList = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
             logger.info(
                 "Took: [{}]ms for [{}]{} found [{}]", System.currentTimeMillis() - startTime, searchString,
                 mediaId ?: "", torrentList.size
             )
-            htmlHeader + torrentSearchForm(searchString, mediaId, mediaType) + torrentList.joinToString(separator = "") { it.toHtml(mediaId, mediaType) } + htmlFooter
+            htmlHeader + torrentSearchForm(searchString, mediaId, mediaType, mediaYear) + torrentList.joinToString(separator = "") { it.toHtml(mediaId, mediaType, mediaYear) } + htmlFooter
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
             val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) } ?: "")
@@ -439,7 +444,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
                 htmlHeader + ("We already found some files:<br/>" + existingFiles.joinToString("<br/>") { HtmlUtils.htmlEscape(it) }
                         + "<br/>Still want to search? <a href=\"?q=" + urlEncode(torrentSearchString) + midParam + "\">Yes</a>") + htmlFooter
             } else {
-                searchTorrents(null, null, null, torrentSearchString, mediaId, mediaType?.name, null)
+                searchTorrents(null, null, null, torrentSearchString, mediaId, mediaType?.name, null, mediaYear)
             }
         } else if (!mediaSearchString.isNullOrBlank()) {
             val mediaItems = mediaProxyService.searchWithTrailingYear(mediaSearchString)
@@ -461,11 +466,12 @@ $switchToSearchList$switchToProgress""" + htmlFooter
     }
 
     /** The torrent search string to change before searching again, the media item (if any) stays with the downloads. */
-    private fun torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.info.MediaType?): String =
+    private fun torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.info.MediaType?, mediaYear: Int? = null): String =
         "<form action=\"./query\" method=\"GET\">\n" +
                 "  <input type=\"text\" name=\"q\" value=\"${HtmlUtils.htmlEscape(searchString)}\">\n" +
                 (mediaId?.let { "  <input type=\"hidden\" name=\"mid\" value=\"${HtmlUtils.htmlEscape(it)}\">\n" } ?: "") +
                 (mediaType?.let { "  <input type=\"hidden\" name=\"mt\" value=\"${it.name}\">\n" } ?: "") +
+                (mediaYear?.let { "  <input type=\"hidden\" name=\"my\" value=\"$it\">\n" } ?: "") +
                 "  <input type=\"submit\" value=\"Search torrents\">\n</form>\n"
 
     private fun urlEncode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)

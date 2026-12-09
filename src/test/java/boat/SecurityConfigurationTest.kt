@@ -22,4 +22,10 @@ internal class SecurityConfigurationTest {
 
         assertThat(html).contains("onsubmit=\"${BoatController.CONFIRM_DELETE_SCRIPT}\"")
     }
+
+    @Test
+    fun shouldAllowTheConfirmationOfAReleaseOfAnotherYear() {
+        // the sha256 of BoatController.CONFIRM_OTHER_YEAR_SCRIPT, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-kAMKK2f6uc1ssSKtI+Ljn2nvCPg3rbcOC/jy9L/znIo='")
+    }
 }

@@ -1,5 +1,6 @@
 package boat.torrent
 
+import boat.BoatController
 import boat.info.MediaType
 import boat.model.TransferStatus
 import org.apache.logging.log4j.util.Strings
@@ -47,7 +48,7 @@ data class Torrent(
         return toHtml()
     }
 
-    fun toHtml(remoteMediaId: String? = null, mediaType: MediaType? = null): String {
+    fun toHtml(remoteMediaId: String? = null, mediaType: MediaType? = null, mediaYear: Int? = null): String {
         val stringBuilder = StringBuilder()
         val seedRatio: Double
         seedRatio = if (leecher > 0) {
@@ -72,7 +73,12 @@ data class Torrent(
         }
         if (isNotARemoteTorrent(magnetUriBase64)) {
             // a form, downloads only take POST (see CrossSiteRequestFilter)
-            stringBuilder.append("<form method=\"post\" action=\"./download\" class=\"download\">")
+            val otherYear = TorrentHelper.yearMatchOf(name, mediaYear) == TorrentHelper.YearMatch.MISMATCH
+            if (otherYear) {
+                stringBuilder.append("<b>⚠ ").append(TorrentHelper.releaseYears(name).joinToString("/")).append(" is not ").append(mediaYear).append("</b>")
+            }
+            stringBuilder.append("<form method=\"post\" action=\"./download\" class=\"download\"")
+                .append(if (otherYear) " onsubmit=\"${BoatController.CONFIRM_OTHER_YEAR_SCRIPT}\">" else ">")
                 .append("<input type=\"hidden\" name=\"d\" value=\"").append(magnetUriBase64).append("\">")
             if (!remoteMediaId.isNullOrEmpty()) {
                 stringBuilder.append("<input type=\"hidden\" name=\"mid\" value=\"").append(HtmlUtils.htmlEscape(remoteMediaId)).append("\">")

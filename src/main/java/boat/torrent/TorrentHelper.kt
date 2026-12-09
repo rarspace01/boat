@@ -26,6 +26,9 @@ object TorrentHelper {
     private val aiWordRegex: Regex = Regex("(?<![a-z0-9])a\\.?i\\.?(?![a-z0-9])")
     const val AI_UPSCALE_RATING_FACTOR = 0.1
 
+    /** A release of another year than the selected title is probably another title of the same name. */
+    const val YEAR_MISMATCH_RATING_FACTOR = 0.3
+
     /**
      * Full Blu-ray and DVD discs ("Movie.2010.COMPLETE.BLURAY-GRP", BDMV folders, BD25/BD50/BD66/BD100, DVD5/DVD9, DVDR,
      * VIDEO_TS folders, ISO images): the whole disc with menus and extras, far bigger than a release of the movie, and the library takes only the movie file of
@@ -77,7 +80,14 @@ object TorrentHelper {
      * [isCachedUsable]: a hoster which has the torrent cached can also take it (traffic), only then the cache stands in
      * for the seeders. Otherwise it is rated by its seeders like any other torrent.
      */
-    fun evaluateRating(tempTorrent: Torrent, searchName: String, isCachedUsable: Boolean = tempTorrent.cached.isNotEmpty()): Torrent {
+    /**
+     * [mediaYear] is the year of the selected movie or series: a year in the name of the release which is that one
+     * (or the one before or after, the databases and the releases differ by one) rates better, another year rates far
+     * worse (a remake or an older series of the same title). No year in the name is neither.
+     */
+    fun evaluateRating(
+        tempTorrent: Torrent, searchName: String, isCachedUsable: Boolean = tempTorrent.cached.isNotEmpty(), mediaYear: Int? = null
+    ): Torrent {
         tempTorrent.debugRating = ""
         tempTorrent.searchRating = 0.0
         var debugAdditional = ""
@@ -106,8 +116,9 @@ object TorrentHelper {
         val matchedScoreOfTorrent = matches.get().toDouble() / torrentWordCount.toDouble()
         val matchedScoreOfSearch = matches.get().toDouble() / searchWords.size.toDouble()
 
-        // bonus for year in torrentName
-        if (normalizedTorrentNameWithSpaces.matches(".*[1-2][09][0-9][0-9].*".toRegex())) {
+        // bonus for year in torrentName, the selected one if it is known
+        val yearMatch = yearMatchOf(torrentName, mediaYear)
+        if (if (mediaYear == null) normalizedTorrentNameWithSpaces.matches(".*[1-2][09][0-9][0-9].*".toRegex()) else yearMatch == YearMatch.MATCH) {
             additionalRating += 0.5
             debugAdditional += "📅"
         }
@@ -181,6 +192,10 @@ object TorrentHelper {
             searchRating *= FULL_DISC_RATING_FACTOR
             debugAdditional += "💿"
         }
+        if (yearMatch == YearMatch.MISMATCH) {
+            searchRating *= YEAR_MISMATCH_RATING_FACTOR
+            debugAdditional += "📅❌"
+        }
         tempTorrent.searchRating = searchRating
         tempTorrent.debugRating = String.format(
             "<!-- 🔍%.2f * 📶%.2f * (🔦%.2f + 📦%.2f + 🚄%.2f (%.2f) + 🧮%.2f - %s) -->",
@@ -194,6 +209,35 @@ object TorrentHelper {
             debugAdditional
         )
         return tempTorrent
+    }
+
+    enum class YearMatch { MATCH, MISMATCH, UNKNOWN }
+
+    // where the season or the episode starts, a year behind it is the one of the season, not of the show
+    private val seasonMarker = "(?i)(?<![a-z0-9])(?:s\\d{1,2}(?:e\\d{1,4})?|e\\d{2,4}|season|staffel)(?![a-z0-9])".toRegex()
+
+    // not "1920x1080" or "2000kbps"
+    private val yearToken = "(?<![0-9a-zA-Z])((?:19|20)\\d{2})(?![0-9a-zA-Z])".toRegex()
+
+    /**
+     * The years in the title part of a release name, the part in front of the season or episode ("Nuk.Bogabo.2011.S01E05"
+     * has 2011, "Nuk.Bogabo.S01.2019" none). A range ("1999-2001") has both.
+     */
+    fun releaseYears(name: String): List<Int> {
+        val titlePart = name.substring(0, seasonMarker.find(name)?.range?.first ?: name.length)
+        val latest = java.time.Year.now().value + 1
+        return yearToken.findAll(titlePart).map { it.groupValues[1].toInt() }.filter { it <= latest }.toList()
+    }
+
+    /** Whether the year of a release is the one of the selected title, [YearMatch.UNKNOWN] if either is not known. */
+    fun yearMatchOf(releaseName: String, mediaYear: Int?): YearMatch {
+        if (mediaYear == null) return YearMatch.UNKNOWN
+        val years = releaseYears(releaseName)
+        return when {
+            years.isEmpty() -> YearMatch.UNKNOWN
+            years.any { kotlin.math.abs(it - mediaYear) <= 1 } -> YearMatch.MATCH
+            else -> YearMatch.MISMATCH
+        }
     }
 
     fun getNormalizedTorrentString(name: String): String {

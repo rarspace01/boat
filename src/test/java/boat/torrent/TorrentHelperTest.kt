@@ -551,4 +551,61 @@ internal class TorrentHelperTest {
         Assertions.assertEquals("A%20%00%FF~%2B-0", TorrentHelper.urlEncode(bytes))
         Assertions.assertEquals("", TorrentHelper.urlEncode(ByteArray(0)))
     }
+
+    @Test
+    fun shouldReadTheYearsOfTheTitlePartOfAReleaseName() {
+        assertThat(TorrentHelper.releaseYears("Dobi.x.Dobi.2011.S01.1080p.WEB")).containsExactly(2011)
+        assertThat(TorrentHelper.releaseYears("Dobi x Dobi (1999) S01-S03")).containsExactly(1999)
+        assertThat(TorrentHelper.releaseYears("Dobi.1999-2001.Complete")).containsExactly(1999, 2001)
+        // the year behind the season is the one of the season, not of the show
+        assertThat(TorrentHelper.releaseYears("Dobi.S05.2019.1080p")).isEmpty()
+        assertThat(TorrentHelper.releaseYears("Dobi.Season.2.2019")).isEmpty()
+        // resolutions, bitrates and years which are none
+        assertThat(TorrentHelper.releaseYears("Dobi.1920x1080.2000kbps.h264")).isEmpty()
+        assertThat(TorrentHelper.releaseYears("Dobi.2160p.x265")).isEmpty()
+        assertThat(TorrentHelper.releaseYears("Dobi 2999")).isEmpty()
+        // a movie with a year in its title
+        assertThat(TorrentHelper.releaseYears("Nuk.2012.2009.1080p")).containsExactly(2012, 2009)
+    }
+
+    @Test
+    fun shouldMatchTheYearOfTheSelectedTitle() {
+        assertThat(TorrentHelper.yearMatchOf("Dobi.2011.S01", 2011)).isEqualTo(TorrentHelper.YearMatch.MATCH)
+        // the databases and the releases differ by a year
+        assertThat(TorrentHelper.yearMatchOf("Dobi.2010.1080p", 2011)).isEqualTo(TorrentHelper.YearMatch.MATCH)
+        assertThat(TorrentHelper.yearMatchOf("Dobi.1999.S01", 2011)).isEqualTo(TorrentHelper.YearMatch.MISMATCH)
+        assertThat(TorrentHelper.yearMatchOf("Dobi.S01.1080p", 2011)).isEqualTo(TorrentHelper.YearMatch.UNKNOWN)
+        assertThat(TorrentHelper.yearMatchOf("Dobi.1999.S01", null)).isEqualTo(TorrentHelper.YearMatch.UNKNOWN)
+        assertThat(TorrentHelper.yearMatchOf("Nuk.2012.2009.1080p", 2009)).isEqualTo(TorrentHelper.YearMatch.MATCH)
+    }
+
+    private fun release(name: String) = Torrent("Test").apply {
+        this.name = name; seeder = 10; leecher = 2; sizeInMB = 2000.0
+    }
+
+    @Test
+    fun shouldRateTheReleaseOfTheSelectedYearAboveAnotherOneOfTheSameTitle() {
+        val newer = release("Dobi.x.Dobi.2011.S01.1080p.WEB.x264")
+        val older = release("Dobi.x.Dobi.1999.S01.1080p.WEB.x264")
+        val noYear = release("Dobi.x.Dobi.S01.1080p.WEB.x264")
+
+        listOf(newer, older, noYear).forEach { evaluateRating(it, "Dobi x Dobi S01", mediaYear = 2011) }
+
+        assertThat(newer.searchRating).isGreaterThan(noYear.searchRating)
+        assertThat(noYear.searchRating).isGreaterThan(older.searchRating)
+        assertThat(older.debugRating).contains("📅❌")
+        assertThat(newer.debugRating).doesNotContain("📅❌")
+    }
+
+    @Test
+    fun shouldRateAsBeforeWithoutTheYearOfTheTitle() {
+        val newer = release("Dobi.x.Dobi.2011.S01.1080p.WEB.x264")
+        val older = release("Dobi.x.Dobi.1999.S01.1080p.WEB.x264")
+
+        evaluateRating(newer, "Dobi x Dobi S01")
+        evaluateRating(older, "Dobi x Dobi S01")
+
+        assertThat(newer.searchRating).isEqualTo(older.searchRating)
+        assertThat(older.debugRating).doesNotContain("📅❌")
+    }
 }

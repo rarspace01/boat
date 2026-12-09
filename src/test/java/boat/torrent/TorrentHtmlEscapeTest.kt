@@ -76,4 +76,16 @@ internal class TorrentHtmlEscapeTest {
         assertThat(escaped).doesNotContain("<script>")
         assertThat(Transfer(name = "x").toString().replace(Regex("<!--.*?-->"), "")).doesNotContain("<small>")
     }
+
+    @Test
+    fun shouldAskBeforeDownloadingAReleaseOfAnotherYearThanTheSelectedTitle() {
+        val magnet = "magnet:?xt=urn:btih:" + "a".repeat(40)
+        val other = Torrent(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }.toHtml("{tvdb-1}", boat.info.MediaType.Series, 2011)
+        val same = Torrent(name = "Dobi.x.Dobi.2011.S01").apply { magnetUri = magnet }.toHtml("{tvdb-1}", boat.info.MediaType.Series, 2011)
+        val unknown = Torrent(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }.toHtml("{tvdb-1}", boat.info.MediaType.Series)
+
+        assertThat(other).contains("⚠ 1999 is not 2011", "onsubmit=\"${boat.BoatController.CONFIRM_OTHER_YEAR_SCRIPT}\"")
+        assertThat(same).doesNotContain("⚠", "onsubmit")
+        assertThat(unknown).doesNotContain("⚠", "onsubmit")
+    }
 }
