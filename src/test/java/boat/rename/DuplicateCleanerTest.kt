@@ -1053,4 +1053,20 @@ internal class DuplicateCleanerTest {
 
         assertThat(marked.keys).containsExactly(five)
     }
+
+    @Test
+    fun `should not take Part 2 in the title of a movie for its second file`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val better = file(base, "Movies/I/Ivakisaka Dobi - Part 2 (2015) {tmdb-131634}.2160p.x265.mkv", video(codec = "hevc", height = 2160))
+        val worse = file(base, "Movies/I/Ivakisaka Dobi - Part 2 (2015) {tmdb-131634}.720p.x264.mkv", video(height = 720))
+        // a real second file of it is another one
+        val second = file(base, "Movies/I/Ivakisaka Dobi - Part 2 (2015) {tmdb-131634}.720p.x264 - pt2.mkv", video(height = 720))
+
+        val result = run(base)
+
+        assertThat(result.groups.single().key).isEqualTo("movie {tmdb-131634} pt0")
+        assertThat(result.groups.single().keep.file).isEqualTo(better)
+        assertThat(worse).doesNotExist()
+        assertThat(second).exists()
+    }
 }

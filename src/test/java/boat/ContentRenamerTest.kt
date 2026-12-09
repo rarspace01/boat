@@ -422,6 +422,14 @@ class ContentRenamerTest {
         assertThat(contentRenamer.getTargetFile(File(movieFolder, "ivakisaka.cd2.mkv"), inceptionItem, "Ivakisaka", null, null))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264 - pt2.mkv")
 
+        // "Part 2" in the title of the movie is no part of the file, the second file of it is
+        val sequelItem = MediaItem(title = "Ivakisaka: Dobi - Part 2", year = 2015, type = boat.info.MediaType.Movie, id = "{tmdb-131634}")
+        val sequelFolder = File("Ivakisaka.Dobi.Part.2.2015.720p.BluRay.x264-SPARKS")
+        assertThat(contentRenamer.getTargetFile(File(sequelFolder, "sparks-ivakisaka-dobi-part-2.mkv"), sequelItem, "Ivakisaka Dobi Part 2", null, null))
+            .endsWith("/Movies/I/Ivakisaka Dobi - Part 2 (2015) {tmdb-131634}.720p.x264.mkv")
+        assertThat(contentRenamer.getTargetFile(File(sequelFolder, "ivakisaka.dobi.part.2.cd2.mkv"), sequelItem, "Ivakisaka Dobi Part 2", null, null))
+            .endsWith("/Movies/I/Ivakisaka Dobi - Part 2 (2015) {tmdb-131634}.720p.x264 - pt2.mkv")
+
         // Movies ignore season/episode
         assertThat(contentRenamer.getTargetFile(File(movieFolder, "sparks-ivakisaka.mkv"), inceptionItem, "Ivakisaka", 1, 5))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.mkv")

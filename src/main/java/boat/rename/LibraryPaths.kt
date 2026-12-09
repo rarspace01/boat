@@ -33,6 +33,16 @@ object LibraryPaths {
 
     val moviePartPattern = "(?i)(?<=^|[\\s._\\-\\[(])(?:cd|disc|disk|part|pt)[\\s._\\-]?([0-9]{1,2})(?=$|[\\s._\\-\\])])".toRegex()
 
+    /**
+     * The part of a movie a file name tells ("cd2", "part 1"), null for the whole movie. A marker which is part of the
+     * title of the movie is none: "Part 2" in "Nuk Bogabo - Part 2" is the title, not the second file of it.
+     */
+    fun moviePartOf(fileName: String, movieTitle: String): Int? {
+        fun marker(match: MatchResult) = match.value.lowercase().filter { it.isLetter() } to match.groupValues[1].toInt()
+        val titleMarkers = moviePartPattern.findAll(movieTitle).map(::marker).toSet()
+        return moviePartPattern.findAll(fileName).map(::marker).firstOrNull { it !in titleMarkers }?.second
+    }
+
     val invalidFileCharsPattern = Regex("[\\\\/:*?\"<>|]")
 
     /** The library on the mount in the home folder. */
@@ -105,7 +115,7 @@ object LibraryPaths {
         val yearPart = mediaResult.year?.let { " ($it)" } ?: ""
         val mediaInfo = listOfNotNull(extractResolution(file), extractCodec(file))
         val mediaInfoSuffix = if (mediaInfo.isNotEmpty()) "." + mediaInfo.joinToString(".") else ""
-        val partSuffix = moviePartPattern.find(file.nameWithoutExtension)?.let { " - pt${it.groupValues[1].toInt()}" } ?: ""
+        val partSuffix = moviePartOf(file.nameWithoutExtension, mediaResult.title)?.let { " - pt$it" } ?: ""
         val languageSuffix = subtitleLanguage?.let { ".$it" } ?: ""
         val fileExtension = if (file.extension.isNotEmpty()) ".${file.extension}" else ""
         return "$folder/$safeTitle$yearPart$idPart$mediaInfoSuffix$partSuffix$languageSuffix$fileExtension"
