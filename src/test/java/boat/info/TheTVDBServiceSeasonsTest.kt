@@ -36,4 +36,12 @@ internal class TheTVDBServiceSeasonsTest {
         assertThat(service.parseSeriesPage("""{"data":{"id":1,"name":"No seasons field","year":"2000"}}""")?.seasonCount).isNull()
         assertThat(service.parseSeriesPage(series("""[{"number":0,"type":{"type":"official"}}]"""))?.seasonCount).isNull()
     }
+
+    @Test
+    fun shouldReadTheEpisodeNumbersOfASeasonAlsoWithoutRuntime() {
+        val page = """{"data":{"episodes":[{"seasonNumber":1,"number":1,"runtime":24},{"seasonNumber":1,"number":2,"runtime":null},{"seasonNumber":2,"number":1,"runtime":24}]}}"""
+
+        assertThat(service.parseEpisodeNumbers(page, 1)).containsExactlyInAnyOrder(1, 2)
+        assertThat(service.parseEpisodeNumbers("""{"status":"failure"}""", 1)).isEmpty()
+    }
 }

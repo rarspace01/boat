@@ -76,7 +76,7 @@ class BoatController @Autowired constructor(
         private fun describe(mediaItem: MediaItem): String =
             mediaItem.title + (mediaItem.year?.let { " ($it)" } ?: "") +
                     (mediaItem.type?.takeIf { it != boat.info.MediaType.Other }?.let { " [$it]" } ?: "") +
-                    (mediaItem.season?.let { " S%02d".format(it) } ?: "")
+                    (mediaItem.season?.let { " S%02d".format(it) + (mediaItem.episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
 
         /** More lines than this are rather a pasted document than a list of titles. */
         const val MAX_SEARCH_LIST_LINES = 100
@@ -100,7 +100,7 @@ class BoatController @Autowired constructor(
         internal fun encodeSelection(mediaItem: MediaItem): String {
             val selection = MediaItem(
                 title = mediaItem.title, originalTitle = mediaItem.originalTitle, year = mediaItem.year,
-                type = mediaItem.type, id = mediaItem.id, season = mediaItem.season,
+                type = mediaItem.type, id = mediaItem.id, season = mediaItem.season, episode = mediaItem.episode,
             )
             return Base64.getUrlEncoder().encodeToString(gson.toJson(selection).toByteArray(StandardCharsets.UTF_8))
         }
@@ -113,9 +113,10 @@ class BoatController @Autowired constructor(
             item.takeIf {
                 !title.isNullOrBlank() && (it.type == boat.info.MediaType.Movie || it.type == boat.info.MediaType.Series) &&
                         it.id?.matches(remoteMediaIdPattern) == true &&
-                        (it.season == null || (it.type == boat.info.MediaType.Series && it.season in 1..99))
+                        (it.season == null || (it.type == boat.info.MediaType.Series && it.season in 1..99 && (it.episode == null || it.episode in 1..999))) &&
+                        (it.episode == null || it.season != null)
             }?.let {
-                MediaItem(title = it.title, originalTitle = it.originalTitle, year = it.year, type = it.type, id = it.id, season = it.season)
+                MediaItem(title = it.title, originalTitle = it.originalTitle, year = it.year, type = it.type, id = it.id, season = it.season, episode = it.episode)
             }
         }.getOrNull()
 
@@ -143,6 +144,18 @@ class BoatController @Autowired constructor(
             val match = trailingSeasonPattern.find(line.trim()) ?: return null
             val season = (match.groupValues[2].ifEmpty { match.groupValues[3] }).toInt()
             return if (season > 0) match.groupValues[1].trim() to season else null
+        }
+
+        // "S05E11", "S05", "Season 5" or "5x11" at the end of a search
+        private val trailingSeasonEpisodePattern = ("(?i)^(.+?)[\\s._\\-]+[(\\[]?(?:S([0-9]{1,2})(?:[\\s._\\-]?E([0-9]{1,3}))?|Season[\\s._]*([0-9]{1,2})|([0-9]{1,2})x([0-9]{1,3}))[)\\]]?$").toRegex()
+
+        /** The title, season and episode (if there is one) of a search like "Dobi S05E11" or "Dobi S05", null if it names no season. */
+        internal fun splitSeasonEpisode(query: String): Triple<String, Int, Int?>? {
+            val match = trailingSeasonEpisodePattern.find(query.trim()) ?: return null
+            val groups = match.groupValues
+            val season = (groups[2].ifEmpty { groups[4].ifEmpty { groups[5] } }).toInt()
+            val episode = groups[3].ifEmpty { groups[6] }.toIntOrNull()
+            return if (season > 0 && episode != 0) Triple(groups[1].trim(), season, episode) else null
         }
 
         /** The page of a title at TMDB or TVDB, from its id like `{tmdb-27205}`. */
@@ -304,7 +317,7 @@ $switchToSearch${switchToProgress}""" + htmlFooter
             val lookups = titles.map { line ->
                 line to executor.submit<MediaItem?> { lookUp(line) }
             }
-            val shown = HashSet<Triple<String?, boat.info.MediaType?, Int?>>()
+            val shown = HashSet<List<Any?>>()
             for ((line, lookup) in lookups) {
                 val item = runCatching { lookup.get() }
                     .onFailure { logger.warn("couldn't look up [{}]", line, it) }
@@ -312,7 +325,7 @@ $switchToSearch${switchToProgress}""" + htmlFooter
                     ?.takeIf { decodeSelection(encodeSelection(it)) != null }
                 if (item == null) {
                     page.write("Not found, not queued: <a href=\"./query?qq=${urlEncode(line)}\" target=\"_blank\">${HtmlUtils.htmlEscape(line)}</a><br/>\n")
-                } else if (shown.add(Triple(item.id, item.type, item.season))) {
+                } else if (shown.add(listOf(item.id, item.type, item.season, item.episode))) {
                     found++
                     page.write("<label><input type=\"checkbox\" name=\"item\" value=\"${encodeSelection(item)}\" checked> " +
                             HtmlUtils.htmlEscape(describe(item)) + "</label>" +
@@ -329,12 +342,12 @@ $switchToSearch${switchToProgress}""" + htmlFooter
         page.write("</form>\n<br/>$switchToSearchList$switchToProgress" + htmlFooter)
     }
 
-    /** The movie or series of a line, with the season if the line names one of a series. */
+    /** The movie or series of a line, with the season and episode if the line names one of a series. */
     private fun lookUp(line: String): MediaItem? {
         fun find(text: String) = splitSearchListEntry(text)?.let { (title, year) -> mediaProxyService.findExactMatch(title, year) }
-        splitSeason(line)?.let { (title, season) ->
+        splitSeasonEpisode(line)?.let { (title, season, episode) ->
             find(title)?.takeIf { it.type == boat.info.MediaType.Series }
-                ?.let { return MediaItem(it.title, it.originalTitle, it.year, it.type, it.id, season) }
+                ?.let { return MediaItem(it.title, it.originalTitle, it.year, it.type, it.id, season, episode) }
         }
         // no series of that name, the season might be part of the title
         return find(line)
@@ -373,15 +386,20 @@ $switchToSearch${switchToProgress}""" + htmlFooter
      * A title to select: the link of the title does the search for the whole series or the movie, then the link to the
      * page of the title at TMDB or TVDB (to check it is the one), and for a series the seasons to search for.
      */
-    private fun mediaItemLine(mediaItem: MediaItem, seasonCount: Int?): String {
+    private fun mediaItemLine(mediaItem: MediaItem, seasonCount: Int?, preselected: Pair<Int, Int?>? = null): String {
         val itemMidParam = (mediaItem.id?.let { "&mid=" + urlEncode(it) } ?: "") + (mediaItem.type?.let { "&mt=${it.name}" } ?: "")
         // the year of a movie is part of the search, the one of a series only rates the releases (most have none in their name)
         val itemYearParam = mediaItem.year?.let { if (mediaItem.type == boat.info.MediaType.Movie) "&y=$it" else "&my=$it" } ?: ""
         val searchLink = "?t=" + urlEncode(mediaItem.title) + itemYearParam + itemMidParam
-        val line = StringBuilder("<a href=\"$searchLink\">" + HtmlUtils.htmlEscape(mediaItem.title) +
+        // a search with a season (and episode) like "Dobi S05E11" searches exactly that
+        val titleLink = if (mediaItem.type == boat.info.MediaType.Series && preselected != null) {
+            "$searchLink&s=${preselected.first}" + (preselected.second?.let { "&e=$it" } ?: "")
+        } else searchLink
+        val line = StringBuilder("<a href=\"$titleLink\">" + HtmlUtils.htmlEscape(mediaItem.title) +
                 (mediaItem.year?.let { " ($it)" } ?: "") +
                 (mediaItem.type?.let { " [$it]" } ?: "") +
-                (mediaItem.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") + "</a>")
+                (mediaItem.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") +
+                (preselected?.takeIf { mediaItem.type == boat.info.MediaType.Series }?.let { " S%02d".format(it.first) + (it.second?.let { e -> "E%02d".format(e) } ?: "") } ?: "") + "</a>")
         mediaDatabaseUrl(mediaItem)?.let { line.append(" ").append(mediaDatabaseLink(it)) }
         if (seasonCount != null && seasonCount > 0) {
             line.append(" ")
@@ -421,6 +439,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
         @RequestParam(value = "mt", required = false) mediaTypeString: String?,
         @RequestParam(value = "s", required = false) selectedSeason: Int?,
         @RequestParam(value = "my", required = false) selectedMediaYear: Int? = null,
+        @RequestParam(value = "e", required = false) selectedEpisode: Int? = null,
     ): String {
         val startTime = System.currentTimeMillis()
         val mediaId = remoteMediaId?.ifBlank { null }
@@ -438,7 +457,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
             htmlHeader + torrentSearchForm(searchString, mediaId, mediaType, mediaYear) + torrentList.joinToString(separator = "") { it.toHtml(mediaId, mediaType, mediaYear) } + htmlFooter
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
-            val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) } ?: "")
+            val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) + (selectedEpisode?.takeIf { e -> e > 0 }?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
             val existingFiles = cloudService.findExistingFiles(listOfNotNull(cleanedTitle, mediaId))
             if (existingFiles.isNotEmpty()) {
                 htmlHeader + ("We already found some files:<br/>" + existingFiles.joinToString("<br/>") { HtmlUtils.htmlEscape(it) }
@@ -447,7 +466,13 @@ $switchToSearchList$switchToProgress""" + htmlFooter
                 searchTorrents(null, null, null, torrentSearchString, mediaId, mediaType?.name, null, mediaYear)
             }
         } else if (!mediaSearchString.isNullOrBlank()) {
-            val mediaItems = mediaProxyService.searchWithTrailingYear(mediaSearchString)
+            // "Dobi S05E11" is a series with a season and an episode, not a title the databases know
+            val seasonEpisode = splitSeasonEpisode(mediaSearchString)
+            val seriesOfSeasonSearch = seasonEpisode?.let { (title, _, _) ->
+                mediaProxyService.searchWithTrailingYear(title).filter { it.type == boat.info.MediaType.Series }
+            }.orEmpty()
+            val preselected = seasonEpisode?.takeIf { seriesOfSeasonSearch.isNotEmpty() }?.let { it.second to it.third }
+            val mediaItems = if (preselected != null) seriesOfSeasonSearch else mediaProxyService.searchWithTrailingYear(mediaSearchString)
             logger.info(
                 "Took: [{}]ms for media search [{}] found [{}]", System.currentTimeMillis() - startTime,
                 mediaSearchString, mediaItems.size
@@ -457,7 +482,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
             val seasonCounts = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
                 mediaItems.map { executor.submit<Int?> { mediaProxyService.seasonCountOf(it) } }.map { it.get() }
             }
-            val mediaList = mediaItems.indices.joinToString(separator = "") { index -> mediaItemLine(mediaItems[index], seasonCounts[index]) }
+            val mediaList = mediaItems.indices.joinToString(separator = "") { index -> mediaItemLine(mediaItems[index], seasonCounts[index], preselected) }
             htmlHeader + (if (mediaItems.isEmpty()) "No media found.<br/>" else "Select a title:<br/>$mediaList") +
                     htmlFooter
         } else {

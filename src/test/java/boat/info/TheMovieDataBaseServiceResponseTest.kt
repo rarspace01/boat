@@ -51,4 +51,20 @@ internal class TheMovieDataBaseServiceResponseTest {
         assertThat(service.parseTheatricalYears(null)).isEmpty()
         assertThat(service.parseTheatricalYears("""{"status_code":34,"success":false}""")).isEmpty()
     }
+
+    @Test
+    fun shouldReadTheEpisodeNumbersAlsoWithoutRuntime() {
+        val page = """{"episodes":[{"episode_number":1,"runtime":24},{"episode_number":2,"runtime":null},{"episode_number":4}]}"""
+
+        assertThat(service.parseEpisodeNumbers(page)).containsExactlyInAnyOrder(1, 2, 4)
+        assertThat(service.parseEpisodeNumbers("""{"success":false}""")).isEmpty()
+        assertThat(service.parseEpisodeNumbers(null)).isEmpty()
+    }
+
+    @Test
+    fun shouldReadTheTmdbIdFoundByATvdbId() {
+        assertThat(service.parseFoundSeriesId("""{"movie_results":[],"tv_results":[{"id":46298,"name":"Dobi"}]}""")).isEqualTo("46298")
+        assertThat(service.parseFoundSeriesId("""{"movie_results":[],"tv_results":[]}""")).isNull()
+        assertThat(service.parseFoundSeriesId("""{"success":false}""")).isNull()
+    }
 }

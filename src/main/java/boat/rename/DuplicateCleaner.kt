@@ -84,6 +84,8 @@ class DuplicateCleaner(
     private val runtimeLookup: RuntimeLookup? = null,
     /** The official names of a show from TMDB/TVDB, a title of a file which is one of them is the show; none: only the name of the folder. */
     private val showNames: ShowNames? = null,
+    /** TMDB and TVDB ids of the same series, a show of the library under both ids has its duplicates found; none: ids are compared as they are. */
+    private val seriesIdUnifier: SeriesIdUnifier? = null,
 ) {
 
     private val logger by LoggerDelegate()
@@ -221,9 +223,10 @@ class DuplicateCleaner(
     /** The files which are there more than once below [path], with the version to keep, and the groups which can't be decided. */
     fun findDuplicates(path: String): Result {
         val root = File(path)
-        val sameByName = if (!root.isDirectory) emptyMap() else root.walkTopDown().filter { it.isFile }
-            .mapNotNull { file -> duplicateKey(file)?.let { key -> key to file } }
-            .groupBy({ it.first }, { it.second })
+        val keyed = if (!root.isDirectory) emptyList() else root.walkTopDown().filter { it.isFile }
+            .mapNotNull { file -> duplicateKey(file)?.let { key -> key to file } }.toList()
+        val tvdbIdsOfTmdb = tvdbIdsOfTmdbSeries(keyed.map { it.first })
+        val sameByName = keyed.groupBy({ withTvdbId(it.first, tvdbIdsOfTmdb) }, { it.second })
             .filter { it.value.size > 1 }
         logger.info("{} groups of files which exist more than once, reading {} files", sameByName.size, sameByName.values.sumOf { it.size })
         val (results, stats) = probeAll(sameByName.values.flatten())
@@ -326,6 +329,24 @@ class DuplicateCleaner(
 
     /** The runtime in seconds from TMDB/TVDB of the movie or episode of a duplicate [key], null if unknown or a part of a movie or episode. */
     /** The official names of the show of the episode [key], only asked for episodes with different titles. */
+    private fun tvdbIdsOfTmdbSeries(keys: List<String>): Map<String, String> {
+        val tmdbIds = keys.mapNotNull { seriesKeyPattern.matchEntire(it)?.groupValues?.get(1) }.filter { it.startsWith("tmdb-") }.distinct()
+        if (seriesIdUnifier == null || tmdbIds.isEmpty()) return emptyMap()
+        return try {
+            seriesIdUnifier.tvdbIdsOf(tmdbIds).also { logger.info("{} of {} TMDB series of the library are the same as a TVDB series", it.size, tmdbIds.size) }
+        } catch (e: Exception) {
+            logger.warn("could not map TMDB to TVDB ids: {}", e.message)
+            emptyMap()
+        }
+    }
+
+    /** The key of an episode of a TMDB series with the id of the same series at TVDB, so it is the same as the episode in the TVDB folder. */
+    private fun withTvdbId(key: String, tvdbIdsOfTmdb: Map<String, String>): String {
+        val id = seriesKeyPattern.matchEntire(key)?.groupValues?.get(1) ?: return key
+        val tvdbId = tvdbIdsOfTmdb[id] ?: return key
+        return key.replaceFirst(id, tvdbId)
+    }
+
     private fun officialNamesOf(key: String): List<String> {
         val id = seriesKeyPattern.find(key)?.groupValues?.get(1) ?: return emptyList()
         return try {

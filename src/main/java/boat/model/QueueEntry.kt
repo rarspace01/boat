@@ -6,7 +6,7 @@ import org.springframework.data.annotation.Id
 import org.springframework.data.mongodb.core.mapping.Document
 
 /**
- * One entry of the queue. The id is the title, year and season (if one was chosen), so the same title with different
+ * One entry of the queue. The id is the title, year, season and episode (if chosen), so the same title with different
  * years or seasons doesn't collide.
  */
 @Document("queue")
@@ -21,11 +21,12 @@ data class QueueEntry(
     /** Orders the queue, first in, first out. */
     val sequence: Long = 0,
     val season: Int? = null,
+    val episode: Int? = null,
 ) {
-    fun toMediaItem() = MediaItem(title = title, originalTitle = originalTitle, year = year, type = type, id = mediaId, season = season)
+    fun toMediaItem() = MediaItem(title = title, originalTitle = originalTitle, year = year, type = type, id = mediaId, season = season, episode = episode)
 
     companion object {
-        fun idOf(mediaItem: MediaItem): String = mediaItem.title + (mediaItem.year?.let { " ($it)" } ?: "") + (mediaItem.season?.let { " S%02d".format(it) } ?: "")
+        fun idOf(mediaItem: MediaItem): String = mediaItem.title + (mediaItem.year?.let { " ($it)" } ?: "") + (mediaItem.season?.let { " S%02d".format(it) + (mediaItem.episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
 
         fun of(mediaItem: MediaItem, sequence: Long) = QueueEntry(
             id = idOf(mediaItem),
@@ -36,6 +37,7 @@ data class QueueEntry(
             mediaId = mediaItem.id,
             sequence = sequence,
             season = mediaItem.season,
+            episode = mediaItem.episode,
         )
     }
 }
