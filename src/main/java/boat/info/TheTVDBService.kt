@@ -142,6 +142,32 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
         return parseSeriesPage(resetTokenIfEmpty(httpHelper.getPage(url, null, headers)))
     }
 
+    /** The names of the official seasons (aired order) of a series by their number, empty if TVDB has none. */
+    fun seasonNames(id: String): Map<Int, String> {
+        val jwtToken = getToken() ?: return emptyMap()
+        val headers = mapOf("Authorization" to "Bearer $jwtToken")
+        val url = "$baseUrl/series/${urlEncode(id)}/extended?meta=translations&short=true"
+        return parseSeasonNames(resetTokenIfEmpty(httpHelper.getPage(url, null, headers)))
+    }
+
+    fun parseSeasonNames(pageContent: String?): Map<Int, String> {
+        if (pageContent.isNullOrBlank()) return emptyMap()
+        return try {
+            val seasons = JsonParser.parseString(pageContent).asJsonObject["data"]?.takeIf { it.isJsonObject }?.asJsonObject?.get("seasons")
+                ?.takeIf { it.isJsonArray } ?: return emptyMap()
+            seasons.asJsonArray.mapNotNull { element ->
+                val season = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val isOfficial = season["type"]?.takeIf { it.isJsonObject }?.asJsonObject?.get("type")?.takeIf { !it.isJsonNull }?.asString == "official"
+                val number = season["number"]?.takeIf { isOfficial && !it.isJsonNull }?.asInt?.takeIf { it > 0 } ?: return@mapNotNull null
+                val name = season["name"]?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                number to name
+            }.toMap()
+        } catch (e: Exception) {
+            logger.warn("Error parsing TVDB seasons response: {}", e.message)
+            emptyMap()
+        }
+    }
+
     /** The runtimes in minutes by episode number of a season (aired order) of a series, empty if TVDB doesn't know them. */
     fun episodeRuntimes(id: String, season: Int): Map<Int, Int> {
         val jwtToken = getToken() ?: return emptyMap()

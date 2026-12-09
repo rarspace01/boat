@@ -353,6 +353,25 @@ class MediaProxyService(
      * media type, so [mediaType] restricts the lookup if known. Otherwise, if both a movie and a series
      * match, [nameHint] (e.g. the torrent name) picks one.
      */
+    private val seasonNames = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()
+
+    /**
+     * The names of the seasons of the series [remoteMediaId] (`{tvdb-123}`) by their number, empty if unknown. Only kept
+     * in memory: they are asked for rarely, for the files whose title names a part of the show.
+     */
+    fun seasonNames(remoteMediaId: String): Map<Int, String> {
+        val (provider, id) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim())?.destructured ?: return emptyMap()
+        val key = "${provider.lowercase()}-$id"
+        seasonNames[key]?.let { return it }
+        return try {
+            (if (provider.lowercase() == "tvdb") theTVDBService.seasonNames(id) else theMovieDataBaseService.seasonNames(id))
+                .also { if (it.isNotEmpty()) seasonNames[key] = it }
+        } catch (e: Exception) {
+            logger.warn("couldn't get the seasons of {}: {}", remoteMediaId, e.message)
+            emptyMap()
+        }
+    }
+
     fun findByRemoteMediaId(remoteMediaId: String?, nameHint: String? = null, mediaType: MediaType? = null): MediaItem? {
         if (remoteMediaId.isNullOrBlank()) return null
         cache.values.flatMap { it.items }.firstOrNull { it.id == remoteMediaId && (mediaType == null || it.type == mediaType) }?.let { return it }
