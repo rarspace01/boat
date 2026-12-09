@@ -60,4 +60,11 @@ internal class StringUtilTest {
         assertThat(deductFirstTorrentLetter("1917")).isEqualTo("0-9")
         assertThat(deductFirstTorrentLetter("Bubes Rutepe 2049")).isEqualTo("B")
     }
+
+    @Test
+    fun shouldIgnoreLeadingPunctuationAndFoldLigatures() {
+        assertThat(deductFirstTorrentLetter("¡Three Amigos! (1986)")).isEqualTo("T")
+        assertThat(deductFirstTorrentLetter("Æon Flux (2005)")).isEqualTo("A")
+        assertThat(deductFirstTorrentLetter("École (2010)")).isEqualTo("E")
+    }
 }

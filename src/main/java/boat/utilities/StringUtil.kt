@@ -1,5 +1,6 @@
 package boat.utilities
 
+import java.text.Normalizer
 import java.util.Locale
 
 class StringUtil {
@@ -12,6 +13,10 @@ class StringUtil {
             preparedTorrentName = preparedTorrentName.replace("[öÖ]".toRegex(), "O")
             preparedTorrentName = preparedTorrentName.replace("[üÜ]".toRegex(), "U")
 
+            // ligatures and accents fold to their base letter ("Æon" -> "A", "École" -> "E")
+            preparedTorrentName = preparedTorrentName.replace("[æÆ]".toRegex(), "A").replace("[œŒøØ]".toRegex(), "O")
+            preparedTorrentName = Normalizer.normalize(preparedTorrentName, Normalizer.Form.NFD).replace("\\p{M}+".toRegex(), "")
+
             // take only name infront of year, unless the name starts with it ("2001: A Sebaz Ocumaze")
             val split = preparedTorrentName.split("[1-2][0-9]{3}".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()
             if (split.isNotEmpty() && split[0].isNotBlank()) {
@@ -22,6 +27,8 @@ class StringUtil {
             //
             preparedTorrentName = preparedTorrentName.trim { it <= ' ' }
             preparedTorrentName = preparedTorrentName.replace("[\".]".toRegex(), "")
+            // leading punctuation like the inverted marks of "¡Three Amigos!"
+            preparedTorrentName = preparedTorrentName.replace("^[¡¿!?'\\-_]+".toRegex(), "")
             if (preparedTorrentName.isNotEmpty()) {
                 preparedTorrentName = preparedTorrentName.substring(0, 1)
             }
