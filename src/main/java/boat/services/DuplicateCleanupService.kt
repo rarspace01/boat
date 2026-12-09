@@ -4,7 +4,9 @@ import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
 import boat.rename.DuplicateCleaner
 import boat.rename.OnlineRuntimeLookup
+import boat.rename.OnlineSeriesIdLookup
 import boat.rename.OnlineShowNames
+import boat.rename.SeriesIdUnifier
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import org.springframework.beans.factory.annotation.Autowired
@@ -31,6 +33,7 @@ class DuplicateCleanupService internal constructor(
             DuplicateCleaner(
                 runtimeLookup = OnlineRuntimeLookup(theMovieDataBaseService, theTVDBService),
                 showNames = OnlineShowNames(theMovieDataBaseService, theTVDBService),
+                seriesIdUnifier = SeriesIdUnifier(OnlineSeriesIdLookup(theMovieDataBaseService, theTVDBService)),
             )
         },
         Executor { Thread.ofVirtual().start(it) },
