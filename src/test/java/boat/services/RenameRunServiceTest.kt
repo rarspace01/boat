@@ -59,6 +59,18 @@ internal class RenameRunServiceTest {
     }
 
     @Test
+    fun shouldRemoveTheTitleFolderItEmptiedButKeepTheLetterFolder() {
+        val episode = file("Series-Shows/X/Bogabo.S01.1080p/Bogabo.S01E01.mkv")
+        val preview = preview(ContentRenamer.Move(episode, File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv")))
+
+        service.rename(preview.id, setOf(0))
+
+        assertThat(File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv")).exists()
+        assertThat(File(library, "Series-Shows/X/Bogabo.S01.1080p")).doesNotExist()
+        assertThat(File(library, "Series-Shows/X")).isDirectory()
+    }
+
+    @Test
     fun shouldNotOverwriteATargetWhichExistsSinceThePreview() {
         val source = file("Series-Shows/B/Bogabo.S01E01.mkv")
         val target = File(library, "Series-Shows/B/Bogabo {tmdb-1}/Season 1/Bogabo.S01E01.mkv")
