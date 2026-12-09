@@ -53,7 +53,10 @@ import kotlin.math.pow
  * episodes of a show and of its sequel are often equally long. Spellings of a title, a left out possessive in front
  * of it, abbreviations (also with a digit for a number word, "DS9"), a country behind the title ("Bogabo US"), words in
  * front of the title of the show in whose folder the files are (the creator or the franchise, "Nuk Bogabo" in the folder
- * "Bogabo") and left over placeholders of a naming template ("}{serie}{ Bogabo") don't count as different.
+ * "Bogabo") and left over placeholders of a naming template ("}{serie}{ Bogabo") don't count as different, nor do
+ * numerals ("III", "the Third", "3rd"), a title cut off at a dash in its last word ("Nuk" of "Nuk-0") and two titles
+ * which are both official names of the show ([ShowNames], TVDB aliases, TMDB alternative titles: "Bogabo" and "Bogabo
+ * MD"); a name which is a sequel or a part of the show ("Bogabo III", "Bogabo OVA") doesn't count as one of them.
  *
  * Shifted episode numbers: if the versions of a decided episode differ in length by more than [SHIFT_MIN_DIFFERENCE]
  * and one of them has (to the second, [SHIFT_TOLERANCE_SECONDS]) the length of a version of exactly one other episode of
@@ -79,6 +82,8 @@ class DuplicateCleaner(
     private val betterCodecMarginPercent: Int = betterCodecMarginFromSettings(),
     /** The official runtime from TMDB/TVDB decides groups whose versions differ in length, none: only the lengths are compared. */
     private val runtimeLookup: RuntimeLookup? = null,
+    /** The official names of a show from TMDB/TVDB, a title of a file which is one of them is the show; none: only the name of the folder. */
+    private val showNames: ShowNames? = null,
 ) {
 
     private val logger by LoggerDelegate()
@@ -206,7 +211,9 @@ class DuplicateCleaner(
             if (++decided % 250 == 0) {
                 logger.info("decided {} of {} groups after {} s, {} runtime lookups so far", decided, sameByName.size, (System.nanoTime() - decideStart) / 1_000_000_000, lookups)
             }
-            val titles = differentTitlesOf(files)
+            val titles = differentTitlesOf(files).let { titles ->
+                if (titles.size > 1 && showNames != null) differentTitlesOf(files, officialNamesOf(key)) else titles
+            }
             if (titles.size > 1 && !(haveAlternativeTitles(titles) && haveSameLength(files, infos))) {
                 unsure.add(UnsureGroup(key, files, "different titles (${titles.joinToString(" / ") { "'$it'" }})", files.mapNotNull { file -> infos[file]?.let { Version(file, it) } }))
                 return@forEach
@@ -286,6 +293,17 @@ class DuplicateCleaner(
         .thenBy { it.file.path }
 
     /** The runtime in seconds from TMDB/TVDB of the movie or episode of a duplicate [key], null if unknown or a part of a movie or episode. */
+    /** The official names of the show of the episode [key], only asked for episodes with different titles. */
+    private fun officialNamesOf(key: String): List<String> {
+        val id = seriesKeyPattern.find(key)?.groupValues?.get(1) ?: return emptyList()
+        return try {
+            showNames?.of(id).orEmpty()
+        } catch (e: Exception) {
+            logger.warn("no names of {}: {}", id, e.message)
+            emptyList()
+        }
+    }
+
     private fun officialRuntimeSeconds(key: String): Double? {
         val movie = movieKeyPattern.matchEntire(key)
         val minutes = if (movie != null) {
@@ -622,14 +640,52 @@ class DuplicateCleaner(
         /** Whether the files of an episode have different titles in front of their numbers, then they may not be the same. */
         internal fun haveDifferentTitles(files: List<File>): Boolean = differentTitlesOf(files).size > 1
 
-        /** The titles of the files, one for all spellings of the same title. */
-        private fun differentTitlesOf(files: List<File>): List<String> {
+        /**
+         * The titles of the files, one for all spellings of the same title. Two titles which are both names of the show
+         * (the name of its folder or one of the [officialNames] of TMDB/TVDB, "House" and "House MD") are the same too.
+         */
+        internal fun differentTitlesOf(files: List<File>, officialNames: List<String> = emptyList()): List<String> {
             val show = files.firstNotNullOfOrNull { showTitleOf(it) }
+            val main = show ?: officialNames.firstOrNull()
+            val names = (listOfNotNull(show) + officialNames.filter { main == null || !isRelatedWork(it, main) }).distinct()
             return files.mapNotNull { episodeTitleOf(it) }.fold(emptyList()) { titles, title ->
-                if (titles.any { isSameTitle(it, title) || isShowTitleWithWordsInFront(it, title, show) || isShowTitleWithWordsInFront(title, it, show) }) titles
+                if (titles.any {
+                        isSameSpelling(it, title) || isShowTitleWithWordsInFront(it, title, show) || isShowTitleWithWordsInFront(title, it, show) ||
+                                (isNameOfShow(it, names) && isNameOfShow(title, names))
+                    }) titles
                 else titles + title
             }
         }
+
+        private fun isSameSpelling(first: String, second: String): Boolean =
+            isSameTitle(first, second) || isCutAtDash(first, second) || isCutAtDash(second, first)
+
+        private fun isNameOfShow(title: String, names: List<String>): Boolean = names.any { isSameSpelling(title, it) }
+
+        /**
+         * Whether [short] is [long] cut off at a dash inside its last word, as a renamer which ends the title at a dash
+         * does ("Hawaii Five" of "Hawaii Five-0"). A dash between spaces is an alternative title, not this.
+         */
+        private fun isCutAtDash(short: String, long: String): Boolean =
+            dashInLastWord.find(long)?.let { isSameTitle(long.substring(0, it.range.first), short) } == true
+
+        private val dashInLastWord = "(?<=[\\p{L}\\p{N}])-(?=[\\p{L}\\p{N}]+$)".toRegex()
+
+        /**
+         * Whether the official name [name] is another work than the [show]: a sequel or a part of it which the database
+         * lists as a name of the show too ("Overlord III" of "Overlord", "Greed Island" of "Greed Island Final"). It has
+         * a number the show hasn't, or one of them is the other with a number or a word like "Final" or "OVA" behind it.
+         */
+        private fun isRelatedWork(name: String, show: String): Boolean {
+            val nameWords = titleWords(name)
+            val showWords = titleWords(show)
+            if (!showWords.containsAll(nameWords.filter { it in numerals })) return true
+            val (shorter, longer) = if (nameWords.size < showWords.size) nameWords to showWords else showWords to nameWords
+            return longer.size > shorter.size && longer.take(shorter.size) == shorter &&
+                    longer.drop(shorter.size).any { it in numerals || it.all(Char::isDigit) || it in sequelWords }
+        }
+
+        private val sequelWords = setOf("final", "part", "season", "chapter", "ova", "oav", "ona", "special", "specials", "movie", "film")
 
         /** The title of the show from the name of its folder ("The Office (US)" of "The Office (US) {tvdb-73244}"), null if there is none. */
         private fun showTitleOf(file: File): String? =
@@ -698,6 +754,29 @@ class DuplicateCleaner(
         private fun titleWords(title: String): List<String> =
             title.lowercase().replace(templatePlaceholder, " ").replace("&", " and ").replace("['’]".toRegex(), "").replace("[^\\p{L}\\p{N}]+".toRegex(), " ")
                 .trim().removePrefix("the ").split(" ").let { words -> if (words.size > 1 && words.last() in countryCodes) words.dropLast(1) else words }
+                .let(::withNumerals)
+
+        /**
+         * Roman numerals and ordinals as digits, so "Lupin III" and "Lupin the Third" (and "2nd" and "Second") are the
+         * same. "I", "V" and "X" stay words, they are often just that ("Hunter x Hunter").
+         */
+        private fun withNumerals(words: List<String>): List<String> = words.foldIndexed(emptyList()) { index, result, word ->
+            val numeral = numerals[word]
+            when {
+                numeral == null -> result + word
+                // "the" in front of an ordinal belongs to it: "Lupin the Third"
+                index > 0 && words[index - 1] == "the" && word in ordinalWords -> result.dropLast(1) + numeral
+                else -> result + numeral
+            }
+        }
+
+        private val ordinalWords = listOf("second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+
+        // the digits themselves are numerals too, a numeral of a title is always a digit after [withNumerals]
+        private val numerals: Map<String, String> = (2..10).associate { it.toString() to it.toString() } +
+                listOf("ii", "iii", "iv", "vi", "vii", "viii", "ix").zip(listOf(2, 3, 4, 6, 7, 8, 9)).associate { (roman, number) -> roman to number.toString() } +
+                ordinalWords.mapIndexed { index, word -> word to (index + 2).toString() } +
+                listOf("2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th").mapIndexed { index, word -> word to (index + 2).toString() }
 
         // a placeholder of a naming template which was never filled in ("}{serie}{ Bogabo"), its braces go with the punctuation
         private val templatePlaceholder = "\\{[^{}]*}".toRegex()
