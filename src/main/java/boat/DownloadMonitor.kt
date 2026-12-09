@@ -240,19 +240,25 @@ class DownloadMonitor(
                 val remoteMediaId = (matchedMediaItem.id ?: mediaItem.id)?.ifBlank { null }
 
                 val season = mediaItem.season
+                val episode = mediaItem.episode?.takeIf { season != null }
                 val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") +
-                        (season?.let { " S%02d".format(it) } ?: "")
+                        (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
                 val existingFiles = if (season == null) {
                     cloudService.findExistingFiles(listOfNotNull(cleanedTitle, remoteMediaId))
                 } else {
                     // other seasons of the show don't count, only the folder of this one
                     cloudService.findExistingFiles(listOf(remoteMediaId ?: cleanedTitle))
                         .filter { it.contains("/Season $season/") }
+                        .filter { episode == null || SeasonRelease.isEpisode(it.substringAfterLast('/'), season, episode) }
                 }
                 if (existingFiles.isEmpty()) {
                     val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
                     val found = torrentSearchEngineService.searchTorrents(torrentSearchString, imdbId)
-                    val torrents = if (season == null) found else found.filter { SeasonRelease.isSeason(TorrentHelper.extractTorrentName(it), season) }
+                    val torrents = when {
+                        season == null -> found
+                        episode != null -> found.filter { SeasonRelease.isEpisode(TorrentHelper.extractTorrentName(it), season, episode) }
+                        else -> found.filter { SeasonRelease.isSeason(TorrentHelper.extractTorrentName(it), season) }
+                    }
                     when (val result = multifileHosterService.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)) {
                         is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
                         QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {

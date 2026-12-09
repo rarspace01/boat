@@ -177,4 +177,48 @@ internal class BoatControllerSearchTest {
 
         assertThat(html).contains("?q=Dobi&mid=%7Btvdb-334824%7D&mt=Series&my=2017\"")
     }
+
+    @Test
+    fun shouldFindTheSeriesOfASearchWithSeasonAndEpisode() {
+        every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(daca, dark)
+        every { mediaProxyService.seasonCountOf(any()) } returns 6
+
+        val html = controller.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
+
+        assertThat(html).contains("<a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=5&e=11\">Dobi (2017) [Series] {tvdb-334824} S05E11</a>")
+        // movies have no season
+        assertThat(html).doesNotContain("Daca")
+    }
+
+    @Test
+    fun shouldSearchTheSeasonOnlyIfThereIsNoEpisode() {
+        every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(dark)
+        every { mediaProxyService.seasonCountOf(any()) } returns 6
+
+        val html = controller.searchTorrents("Dobi S05", null, null, null, null, null, null)
+
+        assertThat(html).contains("?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=5\">Dobi (2017) [Series] {tvdb-334824} S05</a>")
+    }
+
+    @Test
+    fun shouldSearchTheTitleAsTypedIfNoSeriesIsFoundForTheSeasonSearch() {
+        every { mediaProxyService.searchWithTrailingYear("Dobi S05E11") } returns listOf(daca)
+        every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(daca)
+        every { mediaProxyService.seasonCountOf(any()) } returns null
+
+        val html = controller.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
+
+        assertThat(html).contains("Daca")
+        assertThat(html).doesNotContain("&s=5")
+    }
+
+    @Test
+    fun shouldSearchTheTorrentsOfAnEpisode() {
+        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { torrentSearchEngineService.searchTorrents("Dobi S05E11", null, 2017) } returns emptyList()
+
+        controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 5, 2017, 11)
+
+        verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S05E11", null, 2017) }
+    }
 }

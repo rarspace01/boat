@@ -9,6 +9,7 @@ import boat.services.ConfigurationService
 import boat.services.TransferService
 import boat.torrent.TorrentSearchEngineService
 import boat.info.MediaItem
+import boat.model.QueueEntry
 import boat.info.MediaType
 import boat.model.Transfer
 import boat.model.TransferStatus
@@ -67,8 +68,22 @@ internal class BoatControllerTest {
         assertThat(BoatController.splitSeason("Dobi (2001) Season 2")).isEqualTo("Dobi (2001)" to 2)
         assertThat(BoatController.splitSeason("Dobi")).isNull()
         assertThat(BoatController.splitSeason("Dobi 2")).isNull()
+        assertThat(BoatController.splitSeasonEpisode("Dobi S05E11")).isEqualTo(Triple("Dobi", 5, 11))
+        assertThat(BoatController.splitSeasonEpisode("Dobi.S05.E11")).isEqualTo(Triple("Dobi", 5, 11))
+        assertThat(BoatController.splitSeasonEpisode("Dobi s5")).isEqualTo(Triple("Dobi", 5, null))
+        assertThat(BoatController.splitSeasonEpisode("Dobi Season 2")).isEqualTo(Triple("Dobi", 2, null))
+        assertThat(BoatController.splitSeasonEpisode("Dobi (2001) 3x07")).isEqualTo(Triple("Dobi (2001)", 3, 7))
+        assertThat(BoatController.splitSeasonEpisode("Dobi")).isNull()
+        assertThat(BoatController.splitSeasonEpisode("Dobi 2")).isNull()
+        assertThat(BoatController.splitSeasonEpisode("Dobi S00")).isNull()
         val selection = BoatController.encodeSelection(MediaItem("Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 7))
         assertThat(BoatController.decodeSelection(selection)?.season).isEqualTo(7)
+        val episode = BoatController.encodeSelection(MediaItem("Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 7, episode = 3))
+        assertThat(BoatController.decodeSelection(episode)).extracting("season", "episode").containsExactly(7, 3)
+        // an episode needs its season
+        val noSeason = BoatController.encodeSelection(MediaItem("Dobi", type = MediaType.Series, id = "{tvdb-1}", episode = 3))
+        assertThat(BoatController.decodeSelection(noSeason)).isNull()
+        assertThat(QueueEntry.idOf(MediaItem("Dobi", year = 2017, season = 7, episode = 3))).isEqualTo("Dobi (2017) S07E03")
     }
 
     @Test

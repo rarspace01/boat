@@ -12,6 +12,10 @@ object SeasonRelease {
 
     private val episodePattern = "(?i)(?<![a-z0-9])(?:(?:S[0-9]{1,2}[ ._-]*)?(?:E|EP)[ ._]?|Episode[ ._]*)[0-9]{1,4}(?![a-z0-9])".toRegex()
 
+    /** True if the name of a release says it is this one episode, "S05E11" or "5x11". */
+    fun isEpisode(name: String, season: Int, episode: Int): Boolean =
+        "(?i)(?<![a-z0-9])(?:S0*$season[ ._-]?E0*$episode|0*${season}x0*$episode)(?![0-9])".toRegex().containsMatchIn(name)
+
     /** Single episodes, several seasons and releases which don't name a season are not accepted. */
     fun isSeason(name: String, season: Int): Boolean {
         if (rangePattern.containsMatchIn(name) || episodePattern.containsMatchIn(name)) return false
