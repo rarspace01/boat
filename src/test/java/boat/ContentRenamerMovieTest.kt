@@ -526,4 +526,34 @@ class ContentRenamerMovieTest {
 
         assertThat(File(base, "Movies/S").list()).anyMatch { it.contains("{tmdb-1893}") }
     }
+
+    @Test
+    fun `should name a movie by the year of its premiere and rename the later year of existing folders`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        createFile(base, "Movies/I/Ivakisaka (1983) {tmdb-764}/Ivakisaka (1983) {tmdb-764}.mkv")
+        createFile(base, "Movies/U/Ugosaki.mkv")
+        val later = MediaItem("Ivakisaka", "Ivakisaka", 1983, MediaType.Movie, "{tmdb-764}")
+        val noYear = MediaItem("Ugosaki", "Ugosaki", 1943, MediaType.Movie, "{tmdb-289}")
+        every { mediaProxyService.findByRemoteMediaId("{tmdb-764}", any(), any()) } returns later
+        every { mediaProxyService.search("Ugosaki", MediaType.Movie) } returns listOf(noYear)
+        every { mediaProxyService.theatricalYearsOf(later) } returns listOf(1981, 1982, 1983)
+        every { mediaProxyService.theatricalYearsOf(noYear) } returns listOf(1942, 1943)
+
+        contentRenamer.processFilesFromDirectory(File(base, "Movies").absolutePath, null, isTestRun = false, basePath = base.absolutePath, skipFilesWithRemoteId = false)
+
+        assertThat(File(base, "Movies/I/Ivakisaka (1981) {tmdb-764}.mkv")).exists()
+        assertThat(File(base, "Movies/U/Ugosaki (1942) {tmdb-289}.mkv")).exists()
+    }
+
+    @Test
+    fun `should keep a year of the file which is no release year of the movie`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        createFile(base, "Movies/I/Ivakisaka (2010)/Ivakisaka (2010).mkv")
+        every { mediaProxyService.search("Ivakisaka", 2010, MediaType.Movie) } returns listOf(ivakisaka)
+        every { mediaProxyService.theatricalYearsOf(ivakisaka) } returns listOf(2008)
+
+        contentRenamer.processFilesFromDirectory(File(base, "Movies").absolutePath, null, isTestRun = false, basePath = base.absolutePath)
+
+        assertThat(File(base, "Movies/I/Ivakisaka (2010) {tmdb-27205}.mkv")).exists()
+    }
 }
