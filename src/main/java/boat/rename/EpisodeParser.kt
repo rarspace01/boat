@@ -127,7 +127,7 @@ object EpisodeParser {
                     return s
                 }
             }
-            if (num in 101..9999 && !rawStr.startsWith("0")) {
+            if (num in 101..9999 && !rawStr.startsWith("0") && !isExplicitEpisode(decodeIfEncoded(file.name), rawStr)) {
                 if (shouldDisambiguateAsSeasonEpisode(file, null, num, rawStr)) {
                     return num / 100
                 }
@@ -225,7 +225,7 @@ object EpisodeParser {
                     return Pair(e, s)
                 }
             }
-            if (!rawStr.startsWith("0") && shouldDisambiguateAsSeasonEpisode(file, directSeason, num, rawStr, mediaItem)) {
+            if (!rawStr.startsWith("0") && !isExplicitEpisode(fileName, rawStr) && shouldDisambiguateAsSeasonEpisode(file, directSeason, num, rawStr, mediaItem)) {
                 return Pair(num % 100, num / 100)
             }
         }
@@ -319,6 +319,15 @@ object EpisodeParser {
         return null
     }
 
+    /**
+     * "E101", "Ep101" or "Episode 101" name the episode itself, so there is no season to split off.
+     */
+    private fun isExplicitEpisode(fileName: String, rawStr: String): Boolean =
+        explicitEpisodeLookbehindPattern.findAll(fileName).any { it.groupValues[1] == rawStr }
+
+    private fun isAbsoluteRun(numbers: Set<Int>): Boolean =
+        numbers.any { it % 100 == 0 || (it % 100 == 99 && (it + 1) in numbers) }
+
     private fun shouldDisambiguateAsSeasonEpisode(
         file: File,
         knownSeason: Int?,
@@ -332,6 +341,10 @@ object EpisodeParser {
         if (knownSeason != null && knownSeason > 0) {
             return (num / 100 == knownSeason) && (num % 100 in 1..99)
         }
+
+        // A show of a single season has no season in 101..199 to split off, those are absolute episode numbers
+        val seasonCount = mediaItem?.takeIf { it.type == MediaType.Series }?.seasonCount
+        if (seasonCount == 1) return false
 
         // Tier 2: Sibling file inspection if parent directory exists on disk
         val siblings = file.parentFile?.listFiles()?.filter { it.isFile && it.name != file.name } ?: emptyList()
@@ -351,6 +364,8 @@ object EpisodeParser {
             }
 
             if (siblingNumbers.isNotEmpty() && siblingNumbers.all { it >= 100 } && !hasUnder100) {
+                // a run crossing a hundred like 199, 200 or containing a 100, 200 can't be seasons, which have no episode 0
+                if (isAbsoluteRun(siblingNumbers.toSet() + num)) return false
                 return (num % 100) in 1..99
             }
         }
