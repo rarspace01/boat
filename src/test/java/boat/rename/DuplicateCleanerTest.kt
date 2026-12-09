@@ -459,7 +459,7 @@ internal class DuplicateCleanerTest {
         val dir = "Series-Shows/G/Gofe on Tag {tvdb-267440}/Season 2"
         val a = file(base, "$dir/Gofe on Tag.S02E07.720p.x265.mkv", video(codec = "hevc", height = 720, seconds = 1420.0))
         val b = file(base, "$dir/Gofe on Tag.S02E07.1080p.x265.mkv", video(codec = "hevc", seconds = 1421.0))
-        val c = file(base, "$dir/Gofe on Tag - Nuk no Cike.S02E07.1080p.x265.mkv", video(codec = "hevc", seconds = 1500.0))
+        val c = file(base, "$dir/Gofe on Tag - Nuk no Cike.S02E07.1080p.x265.mkv", video(codec = "hevc", seconds = 2600.0))
         val cleaner = DuplicateCleaner(
             probe, probeThreads = 2, codecWeightPercent = 100, betterCodecMarginPercent = 20,
             showNames = ShowNames { listOf("Gofe on Tag", "Nuk no Cike") },
@@ -494,12 +494,12 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
-    fun `should decide versions which differ in length by up to 5 percent but not by more`(@TempDir tempDir: Path) {
+    fun `should decide versions of an episode which differ in length by up to 25 percent but not a double episode`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
         val a = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mkv", video(height = 1080, seconds = 2800.0))
         val b = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mp4", video(height = 720, seconds = 2700.0))
         val c = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E02.mkv", video(height = 1080, seconds = 2900.0))
-        val d = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E02.mp4", video(height = 720, seconds = 2500.0))
+        val d = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E02.mp4", video(height = 720, seconds = 1500.0))
 
         val result = run(base)
 
@@ -574,11 +574,11 @@ internal class DuplicateCleanerTest {
         val extended = file(base, "Movies/A/Arapef (2002) {tmdb-121}.2160p.x265.mkv", video(codec = "hevc", height = 2160, seconds = 14132.0))
         val extendedWorse = file(base, "Movies/A/Arapef (2002) {tmdb-121}.1080p.x264.mkv", video(seconds = 14125.0))
         val theatrical = file(base, "Movies/A/Arapef (2002) {tmdb-121}.1080p.x264.mp4", video(seconds = 13429.0))
-        // two encodings of an episode and one of another length
+        // two encodings of an episode and one which is as long as two episodes
         val dir = "Series-Shows/I/Isatuno {tvdb-71361}/Season 1"
         val episode = file(base, "$dir/Isatuno.S01E29.x265.mkv", video(codec = "hevc", seconds = 1454.0))
         val episodeWorse = file(base, "$dir/Isatuno.S01E29.avi", video(codec = "mpeg4", height = 480, seconds = 1454.0))
-        val shorter = file(base, "$dir/Isatuno.S01E29.ogm", video(codec = "mpeg4", height = 480, seconds = 1234.0))
+        val shorter = file(base, "$dir/Isatuno.S01E29.ogm", video(codec = "mpeg4", height = 480, seconds = 2830.0))
 
         val result = run(base)
 
@@ -604,10 +604,10 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
-    fun `should delete a broken file which ffprobe cannot read and a version shorter than half`(@TempDir tempDir: Path) {
+    fun `should delete a broken file which ffprobe cannot read and a version shorter than 80 percent`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
         val good = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mkv", video(seconds = 3000.0))
-        val partial = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mp4", video(seconds = 1400.0))
+        val partial = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mp4", video(seconds = 2000.0))
         val stub = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.avi", null, bytes = 265)
         val log = File(base, "duplicates.log")
 
@@ -617,7 +617,7 @@ internal class DuplicateCleanerTest {
         assertThat(good).exists()
         assertThat(partial).doesNotExist()
         assertThat(stub).doesNotExist()
-        assertThat(log.readText()).contains("incomplete, shorter than half").contains("broken file, not readable")
+        assertThat(log.readText()).contains("incomplete, shorter than 80% of the longest version").contains("broken file, not readable")
     }
 
     @Test
@@ -966,5 +966,91 @@ internal class DuplicateCleanerTest {
         assertThat(File(base, "Movies/Old")).doesNotExist()
         assertThat(File(base, "Movies/I")).exists()
         assertThat(File(base, "Movies")).exists()
+    }
+
+    @Test
+    fun `should decide the versions of an episode which differ by a recap or an intro and keep the better one`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val better = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E73.mkv", video(height = 480, seconds = 1414.0))
+        val worse = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E73.avi", video(codec = "mpeg4", height = 480, bitrate = 900_000, seconds = 1328.0))
+
+        val result = run(base)
+
+        assertThat(result.groups.single().keep.file).isEqualTo(better)
+        assertThat(result.unsureGroups).isEmpty()
+        assertThat(worse).doesNotExist()
+    }
+
+    @Test
+    fun `should not decide movies whose versions differ in length, a second file may be a part`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val first = file(base, "Movies/N/Nuk Cike (2004) {tmdb-9}.xvid.avi", video(codec = "mpeg4", height = 360, seconds = 2364.0))
+        val second = file(base, "Movies/N/Nuk Cike (2004) {tmdb-9}.xvid.dup1.avi", video(codec = "mpeg4", height = 360, seconds = 2667.0))
+
+        val result = run(base)
+
+        assertThat(result.groups).isEmpty()
+        assertThat(result.unsureGroups.single().reason).contains("not equally long")
+        assertThat(first).exists()
+        assertThat(second).exists()
+    }
+
+    @Test
+    fun `should not delete an episode which is half as long as another version, that one may have several episodes`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val single = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 5/Dobi.S05E176.mkv", video(height = 480, seconds = 1476.0))
+        val double = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 5/Dobi.S05E176.720p.mkv", video(height = 720, seconds = 2827.0))
+
+        val result = run(base)
+
+        assertThat(result.groups).isEmpty()
+        assertThat(result.unsureGroups.single().reason).contains("not equally long")
+        assertThat(single).exists()
+        assertThat(double).exists()
+    }
+
+    @Test
+    fun `should delete an episode which is much shorter than the other version, it is cut off`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val full = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 3/Dobi.S03E18.mkv", video(seconds = 1253.0))
+        val cut = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 3/Dobi.S03E18.1080p.x264.mkv", video(seconds = 797.0))
+
+        val result = run(base)
+
+        assertThat(result.groups.single().keep.file).isEqualTo(full)
+        assertThat(cut).doesNotExist()
+    }
+
+    @Test
+    fun `should take a romanization with long vowels and the show with its last words left out as the same title`() {
+        fun differ(folder: String, vararg titles: String) =
+            DuplicateCleaner.haveDifferentTitles(titles.map { File("Series-Shows/B/$folder/Season 1/$it.S01E01.mkv") })
+
+        assertThat(differ("Nuk Gofuu {tvdb-1}", "Nuk Gofu", "Nuk Gofuu")).isFalse()
+        assertThat(differ("Dobi Tankoufu {tvdb-1}", "Dobi Tankofu", "Dobi Tankoufu")).isFalse()
+        assertThat(differ("Nuk Cike Girl {tvdb-2}", "Nuk Cike", "Nuk Cike Girl")).isFalse()
+        // a sequel, a number or a special is another work
+        assertThat(differ("Nuk Cike Final {tvdb-2}", "Nuk Cike", "Nuk Cike Final")).isTrue()
+        assertThat(differ("Nuk Cike Ova {tvdb-2}", "Nuk Cike", "Nuk Cike Ova")).isTrue()
+        // one word is too little to say it is the show
+        assertThat(differ("Nuk Girl {tvdb-2}", "Nuk", "Nuk Girl")).isTrue()
+    }
+
+    @Test
+    fun `should not mark the odd one of an episode if the same length is the odd one of another episode`() {
+        fun group(key: String, vararg lengths: Double) = DuplicateCleaner.UnsureGroup(
+            key, emptyList(), "the episode numbering is probably shifted",
+            lengths.mapIndexed { index, seconds -> DuplicateCleaner.Version(File.createTempFile("vid$index", ".mkv").apply { deleteOnExit() }, video(seconds = seconds)) },
+            officialSeconds = 2700.0,
+        )
+        // E12 and E13 of two releases have swapped their content: the 1528 s one is the odd one of both
+        val twelve = group("series {tvdb-1} S01E12", 2645.0, 2548.0)
+        val thirteen = group("series {tvdb-1} S01E13", 2548.0, 2644.0)
+        // an episode whose odd one is alone with its length
+        val five = group("series {tvdb-1} S01E05", 3000.0, 2700.0)
+
+        val marked = DuplicateCleaner.UnsureGroup.markedOddOnes(listOf(twelve, thirteen, five))
+
+        assertThat(marked.keys).containsExactly(five)
     }
 }
