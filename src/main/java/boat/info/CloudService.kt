@@ -148,7 +148,7 @@ class CloudService internal constructor(
             .also { logger.info("Find files took: {}", Duration.between(start, Instant.now())) }
     }
 
-    private fun withoutApostrophes(value: String) = value.replace("'", "")
+    private fun withoutApostrophes(value: String) = StringUtil.foldAccents(value.replace("'", ""))
 
     fun getAllFiles(): List<String> =
         letterFolders(TorrentType.entries).flatMap { destinationPath ->
