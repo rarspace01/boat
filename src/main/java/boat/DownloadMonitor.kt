@@ -286,10 +286,13 @@ class DownloadMonitor(
     fun clearTransferAndTorrentsWithErrors() {
         if (configurationService.isDownloadMode()) {
             logger.info("clearTransferTorrents()")
+            val transfers = transferService.getAll()
             multifileHosterService.remoteTorrents.stream()
                 .filter { torrent: Torrent -> isTorrentStuckOnError(torrent) }
+                // the error stays visible at the hoster as long as it does at the transfer
+                .filter { torrent: Torrent -> transfers.none { it.remoteId == torrent.remoteId && it.transferStatus.isError() && !isTransferObsolete(it) } }
                 .forEach { torrent: Torrent? -> multifileHosterService.delete(torrent!!) }
-            transferService.getAll().stream()
+            transfers.stream()
                 .filter { transfer: Transfer -> isTransferObsolete(transfer) }
                 .forEach { transfer: Transfer? -> transferService.delete(transfer!!) }
         }
@@ -300,13 +303,17 @@ class DownloadMonitor(
     }
 
     companion object {
+        /** How long a transfer in error (and its torrent at the hoster) is kept before the cleanup removes it. */
+        internal const val ERROR_VISIBLE_HOURS = 24L
+
         /** True if [githubVersion] is the local version, ignoring that `1.2.1` is a prefix of `1.2.10`. */
         internal fun isVersionUpToDate(localVersion: String?, githubVersion: String): Boolean =
             localVersion != null && Regex("(?<![0-9.])" + Regex.escape(githubVersion) + "(?![0-9.])").containsMatchIn(localVersion)
 
         /** Transfers waiting in [TransferStatus.ADDED] for traffic are not updated, so they get more time. */
         internal fun isTransferObsolete(transfer: Transfer, now: Instant = Instant.now()): Boolean {
-            if (TransferStatus.ERROR == transfer.transferStatus || TransferStatus.DUPLICATE_ERROR == transfer.transferStatus) return true
+            // e.g. no seeders found, the error stays visible for a while before it is cleaned up
+            if (transfer.transferStatus.isError()) return (transfer.errorSince ?: transfer.updated).isBefore(now.minus(ERROR_VISIBLE_HOURS, ChronoUnit.HOURS))
             val maxAgeInDays = if (TransferStatus.ADDED == transfer.transferStatus) 7L else 1L
             return transfer.updated.isBefore(now.minus(maxAgeInDays, ChronoUnit.DAYS))
         }

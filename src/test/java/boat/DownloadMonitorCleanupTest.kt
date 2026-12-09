@@ -15,9 +15,17 @@ internal class DownloadMonitorCleanupTest {
         Transfer(transferStatus = status, updated = now.minus(ageInDays, ChronoUnit.DAYS).minusSeconds(60))
 
     @Test
-    fun shouldDeleteTransfersWithErrorsRightAway() {
-        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.ERROR, 0), now)).isTrue
-        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 0), now)).isTrue
+    fun shouldKeepTransfersWithErrorsVisibleForADay() {
+        val errorSince = now.minus(23, ChronoUnit.HOURS)
+        assertThat(DownloadMonitor.isTransferObsolete(Transfer(transferStatus = TransferStatus.ERROR, errorSince = errorSince), now)).isFalse
+        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 0), now)).isFalse
+    }
+
+    @Test
+    fun shouldDeleteTransfersWithErrorsAfterADay() {
+        val errorSince = now.minus(25, ChronoUnit.HOURS)
+        assertThat(DownloadMonitor.isTransferObsolete(Transfer(transferStatus = TransferStatus.ERROR, errorSince = errorSince, updated = now), now)).isTrue
+        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 2), now)).isTrue
     }
 
     @Test

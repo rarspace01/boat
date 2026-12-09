@@ -31,6 +31,8 @@ data class Transfer(
     /** How often the hoster rejected the transfer in a row ([TransferStatus.SERVER_ERROR]). */
     var failedAddsToHoster: Int = 0,
     var updated: Instant = Instant.now(),
+    /** Since when the transfer is in an error status, null if it is not. Set when saving, the cleanup keeps errors for a while. */
+    var errorSince: Instant? = null,
     /** The season which was queued, null if none was. */
     var season: Int? = null,
 ) {

@@ -9,4 +9,9 @@ enum class TransferStatus(val string: String) {
     UPLOAD_TO_DRIVE_FAILED("☁️⛔"), ERROR("⚠⛔"), DUPLICATE_ERROR("‼\uD83E\uDD39"), SERVER_ERROR("\uD83D\uDCBB\uD83D\uDC1B"), DELETED(
         "\uD83E\uDDF9"
     )
+
+    ;
+
+    /** The final errors, not [SERVER_ERROR] which is retried. */
+    fun isError(): Boolean = this == ERROR || this == DUPLICATE_ERROR
 }
