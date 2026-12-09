@@ -76,12 +76,13 @@ class ContentRenamerMovieInSeriesTest {
         val library = File(tempDir, "PFDB").absolutePath
         contentRenamer.processFilesFromDirectory(File(tempDir, "Series-Shows").absolutePath, isTestRun = false, basePath = library)
 
-        // the episode stays a series, one edition of the movie is moved, the other one isn't overwritten
+        // the episode stays a series, one edition of the movie is moved, the other one is kept next to it as a ".dup1" file
         assertThat(File(library, "Series-Shows/B/Bogabo The Atavibik Sasase {tvdb-76168}/Season 1")).isDirectory()
         assertThat(episode).doesNotExist()
         val movieFile = File(library, "Movies/B/Bogabo Mask of the Pupilemo (1993) {tmdb-14919}.1080p.mp4")
         assertThat(movieFile).exists()
-        assertThat(listOf(theatrical, openMatte).count { it.exists() }).isEqualTo(1)
+        assertThat(File(library, "Movies/B/Bogabo Mask of the Pupilemo (1993) {tmdb-14919}.1080p.dup1.mp4")).exists()
+        assertThat(listOf(theatrical, openMatte).count { it.exists() }).isEqualTo(0)
         assertThat(movieFile.readText()).isIn("theatrical", "open matte")
     }
 
@@ -99,5 +100,43 @@ class ContentRenamerMovieInSeriesTest {
 
         // the file name carries no year, so the year of the looked up show is logged
         assertThat(log.readText()).contains("Y: 1996")
+    }
+
+    @Test
+    fun keepsTheMarkerWhileTheNameIsTakenAndDropsItAfterwards(@TempDir tempDir: File) {
+        val pupilemo = MediaItem("Pupilemo", year = 1993, type = MediaType.Movie, id = "{tmdb-14919}")
+        every { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) } returns listOf(pupilemo)
+        every { mediaProxyService.search(any(), MediaType.Movie) } returns listOf(pupilemo)
+        every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns pupilemo
+        val library = File(tempDir, "PFDB")
+        val folder = File(library, "Movies/P").apply { mkdirs() }
+        val plain = File(folder, "Pupilemo (1993) {tmdb-14919}.1080p.mkv").apply { writeText("plain") }
+        val marked = File(folder, "Pupilemo (1993) {tmdb-14919}.1080p.dup1.mkv").apply { writeText("marked") }
+
+        contentRenamer.processFilesFromDirectory(File(library, "Movies").path, isTestRun = false, basePath = library.path, skipFilesWithRemoteId = false)
+        assertThat(plain).exists()
+        assertThat(marked).exists()
+
+        plain.delete()
+        contentRenamer.processFilesFromDirectory(File(library, "Movies").path, isTestRun = false, basePath = library.path, skipFilesWithRemoteId = false)
+        assertThat(marked).doesNotExist()
+        assertThat(plain.readText()).isEqualTo("marked")
+    }
+
+    @Test
+    fun leavesSubtitlesWithATakenNameAsCollision(@TempDir tempDir: File) {
+        val pupilemo = MediaItem("Pupilemo", year = 1993, type = MediaType.Movie, id = "{tmdb-14919}")
+        every { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) } returns listOf(pupilemo)
+        every { mediaProxyService.search(any(), MediaType.Movie) } returns listOf(pupilemo)
+        val library = File(tempDir, "PFDB")
+        File(library, "Movies/P").apply { mkdirs() }.let { File(it, "Pupilemo (1993) {tmdb-14919}.en.srt").writeText("library") }
+        val incoming = File(tempDir, "Movies/Pupilemo (1993)").apply { mkdirs() }
+        val subtitle = File(incoming, "Pupilemo (1993).en.srt").apply { writeText("incoming") }
+
+        val result = contentRenamer.processFilesFromDirectory(File(tempDir, "Movies").path, isTestRun = false, basePath = library.path)
+
+        assertThat(result.collisions).hasSize(1)
+        assertThat(subtitle).exists()
+        assertThat(File(library, "Movies/P").list()!!.filter { it.contains("dup") }).isEmpty()
     }
 }

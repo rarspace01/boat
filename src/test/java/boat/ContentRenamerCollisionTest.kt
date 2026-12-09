@@ -123,8 +123,8 @@ class ContentRenamerCollisionTest {
         assertThat(movedFiles("{tvdb-73739}/Season 1/Lecu S01E20X01 Lecu The Jvunono.mp4")).hasSize(1)
         assertThat(movedFiles("{tvdb-73739}/Season 4/Lecu.S04E13.mkv")).hasSize(1)
         assertThat(movedFiles("{tvdb-73739}/Season 4/Lecu.S04E13-E14.mkv")).hasSize(1)
-        // one release of the same episode is moved, the other one stays
-        assertThat(movedFiles("{tmdb-61381}/Season 4/", ".S04E06.")).hasSize(1)
+        // the second release is kept under a marked name instead of being left behind
+        assertThat(movedFiles("{tmdb-61381}/Season 4/", ".S04E06.")).hasSize(2).anyMatch { it.contains(".dup1.") }
     }
 
     @Test
@@ -178,7 +178,7 @@ class ContentRenamerCollisionTest {
         val log = File(tempDir, "extraction.log")
         contentRenamer.processFilesFromDirectory(incoming.parentFile.parentFile.absolutePath, log, isTestRun = true, basePath = File(tempDir, "PFDB").absolutePath)
 
-        assertThat(log.readText()).contains("Not moved, target exists:").contains("skipped, padding file").contains("skipped, no media file")
+        assertThat(log.readText()).contains("Would move:").contains(".x264.dup1.mkv").contains("skipped, padding file").contains("skipped, no media file")
         assertThat(incoming.list()).hasSize(4)
     }
 }

@@ -41,6 +41,21 @@ internal class DuplicateCleanerTest {
     private fun run(base: File, isTestRun: Boolean = false, logFile: File? = null) =
         cleaner.processFilesFromDirectory(base.absolutePath, logFile, isTestRun)
 
+    @Test
+    fun `should group a version the rename run marked as duplicate with the plain one`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val plain = file(base, "Movies/O/Opave (2010) {tmdb-2}.1080p.x264.mkv", video(height = 1080), bytes = 100)
+        val marked = file(base, "Movies/O/Opave (2010) {tmdb-2}.480p.x264.dup1.mkv", video(height = 480), bytes = 100)
+        val episode = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.1080p.x264.mkv", video(height = 1080))
+        val markedEpisode = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.720p.x264.dup1.mkv", video(height = 720))
+
+        val result = run(base)
+
+        assertThat(result.groups.map { it.keep.file }).containsExactlyInAnyOrder(plain, episode)
+        assertThat(marked).doesNotExist()
+        assertThat(markedEpisode).doesNotExist()
+    }
+
     // ---- ranking by what the video really is
 
     @Test
