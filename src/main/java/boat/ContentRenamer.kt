@@ -15,6 +15,7 @@ import boat.rename.MediaNameParser
 import boat.rename.MovieMatcher
 import boat.rename.MovieNameParser
 import boat.rename.MovieNameParser.normalizeMovieTitle
+import boat.rename.NamedSeasons
 import boat.rename.NameCleaner
 import boat.rename.nonMediaExtensions as renameNonMediaExtensions
 import boat.rename.paddingFilePattern as renamePaddingFilePattern
@@ -206,12 +207,34 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
             val seasonAndEpisode = extractSeasonAndEpisode(file, mediaResult)
             season = seasonAndEpisode.first
             episode = seasonAndEpisode.second
+            // a part of the show numbered from season 1 on ("Bogabo Part II.S01E15" is S02E15 if season 2 is "Part 2")
+            if (season != null && mediaResult.type == MediaType.Series) namedSeason(file, mediaResult)?.let { season = it }
             // the path has no year, so take the year of the looked up show (but not a future one from a hash)
             if (year == null) {
                 year = mediaResult.year?.takeIf { it <= java.time.Year.now().value }
             }
         }
         return Identification(extractedName, year, season, episode, mediaResult)
+    }
+
+    /**
+     * The season named by the title in front of `SxxEyy` of [file] ([NamedSeasons]), null if it names none. The names of
+     * the seasons are only looked up if the title has words which are not in the name of the show.
+     */
+    private fun namedSeason(file: File, mediaResult: MediaItem): Int? {
+        val id = mediaResult.id ?: return null
+        val name = decodeIfEncoded(file.nameWithoutExtension)
+        val match = EpisodeParser.explicitSeasonEpisodePattern.find(name) ?: return null
+        val title = name.substring(0, match.range.first)
+        val showTitles = listOfNotNull(mediaResult.title, mediaResult.originalTitle)
+        if (NamedSeasons.extraWords(title, showTitles).isEmpty()) return null
+        val seasonNames = try {
+            mediaProxyService.seasonNames(id)
+        } catch (e: Exception) {
+            logger.warn("no season names of {}: {}", id, e.message)
+            return null
+        }
+        return NamedSeasons.seasonOf(title, showTitles, seasonNames)
     }
 
     private fun isUnsureMovie(mediaResult: MediaItem, extractedName: String) =

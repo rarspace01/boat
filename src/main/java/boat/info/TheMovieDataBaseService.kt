@@ -135,6 +135,24 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
             .getOrNull()?.takeIf { it.startsWith("tt") }
     }
 
+    /** The names of the seasons of a series by their number (no specials), empty if TMDB doesn't know them. */
+    fun seasonNames(id: String): Map<Int, String> =
+        parseSeasonNames(getPage("$apiRootUrl/tv/${urlEncode(id)}?api_key=$apiKey"))
+
+    fun parseSeasonNames(pageContent: String?): Map<Int, String> {
+        if (pageContent.isNullOrBlank()) return emptyMap()
+        return try {
+            JsonParser.parseString(pageContent).asJsonObject["seasons"]?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
+                val season = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val number = season["season_number"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 } ?: return@mapNotNull null
+                val name = season["name"]?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                number to name
+            }.orEmpty().toMap()
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
     /** The other titles a series is known under (other countries, other spellings), empty if TMDB doesn't know any. */
     fun seriesAlternativeTitles(id: String): List<String> =
         parseAlternativeTitles(getPage("$apiRootUrl/tv/${urlEncode(id)}/alternative_titles?api_key=$apiKey"))

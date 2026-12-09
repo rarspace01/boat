@@ -172,6 +172,11 @@ carry a TMDB or TVDB id are left out; tick *also check the files which already h
 clean up odd names (slower, one lookup per show or movie). After a confirmation, only the ticked files are moved to
 the targets shown. Nothing is overwritten, and the folders the run empties are removed.
 
+Parts or sequels of a show which a release numbered from season 1 on ("Bogabo Part II.S01E15") go to the season of
+TVDB/TMDB which is named after them ("PART2"): the words of the title which aren't in the name of the show have to be
+all in the name of exactly one season. The names of the seasons are only looked up for such titles. To fix a show
+which is already in the library, tick *also check the files which already have an id*.
+
 ## Versions
 
 Every push to `main` is tagged and released by CI (`mathieudutour/github-tag-action`), the version is the latest tag.
