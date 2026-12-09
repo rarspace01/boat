@@ -4,6 +4,7 @@ import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
 import boat.rename.DuplicateCleaner
 import boat.rename.OnlineRuntimeLookup
+import boat.rename.OnlineShowNames
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import org.springframework.beans.factory.annotation.Autowired
@@ -26,7 +27,12 @@ class DuplicateCleanupService internal constructor(
 ) {
     @Autowired
     constructor(theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService) : this(
-        { DuplicateCleaner(runtimeLookup = OnlineRuntimeLookup(theMovieDataBaseService, theTVDBService)) },
+        {
+            DuplicateCleaner(
+                runtimeLookup = OnlineRuntimeLookup(theMovieDataBaseService, theTVDBService),
+                showNames = OnlineShowNames(theMovieDataBaseService, theTVDBService),
+            )
+        },
         Executor { Thread.ofVirtual().start(it) },
     )
 

@@ -31,4 +31,13 @@ internal class TheMovieDataBaseServiceResponseTest {
         assertThat(service.parseTvdbId("<html>502 Bad Gateway</html>")).isNull()
         assertThat(service.parseTvdbId(null)).isNull()
     }
+
+    @Test
+    fun shouldReadTheAlternativeTitlesOfASeries() {
+        assertThat(service.parseAlternativeTitles("""{"id":1,"results":[{"iso_3166_1":"US","title":"Hrefib, M.D.","type":""},{"iso_3166_1":"DE","title":"Dr. Hrefib","type":""},{"title":null}]}"""))
+            .containsExactly("Hrefib, M.D.", "Dr. Hrefib")
+        assertThat(service.parseAlternativeTitles("""{"status_code":34,"success":false}""")).isEmpty()
+        assertThat(service.parseAlternativeTitles("<html>502 Bad Gateway</html>")).isEmpty()
+        assertThat(service.parseAlternativeTitles(null)).isEmpty()
+    }
 }

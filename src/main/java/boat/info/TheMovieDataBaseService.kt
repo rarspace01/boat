@@ -135,6 +135,21 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
             .getOrNull()?.takeIf { it.startsWith("tt") }
     }
 
+    /** The other titles a series is known under (other countries, other spellings), empty if TMDB doesn't know any. */
+    fun seriesAlternativeTitles(id: String): List<String> =
+        parseAlternativeTitles(getPage("$apiRootUrl/tv/${urlEncode(id)}/alternative_titles?api_key=$apiKey"))
+
+    fun parseAlternativeTitles(pageContent: String?): List<String> {
+        if (pageContent.isNullOrBlank()) return emptyList()
+        return try {
+            JsonParser.parseString(pageContent).asJsonObject["results"]?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
+                element.takeIf { it.isJsonObject }?.asJsonObject?.get("title")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+            }.orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     /** The runtime of a movie in minutes, null if TMDB doesn't know it. */
     fun movieRuntime(id: String): Int? =
         parseRuntime(getPage("$apiRootUrl/movie/${urlEncode(id)}?api_key=$apiKey"))

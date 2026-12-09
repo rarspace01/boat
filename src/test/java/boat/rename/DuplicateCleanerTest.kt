@@ -376,6 +376,78 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
+    fun `should take numerals and a title cut off at a dash as the same title`() {
+        fun differ(folder: String, vararg titles: String) =
+            DuplicateCleaner.haveDifferentTitles(titles.map { File("Series-Shows/B/$folder/Season 1/$it.S01E01.mkv") })
+
+        assertThat(differ("Dobi III {tvdb-1}", "Dobi III", "Dobi the Third")).isFalse()
+        assertThat(differ("Dobi {tvdb-1}", "Dobi 2nd Nuk", "Dobi II Nuk", "Dobi Second Nuk")).isFalse()
+        assertThat(differ("Dobi III {tvdb-1}", "Dobi III", "Dobi III Part II", "Dobi the Third")).isTrue()
+        assertThat(differ("Bogabo Nuk-0 {tvdb-2}", "Bogabo Nuk-0", "Bogabo Nuk")).isFalse()
+        assertThat(differ("Bogabo Nuk-0 {tvdb-2}", "Bogabo Nuk-0", "Bogabo")).isTrue()
+        // a dash between spaces is an alternative title or a sequel, not a cut
+        assertThat(differ("Bogabo {tvdb-2}", "Bogabo - OAV", "Bogabo")).isTrue()
+    }
+
+    @Test
+    fun `should take titles which are both official names of the show as the same`() {
+        fun differ(folder: String, names: List<String>, vararg titles: String) =
+            DuplicateCleaner.differentTitlesOf(titles.map { File("Series-Shows/B/$folder/Season 1/$it.S01E01.mkv") }, names).size > 1
+
+        assertThat(differ("Hrefib {tvdb-1}", listOf("Hrefib", "Hrefib, M.D."), "Hrefib", "Hrefib MD")).isFalse()
+        assertThat(differ("Re Cike, Nuk Dobi {tvdb-2}", listOf("Re:Cike - Nuk Dobi", "Re:Cike kara Gofe Tag"), "Re Cike, Nuk Dobi", "Re Cike kara Gofe Tag")).isFalse()
+        assertThat(differ("Hrefib {tvdb-1}", emptyList(), "Hrefib", "Hrefib MD")).isTrue()
+        assertThat(differ("Hrefib {tvdb-1}", listOf("Hrefib", "Hrefib, M.D."), "Hrefib", "Hrefib Apuziperot")).isTrue()
+        // the title and the original one joined by a dash
+        assertThat(differ("Gofe on Tag {tvdb-4}", listOf("Gofe on Tag", "Nuk no Cike"), "Gofe on Tag", "Gofe on Tag - Nuk no Cike")).isFalse()
+        assertThat(differ("Gofe on Tag {tvdb-4}", listOf("Gofe on Tag", "Nuk no Cike"), "Gofe on Tag", "Gofe on Tag - OVA")).isTrue()
+        // a sequel or a part the database lists as a name of the show is another work
+        assertThat(differ("Dobi {tvdb-3}", listOf("Dobi", "Dobi III"), "Dobi III", "Dobi")).isTrue()
+        assertThat(differ("Dobi Nuk Final {tvdb-3}", listOf("Dobi Nuk Final", "Dobi Nuk"), "Dobi Nuk", "Dobi Nuk Final")).isTrue()
+        assertThat(differ("Dobi III {tvdb-3}", listOf("Dobi III", "Dobi"), "Dobi III", "Dobi")).isTrue()
+    }
+
+    @Test
+    fun `should decide the equally long versions of an episode with the title and the original one`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val dir = "Series-Shows/G/Gofe on Tag {tvdb-267440}/Season 2"
+        val a = file(base, "$dir/Gofe on Tag.S02E07.720p.x265.mkv", video(codec = "hevc", height = 720, seconds = 1420.0))
+        val b = file(base, "$dir/Gofe on Tag.S02E07.1080p.x265.mkv", video(codec = "hevc", seconds = 1421.0))
+        val c = file(base, "$dir/Gofe on Tag - Nuk no Cike.S02E07.1080p.x265.mkv", video(codec = "hevc", seconds = 1500.0))
+        val cleaner = DuplicateCleaner(
+            probe, probeThreads = 2, codecWeightPercent = 100, betterCodecMarginPercent = 20,
+            showNames = ShowNames { listOf("Gofe on Tag", "Nuk no Cike") },
+        )
+
+        val result = cleaner.processFilesFromDirectory(base.absolutePath, null, false)
+
+        // not "different titles": the lengths decide, the equally long versions are the same content
+        assertThat(result.unsureGroups.single().reason).contains("not equally long")
+        assertThat(a).doesNotExist()
+        assertThat(b).exists()
+        assertThat(c).exists()
+    }
+
+    @Test
+    fun `should decide episodes whose titles are official names of the show`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val a = file(base, "Series-Shows/H/Hrefib {tvdb-73255}/Season 1/Hrefib MD.S01E02.avi", video(codec = "mpeg4", height = 480, seconds = 2600.0))
+        val b = file(base, "Series-Shows/H/Hrefib {tvdb-73255}/Season 1/Hrefib.S01E02.1080p.x265.mkv", video(codec = "hevc", seconds = 2610.0))
+        val asked = mutableListOf<String>()
+        val cleaner = DuplicateCleaner(
+            probe, probeThreads = 2, codecWeightPercent = 100, betterCodecMarginPercent = 20,
+            showNames = ShowNames { id -> asked.add(id); listOf("Hrefib", "Hrefib, M.D.") },
+        )
+
+        val result = cleaner.processFilesFromDirectory(base.absolutePath, null, false)
+
+        assertThat(asked).containsExactly("tvdb-73255")
+        assertThat(result.unsureGroups).isEmpty()
+        assertThat(a).doesNotExist()
+        assertThat(b).exists()
+    }
+
+    @Test
     fun `should decide versions which differ in length by up to 5 percent but not by more`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
         val a = file(base, "Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mkv", video(height = 1080, seconds = 2800.0))
