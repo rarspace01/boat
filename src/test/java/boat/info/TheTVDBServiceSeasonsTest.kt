@@ -44,4 +44,19 @@ internal class TheTVDBServiceSeasonsTest {
         assertThat(service.parseEpisodeNumbers(page, 1)).containsExactlyInAnyOrder(1, 2)
         assertThat(service.parseEpisodeNumbers("""{"status":"failure"}""", 1)).isEmpty()
     }
+
+    @Test
+    fun shouldReadTheEpisodeTableWithAbsoluteNumbers() {
+        val page = """{"data":{"episodes":[{"seasonNumber":0,"number":1,"absoluteNumber":null},{"seasonNumber":1,"number":2,"absoluteNumber":2},
+            {"seasonNumber":2,"number":1,"absoluteNumber":59},{"seasonNumber":2,"number":2}]},"links":{"next":"https://x?page=1"}}"""
+
+        val (episodes, hasNext) = service.parseEpisodeTable(page)!!
+
+        assertThat(episodes).containsExactly(
+            TheTVDBService.EpisodeNumbers(1, 2, 2), TheTVDBService.EpisodeNumbers(2, 1, 59), TheTVDBService.EpisodeNumbers(2, 2, null)
+        )
+        assertThat(hasNext).isTrue()
+        assertThat(service.parseEpisodeTable("""{"data":{"episodes":[]},"links":{"next":null}}""")).isEqualTo(emptyList<TheTVDBService.EpisodeNumbers>() to false)
+        assertThat(service.parseEpisodeTable("""{"status":"failure"}""")).isNull()
+    }
 }
