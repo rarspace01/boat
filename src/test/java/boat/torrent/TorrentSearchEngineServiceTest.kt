@@ -103,4 +103,26 @@ internal class TorrentSearchEngineServiceTest {
         Assertions.assertThat(uncached.seeder).isEqualTo(7)
         Assertions.assertThat(cached.seeder).isEqualTo(7)
     }
+
+    @Test
+    fun releasesOfAnotherYearComeLastEvenIfTheyAreCached() {
+        every { torrentInfoService.refreshTorrentStats(any()) } just Runs
+        every { multifileHosterService.canTakeCached(any()) } returns true
+        val tse = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService)
+        fun named(name: String, seeder: Int, cachedAt: String? = null) = Torrent(name = name).apply {
+            this.seeder = seeder; leecher = 2; sizeInMB = 2000.0
+            magnetUri = "magnet:?xt=urn:btih:" + String.format("%040x", name.hashCode().toLong() and 0xffffffffL)
+            cachedAt?.let { cached.add(it) }
+        }
+        val older = named("Dobi.x.Dobi.1999.S01.1080p", 50, "Premiumize")
+        val newer = named("Dobi.x.Dobi.2011.S01.1080p", 5)
+        val noYear = named("Dobi.x.Dobi.S01.720p", 20, "Premiumize")
+
+        val results = tse.rateResults(mutableListOf(older, newer, noYear), "Dobi x Dobi S01", 2011)
+
+        // cached ones first, but not the one of the other year
+        Assertions.assertThat(results).containsExactly(noYear, newer, older)
+        // without the year of the title the cached ones are on top, as before
+        Assertions.assertThat(tse.rateResults(mutableListOf(older, newer, noYear), "Dobi x Dobi S01").last()).isEqualTo(newer)
+    }
 }
