@@ -57,6 +57,20 @@ internal class CloudServiceExistingFilesTest {
     }
 
     @Test
+    fun shouldFindAccentedAndLigatureTitlesWithoutAccents() {
+        val moviesPath = cloudService.buildDestinationPathWithTypeOfMediaWithoutSubFolders("A", TorrentType.MOVIES)
+        every { cloudFileService.getFilesInPath(moviesPath) } returns listOf(
+            moviesPath + "Æon Flux (2005) {tmdb-1}.mkv",
+            moviesPath + "École (2010) {tmdb-2}.mkv",
+        )
+
+        assertThat(cloudService.findExistingFiles(listOf("Aeon Flux"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("Æon Flux"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("Ecole"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("école"))).hasSize(1)
+    }
+
+    @Test
     fun shouldFindFilesWithApostropheForASearchWithout() {
         val moviesPath = cloudService.buildDestinationPathWithTypeOfMediaWithoutSubFolders("D", TorrentType.MOVIES)
         every { cloudFileService.getFilesInPath(moviesPath) } returns listOf(moviesPath + "Doce Levu Up {tmdb-3}.mkv")
