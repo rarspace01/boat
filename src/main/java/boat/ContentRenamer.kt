@@ -361,8 +361,8 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                 } else {
                     if (processFilesFromDirectoryInternal(file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, skipFilesWithRemoteId, result)) {
                         movedAny = true
-                        // only folders the run emptied, not the category and letter folders of the library ("Series-Shows/B")
-                        if (!isCategoryOrLetterFolder(file, basePath) && file.listFiles()?.isEmpty() == true && file.delete()) logWriter?.write("Removed empty folder '$file'\n")
+                        // only folders the run emptied (letter folders too), never the category folders of the library ("Series-Shows")
+                        if (!isCategoryFolder(file, basePath) && file.listFiles()?.isEmpty() == true && file.delete()) logWriter?.write("Removed empty folder '$file'\n")
                     }
                     logger.debug("Processed directory: {}", file)
                 }
@@ -371,9 +371,9 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
         return movedAny
     }
 
-    private fun isCategoryOrLetterFolder(folder: File, basePath: String?): Boolean {
+    private fun isCategoryFolder(folder: File, basePath: String?): Boolean {
         val library = basePath?.let { File(it).absoluteFile.toPath() } ?: return false
         val path = folder.absoluteFile.toPath()
-        return path.startsWith(library) && library.relativize(path).nameCount <= 2
+        return path.startsWith(library) && library.relativize(path).nameCount <= 1
     }
 }

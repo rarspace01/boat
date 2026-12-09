@@ -121,11 +121,11 @@ class RenameRunService internal constructor(
         }
     }
 
-    // the folders the run emptied, but not the category and letter folders of the library ("Series-Shows/B")
+    // the folders the run emptied, letter folders ("Series-Shows/B") too, but not the category folders ("Series-Shows")
     private fun removeEmptyFolders(folder: File?, libraryFolder: File, report: StringBuilder) {
         var current = folder
         while (current != null && current.toPath().startsWith(libraryFolder.toPath()) &&
-            libraryFolder.toPath().relativize(current.toPath()).nameCount > 2 && current.listFiles()?.isEmpty() == true && current.delete()
+            libraryFolder.toPath().relativize(current.toPath()).nameCount > 1 && current.listFiles()?.isEmpty() == true && current.delete()
         ) {
             report.append("REMOVED empty folder ").append(current.path).append("\n")
             current = current.parentFile
