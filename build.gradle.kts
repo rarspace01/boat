@@ -25,7 +25,6 @@ repositories {
 }
 
 val springBootVersion = "4.2.0"
-val mockitoVersion = "5.25.0"
 val kotlinVersion = "2.5.0"
 
 dependencies {
@@ -36,33 +35,23 @@ dependencies {
     //implementation("org.springframework.boot:spring-boot-starter-jetty:$springBootVersion")
     // end::jetty[]
 
-    // tag::actuator[]
-    implementation("org.springframework.boot:spring-boot-starter-actuator:$springBootVersion")
-    // end::actuator[]
-
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("com.google.code.gson:gson:2.15.0")
 
-    implementation("org.springframework.boot:spring-boot-properties-migrator:$springBootVersion")
     implementation("org.springframework.boot:spring-boot-starter-cache:$springBootVersion")
     implementation("org.springframework.boot:spring-boot-starter-data-mongodb:$springBootVersion")
     implementation("org.springframework.boot:spring-boot-starter-security:$springBootVersion")
     implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")
-    implementation("commons-io:commons-io:2.22.0")
     implementation("commons-codec:commons-codec:1.23.0")
     implementation("io.github.resilience4j:resilience4j-ratelimiter:2.4.0")
 
     runtimeOnly("org.springframework.boot:spring-boot-properties-migrator")
 
-    testImplementation("org.mockito:mockito-core:$mockitoVersion")
-    testImplementation("org.mockito:mockito-junit-jupiter:$mockitoVersion")
     testImplementation("io.mockk:mockk:1.14.13")
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testImplementation("org.springframework.boot:spring-boot-starter-test:$springBootVersion")
 
-    implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:$kotlinVersion")
     implementation("org.jetbrains.kotlin:kotlin-reflect:$kotlinVersion")
-    testImplementation(kotlin("test"))
 }
 
 java {
