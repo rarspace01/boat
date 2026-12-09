@@ -530,8 +530,9 @@ class AdminController internal constructor(
                     """<form method="post" action="./cleanDuplicates" onsubmit="$CONFIRM_CLEAN_DUPLICATES_SCRIPT">""" +
                     """<input type="hidden" name="id" value="${analysis.id}">""" +
                     """<button type="submit">Delete the worse versions</button>$groups</form>"""
+        val marked = DuplicateCleaner.UnsureGroup.markedOddOnes(analysis.unsureGroups)
         val unsure = analysis.unsureGroups.joinToString("") { group ->
-            val odd = group.oddOneOut()
+            val odd = marked[group]
             "<p><b>${HtmlUtils.htmlEscape(group.key)}</b>: ${HtmlUtils.htmlEscape(group.reason)}<br/>" +
                     (group.officialSeconds?.let { "official runtime: ${DuplicateCleaner.formatDuration(it)}<br/>" } ?: "") +
                     group.files.joinToString("") { file ->

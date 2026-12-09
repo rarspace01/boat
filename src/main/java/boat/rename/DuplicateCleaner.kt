@@ -64,7 +64,7 @@ import kotlin.math.pow
  * behind the episode number, don't count), one of the files is probably numbered differently (S06E01 of one release is S06E04 of the other). The
  * official runtime doesn't help there, all episodes have about the same one. Such a group is [UnsureGroup].
  *
- * A group is otherwise only decided if the codecs are known and they are about equally long (5%, a PAL speed-up of 4% or other credits differ by that much; more is another cut or episode, a mislabeled number). Otherwise it is
+ * A group is otherwise only decided if the codecs are known and they are about equally long (an episode: 25%, another recap, intro or ad breaks, a PAL speed-up of 4% differ by that much, an episode shorter than 80% of the longest version is cut off and deleted; a movie: 5%, a longer one is another cut). More is another episode, a mislabeled number, or several episodes in one file (an episode between 1/6 and 1/1.8 of the longest version is never deleted for that). Otherwise it is
  * [UnsureGroup]: a file which is much shorter might be cut or damaged, or a different cut or a double episode. Only
  * the versions of such a group which are equally long among each other (1%, [PARTIAL_SAME_LENGTH]) are decided, they
  * are the same content: the worse of them are deleted, the others stay. The subtitles next to a deleted version are moved to the version which stays if it has
@@ -120,6 +120,24 @@ class DuplicateCleaner(
         /** The runtime of the movie or episode from TMDB/TVDB, null if unknown. */
         val officialSeconds: Double? = null,
     ) {
+        /**
+         * The odd ones of the [groups] to show as "delete this one?": only if the same length is not the odd one of
+         * another episode of the season. If two releases have the numbers of two episodes swapped, the length of the odd
+         * one of each episode is the same content, following both marks would delete it from both releases.
+         */
+        companion object {
+            fun markedOddOnes(groups: List<UnsureGroup>): Map<UnsureGroup, Version> {
+                val odd = groups.mapNotNull { group -> group.oddOneOut()?.let { group to it } }
+                fun season(group: UnsureGroup) = seriesKeyPattern.matchEntire(group.key)?.let { it.groupValues[1] to it.groupValues[2] }
+                return odd.filter { (group, version) ->
+                    odd.none { (other, otherVersion) ->
+                        other !== group && season(other) == season(group) && season(group) != null &&
+                                kotlin.math.abs(otherVersion.info.durationSeconds!! - version.info.durationSeconds!!) <= SHIFT_TOLERANCE_SECONDS
+                    }
+                }.toMap()
+            }
+        }
+
         /** The version which is the furthest off the official runtime, null if that is unknown or no version is clearly further off than the others. */
         fun oddOneOut(): Version? {
             val official = officialSeconds ?: return null
@@ -251,7 +269,7 @@ class DuplicateCleaner(
             val incomplete = when {
                 byRuntime -> versions - matching.toSet() - tooLong.toSet()
                 longest == null -> emptyList()
-                else -> versions.filter { (it.info.durationSeconds ?: longest) < longest * MIN_COMPLETE_LENGTH }
+                else -> versions.filter { version -> isIncomplete(key, version.info.durationSeconds ?: longest, longest) }
             }
             val complete = if (byRuntime) matching else versions - incomplete.toSet()
             val otherReason = when {
@@ -265,7 +283,7 @@ class DuplicateCleaner(
                 otherReason != null -> null
                 byRuntime && tooLong.isNotEmpty() ->
                     "longer than the official runtime of ${formatDuration(official!!)} (several episodes?) (${versions.joinToString(" / ") { formatDuration(it.info.durationSeconds!!) }})"
-                !byRuntime && differentLength(complete) -> "the versions are not equally long (${versions.joinToString(" / ") { formatDuration(it.info.durationSeconds!!) }})"
+                !byRuntime && differentLength(complete) && !(isEpisodeKey(key) && tooLong.isEmpty() && haveSimilarLength(complete)) -> "the versions are not equally long (${versions.joinToString(" / ") { formatDuration(it.info.durationSeconds!!) }})"
                 else -> null
             }
             if (otherReason != null) {
@@ -282,7 +300,7 @@ class DuplicateCleaner(
                 val ranked = complete.sortedWith(bestFirst)
                 val brokenVersions = broken.map { Version(it, VideoInfo(null, null, null, null, null)) }
                 val reasons = broken.associateWith { "broken file, not readable (${results[it]?.let(::probeProblem)})" } +
-                        incomplete.associate { it.file to if (byRuntime) "shorter than the official runtime of ${formatDuration(official!!)}" else "incomplete, shorter than half of the longest version" }
+                        incomplete.associate { it.file to if (byRuntime) "shorter than the official runtime of ${formatDuration(official!!)}" else "incomplete, shorter than ${((if (isEpisodeKey(key)) MIN_COMPLETE_EPISODE_LENGTH else MIN_COMPLETE_LENGTH) * 100).toInt()}% of the longest version" }
                 groups.add(DuplicateGroup(key, ranked.first(), ranked.drop(1) + incomplete + brokenVersions, reasons))
             }
         }
@@ -346,7 +364,7 @@ class DuplicateCleaner(
             if (other == null || otherKey == group.key || other.groupValues[1] != own.groupValues[1] || other.groupValues[2] != own.groupValues[2]) null
             else files.filter { infos[it]?.durationSeconds != null }.let { readable ->
                 val longest = readable.maxOfOrNull { infos.getValue(it).durationSeconds!! } ?: 0.0
-                readable.filter { infos.getValue(it).durationSeconds!! >= longest * MIN_COMPLETE_LENGTH }
+                readable.filter { infos.getValue(it).durationSeconds!! >= longest * MIN_COMPLETE_EPISODE_LENGTH }
             }
         }
         for (version in versions) {
@@ -370,7 +388,7 @@ class DuplicateCleaner(
 
     private fun completeVersions(versions: List<Version>): List<Version> {
         val longest = versions.mapNotNull { it.info.durationSeconds }.maxOrNull() ?: return emptyList()
-        return versions.filter { (it.info.durationSeconds ?: 0.0) >= longest * MIN_COMPLETE_LENGTH }
+        return versions.filter { (it.info.durationSeconds ?: 0.0) >= longest * MIN_COMPLETE_EPISODE_LENGTH }
     }
 
     /**
@@ -394,6 +412,24 @@ class DuplicateCleaner(
     private fun haveSameLength(files: List<File>, infos: Map<File, VideoInfo>): Boolean {
         val lengths = files.map { infos[it]?.durationSeconds ?: return false }
         return lengths.max() - lengths.min() <= SAME_LENGTH_TOLERANCE_SECONDS
+    }
+
+    private fun isEpisodeKey(key: String) = key.startsWith("series ")
+
+    /**
+     * Whether a version of [length] is cut off next to the [longest] one. An episode is shorter than
+     * [MIN_COMPLETE_EPISODE_LENGTH] of it, but not if that is a single episode next to a file with several of them
+     * (between 1 / [MERGED_FILE_RATIO_MAX] and 1 / [MERGED_FILE_RATIO_MIN] of it): nothing is deleted then. A movie only
+     * under [MIN_COMPLETE_LENGTH], another cut is not a cut off file.
+     */
+    private fun isIncomplete(key: String, length: Double, longest: Double): Boolean =
+        if (!isEpisodeKey(key)) length < longest * MIN_COMPLETE_LENGTH
+        else length < longest * MIN_COMPLETE_EPISODE_LENGTH && length !in longest / MERGED_FILE_RATIO_MAX..longest / MERGED_FILE_RATIO_MIN
+
+    /** Versions of an episode which differ less than [SIMILAR_LENGTH] are one episode with another recap, intro or ad breaks. */
+    private fun haveSimilarLength(versions: List<Version>): Boolean {
+        val lengths = versions.map { it.info.durationSeconds!! }
+        return lengths.max() <= lengths.min() * (1 + SIMILAR_LENGTH)
     }
 
     private fun differentLength(versions: List<Version>): Boolean {
@@ -592,8 +628,23 @@ class DuplicateCleaner(
         private val movieKeyPattern = "movie \\{?((?:tmdb|tvdb)-\\d+)}? pt(\\d+)".toRegex()
         private val seriesKeyPattern = "series \\{?((?:tmdb|tvdb)-\\d+)}? S(\\d+)E(\\d+)".toRegex()
 
-        /** A version shorter than this part of the longest one is an incomplete file (or another cut), it is deleted. */
+        /** A movie version shorter than this part of the longest one is an incomplete file (or another cut), it is deleted. */
         private const val MIN_COMPLETE_LENGTH = 0.5
+
+        /**
+         * An episode version shorter than this part of the longest one is an incomplete file, it is deleted, unless the
+         * longest one is between [MERGED_FILE_RATIO_MIN] and [MERGED_FILE_RATIO_MAX] times as long: that may be several episodes.
+         */
+        private const val MIN_COMPLETE_EPISODE_LENGTH = 0.8
+        private const val MERGED_FILE_RATIO_MIN = 1.8
+        private const val MERGED_FILE_RATIO_MAX = 6.0
+
+        /**
+         * Versions of an episode which differ less than this (the other side of [MIN_COMPLETE_EPISODE_LENGTH]) are
+         * decided like equally long ones if no official runtime says otherwise: the better quality stays. Not for movies,
+         * a second file may be a CD part.
+         */
+        private const val SIMILAR_LENGTH = 0.25
 
         /** Versions of an episode which differ more than this in length and match another episode of the season by length are suspected to be numbered differently. */
         private const val SHIFT_MIN_DIFFERENCE = 0.03
@@ -646,9 +697,10 @@ class DuplicateCleaner(
 
         private fun movieKey(file: File): String? {
             if (isMovieExtra(file)) return null
-            val id = remoteMediaIdPattern.findAll(file.name).lastOrNull()?.value?.lowercase() ?: return null
-            val part = LibraryPaths.moviePartPattern.find(file.nameWithoutExtension)?.groupValues?.get(1)?.toInt() ?: 0
-            return "movie $id pt$part"
+            val idMatch = remoteMediaIdPattern.findAll(file.name).lastOrNull() ?: return null
+            // only what follows the id: the title in front of it may say "Part 2" itself
+            val part = LibraryPaths.moviePartPattern.find(file.nameWithoutExtension.drop(idMatch.range.last + 1))?.groupValues?.get(1)?.toInt() ?: 0
+            return "movie ${idMatch.value.lowercase()} pt$part"
         }
 
         /** The title in front of the episode number of the file name ("Bogabo TAS" of "Bogabo TAS.S01E02.1080p.mp4"), null if there is none. */
@@ -671,6 +723,7 @@ class DuplicateCleaner(
             return files.mapNotNull { episodeTitleOf(it) }.fold(emptyList()) { titles, title ->
                 if (titles.any {
                         isSameSpelling(it, title) || isShowTitleWithWordsInFront(it, title, show) || isShowTitleWithWordsInFront(title, it, show) ||
+                                isShowTitleCutShort(it, title, show) || isShowTitleCutShort(title, it, show) ||
                                 (isNameOfShow(it, names) && isNameOfShow(title, names))
                     }) titles
                 else titles + title
@@ -733,6 +786,21 @@ class DuplicateCleaner(
             return otherWords.size > showWords.size && otherWords.takeLast(showWords.size) == showWords
         }
 
+        /**
+         * Whether [title] is the show with its last words left out ("Bogabo Nuk" for "Bogabo Nuk Dobi") and [other] is
+         * the show. Not if what is left out is a sequel or a season ("Final", "OVA", a number): that is another work.
+         */
+        private fun isShowTitleCutShort(title: String, other: String, show: String?): Boolean {
+            if (show == null || !isSameTitle(other, show)) return false
+            val showWords = titleWords(show)
+            val words = titleWords(title)
+            return words.size >= 2 && words.size < showWords.size && showWords.take(words.size) == words &&
+                    showWords.drop(words.size).none { it in numerals || it in sequelWords }
+        }
+
+        // "ou" and "uu" of a Japanese title romanized with long vowels ("Tankoufu", "Uchuu") are the short ones in another spelling ("Tankofu", "Uchu")
+        private fun withLongVowelsShortened(title: String): String = title.replace("ou", "o").replace("uu", "u").replace("oo", "o")
+
         /** Whether all titles are the shortest one, some with an alternative title after a dash. */
         private fun haveAlternativeTitles(titles: List<String>): Boolean {
             val shortest = titles.minBy { it.length }
@@ -753,7 +821,8 @@ class DuplicateCleaner(
             val secondWords = titleWords(second)
             val firstTitle = firstWords.joinToString("")
             val secondTitle = secondWords.joinToString("")
-            return firstTitle == secondTitle || withoutPossessive(firstWords) == secondTitle || withoutPossessive(secondWords) == firstTitle ||
+            return firstTitle == secondTitle || withLongVowelsShortened(firstTitle) == withLongVowelsShortened(secondTitle) ||
+                    withoutPossessive(firstWords) == secondTitle || withoutPossessive(secondWords) == firstTitle ||
                     isAbbreviation(firstWords, secondWords) || isAbbreviation(secondWords, firstWords)
         }
 
