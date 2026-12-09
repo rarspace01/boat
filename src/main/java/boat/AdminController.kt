@@ -558,47 +558,119 @@ class AdminController internal constructor(
     private fun redirectToCleanup(): ResponseEntity<Void> =
         ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, "./duplicateCleanup").build()
 
-    /** The rename run: the button which starts its preview, its progress, the preview with the button which renames, or what was renamed. */
+    /** How often the page of a running preview looks for the files found meanwhile. */
+    internal var renameProgressPollMillis: Long = 1000
+
+    /**
+     * The rename run: the button which starts its preview, the preview with the button which renames, or what was
+     * renamed. A running preview is written file by file as it finds them, like the preview of a search list, the button
+     * which renames comes when it is done.
+     */
     @GetMapping("/renameRun")
-    fun renameRunPage(): String {
-        val header = page + "<a href=\"../admin\">Back to admin</a><h3>Rename run</h3>"
-        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return header + "RCLONEDIR is not set</body>\n</html>\n"
+    fun renameRunPage(response: HttpServletResponse) {
+        response.contentType = "text/html;charset=UTF-8"
+        // nginx collects an answer before it passes it on unless told otherwise
+        response.setHeader("X-Accel-Buffering", "no")
+        val output = response.writer
+        output.write(page + "<a href=\"../admin\">Back to admin</a><h3>Rename run</h3>")
+        val root = libraryRoot()?.takeIf { it.isNotBlank() }
+        if (root == null) {
+            output.write("RCLONEDIR is not set</body>\n</html>\n")
+            return
+        }
         val isLocal = localLibrary(root) != null
         val isRunning = renameRun.state is RenameRunService.State.Running
-        val start = """<form method="post" action="./previewRename">""" +
-                """<label><input type="checkbox" name="checkRenamed" value="true"> also check the files which already have an id (slower)</label> """ +
-                """<button type="submit"${if (isLocal && !isRunning) "" else " disabled"}>Preview</button></form>""" +
-                (if (isLocal) "Identifies the movies and series again, you confirm before anything is renamed."
-                else "The rename run needs RCLONEDIR to be a local folder, e.g. a mounted library.") + "<br/><br/>\n"
-        val body = when (val state = renameRun.state) {
-            RenameRunService.State.Idle -> "Nothing previewed yet."
-            is RenameRunService.State.Running -> "<meta http-equiv=\"refresh\" content=\"10\">" +
-                    "${state.task} since ${LAST_LOGIN_FORMAT.format(state.since)}, this page reloads itself."
-            is RenameRunService.State.Failed -> HtmlUtils.htmlEscape(state.message)
-            is RenameRunService.State.Renamed -> "<pre style=\"white-space:pre-wrap\">${HtmlUtils.htmlEscape(state.report)}</pre>"
-            is RenameRunService.State.Previewed -> renamePreviewHtml(state)
+        output.write(
+            """<form method="post" action="./previewRename">""" +
+                    """<label><input type="checkbox" name="checkRenamed" value="true"> also check the files which already have an id (slower)</label> """ +
+                    """<button type="submit"${if (isLocal && !isRunning) "" else " disabled"}>Preview</button></form>""" +
+                    (if (isLocal) "Identifies the movies and series again, you confirm before anything is renamed."
+                    else "The rename run needs RCLONEDIR to be a local folder, e.g. a mounted library.") + "<br/><br/>\n"
+        )
+        when (val state = renameRun.state) {
+            RenameRunService.State.Idle -> output.write("Nothing previewed yet.")
+            is RenameRunService.State.Running -> if (state.preview != null) writeRunningPreview(output, state, state.preview) else output.write(
+                "<meta http-equiv=\"refresh\" content=\"10\">${state.task} since ${LAST_LOGIN_FORMAT.format(state.since)}, this page reloads itself."
+            )
+            is RenameRunService.State.Failed -> output.write(HtmlUtils.htmlEscape(state.message))
+            is RenameRunService.State.Renamed -> output.write("<pre style=\"white-space:pre-wrap\">${HtmlUtils.htmlEscape(state.report)}</pre>")
+            is RenameRunService.State.Previewed -> {
+                output.write(renamePreviewStartHtml(state) + renamePreviewSummaryHtml(state))
+                RenamePreviewWriter(state).writeNew(output)
+                output.write(renamePreviewSummaryHtml(state) + "</form>")
+            }
         }
-        return header + start + body + "</body>\n</html>\n"
+        output.write("</body>\n</html>\n")
     }
 
-    private fun renamePreviewHtml(preview: RenameRunService.State.Previewed): String {
-        fun name(file: File) = HtmlUtils.htmlEscape(file.path.removePrefix(preview.libraryFolder.path + "/"))
+    /** Writes the files of the running [preview] as it finds them, until it is done or the browser is gone. */
+    private fun writeRunningPreview(output: java.io.PrintWriter, running: RenameRunService.State.Running, preview: RenameRunService.State.Previewed) {
+        output.write(renamePreviewStartHtml(preview))
+        output.write("<p id=\"progress\">${running.task} since ${LAST_LOGIN_FORMAT.format(running.since)}</p>\n")
+        val writer = RenamePreviewWriter(preview)
+        while (true) {
+            writer.writeNew(output)
+            val state = renameRun.state
+            if (state !is RenameRunService.State.Running || state.preview?.id != preview.id) {
+                // the files found after the last look
+                writer.writeNew(output)
+                output.write(progressScript("done, checked ${preview.result.filesChecked} files"))
+                when {
+                    state is RenameRunService.State.Previewed && state.id == preview.id -> output.write(renamePreviewSummaryHtml(preview) + "</form>")
+                    state is RenameRunService.State.Failed -> output.write("</form><b>${HtmlUtils.htmlEscape(state.message)}</b>")
+                    else -> output.write("</form><a href=\"./renameRun\">reload</a>")
+                }
+                return
+            }
+            val folder = preview.result.currentFolder?.path?.removePrefix(preview.libraryFolder.path + "/") ?: ""
+            output.write(progressScript("${running.task}: checked ${preview.result.filesChecked} files, in $folder (since ${LAST_LOGIN_FORMAT.format(running.since)})"))
+            output.flush()
+            if (output.checkError()) return
+            Thread.sleep(renameProgressPollMillis)
+        }
+    }
+
+    private fun progressScript(text: String): String =
+        "<script>document.getElementById('progress').textContent=${org.springframework.web.util.JavaScriptUtils.javaScriptEscape(text).let { "'$it'" }}</script>\n"
+
+    private fun renamePreviewStartHtml(preview: RenameRunService.State.Previewed): String =
+        """<form method="post" action="./renameFiles" onsubmit="$CONFIRM_RENAME_SCRIPT">""" +
+                """<input type="hidden" name="id" value="${preview.id}">\n"""
+
+    private fun renamePreviewSummaryHtml(preview: RenameRunService.State.Previewed): String {
         val result = preview.result
         val scope = if (preview.checkedRenamedFiles) "all files" else "the files without an id"
-        val moves = if (result.moves.isEmpty()) "Nothing to rename in $scope.<br/>\n" else
-            "${result.moves.size} file(s) to rename, checked $scope. Untick what should stay where it is.<br/>" +
-                    """<form method="post" action="./renameFiles" onsubmit="$CONFIRM_RENAME_SCRIPT">""" +
-                    """<input type="hidden" name="id" value="${preview.id}">""" +
-                    """<button type="submit">Rename the selected files</button>""" +
-                    result.moves.mapIndexed { index, move ->
-                        "<p><label><input type=\"checkbox\" name=\"move\" value=\"$index\" checked> ${name(move.source)}</label><br/>" +
-                                "&rarr; ${name(move.target)}</p>\n"
-                    }.joinToString("") + "</form>"
-        val collisions = result.collisions.joinToString("") { "<p>${name(it.source)}<br/>&rarr; ${name(it.target)}</p>\n" }
-        val unidentified = result.unidentified.joinToString("") { "${name(it)}<br/>\n" }
-        return moves +
-                "<h3>Not renamed, the target exists [${result.collisions.size}]</h3>" + collisions +
-                "<h3>Nothing found for these [${result.unidentified.size}]</h3>" + unidentified
+        return "<p>${result.moves.size} file(s) to rename, ${result.collisions.size} not renamed as the target exists, " +
+                "nothing found for ${result.unidentified.size}, checked $scope. Untick what should stay where it is.<br/>" +
+                (if (result.moves.isEmpty()) "Nothing to rename." else """<button type="submit">Rename the selected files</button>""") + "</p>\n"
+    }
+
+    /** Writes the entries of a preview which weren't written yet, in the order they were found within each kind. */
+    private class RenamePreviewWriter(private val preview: RenameRunService.State.Previewed) {
+        private var moves = 0
+        private var collisions = 0
+        private var unidentified = 0
+
+        private fun name(file: File) = HtmlUtils.htmlEscape(file.path.removePrefix(preview.libraryFolder.path + "/"))
+
+        fun writeNew(output: java.io.PrintWriter) {
+            val result = preview.result
+            while (moves < result.moves.size) {
+                val move = result.moves[moves]
+                output.write(
+                    "<p><label><input type=\"checkbox\" name=\"move\" value=\"$moves\" checked> ${name(move.source)}</label><br/>" +
+                            "&rarr; ${name(move.target)}</p>\n"
+                )
+                moves++
+            }
+            while (collisions < result.collisions.size) {
+                val move = result.collisions[collisions++]
+                output.write("<p>${name(move.source)}<br/>&rarr; ${name(move.target)} <i>(not renamed, the target exists)</i></p>\n")
+            }
+            while (unidentified < result.unidentified.size) {
+                output.write("<p>${name(result.unidentified[unidentified++])} <i>(nothing found)</i></p>\n")
+            }
+        }
     }
 
     /** Starts the preview of the rename run, nothing is renamed. */

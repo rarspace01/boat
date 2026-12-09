@@ -483,7 +483,7 @@ internal class AdminControllerTest {
 
     @Test
     fun shouldNotStartARenameRunOnARemoteLibrary() {
-        assertThat(controller.renameRunPage()).contains("<button type=\"submit\" disabled>Preview</button>", "needs RCLONEDIR to be a local folder")
+        assertThat(renameRunPage()).contains("<button type=\"submit\" disabled>Preview</button>", "needs RCLONEDIR to be a local folder")
 
         assertThat(location(controller.previewRename(true))).isEqualTo("./renameRun")
         verify(exactly = 0) { renameRun.preview(any(), any()) }
@@ -499,15 +499,50 @@ internal class AdminControllerTest {
         }
         every { renameRun.state } returns RenameRunService.State.Previewed("run-1", library, result, false)
 
-        assertThat(controller.renameRunPage()).contains(
-            "1 file(s) to rename, checked the files without an id", "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv",
-            "&rarr; Movies/A/Arapef (2009) {tmdb-1}.mkv", "the target exists [1]", "Movies/O/Opave.mkv",
-            "Nothing found for these [1]", "Movies/X/Xyzzy.mkv"
+        assertThat(renameRunPage()).contains(
+            "1 file(s) to rename, 1 not renamed as the target exists, nothing found for 1, checked the files without an id",
+            "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv", "&rarr; Movies/A/Arapef (2009) {tmdb-1}.mkv",
+            "Movies/O/Opave.mkv<br/>&rarr; Movies/O/Opave (2010) {tmdb-2}.mkv <i>(not renamed, the target exists)</i>",
+            "Movies/X/Xyzzy.mkv <i>(nothing found)</i>", "Rename the selected files", "name=\"id\" value=\"run-1\""
         )
 
         assertThat(location(controller.previewRename(null))).isEqualTo("./renameRun")
         verify { renameRun.preview(library, false) }
         assertThat(location(controller.renameFiles("run-1", listOf(0), null))).isEqualTo("./renameRun")
         verify { renameRun.rename("run-1", setOf(0), any()) }
+    }
+
+    private fun renameRunPage(): String {
+        val response = org.springframework.mock.web.MockHttpServletResponse()
+        controller.renameRunPage(response)
+        return response.contentAsString
+    }
+
+    @Test
+    fun shouldWriteTheFilesOfARunningPreviewAsTheyAreFound(@org.junit.jupiter.api.io.TempDir library: java.io.File) {
+        libraryRoot = library.path
+        controller.renameProgressPollMillis = 0
+        val result = ContentRenamer.RunResult()
+        val preview = RenameRunService.State.Previewed("run-2", library, result, true)
+        val running = RenameRunService.State.Running("identifying the files", java.time.Instant.parse("2026-02-01T12:00:00Z"), preview)
+        var looks = 0
+        // the preview finds a file between the looks of the page and is done at the third one
+        every { renameRun.state } answers {
+            looks++
+            if (looks == 3) result.moves += ContentRenamer.Move(java.io.File(library, "Movies/A/Arapef.2009.mkv"), java.io.File(library, "Movies/A/Arapef (2009) {tmdb-1}.mkv"))
+            if (looks == 4) result.unidentified += java.io.File(library, "Movies/X/Xyzzy.mkv")
+            if (looks < 5) running else preview
+        }
+
+        val html = renameRunPage()
+
+        assertThat(html).contains(
+            "<button type=\"submit\" disabled>Preview</button>", "<p id=\"progress\">identifying the files since 2026-02-01 12:00 UTC",
+            "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv", "Movies/X/Xyzzy.mkv <i>(nothing found)</i>",
+            "done, checked 0 files", "1 file(s) to rename", "Rename the selected files", "name=\"id\" value=\"run-2\"",
+        )
+        // the button which renames comes after the files, when the preview is done
+        assertThat(html.indexOf(">Rename the selected files</button>")).isGreaterThan(html.indexOf("Xyzzy.mkv"))
+        assertThat(html.split("Arapef.2009.mkv</label>").size).isEqualTo(2)
     }
 }

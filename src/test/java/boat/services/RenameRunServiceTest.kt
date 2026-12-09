@@ -24,8 +24,8 @@ internal class RenameRunServiceTest {
     private fun preview(vararg moves: ContentRenamer.Move): RenameRunService.State.Previewed {
         File(library, "Movies").mkdirs()
         File(library, "Series-Shows").mkdirs()
-        every { contentRenamer.processFilesFromDirectory(any(), any(), any(), any(), any()) } returns ContentRenamer.RunResult()
-        every { contentRenamer.processFilesFromDirectory(File(library, "Series-Shows").path, null, true, library.path, true) } returns
+        every { contentRenamer.processFilesFromDirectory(any(), any(), any(), any(), any(), any()) } returns ContentRenamer.RunResult()
+        every { contentRenamer.processFilesFromDirectory(File(library, "Series-Shows").path, null, true, library.path, true, any()) } returns
                 ContentRenamer.RunResult().apply { this.moves += moves }
         service.preview(library, checkRenamedFiles = false)
         return service.state as RenameRunService.State.Previewed
@@ -81,5 +81,27 @@ internal class RenameRunServiceTest {
 
         assertThat(service.rename(old.id, setOf(0))).isFalse
         assertThat(source).exists()
+    }
+
+    @Test
+    fun shouldShowThePreviewWhileItIsIdentifyingTheFiles() {
+        File(library, "Movies").mkdirs()
+        val move = ContentRenamer.Move(File(library, "Movies/A/Arapef.2009.mkv"), File(library, "Movies/A/Arapef (2009) {tmdb-1}.mkv"))
+        var seenWhileRunning: RenameRunService.State? = null
+        every { contentRenamer.processFilesFromDirectory(any(), any(), any(), any(), any(), any()) } answers {
+            val result = arg<ContentRenamer.RunResult>(5)
+            result.moves += move
+            seenWhileRunning = service.state
+            result
+        }
+
+        service.preview(library, checkRenamedFiles = true)
+
+        val running = seenWhileRunning as RenameRunService.State.Running
+        val done = service.state as RenameRunService.State.Previewed
+        assertThat(running.preview?.id).isEqualTo(done.id)
+        assertThat(running.preview?.result?.moves).containsExactly(move)
+        // the result the renamer filled is not added a second time
+        assertThat(done.result.moves).containsExactly(move)
     }
 }

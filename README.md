@@ -167,7 +167,8 @@ median, 95th percentile and maximum per file). Look at the log, then run `delete
 
 *Rename run* in the admin panel identifies the movies and series of the library again, like the renaming of new
 downloads does, if `RCLONEDIR` is a local folder (e.g. a mounted library). *Preview* only lists what would be renamed,
-what can't be renamed because the target exists and what nothing was found for. By default the files which already
+what can't be renamed because the target exists and what nothing was found for. The page shows every file as soon as
+it is found, with how many files were checked and the folder it is in; the button which renames comes when it's done. By default the files which already
 carry a TMDB or TVDB id are left out; tick *also check the files which already have an id* to check them too, e.g. to
 clean up odd names (slower, one lookup per show or movie). After a confirmation, only the ticked files are moved to
 the targets shown. Nothing is overwritten, and the folders the run empties are removed.
