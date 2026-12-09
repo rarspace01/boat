@@ -457,15 +457,15 @@ internal class AdminControllerTest {
         val series = "remote:Library/Series-Shows/I/"
         val broken = "remote:Library/Movies/B/"
         every { cloudService.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS)) } returns listOf(movies, series, broken)
-        every { cloudFileService.getFilesInPath(movies) } returns listOf(
+        every { cloudFileService.getFilesInPathUncached(movies) } returns listOf(
             "${movies}Arapef (2009) {tmdb-1}.1080p.mkv", "${movies}Arapef (2009) {tmdb-1}.720p.mp4",
             "${movies}Arapef (2009) {tmdb-1}.en.srt", "${movies}Opave (2010) {tmdb-2}.mkv"
         )
         val show = "${series}Ivakisaka {tvdb-3}/Season 1/"
-        every { cloudFileService.getFilesInPath(series) } returns listOf(
+        every { cloudFileService.getFilesInPathUncached(series) } returns listOf(
             "${show}Ivakisaka.S01E01.mkv", "${show}Etifan.S01E01.mp4", "${show}Ivakisaka.S01E02.mkv"
         )
-        every { cloudFileService.getFilesInPath(broken) } returns null
+        every { cloudFileService.getFilesInPathUncached(broken) } returns null
         val response = org.springframework.mock.web.MockHttpServletResponse()
 
         controller.duplicates(response)

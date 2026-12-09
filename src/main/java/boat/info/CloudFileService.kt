@@ -195,6 +195,9 @@ class CloudFileService(
     @Cacheable("filesCache", unless = "#result == null")
     fun getFilesInPath(destinationPath: String): List<String>? = listFiles(destinationPath, 3)
 
+    /** Like [getFilesInPath], but always from rclone and not from the cache, null if rclone can't list it. */
+    fun getFilesInPathUncached(destinationPath: String): List<String>? = listFiles(destinationPath, 3)
+
     fun getFilesInPathWithRetries(destinationPath: String, retriesLeft: Int): List<String> =
         listFiles(destinationPath, retriesLeft).orEmpty()
 
