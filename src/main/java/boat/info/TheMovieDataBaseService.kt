@@ -223,6 +223,31 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
         }
     }
 
+    /** The episode numbers of a season of a series, also those without a runtime, empty if TMDB doesn't know them. */
+    fun episodeNumbers(id: String, season: Int): Set<Int> =
+        parseEpisodeNumbers(getPage("$apiRootUrl/tv/${urlEncode(id)}/season/$season?api_key=$apiKey"))
+
+    fun parseEpisodeNumbers(pageContent: String?): Set<Int> {
+        if (pageContent.isNullOrBlank()) return emptySet()
+        return try {
+            JsonParser.parseString(pageContent).asJsonObject["episodes"].asJsonArray
+                .mapNotNull { it.asJsonObject["episode_number"]?.takeIf { number -> !number.isJsonNull }?.asInt }.toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    /** The TMDB id of the series with the TVDB id [tvdbId], null if TMDB doesn't know it or doesn't answer. */
+    fun tmdbIdOfTvdbSeries(tvdbId: String): String? =
+        parseFoundSeriesId(getPage("$apiRootUrl/find/${urlEncode(tvdbId)}?external_source=tvdb_id&api_key=$apiKey"))
+
+    fun parseFoundSeriesId(pageContent: String?): String? {
+        if (pageContent.isNullOrBlank()) return null
+        return runCatching {
+            JsonParser.parseString(pageContent).asJsonObject["tv_results"].asJsonArray.firstOrNull()?.asJsonObject?.get("id")?.asInt?.toString()
+        }.getOrNull()
+    }
+
     fun parseDetailsPage(pageContent: String?, mediaType: MediaType): MediaItem? {
         if (pageContent.isNullOrBlank()) return null
         return try {

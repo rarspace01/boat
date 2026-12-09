@@ -176,6 +176,28 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
         return parseEpisodeRuntimes(resetTokenIfEmpty(httpHelper.getPage(url, null, headers)), season)
     }
 
+    /** The episode numbers of a season (aired order) of a series, also those without a runtime, empty if TVDB doesn't know them. */
+    fun episodeNumbers(id: String, season: Int): Set<Int> {
+        val jwtToken = getToken() ?: return emptySet()
+        val headers = mapOf("Authorization" to "Bearer $jwtToken")
+        val url = "$baseUrl/series/${urlEncode(id)}/episodes/default?season=$season&page=0"
+        return parseEpisodeNumbers(resetTokenIfEmpty(httpHelper.getPage(url, null, headers)), season)
+    }
+
+    fun parseEpisodeNumbers(pageContent: String?, season: Int): Set<Int> {
+        if (pageContent.isNullOrBlank()) return emptySet()
+        return try {
+            JsonParser.parseString(pageContent).asJsonObject["data"].asJsonObject["episodes"].asJsonArray.mapNotNull { element ->
+                val episode = element.asJsonObject
+                if (episode["seasonNumber"]?.takeIf { !it.isJsonNull }?.asInt != season) return@mapNotNull null
+                episode["number"]?.takeIf { !it.isJsonNull }?.asInt
+            }.toSet()
+        } catch (e: Exception) {
+            logger.warn("Error parsing TVDB episodes response: {}", e.message)
+            emptySet()
+        }
+    }
+
     fun parseEpisodeRuntimes(pageContent: String?, season: Int): Map<Int, Int> {
         if (pageContent.isNullOrBlank()) return emptyMap()
         return try {
