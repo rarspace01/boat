@@ -290,6 +290,8 @@ class DuplicateCleaner(
     private val bestFirst: Comparator<Version> = compareByDescending<Version> { it.resolutionClass }
         .thenByDescending { it.score(codecWeightPercent, betterCodecMarginPercent) }
         .thenByDescending { it.size }
+        // identical versions: the one under the plain name stays, a copy the rename run marked as "name.dupN.ext" goes
+        .thenBy { duplicateMarkOf(it.file) }
         .thenBy { it.file.path }
 
     /** The runtime in seconds from TMDB/TVDB of the movie or episode of a duplicate [key], null if unknown or a part of a movie or episode. */
@@ -607,6 +609,12 @@ class DuplicateCleaner(
             val total = seconds.toLong()
             return String.format(Locale.ROOT, "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
         }
+
+        private val duplicateMarkPattern = "(?i)\\.dup(\\d+)$".toRegex()
+
+        /** The number of the "name.dupN.ext" mark the rename run gives a video whose name was taken, 0 for a file without one. */
+        internal fun duplicateMarkOf(file: File): Int =
+            duplicateMarkPattern.find(file.nameWithoutExtension)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
         private val episodePattern = "(?i)(?<![a-z0-9])S(\\d{1,3})E(\\d{1,4})(-E\\d{1,4}|[a-z])?(?![0-9a-z])".toRegex()
 
