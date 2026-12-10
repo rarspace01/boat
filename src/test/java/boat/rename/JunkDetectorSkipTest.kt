@@ -8,14 +8,14 @@ class JunkDetectorSkipTest {
 
     @Test
     fun `should skip archives, disc images, flash and audio files as no media`() {
-        listOf("swf", "mp3", "rar", "7z", "zip", "iso", "ZIP", "z01", "z02", "Z10", "z100").forEach {
+        listOf("swf", "mp3", "rar", "7z", "zip", "iso", "ZIP", "z01", "z02", "Z10", "z100", "nsp", "xci", "xyz").forEach {
             assertThat(JunkDetector.getSkipReason(File("~/Movies/Some Movie (2020)/Some Movie.$it"))).describedAs(it).isEqualTo("no media file")
         }
     }
 
     @Test
-    fun `should not skip videos, subtitles and look-alike extensions`() {
-        listOf("mkv", "mp4", "avi", "srt", "z", "zx", "z1a", "zipx").forEach {
+    fun `should not skip videos and subtitles`() {
+        listOf("mkv", "mp4", "avi", "srt", "MKV", "rmvb", "3gp", "mts", "wtv", "ogv", "m2ts", "mpe", "m2v", "nsv", "ty", "xvid").forEach {
             assertThat(JunkDetector.getSkipReason(File("~/Movies/Some Movie (2020)/Some Movie.$it"))).describedAs(it).isNull()
         }
     }
