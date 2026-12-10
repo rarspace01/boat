@@ -130,7 +130,8 @@ internal val remainderYearOrNumPattern = "^(?:19[0-9]{2}|20[0-2][0-9]|[0-9]{1,4}
 internal val parenthesizedYearExtractorRegex = "[(\\[](19[0-9]{2}|20[0-2][0-9])(?:-[0-9]{2,4})?[)\\]]".toRegex()
 
 // a year is not a decade like "1960s" or "1990's" (common in episode titles, e.g. "S04E05-1960s Week")
-internal val yearExtractorRegex = "(?<=^|[^0-9])(19[0-9]{2}|20[0-2][0-9])(?=[^0-9]|$)(?![xX][0-9])(?!['’]?[sS](?![a-zA-Z0-9]))".toRegex()
+// nor the colour space "BT2020" or "BT.2020"
+internal val yearExtractorRegex = "(?<![bB][tT])(?<![bB][tT]\\.)(?<=^|[^0-9])(19[0-9]{2}|20[0-2][0-9])(?=[^0-9]|$)(?![xX][0-9])(?!['’]?[sS](?![a-zA-Z0-9]))".toRegex()
 
 internal val seasonFolderPattern = "(?i)^(?:uk|us|usa|ger|fra|fr|de|es|ita|it|jp|jpn|kr|kor|cn|chi|ru|rus|eng|en)?[\\s_.-]*(?:Season|Series|Specials|Dis[ck]|DVD|CD|Vol(?:ume)?)(?:[\\s_.-]*[0-9]{1,4}|\\b)".toRegex()
 
