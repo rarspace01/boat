@@ -227,7 +227,8 @@ class BoatController @Autowired constructor(
     body { font-size: 1.5em; overflow-wrap: break-word; word-wrap: break-word; }
     input[type="text"], textarea { font-size: 1em; width: 95%; box-sizing: border-box; }
     form.transfer-control, form.download { display: inline; margin-left: 4px; }
-    img.poster { display: block; max-height: 12em; max-width: 50%; margin: 0.5em 0 0.2em 0; }
+    div.media-result { display: flex; align-items: center; gap: 0.5em; margin: 0.3em 0; }
+    img.poster { display: block; height: 5em; width: auto; }
     @media (min-width: 800px) {
         body { font-size: 1em; }
         input[type="text"], textarea { width: auto; }
@@ -416,9 +417,10 @@ $switchToSearch${switchToProgress}""" + htmlFooter
             "$searchLink&s=${preselected.first}" + (preselected.second?.let { "&e=$it" } ?: "")
         } else searchLink
         val line = StringBuilder()
-        // the poster also selects the title, no referrer: the poster hosts don't need to know what was searched
-        posterUrl(mediaItem)?.takeIf { withPoster }?.let {
-            line.append("<a href=\"$titleLink\"><img class=\"poster\" src=\"${HtmlUtils.htmlEscape(it)}\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a>")
+        // a small poster left of the title, it also selects the title. No referrer: the poster hosts don't need to know what was searched
+        val poster = posterUrl(mediaItem)?.takeIf { withPoster }
+        poster?.let {
+            line.append("<div class=\"media-result\"><a href=\"$titleLink\"><img class=\"poster\" src=\"${HtmlUtils.htmlEscape(it)}\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div>")
         }
         line.append("<a href=\"$titleLink\">" + HtmlUtils.htmlEscape(mediaItem.title) +
                 (mediaItem.year?.let { " ($it)" } ?: "") +
@@ -430,7 +432,7 @@ $switchToSearch${switchToProgress}""" + htmlFooter
             line.append(" ")
             line.append((1..seasonCount).joinToString(" ") { season -> "<a href=\"$searchLink&s=$season\">S$season</a>" })
         }
-        return line.append("<br/>\n").toString()
+        return line.append(if (poster != null) "</div></div>\n" else "<br/>\n").toString()
     }
 
     @GetMapping("/boat/search")

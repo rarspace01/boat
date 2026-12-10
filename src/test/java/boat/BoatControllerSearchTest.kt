@@ -57,10 +57,11 @@ internal class BoatControllerSearchTest {
 
         val html = search(listOf(withPoster, tvdbPoster, office))
 
-        // the poster selects the title like the title itself, a result without one is shown as before
-        assertThat(html).contains("<a href=\"?t=Daca&y=2021&mid=%7Btmdb-438631%7D&mt=Movie\"><img class=\"poster\" src=\"https://image.tmdb.org/t/p/w185/abc.jpg\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a>")
+        // the poster left of the title selects the title like the title itself, a result without one is shown as before
+        assertThat(html).contains("<div class=\"media-result\"><a href=\"?t=Daca&y=2021&mid=%7Btmdb-438631%7D&mt=Movie\"><img class=\"poster\" src=\"https://image.tmdb.org/t/p/w185/abc.jpg\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div><a href=\"?t=Daca&y=2021&mid=%7Btmdb-438631%7D&mt=Movie\">Daca (2021)")
         assertThat(html).contains("src=\"https://artworks.thetvdb.com/banners/posters/1.jpg\"")
         assertThat(html.split("<img ")).hasSize(3)
+        assertThat(html).contains("{tmdb-2316}</a> <a href=\"https://www.themoviedb.org/tv/2316\" target=\"_blank\" rel=\"noopener noreferrer\">TMDB</a><br/>")
     }
 
     @Test
