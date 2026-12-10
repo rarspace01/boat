@@ -7,6 +7,8 @@ import boat.rename.EpisodeParser.nonAlphanumericPattern
 import boat.rename.MovieNameParser.normalizeMovieTitle
 import kotlin.math.abs
 
+private val andWordPattern = "(?i)\\s+and\\s+".toRegex()
+
 /**
  * Finds the movie in the media proxy that belongs to a file name: exact title and year, shortened titles, spelling variants, titles without year.
  */
@@ -64,9 +66,16 @@ internal class MovieMatcher(private val mediaProxyService: MediaProxyService) {
         return searchMovieExact(name, year) ?: searchMovieByShortenedTitle(name, year)
     }
 
+    private fun sharesWord(item: MediaItem, name: String): Boolean {
+        val titleWords = listOfNotNull(item.title, item.originalTitle).flatMap { MediaProxyService.normalizeTitle(it).split(' ') }.toSet()
+        return MediaProxyService.normalizeTitle(name).split(' ').any { it in titleWords }
+    }
+
     private fun searchMovieExact(name: String, year: Int): MediaItem? {
         // "Akan-Man" is "Akanman" as well
-        val queries = if (name.contains('-')) listOf(name, name.replace("-", ""), name.replace("-", " ")).distinct() else listOf(name)
+        val dashQueries = if (name.contains('-')) listOf(name, name.replace("-", ""), name.replace("-", " ")).distinct() else listOf(name)
+        // "Mr And Mrs Smith" is "Mr. & Mrs. Smith"
+        val queries = dashQueries.flatMap { query -> listOf(query, query.replace(andWordPattern, " & ")).distinct() }
         val yearResults = queries.flatMap { mediaProxyService.search(it, year, MediaType.Movie) }
         val nameResults = queries.flatMap { mediaProxyService.search(it, MediaType.Movie) }
         val normalizedName = normalizeMovieTitle(name)
@@ -78,6 +87,8 @@ internal class MovieMatcher(private val mediaProxyService: MediaProxyService) {
             // the original title of "Sobepume Dobi" is "Tubidebabo 2", it is not the Tubidebabo 2 of 1991
             ?: results.firstOrNull { isReleasedNear(it, 2) && normalizeMovieTitle(it.title) == normalizedName }
             ?: yearResults.firstOrNull { it.type == MediaType.Movie && isReleasedNear(it, 1) }
+            // found by an alternative title: "Reefer Madness" (1936) is "Tell Your Children" (1938), no word of the name is in its title
+            ?: results.firstOrNull { isReleasedNear(it, 2) && !sharesWord(it, name) }
             // titles containing a year, e.g. "Bubes Rutepe 2049", but not "Algérie 1988-2000" for "Daca" (2000)
             ?: mediaProxyService.search("$name $year", MediaType.Movie).firstOrNull {
                 it.type == MediaType.Movie && listOfNotNull(it.title, it.originalTitle).any { title -> normalizeMovieTitle(title) == normalizeMovieTitle("$name $year") }

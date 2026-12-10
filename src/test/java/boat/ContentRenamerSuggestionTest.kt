@@ -86,4 +86,29 @@ class ContentRenamerSuggestionTest {
         assertThat(withoutYear.mediaItem).isEqualTo(item)
         assertThat(contentRenamer.extractYear("Movies/M/Mock.Story.4K.BT2020.mp4")).isNull()
     }
+
+    @Test
+    fun shouldFindAMovieByAnAlternativeTitleReleasedTwoYearsApart() {
+        val item = MediaItem("Tell Your Children", year = 1938, type = MediaType.Movie, id = "{tmdb-7}")
+        val other = MediaItem("Mock Madness: The Musical", year = 2006, type = MediaType.Movie, id = "{tmdb-8}")
+        every { mediaProxyService.search(any(), any<MediaType>()) } returns emptyList()
+        every { mediaProxyService.search(any(), any<Int>(), any()) } returns emptyList()
+        every { mediaProxyService.search("Mock Madness", any<MediaType>()) } returns listOf(other, item)
+
+        val suggestion = contentRenamer.suggestRename("Movies/M/Mock.Madness.1936.1080p.AMZN.WEBRip.DDP2.0.x264-SiGMA.mkv")
+
+        assertThat(suggestion.mediaItem).isEqualTo(item)
+    }
+
+    @Test
+    fun shouldFindAMovieWithAmpersandInItsTitleForAnAnd() {
+        val item = MediaItem("Mr. & Mrs. Mock", year = 1941, type = MediaType.Movie, id = "{tmdb-9}")
+        every { mediaProxyService.search(any(), any<MediaType>()) } returns emptyList()
+        every { mediaProxyService.search(any(), any<Int>(), any()) } returns emptyList()
+        every { mediaProxyService.search("Mr & Mrs Mock", 1941, any()) } returns listOf(item)
+
+        val suggestion = contentRenamer.suggestRename("Movies/M/Mr.And.Mrs.Mock.1941.720p.WEB-DL.H264-brento [PublicHD].mkv")
+
+        assertThat(suggestion.mediaItem).isEqualTo(item)
+    }
 }

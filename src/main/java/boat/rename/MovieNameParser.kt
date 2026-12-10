@@ -187,5 +187,7 @@ object MovieNameParser {
         .withIndex().associate { (index, word) -> word to (index + 2).toString() }
 
     fun normalizeMovieTitle(title: String) = MediaProxyService.normalizeTitle(title).removePrefix("the ").split(' ')
+        // "Mr And Mrs Smith" is "Mr. & Mrs. Smith"
+        .filter { it != "and" }
         .joinToString("") { numberWords[it] ?: it }
 }
