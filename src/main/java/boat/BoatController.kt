@@ -66,15 +66,24 @@ class BoatController @Autowired constructor(
                 """ <form method="post" action="./queueClear" class="transfer-control" onsubmit="$CONFIRM_CLEAR_QUEUE_SCRIPT">""" +
                         """<button type="submit">Clear queue</button></form>"""
             return "<br/>Queue [${queue.size}]:$clearButton" + queue.joinToString(separator = "") {
-                "<br/>" + HtmlUtils.htmlEscape(describe(it)) +
+                "<br/>" + HtmlUtils.htmlEscape(describe(it, yearInBrackets = true)) + mediaIdHtml(it) +
                         """ <form method="post" action="./queueRemove" class="transfer-control">""" +
                         """<input type="hidden" name="id" value="${HtmlUtils.htmlEscape(QueueEntry.idOf(it))}">""" +
                         """<button type="submit" title="remove">🗑</button></form>"""
             }
         }
 
-        private fun describe(mediaItem: MediaItem): String =
-            mediaItem.title + (mediaItem.year?.let { " ($it)" } ?: "") +
+        /** The id of the title, e.g. {tmdb-27205}, as a link to its page if it is one of TMDB or TVDB, empty if the entry has none. */
+        private fun mediaIdHtml(mediaItem: MediaItem): String {
+            val id = mediaItem.id?.takeIf { it.isNotBlank() } ?: return ""
+            val escapedId = HtmlUtils.htmlEscape(id)
+            return " " + (mediaDatabaseUrl(mediaItem)?.let {
+                "<a href=\"${HtmlUtils.htmlEscape(it)}\" target=\"_blank\" rel=\"noopener noreferrer\">$escapedId</a>"
+            } ?: escapedId)
+        }
+
+        private fun describe(mediaItem: MediaItem, yearInBrackets: Boolean = false): String =
+            mediaItem.title + (mediaItem.year?.let { if (yearInBrackets) " [$it]" else " ($it)" } ?: "") +
                     (mediaItem.type?.takeIf { it != boat.info.MediaType.Other }?.let { " [$it]" } ?: "") +
                     (mediaItem.season?.let { " S%02d".format(it) + (mediaItem.episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
 
