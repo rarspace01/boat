@@ -575,4 +575,51 @@ internal class AdminControllerTest {
         assertThat(html.indexOf(">Rename the selected files</button>")).isGreaterThan(html.indexOf("Xyzzy.mkv"))
         assertThat(html.split("Arapef.2009.mkv</label>").size).isEqualTo(2)
     }
+
+    @Test
+    fun shouldFindTheFoldersWithoutFilesDeepestFirstAndKeepTheLetterFolders() {
+        val folders = listOf("Movies", "Movies/A", "Movies/B", "Series-Shows/S/Mock Show", "Series-Shows/S/Mock Show/Season 1", "Series-Shows/S/Full", "Series-Shows/S/Full/Season 1")
+        val files = listOf("Movies/A/a.mkv", "Series-Shows/S/Full/Season 1/e.mkv")
+
+        assertThat(AdminController.emptyFolders(folders, files))
+            .containsExactly("Series-Shows/S/Mock Show/Season 1", "Series-Shows/S/Mock Show")
+    }
+
+    @Test
+    fun shouldListTheEmptyFoldersWithoutDeletingThem() {
+        every { cloudFileService.listDirectoriesRecursively("remote:Library") } returns listOf("Series-Shows/S/Mock Show")
+        every { cloudFileService.listFilesRecursively("remote:Library") } returns emptyList()
+
+        val html = controller.emptyFoldersPage()
+
+        assertThat(html).contains("Series-Shows/S/Mock Show", "delete 1 empty folder(s)", "action=\"./deleteEmptyFolders\"")
+        verify(exactly = 0) { cloudFileService.deleteEmptyDirectory(any()) }
+    }
+
+    @Test
+    fun shouldDeleteTheEmptyFoldersDeepestFirstAndReportFailures() {
+        every { cloudFileService.listDirectoriesRecursively("remote:Library") } returns listOf(
+            "Series-Shows/S/Mock Show", "Series-Shows/S/Mock Show/Season 1", "Series-Shows/S/Other"
+        )
+        every { cloudFileService.listFilesRecursively("remote:Library") } returns emptyList()
+        every { cloudFileService.deleteEmptyDirectory("remote:Library/Series-Shows/S/Other") } returns "directory not empty"
+        every { cloudFileService.deleteEmptyDirectory(neq("remote:Library/Series-Shows/S/Other")) } returns null
+
+        val target = location(controller.deleteEmptyFolders(null))
+
+        assertThat(java.net.URLDecoder.decode(target, "UTF-8")).contains("deleted 2 empty folder(s)", "1 failed", "[Series-Shows/S/Other]")
+        io.mockk.verifyOrder {
+            cloudFileService.deleteEmptyDirectory("remote:Library/Series-Shows/S/Mock Show/Season 1")
+            cloudFileService.deleteEmptyDirectory("remote:Library/Series-Shows/S/Mock Show")
+        }
+    }
+
+    @Test
+    fun shouldDeleteNothingIfTheLibraryCantBeListed() {
+        every { cloudFileService.listDirectoriesRecursively("remote:Library") } returns listOf("Series-Shows/S/Mock Show")
+        every { cloudFileService.listFilesRecursively("remote:Library") } returns null
+
+        assertThat(java.net.URLDecoder.decode(location(controller.deleteEmptyFolders(null)), "UTF-8")).contains("nothing deleted")
+        verify(exactly = 0) { cloudFileService.deleteEmptyDirectory(any()) }
+    }
 }

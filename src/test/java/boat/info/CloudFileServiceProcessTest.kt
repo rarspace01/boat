@@ -118,4 +118,16 @@ internal class CloudFileServiceProcessTest {
         assertThat(CloudFileService(fakeRclone(dir, """echo "ERROR : Movies: is a directory not a file" >&2; exit 1""")).deleteFile("remote:Library/Movies"))
             .isEqualTo("ERROR : Movies: is a directory not a file")
     }
+
+    @Test
+    fun `should list the folders and delete an empty one`(@TempDir tempDir: Path) {
+        val dir = tempDir.toFile()
+        val arguments = File(dir, "arguments")
+
+        assertThat(CloudFileService(fakeRclone(dir, """echo '[{"Path":"b"},{"Path":"A/x"}]'""")).listDirectoriesRecursively("remote:Library")).containsExactly("A/x", "b")
+        assertThat(CloudFileService(fakeRclone(dir, """echo "$@" > '${arguments.path}'""")).deleteEmptyDirectory("remote:Library/Movies/A/x")).isNull()
+        assertThat(arguments.readText().trim()).isEqualTo("rmdir remote:Library/Movies/A/x")
+        assertThat(CloudFileService(fakeRclone(dir, """echo "ERROR : directory not empty" >&2; exit 1""")).deleteEmptyDirectory("remote:Library/Movies/A/x"))
+            .isEqualTo("ERROR : directory not empty")
+    }
 }
