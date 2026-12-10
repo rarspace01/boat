@@ -678,4 +678,41 @@ internal class AdminControllerTest {
         verify(exactly = 1) { cloudFileService.deleteFile(any()) }
         verify(exactly = 0) { queueService.add(any()) }
     }
+
+    private fun givenLibraryFiles(movies: List<String>? = emptyList(), series: List<String>? = emptyList()) {
+        every { cloudFileService.listFilesRecursively("remote:Library/Movies") } returns movies
+        every { cloudFileService.listFilesRecursively("remote:Library/Series-Shows") } returns series
+        every { cloudFileService.listFilesRecursively("remote:Library/Documentaries") } returns emptyList()
+    }
+
+    @Test
+    fun shouldListTheSubtitlesWithoutAVideoAndOfferToDeleteTheCertainOnes() {
+        givenLibraryFiles(
+            movies = listOf("A/Gone (2001) {tmdb-1}.1080p.en.srt", "A/Kept (2002) {tmdb-2}.1080p.mkv", "A/Kept (2002) {tmdb-2}.1080p.en.srt", "A/Leftover Pack English.srt"),
+        )
+
+        val html = controller.orphanSubtitlesPage()
+
+        assertThat(html).contains("Movies/A/Gone (2001) {tmdb-1}.1080p.en.srt", "delete these 1 subtitle(s)", "Movies/A/Leftover Pack English.srt", "Unclear")
+        assertThat(html).doesNotContain("Kept (2002)")
+    }
+
+    @Test
+    fun shouldDeleteOnlyTheCertainSubtitlesWithoutAVideo() {
+        givenLibraryFiles(movies = listOf("A/Gone (2001) {tmdb-1}.en.srt", "A/Leftover Pack English.srt"))
+        every { cloudFileService.deleteFile(any()) } returns null
+
+        val target = java.net.URLDecoder.decode(location(controller.deleteOrphanSubtitles(null)), "UTF-8")
+
+        assertThat(target).contains("deleted 1 subtitle(s) without a video")
+        verify(exactly = 1) { cloudFileService.deleteFile("remote:Library/Movies/A/Gone (2001) {tmdb-1}.en.srt") }
+        verify(exactly = 1) { cloudFileService.deleteFile(any()) }
+    }
+
+    @Test
+    fun shouldNotCheckAFolderWhichCantBeListed() {
+        givenLibraryFiles(movies = null)
+
+        assertThat(controller.orphanSubtitlesPage()).contains("Movies can't be listed, not checked")
+    }
 }
