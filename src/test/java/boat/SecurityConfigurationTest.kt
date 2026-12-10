@@ -12,6 +12,7 @@ internal class SecurityConfigurationTest {
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY)
             .contains("script-src 'unsafe-hashes' 'sha256-KJdddbuLVORNv/0OoRD0PUdaZ12zzA9lHi0L5rQaDCA=' 'sha256-3EquHzQTmBOi61oLhwh3z4Mynay5KWdSgHPRN7eF7Lk=' 'sha256-5qZ43l1tBOCMZL9BC0lBUd/4Gh4xTVDthgCrNBZYnYs=' 'sha256-moeJtezoLqom+EfIUi+SGFiMZMAOmixnfxJue76pBkk='")
             .contains("default-src 'none'", "form-action 'self'", "frame-ancestors 'none'")
+            .contains("img-src https://image.tmdb.org https://artworks.thetvdb.com;")
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY.substringAfter("script-src").substringBefore(";"))
             .doesNotContain("'unsafe-inline'")
     }

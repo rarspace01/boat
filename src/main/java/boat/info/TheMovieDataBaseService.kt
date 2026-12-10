@@ -305,6 +305,8 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
         if (title != null || originalTitle != null) {
             val mediaItem = MediaItem(title ?: originalTitle!!, originalTitle, year, mediaType)
             mediaItem.seasonCount = seasonCount
+            mediaItem.posterUrl = jsonMediaObject["poster_path"]?.takeIf { !it.isJsonNull }?.asString
+                ?.takeIf { it.startsWith("/") }?.let { "$POSTER_URL_PREFIX$it" }
             if (jsonMediaObject.has("id")) {
                 mediaItem.id = "{tmdb-${jsonMediaObject["id"].asInt}}"
             }
@@ -330,5 +332,7 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
         private val MAX_WAIT_FOR_TURN: Duration = Duration.ofMinutes(2)
         private const val TOO_MANY_REQUESTS = 429
         private const val MAX_RETRY_AFTER_SECONDS = 10L
+        /** A small size of the posters, enough for the few results of a search which show them. */
+        const val POSTER_URL_PREFIX = "https://image.tmdb.org/t/p/w185"
     }
 }

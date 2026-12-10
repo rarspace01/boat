@@ -22,6 +22,9 @@ data class MediaItem(
     /** Like "tt0123456", as far as TheTVDB tells it. */
     var imdbId: String? = null
 
+    /** The url of the poster (cover picture) at TMDB or TVDB, null if the search had none or for an older cache entry. */
+    var posterUrl: String? = null
+
     override fun toString(): String {
         return StringBuilder().append("[$title]")
             .append(if (originalTitle != null) "[$originalTitle]" else "")

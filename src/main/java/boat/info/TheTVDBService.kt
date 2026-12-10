@@ -273,6 +273,7 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
             series["originalCountry"]?.let { mapped.add("country", it) }
             series["aliases"]?.let { mapped.add("aliases", it) }
             series["remoteIds"]?.let { mapped.add("remote_ids", it) }
+            series["image"]?.let { mapped.add("image_url", it) }
             officialSeasonCount(series["seasons"])?.let { mapped.addProperty("season_count", it) }
             val translations = series["translations"]
             if (translations != null && translations.isJsonObject) {
@@ -312,6 +313,8 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
         val mediaItem = MediaItem(titleToUse, name, year, determineMediaType(type))
         mediaItem.aliases = parseAliases(jsonMediaObject)
         mediaItem.imdbId = parseImdbId(jsonMediaObject)
+        mediaItem.posterUrl = (jsonMediaObject["image_url"] ?: jsonMediaObject["thumbnail"])?.takeIf { !it.isJsonNull }?.asString
+            ?.takeIf { it.isNotBlank() }
         if (seasonCount != null) {
             mediaItem.seasonCount = seasonCount
         }

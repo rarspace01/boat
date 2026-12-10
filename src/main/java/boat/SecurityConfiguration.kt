@@ -55,8 +55,9 @@ class SecurityConfiguration(private val cachedAuthenticationProvider: CachedAuth
          * The pages are html of their own with names of search sites and hosters in them. They are escaped, should
          * something slip through anyway it can't run a script: the only scripts are the confirmations of the delete
          * and clear queue buttons (by their hashes), styles are inline, forms only go to boat and no other site can show boat in a frame.
+         * Images only come from the poster hosts of TMDB and TVDB (the posters of a search with few results).
          */
-        internal val CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; " +
+        internal val CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src ${BoatController.POSTER_HOSTS.joinToString(" ")}; " +
                 "script-src 'unsafe-hashes' ${sha256Source(BoatController.CONFIRM_DELETE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_FILE_SCRIPT)} ${sha256Source(BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_CLEAN_DUPLICATES_SCRIPT)} ${sha256Source(AdminController.CONFIRM_RENAME_SCRIPT)} ${sha256Source(AdminController.CONFIRM_RENAME_ALL_SCRIPT)} ${sha256Source(BoatController.CONFIRM_OTHER_YEAR_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_AND_QUEUE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT)}; " +
                 "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
     }

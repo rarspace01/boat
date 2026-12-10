@@ -55,6 +55,17 @@ internal class TheTVDBServiceTest {
     }
 
     @Test
+    fun parseResponsePageWithPoster() {
+        val json = """{"status":"success","data":[
+            {"name":"Bacozami Bap","type":"series","year":"2008","tvdb_id":"1","image_url":"https://artworks.thetvdb.com/banners/posters/1-1.jpg"},
+            {"name":"Lufi","type":"series","year":"2010","tvdb_id":"2","image_url":null}]}"""
+
+        val items = tvdbs!!.parseResponsePage(json)!!
+
+        assertThat(items.map { it.posterUrl }).containsExactly("https://artworks.thetvdb.com/banners/posters/1-1.jpg", null)
+    }
+
+    @Test
     fun parseResponsePageWithJapaneseAndSecondaryName() {
         // Given
         val json = """

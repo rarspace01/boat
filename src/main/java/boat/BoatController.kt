@@ -89,6 +89,16 @@ class BoatController @Autowired constructor(
 
         /** More lines than this are rather a pasted document than a list of titles. */
         const val MAX_SEARCH_LIST_LINES = 100
+
+        /** A media search with at most this many results shows their posters, more would make the page long and slow. */
+        const val MAX_RESULTS_WITH_POSTER = 3
+
+        /** The hosts the posters may come from, the Content-Security-Policy allows images only from them ([SecurityConfiguration]). */
+        val POSTER_HOSTS = listOf("https://image.tmdb.org", "https://artworks.thetvdb.com")
+
+        /** The poster of a media item to show, null if it has none or it is not on one of the [POSTER_HOSTS]. */
+        internal fun posterUrl(mediaItem: MediaItem): String? =
+            mediaItem.posterUrl?.takeIf { url -> POSTER_HOSTS.any { url.startsWith("$it/") } }
         /** Every selected title is a form parameter, see server.tomcat.max-parameter-count. */
         const val MAX_SEARCH_LIST_LINES_ADMIN = 1000
 
@@ -217,6 +227,7 @@ class BoatController @Autowired constructor(
     body { font-size: 1.5em; overflow-wrap: break-word; word-wrap: break-word; }
     input[type="text"], textarea { font-size: 1em; width: 95%; box-sizing: border-box; }
     form.transfer-control, form.download { display: inline; margin-left: 4px; }
+    img.poster { display: block; max-height: 12em; max-width: 50%; margin: 0.5em 0 0.2em 0; }
     @media (min-width: 800px) {
         body { font-size: 1em; }
         input[type="text"], textarea { width: auto; }
@@ -395,7 +406,7 @@ $switchToSearch${switchToProgress}""" + htmlFooter
      * A title to select: the link of the title does the search for the whole series or the movie, then the link to the
      * page of the title at TMDB or TVDB (to check it is the one), and for a series the seasons to search for.
      */
-    private fun mediaItemLine(mediaItem: MediaItem, seasonCount: Int?, preselected: Pair<Int, Int?>? = null): String {
+    private fun mediaItemLine(mediaItem: MediaItem, seasonCount: Int?, preselected: Pair<Int, Int?>? = null, withPoster: Boolean = false): String {
         val itemMidParam = (mediaItem.id?.let { "&mid=" + urlEncode(it) } ?: "") + (mediaItem.type?.let { "&mt=${it.name}" } ?: "")
         // the year of a movie is part of the search, the one of a series only rates the releases (most have none in their name)
         val itemYearParam = mediaItem.year?.let { if (mediaItem.type == boat.info.MediaType.Movie) "&y=$it" else "&my=$it" } ?: ""
@@ -404,7 +415,12 @@ $switchToSearch${switchToProgress}""" + htmlFooter
         val titleLink = if (mediaItem.type == boat.info.MediaType.Series && preselected != null) {
             "$searchLink&s=${preselected.first}" + (preselected.second?.let { "&e=$it" } ?: "")
         } else searchLink
-        val line = StringBuilder("<a href=\"$titleLink\">" + HtmlUtils.htmlEscape(mediaItem.title) +
+        val line = StringBuilder()
+        // the poster also selects the title, no referrer: the poster hosts don't need to know what was searched
+        posterUrl(mediaItem)?.takeIf { withPoster }?.let {
+            line.append("<a href=\"$titleLink\"><img class=\"poster\" src=\"${HtmlUtils.htmlEscape(it)}\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a>")
+        }
+        line.append("<a href=\"$titleLink\">" + HtmlUtils.htmlEscape(mediaItem.title) +
                 (mediaItem.year?.let { " ($it)" } ?: "") +
                 (mediaItem.type?.let { " [$it]" } ?: "") +
                 (mediaItem.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") +
@@ -491,7 +507,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
             val seasonCounts = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
                 mediaItems.map { executor.submit<Int?> { mediaProxyService.seasonCountOf(it) } }.map { it.get() }
             }
-            val mediaList = mediaItems.indices.joinToString(separator = "") { index -> mediaItemLine(mediaItems[index], seasonCounts[index], preselected) }
+            val mediaList = mediaItems.indices.joinToString(separator = "") { index -> mediaItemLine(mediaItems[index], seasonCounts[index], preselected, withPoster = mediaItems.size <= MAX_RESULTS_WITH_POSTER) }
             htmlHeader + (if (mediaItems.isEmpty()) "No media found.<br/>" else "Select a title:<br/>$mediaList") +
                     htmlFooter
         } else {
