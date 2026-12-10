@@ -51,6 +51,34 @@ internal class BoatControllerSearchTest {
     }
 
     @Test
+    fun shouldShowThePostersOfAtMostThreeResults() {
+        val withPoster = MediaItem("Daca", "Daca", 2021, MediaType.Movie, "{tmdb-438631}").apply { posterUrl = "https://image.tmdb.org/t/p/w185/abc.jpg" }
+        val tvdbPoster = MediaItem("Dobi", "Dobi", 2017, MediaType.Series, "{tvdb-334824}").apply { posterUrl = "https://artworks.thetvdb.com/banners/posters/1.jpg" }
+
+        val html = search(listOf(withPoster, tvdbPoster, office))
+
+        // the poster left of the title selects the title like the title itself, a result without one is shown as before
+        assertThat(html).contains("<div class=\"media-result\"><a href=\"?t=Daca&y=2021&mid=%7Btmdb-438631%7D&mt=Movie\"><img class=\"poster\" src=\"https://image.tmdb.org/t/p/w185/abc.jpg\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div><a href=\"?t=Daca&y=2021&mid=%7Btmdb-438631%7D&mt=Movie\">Daca (2021)")
+        assertThat(html).contains("src=\"https://artworks.thetvdb.com/banners/posters/1.jpg\"")
+        assertThat(html.split("<img ")).hasSize(3)
+        assertThat(html).contains("{tmdb-2316}</a> <a href=\"https://www.themoviedb.org/tv/2316\" target=\"_blank\" rel=\"noopener noreferrer\">TMDB</a><br/>")
+    }
+
+    @Test
+    fun shouldNotShowThePostersOfMoreThanThreeResults() {
+        val items = (1..4).map { MediaItem("Daca $it", null, 2021, MediaType.Movie, "{tmdb-$it}").apply { posterUrl = "https://image.tmdb.org/t/p/w185/$it.jpg" } }
+
+        assertThat(search(items)).doesNotContain("<img")
+    }
+
+    @Test
+    fun shouldNotShowAPosterOfAnotherHost() {
+        val item = MediaItem("Daca", null, 2021, MediaType.Movie, "{tmdb-1}").apply { posterUrl = "https://example.com/poster.jpg" }
+
+        assertThat(search(listOf(item))).doesNotContain("<img")
+    }
+
+    @Test
     fun shouldOfferTheSeasonsOfASeries() {
         val html = search(listOf(dark, daca), mapOf(dark to 3))
 
