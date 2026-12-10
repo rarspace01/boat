@@ -344,8 +344,9 @@ class MultifileHosterService(
     }
 
     /**
-     * Restarts a transfer: if the multifilehoster still has the files ready, they are uploaded to the drive again,
-     * otherwise the torrent is removed at the multifilehoster and added again. Returns a message for the user.
+     * Restarts a transfer: if the multifilehoster still has the files ready, they are uploaded to the drive again
+     * (they only exist there), otherwise the torrent is removed at the multifilehoster and added again, to the hoster
+     * [selectHosterForRestart] picks now. Returns a message for the user.
      */
     fun restartTransfer(transferId: String): String {
         val transfer = transferService.getById(transferId) ?: return "transfer not found"
@@ -365,11 +366,30 @@ class MultifileHosterService(
             remoteTorrent?.let { delete(it) }
             transfer.remoteId = null
             transfer.transferStatus = TransferStatus.ADDED
-            "restarted ${transfer.name}, adding to ${transfer.source} again"
+            val previousSource = transfer.source
+            transfer.source = selectHosterForRestart(transfer).getName()
+            if (transfer.source == previousSource) {
+                "restarted ${transfer.name}, adding to ${transfer.source} again"
+            } else {
+                "restarted ${transfer.name}, adding to ${transfer.source} instead of $previousSource"
+            }
         }
         transfer.feedbackMessage = message
         transferService.save(transfer)
         return message
+    }
+
+    /**
+     * Nothing is left at the old hoster, so the transfer may go elsewhere: to the hoster which has the torrent cached
+     * and enough traffic for it, otherwise by prio among those with enough traffic left ([selectHosterByPrio]).
+     * The cache check is a request to the hosters, if it fails the torrent counts as not cached.
+     */
+    private fun selectHosterForRestart(transfer: Transfer): MultifileHoster {
+        val torrent = TorrentMapper.mapTransferToTorrent(transfer).apply { sizeInMB = transfer.sizeInBytes / 1024.0 / 1024.0 }
+        runCatching { getCachedStateOfTorrents(listOf(torrent)) }
+                .onFailure { log.warn("could not check the cache state of {}: {}", transfer.name, it.message) }
+        return cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0)
+                ?: selectHosterByPrio(torrent)
     }
 
     private fun findRemoteTorrent(transfer: Transfer): Torrent? {

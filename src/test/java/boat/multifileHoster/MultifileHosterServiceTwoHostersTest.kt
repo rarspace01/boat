@@ -152,6 +152,80 @@ internal class MultifileHosterServiceTwoHostersTest {
         assertThat(saved.captured.source).isEqualTo("Alldebrid")
     }
 
+    private fun premiumizeCacheCheck(cached: Boolean) {
+        every { httpHelper.getPage(match { it.contains("cache/check") }) } returns "{\"status\":\"success\",\"response\":[$cached]}"
+    }
+
+    private fun failedAt(source: String, sizeInGB: Long = 20) = Transfer(
+        name = "Ivakisaka.2010.1080p", source = source, uri = magnet, remoteId = null, sizeInBytes = gb(sizeInGB),
+        transferStatus = TransferStatus.ERROR,
+    )
+
+    private fun restartWithNothingAtTheHosters(transfer: Transfer): String {
+        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns "{\"status\":\"success\",\"transfers\":[]}"
+        alldebrid("v4.1/magnet/status", """{"status":"success","data":{"magnets":[]}}""")
+        stubTransfers(transfer)
+        return multifileHosterService.restartTransfer(transfer.id)
+    }
+
+    @Test
+    fun shouldRestartAtTheHosterWhichHasTheTorrentCached() {
+        premiumizeCacheCheck(true)
+        val transfer = failedAt("Alldebrid")
+
+        val message = restartWithNothingAtTheHosters(transfer)
+
+        assertThat(transfer.source).isEqualTo("Premiumize")
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED)
+        assertThat(message).contains("Premiumize instead of Alldebrid")
+    }
+
+    @Test
+    fun shouldRestartByPrioIfTheTorrentIsNotCached() {
+        premiumizeCacheCheck(false)
+        val transfer = failedAt("Alldebrid")
+
+        restartWithNothingAtTheHosters(transfer)
+
+        assertThat(transfer.source).isEqualTo("Premiumize")
+    }
+
+    @Test
+    fun shouldRestartAtTheCachedHosterOnlyWithEnoughTrafficLeftThere() {
+        premiumizeTrafficLeftInGB(10.0)
+        premiumizeCacheCheck(true)
+        val transfer = failedAt("Premiumize")
+
+        val message = restartWithNothingAtTheHosters(transfer)
+
+        assertThat(transfer.source).isEqualTo("Alldebrid")
+        assertThat(message).contains("Alldebrid instead of Premiumize")
+    }
+
+    @Test
+    fun shouldRestartAtTheSameHosterIfItIsStillTheBestOne() {
+        premiumizeCacheCheck(false)
+        val transfer = failedAt("Premiumize")
+
+        val message = restartWithNothingAtTheHosters(transfer)
+
+        assertThat(transfer.source).isEqualTo("Premiumize")
+        assertThat(message).endsWith("adding to Premiumize again")
+    }
+
+    @Test
+    fun shouldKeepTheHosterIfItsFilesAreReady() {
+        premiumizeCacheCheck(true)
+        alldebridHasTheTorrent(statusCode = 4)
+        val transfer = failedAt("Alldebrid").apply { remoteId = "777" }
+        stubTransfers(transfer)
+
+        multifileHosterService.restartTransfer(transfer.id)
+
+        assertThat(transfer.source).isEqualTo("Alldebrid")
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+    }
+
     private fun addQueued(vararg torrents: Torrent): MultifileHosterService.QueuedTorrentResult {
         every { transferService.save(any()) } returns Unit
         return multifileHosterService.addQueuedTorrentToTransfer(torrents.toList())
