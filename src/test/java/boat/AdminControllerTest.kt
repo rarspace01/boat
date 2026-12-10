@@ -627,16 +627,16 @@ internal class AdminControllerTest {
     private val gb = 1024L * 1024 * 1024
 
     @Test
-    fun shouldListTheFilesAbove45GbLargestFirst() {
+    fun shouldListTheFilesAbove40GbLargestFirst() {
         every { cloudFileService.listFilesWithSizeRecursively("remote:Library") } returns listOf(
-            CloudFileService.RemoteFile("Movies/A/a.mkv", 46 * gb),
-            CloudFileService.RemoteFile("Movies/B/b.mkv", 45 * gb),
+            CloudFileService.RemoteFile("Movies/A/a.mkv", 41 * gb),
+            CloudFileService.RemoteFile("Movies/B/b.mkv", 40 * gb),
             CloudFileService.RemoteFile("Movies/C/c.mkv", 60 * gb),
         )
 
         val html = controller.largeFilesPage()
 
-        assertThat(html).contains("60.0 GB Movies/C/c.mkv", "46.0 GB Movies/A/a.mkv", "action=\"./deleteAndQueue\"", "action=\"./deleteFile\"")
+        assertThat(html).contains("60.0 GB Movies/C/c.mkv", "41.0 GB Movies/A/a.mkv", "action=\"./deleteAndQueue\"", "action=\"./deleteFile\"")
         assertThat(html).doesNotContain("b.mkv")
         assertThat(html.indexOf("c.mkv")).isLessThan(html.indexOf("a.mkv"))
     }
