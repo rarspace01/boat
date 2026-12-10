@@ -693,7 +693,7 @@ internal class AdminControllerTest {
 
         val html = controller.orphanSubtitlesPage()
 
-        assertThat(html).contains("Movies/A/Gone (2001) {tmdb-1}.1080p.en.srt", "delete these 1 subtitle(s)", "Movies/A/Leftover Pack English.srt", "Unclear")
+        assertThat(html).contains("Movies/A/Gone (2001) {tmdb-1}.1080p.en.srt", "delete these 1 subtitle(s)", "Movies/A/Leftover Pack English.srt", "Dead weight", "name=\"includeUnclear\" value=\"true\"")
         assertThat(html).doesNotContain("Kept (2002)")
     }
 
@@ -714,5 +714,17 @@ internal class AdminControllerTest {
         givenLibraryFiles(movies = null)
 
         assertThat(controller.orphanSubtitlesPage()).contains("Movies can't be listed, not checked")
+    }
+
+    @Test
+    fun shouldDeleteOnlyTheSubtitlesWithoutAVideoOfTheirNameOnRequest() {
+        givenLibraryFiles(movies = listOf("A/Gone (2001) {tmdb-1}.en.srt", "A/Leftover Pack English.srt"))
+        every { cloudFileService.deleteFile(any()) } returns null
+
+        val target = java.net.URLDecoder.decode(location(controller.deleteOrphanSubtitles(null, includeUnclear = true)), "UTF-8")
+
+        assertThat(target).contains("deleted 1 subtitle(s) without a video")
+        verify(exactly = 1) { cloudFileService.deleteFile("remote:Library/Movies/A/Leftover Pack English.srt") }
+        verify(exactly = 1) { cloudFileService.deleteFile(any()) }
     }
 }

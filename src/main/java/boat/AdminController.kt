@@ -150,6 +150,7 @@ class AdminController internal constructor(
         const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
 
         const val CONFIRM_DELETE_AND_QUEUE_SCRIPT = "return confirm('Delete this file from the library and queue the title again?')"
+        const val CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT = "return confirm('Delete these subtitles? They have no video of the same name, so Plex and VLC don\\'t use them.')"
         const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
         const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
         const val CONFIRM_RENAME_ALL_SCRIPT = "return confirm('Rename all files of the preview?')"
@@ -854,15 +855,26 @@ class AdminController internal constructor(
                             """<form method="post" action="./deleteOrphanSubtitles"><button type="submit">delete these ${certain.size} subtitle(s)</button></form><p>""" +
                             rows(certain) + "</p>") +
                 (if (unclear.isEmpty()) "" else
-                    "<h4>Unclear, no video of the same name, check them one by one [${unclear.size}]</h4><p>" + rows(unclear) + "</p>") +
+                    "<h4>Dead weight, no video of the same name [${unclear.size}]</h4>" +
+                            "Plex and VLC only use a subtitle which is named like its video, these aren't, so they are never shown. " +
+                            "They may still be worth a look before they are deleted.<br/>" +
+                            """<form method="post" action="./deleteOrphanSubtitles" onsubmit="$CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT">""" +
+                            """<input type="hidden" name="includeUnclear" value="true">""" +
+                            """<button type="submit">delete these ${unclear.size} subtitle(s)</button></form><p>""" + rows(unclear) + "</p>") +
                 footer
     }
 
-    /** Deletes the subtitles whose movie or episode is gone, searched again, the unclear ones stay. */
+    /**
+     * Deletes the subtitles whose movie or episode is gone, searched again. The unclear ones, which no video is named
+     * like, stay unless [includeUnclear] is set, which has its own button.
+     */
     @PostMapping("/deleteOrphanSubtitles")
-    fun deleteOrphanSubtitles(authentication: Authentication?): ResponseEntity<Void> {
+    fun deleteOrphanSubtitles(
+        authentication: Authentication?,
+        @RequestParam(value = "includeUnclear", required = false) includeUnclear: Boolean? = null,
+    ): ResponseEntity<Void> {
         val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return redirect("RCLONEDIR is not set")
-        val certain = findOrphanSubtitles(root).first.filter { it.certain }
+        val certain = findOrphanSubtitles(root).first.filter { it.certain != (includeUnclear == true) }
         var deleted = 0
         val failed = mutableListOf<String>()
         for (orphan in certain) {

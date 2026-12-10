@@ -34,4 +34,10 @@ internal class SecurityConfigurationTest {
         // the sha256 of AdminController.CONFIRM_DELETE_AND_QUEUE_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-vsDPdPL7vAtuZEH9NoxPbKnSf4q5AdB6GGukHvPukj0='")
     }
+
+    @Test
+    fun shouldAllowTheConfirmationOfDeletingTheSubtitlesWithoutAVideoOfTheirName() {
+        // the sha256 of AdminController.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT as the browser computes it of the attribute (the apostrophe is escaped in the script), update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-Y+f6YwIoLKrOPsVgnoMfKv4QUiIfYlKeMyDMY2BsD2M='")
+    }
 }
