@@ -162,8 +162,15 @@ internal val showAfterEpisodeMarkerPattern = "(?i)^S[0-9]{1,2}E[0-9]{1,3}[\\s._]
 // junk next to the media like documents, images, links, checksums or downloads in progress
 internal val nonMediaExtensions = setOf(
     "pdf", "png", "jpg", "jpeg", "bmp", "gif", "ico", "txt", "nfo", "doc", "docx", "xls", "xlsx", "rtf", "html", "htm", "xml",
-    "ttf", "otf", "website", "url", "md5", "sfv", "par2", "!qb", "part", "torrent", "exe", "ini", "db", "ds_store"
+    "ttf", "otf", "website", "url", "md5", "sfv", "par2", "!qb", "part", "torrent", "exe", "ini", "db", "ds_store", "swf", "mp3",
+    "rar", "7z", "zip", "iso"
 )
+
+// parts of a split zip archive like "movie.z01"
+internal val splitArchiveExtensionPattern = "(?i)z[0-9]+".toRegex()
+
+internal fun isNonMediaExtension(extension: String): Boolean =
+    extension.lowercase() in nonMediaExtensions || splitArchiveExtensionPattern.matches(extension)
 
 // parts of a mini series like "The Sukukid - Part 1 Stephen King Mini-Series"
 internal val partInNamePattern = "(?i)(?:\\s+-)?\\s+Part\\s*[0-9]{1,2}(?=[^0-9a-z]|$)".toRegex()

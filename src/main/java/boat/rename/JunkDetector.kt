@@ -7,7 +7,7 @@ import boat.rename.FileAttributes.decodeIfEncoded
 import java.io.File
 
 /**
- * Tells names and files that are no title: articles, tags, urls, numbers, extras, samples and files that are not media.
+ * Tells names and files that are no title: articles, tags, urls, numbers, extras, samples and files that are no video or subtitle.
  */
 object JunkDetector {
 
@@ -103,7 +103,7 @@ object JunkDetector {
         return when {
             folderNames.any { it in discStructureRootNames } -> "disc structure"
             paddingFilePattern.containsMatchIn(decodeIfEncoded(file.name)) -> "padding file"
-            file.extension.lowercase() in nonMediaExtensions -> "no media file"
+            !FileAttributes.isMovieFile(file) -> "no media file"
             coursePattern.containsMatchIn(decodeIfEncoded(file.absolutePath)) -> "course"
             else -> null
         }
