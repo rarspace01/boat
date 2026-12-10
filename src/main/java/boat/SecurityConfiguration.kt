@@ -57,7 +57,7 @@ class SecurityConfiguration(private val cachedAuthenticationProvider: CachedAuth
          * and clear queue buttons (by their hashes), styles are inline, forms only go to boat and no other site can show boat in a frame.
          */
         internal val CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; " +
-                "script-src 'unsafe-hashes' ${sha256Source(BoatController.CONFIRM_DELETE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_FILE_SCRIPT)} ${sha256Source(BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_CLEAN_DUPLICATES_SCRIPT)} ${sha256Source(AdminController.CONFIRM_RENAME_SCRIPT)} ${sha256Source(AdminController.CONFIRM_RENAME_ALL_SCRIPT)} ${sha256Source(BoatController.CONFIRM_OTHER_YEAR_SCRIPT)}; " +
+                "script-src 'unsafe-hashes' ${sha256Source(BoatController.CONFIRM_DELETE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_FILE_SCRIPT)} ${sha256Source(BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_CLEAN_DUPLICATES_SCRIPT)} ${sha256Source(AdminController.CONFIRM_RENAME_SCRIPT)} ${sha256Source(AdminController.CONFIRM_RENAME_ALL_SCRIPT)} ${sha256Source(BoatController.CONFIRM_OTHER_YEAR_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_AND_QUEUE_SCRIPT)}; " +
                 "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
     }
 

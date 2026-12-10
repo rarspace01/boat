@@ -130,4 +130,12 @@ internal class CloudFileServiceProcessTest {
         assertThat(CloudFileService(fakeRclone(dir, """echo "ERROR : directory not empty" >&2; exit 1""")).deleteEmptyDirectory("remote:Library/Movies/A/x"))
             .isEqualTo("ERROR : directory not empty")
     }
+
+    @Test
+    fun `should list the files with their size`(@TempDir tempDir: Path) {
+        val rclone = fakeRclone(tempDir.toFile(), """echo '[{"Path":"b/x.mkv","Size":5},{"Path":"A/y.mkv","Size":7}]'""")
+
+        assertThat(CloudFileService(rclone).listFilesWithSizeRecursively("remote:Library"))
+            .containsExactly(CloudFileService.RemoteFile("A/y.mkv", 7), CloudFileService.RemoteFile("b/x.mkv", 5))
+    }
 }

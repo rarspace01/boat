@@ -140,6 +140,29 @@ class CloudFileService(
         }
     }
 
+    /** A file below a listed folder, [path] is relative to it. */
+    data class RemoteFile(val path: String, val size: Long)
+
+    /** The files in [path] and its folders with their size in bytes, null if rclone can't list it. */
+    fun listFilesWithSizeRecursively(path: String): List<RemoteFile>? {
+        val command = listOf("rclone") + RcloneUploader.certificateArguments() +
+                listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
+        return try {
+            val result = run(command, listingTimeoutSeconds) ?: return null
+            if (result.exitCode != 0) {
+                logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
+                return null
+            }
+            val json = JsonParser.parseString(result.output)
+            if (!json.isJsonArray) return null
+            json.asJsonArray.map { it.asJsonObject }.map { RemoteFile(it["Path"].asString, it["Size"]?.asLong ?: -1) }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
+        } catch (e: Exception) {
+            logger.warn("rclone can't list [{}]: {}", path, e.message)
+            null
+        }
+    }
+
     /** The folders in [path] and below it, relative to it, null if rclone can't list it. */
     fun listDirectoriesRecursively(path: String): List<String>? {
         val command = listOf("rclone") + RcloneUploader.certificateArguments() +
