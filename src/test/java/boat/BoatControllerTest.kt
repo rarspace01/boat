@@ -134,6 +134,24 @@ internal class BoatControllerTest {
     }
 
     @Test
+    fun shouldShowTheMediaIdsOfTheQueueIfThereAreAny() {
+        val html = BoatController.queueHtml(listOf(
+            boat.info.MediaItem("Mock Movie", year = 2001, type = boat.info.MediaType.Movie, id = "{tmdb-27205}"),
+            boat.info.MediaItem("Mock Show", type = boat.info.MediaType.Series, id = "{tvdb-81189}"),
+            boat.info.MediaItem("No Id", year = 2002),
+            boat.info.MediaItem("Odd Id", id = "<b>x</b>"),
+        ))
+
+        assertThat(html).contains(
+            "Mock Movie [2001] [Movie] <a href=\"https://www.themoviedb.org/movie/27205\" target=\"_blank\" rel=\"noopener noreferrer\">{tmdb-27205}</a>",
+            ">{tvdb-81189}</a>",
+            "No Id [2002] <form",
+            "Odd Id &lt;b&gt;x&lt;/b&gt; <form",
+        )
+        assertThat(html).doesNotContain("<b>x</b>")
+    }
+
+    @Test
     fun shouldShowRestartAndDeleteControlsForTransfer() {
         val transfer = Transfer(id = "id-1", name = "Ivakisaka", transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED)
 
