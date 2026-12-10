@@ -103,7 +103,7 @@ object JunkDetector {
         return when {
             folderNames.any { it in discStructureRootNames } -> "disc structure"
             paddingFilePattern.containsMatchIn(decodeIfEncoded(file.name)) -> "padding file"
-            file.extension.lowercase() in nonMediaExtensions -> "no media file"
+            isNonMediaExtension(file.extension) -> "no media file"
             coursePattern.containsMatchIn(decodeIfEncoded(file.absolutePath)) -> "course"
             else -> null
         }
