@@ -55,4 +55,35 @@ class ContentRenamerSuggestionTest {
 
         assertThat(suggestion.targetPath).isEqualTo("Movies/M/Mock Interview (1994) {tmdb-628}.1080p.x264.mp4")
     }
+
+    @Test
+    fun shouldFindAMovieWrittenWithoutThePossessiveApostropheAndWithADigit() {
+        val item = MediaItem("Ocean's Eight", year = 2018, type = MediaType.Movie, id = "{tmdb-1}")
+        every { mediaProxyService.search(any(), any<MediaType>()) } returns emptyList()
+        every { mediaProxyService.search(any(), any<Int>(), any()) } returns emptyList()
+        every { mediaProxyService.search("Ocean's 8", any<MediaType>()) } returns listOf(item)
+        every { mediaProxyService.search("Ocean's 8", any<Int>(), any()) } returns listOf(item)
+
+        val withoutYear = contentRenamer.suggestRename("Movies/O/Oceans 8 [4K UHDremux][2160p][HDR][ES-EN].mkv")
+        val withYear = contentRenamer.suggestRename("Movies/O/Oceans.8.2018.1080p.BluRay.x264.[1.7GB].[Oceans.Eight].mp4")
+
+        assertThat(withoutYear.mediaItem).isEqualTo(item)
+        assertThat(withYear.mediaItem).isEqualTo(item)
+    }
+
+    @Test
+    fun shouldNotTakeTheColourSpaceForTheReleaseYear() {
+        val item = MediaItem("Mock Story", year = 2016, type = MediaType.Movie, id = "{tmdb-5}")
+        every { mediaProxyService.search(any(), any<MediaType>()) } returns emptyList()
+        every { mediaProxyService.search(any(), any<Int>(), any()) } returns emptyList()
+        every { mediaProxyService.search("Mock Story", 2016, any()) } returns listOf(item)
+        every { mediaProxyService.search("Mock Story", any<MediaType>()) } returns listOf(item)
+
+        val suggestion = contentRenamer.suggestRename("Movies/M/Mock.Story.2016.4K.HDR.10bit.BT2020.Chroma.422.mp4")
+        val withoutYear = contentRenamer.suggestRename("Movies/M/Mock.Story.4K.HDR.10bit.BT.2020.Chroma.422.mp4")
+
+        assertThat(suggestion.mediaItem).isEqualTo(item)
+        assertThat(withoutYear.mediaItem).isEqualTo(item)
+        assertThat(contentRenamer.extractYear("Movies/M/Mock.Story.4K.BT2020.mp4")).isNull()
+    }
 }

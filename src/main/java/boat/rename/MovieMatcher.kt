@@ -114,12 +114,20 @@ internal class MovieMatcher(private val mediaProxyService: MediaProxyService) {
      * Possessives without the apostrophe ("Kings" to "King's"), words written apart ("Gaca Fidatu") and the beginning of
      * a name, which a misspelling further back doesn't affect.
      */
-    private fun spellingVariants(name: String): List<String> {
+    private fun possessiveVariants(name: String): List<String> {
         val words = name.split(' ').filter { it.isNotBlank() }
         val variants = linkedSetOf<String>()
         val possessives = words.indices.filter { words[it].length >= 4 && words[it].endsWith('s', ignoreCase = true) }
         possessives.forEach { index -> variants.add(words.mapIndexed { i, word -> if (i == index) word.dropLast(1) + "'s" else word }.joinToString(" ")) }
         if (possessives.size > 1) variants.add(words.mapIndexed { i, word -> if (i in possessives) word.dropLast(1) + "'s" else word }.joinToString(" "))
+        variants.remove(name)
+        return variants.toList()
+    }
+
+    private fun spellingVariants(name: String): List<String> {
+        val words = name.split(' ').filter { it.isNotBlank() }
+        val variants = linkedSetOf<String>()
+        variants.addAll(possessiveVariants(name))
         if (words.size in 2..6) {
             (0 until words.size - 1).forEach { index ->
                 variants.add((words.take(index) + (words[index] + words[index + 1].lowercase()) + words.drop(index + 2)).joinToString(" "))
@@ -185,6 +193,8 @@ internal class MovieMatcher(private val mediaProxyService: MediaProxyService) {
         return searchMovieWithoutYearExact(name) ?: generateSequence(name) { it.replace(trailingMovieNoisePattern, "").trim() }
             .zipWithNext().takeWhile { (before, after) -> before != after && after.isNotBlank() }.take(2)
             .firstNotNullOfOrNull { (_, withoutNoise) -> searchMovieWithoutYearExact(withoutNoise, onlySameTitle = true) }
+            // "Oceans 8" is "Ocean's 8"
+            ?: possessiveVariants(name).firstNotNullOfOrNull { searchMovieWithoutYearExact(it, onlySameTitle = true) }
     }
 
     private fun searchMovieWithoutYearExact(name: String, onlySameTitle: Boolean = false): MediaItem? {

@@ -182,5 +182,10 @@ object MovieNameParser {
         return Pair(title, year ?: folderYear)
     }
 
-    fun normalizeMovieTitle(title: String) = MediaProxyService.normalizeTitle(title).removePrefix("the ").replace(" ", "")
+    // "Ocean's 8" is "Ocean's Eight"
+    private val numberWords = listOf("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+        .withIndex().associate { (index, word) -> word to (index + 2).toString() }
+
+    fun normalizeMovieTitle(title: String) = MediaProxyService.normalizeTitle(title).removePrefix("the ").split(' ')
+        .joinToString("") { numberWords[it] ?: it }
 }
