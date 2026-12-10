@@ -41,7 +41,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Administration of boat, only for users with the role ADMIN (see [SecurityConfiguration]): add users, reset passwords,
- * clear the media cache, browse the library (`RCLONEDIR`) to delete files or identify and rename them again, and list
+ * clear the media cache, delete empty folders, browse the library (`RCLONEDIR`) to delete files or identify and rename them again, and list
  * duplicates and what has no TMDB or TVDB id. Duplicates can be cleaned up and the whole library renamed again if the
  * library is a local folder.
  */
@@ -165,6 +165,24 @@ class AdminController internal constructor(
             else -> "$root/$relativePath"
         }
 
+        /** The category and letter folders ("Movies/A") stay, even when empty, the library expects them. */
+        private const val MIN_EMPTY_FOLDER_DEPTH = 3
+
+        /**
+         * The folders of [folders] with no file anywhere below them, deepest first so a folder is empty by the time its
+         * turn comes once the empty folders in it are gone. Both lists are relative to the library root.
+         */
+        internal fun emptyFolders(folders: List<String>, files: List<String>): List<String> {
+            val foldersWithFiles = HashSet<String>()
+            files.forEach { file ->
+                var parent = parentPath(file)
+                while (parent.isNotEmpty() && foldersWithFiles.add(parent)) parent = parentPath(parent)
+            }
+            return folders.map { it.trim('/') }.distinct()
+                .filter { it.count { c -> c == '/' } + 1 >= MIN_EMPTY_FOLDER_DEPTH && it !in foldersWithFiles }
+                .sortedWith(compareByDescending<String> { it.count { c -> c == '/' } }.thenBy(String.CASE_INSENSITIVE_ORDER) { it })
+        }
+
         /** The folder above [relativePath], "" for the root. */
         internal fun parentPath(relativePath: String): String = relativePath.substringBeforeLast('/', "")
 
@@ -235,6 +253,7 @@ class AdminController internal constructor(
                 " <a href=\"./admin/missingIds\">Check for missing IDs</a>" +
                 " <a href=\"./admin/duplicates\">Check for duplicates</a>" +
                 " <a href=\"./admin/renameRun\">Rename run</a>" +
+                " <a href=\"./admin/emptyFolders\">Empty folders</a>" +
                 "<h3>Add user</h3>" +
                 """<form method="post" action="./admin/addUser">""" +
                 """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
@@ -734,6 +753,51 @@ class AdminController internal constructor(
 
     private fun redirectToRenameRun(): ResponseEntity<Void> =
         ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, "./renameRun").build()
+
+    /** The empty folders of the library, nothing is deleted before the button is pressed. */
+    @GetMapping("/emptyFolders")
+    fun emptyFoldersPage(): String {
+        val header = page + "<a href=\"../admin\">Back to admin</a><h3>Empty folders</h3>"
+        val footer = "</body>\n</html>\n"
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return header + "RCLONEDIR is not set" + footer
+        val empty = findEmptyFolders(root) ?: return header + "the library can't be listed" + footer
+        if (empty.isEmpty()) return header + "No empty folders found." + footer
+        return header + """<form method="post" action="./deleteEmptyFolders"><button type="submit">delete ${empty.size} empty folder(s)</button></form>""" +
+                "<p>" + empty.sortedWith(String.CASE_INSENSITIVE_ORDER).joinToString("<br/>") {
+                    HtmlUtils.htmlEscape(it) + " <a href=\"${HtmlUtils.htmlEscape(filesLink(it))}\" target=\"_blank\" title=\"open the folder\">📁</a>"
+                } + "</p>" + footer
+    }
+
+    private fun findEmptyFolders(root: String): List<String>? {
+        val folders = cloudFileService.listDirectoriesRecursively(root) ?: return null
+        val files = cloudFileService.listFilesRecursively(root) ?: return null
+        return emptyFolders(folders, files)
+    }
+
+    /**
+     * Deletes the empty folders. They are searched again, not taken from the page, so a folder which got a file since
+     * is kept, and the deletion refuses a folder which isn't empty.
+     */
+    @PostMapping("/deleteEmptyFolders")
+    fun deleteEmptyFolders(authentication: Authentication?): ResponseEntity<Void> {
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return redirect("RCLONEDIR is not set")
+        val empty = findEmptyFolders(root) ?: return redirect("the library can't be listed, nothing deleted")
+        var deleted = 0
+        val failed = mutableListOf<String>()
+        for (folder in empty) {
+            val remote = remotePath(root, folder)
+            val error = cloudFileService.deleteEmptyDirectory(remote)
+            if (error == null) {
+                logger.info("deleted the empty folder [{}] (admin {})", remote, authentication?.name)
+                forgetCachedListing(root, folder)
+                deleted++
+            } else {
+                logger.warn("deleting the empty folder [{}] failed: {}", remote, error)
+                failed += folder
+            }
+        }
+        return redirect("deleted $deleted empty folder(s)" + if (failed.isEmpty()) "" else ", ${failed.size} failed, first: [${failed.first()}]")
+    }
 
     /** Deletes one file of the library, folders can't be deleted. */
     @PostMapping("/deleteFile")

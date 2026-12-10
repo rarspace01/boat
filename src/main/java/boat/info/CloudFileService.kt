@@ -140,6 +140,41 @@ class CloudFileService(
         }
     }
 
+    /** The folders in [path] and below it, relative to it, null if rclone can't list it. */
+    fun listDirectoriesRecursively(path: String): List<String>? {
+        val command = listOf("rclone") + RcloneUploader.certificateArguments() +
+                listOf("lsjson", "--recursive", "--dirs-only", "--no-modtime", "--no-mimetype", path)
+        return try {
+            val result = run(command, listingTimeoutSeconds) ?: return null
+            if (result.exitCode != 0) {
+                logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
+                return null
+            }
+            val json = JsonParser.parseString(result.output)
+            if (!json.isJsonArray) return null
+            json.asJsonArray.map { it.asJsonObject["Path"].asString }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        } catch (e: Exception) {
+            logger.warn("rclone can't list [{}]: {}", path, e.message)
+            null
+        }
+    }
+
+    /**
+     * Deletes the folder at [path] with `rclone rmdir`, which refuses a folder with files or folders in it. Null on
+     * success, otherwise why it failed.
+     */
+    fun deleteEmptyDirectory(path: String): String? {
+        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("rmdir", path)
+        return try {
+            val result = run(command, DELETE_TIMEOUT_SECONDS) ?: return "rclone took too long"
+            if (result.exitCode == 0) null
+            else result.error.trim().lines().lastOrNull { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
+        } catch (e: Exception) {
+            logger.warn("rclone can't delete the folder [{}]: {}", path, e.message)
+            e.message ?: "rclone failed"
+        }
+    }
+
     /**
      * Deletes the single file at [path] with `rclone deletefile`, which refuses folders. Null on success, otherwise
      * why it failed.
