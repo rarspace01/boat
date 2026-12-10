@@ -46,4 +46,13 @@ class ContentRenamerSuggestionTest {
         assertThat(suggestion.targetPath).isNull()
         assertThat(suggestion.problem).contains("nothing found")
     }
+
+    @Test
+    fun shouldNotTakeAMovieWithExtraWordAtTheStartOfItsTitleForAnExtra() {
+        givenSearchResult(MediaItem("Mock Interview", year = 1994, type = MediaType.Movie, id = "{tmdb-628}"))
+
+        val suggestion = contentRenamer.suggestRename("Movies/I/Interview.with.the.Mock.1994.1080p.BluRay.x264.YIFY.mp4")
+
+        assertThat(suggestion.targetPath).isEqualTo("Movies/M/Mock Interview (1994) {tmdb-628}.1080p.x264.mp4")
+    }
 }

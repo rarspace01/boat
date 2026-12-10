@@ -75,8 +75,16 @@ object FileAttributes {
         return null
     }
 
+    private val titleYearPattern = "(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])".toRegex()
+
+    /** A leading "Interview" or "Trailer" followed by a year is the title of a movie ("Interview.with.the.Vampire.1994"), no extra. */
+    private fun isExtraName(name: String): Boolean =
+        movieExtraPattern.findAll(name).any { match ->
+            match.range.first != 0 || !titleYearPattern.containsMatchIn(name.substring(match.range.last + 1))
+        }
+
     fun isMovieExtra(file: File): Boolean {
-        return movieExtraPattern.containsMatchIn(decodeIfEncoded(file.nameWithoutExtension)) ||
+        return isExtraName(decodeIfEncoded(file.nameWithoutExtension)) ||
                 file.parentFile?.let { movieExtraPattern.containsMatchIn(decodeIfEncoded(it.name)) } == true
     }
 

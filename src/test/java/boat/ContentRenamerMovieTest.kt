@@ -30,6 +30,7 @@ class ContentRenamerMovieTest {
     fun `should remove release groups attached with dash`() {
         assertThat(contentRenamer.removeReleaseGroups("sparks-ivakisaka")).isEqualTo("ivakisaka")
         assertThat(contentRenamer.removeReleaseGroups("Ivakisaka.2010.1080p.BluRay.x264-SPARKS")).isEqualTo("Ivakisaka.2010.1080p.BluRay.x264")
+        assertThat(contentRenamer.removeReleaseGroups("Memorial.Pages-Grym")).isEqualTo("Memorial.Pages")
         assertThat(contentRenamer.removeReleaseGroups("Samecu-Muf")).isEqualTo("Samecu-Muf")
         assertThat(contentRenamer.removeReleaseGroups("RARBG")).isEqualTo("RARBG")
         assertThat(contentRenamer.extractName(File("~/Movies/I/Ivakisaka.2010.1080p.BluRay.x264-SPARKS/sparks-ivakisaka.mkv"))).isEqualToIgnoringCase("ivakisaka")
