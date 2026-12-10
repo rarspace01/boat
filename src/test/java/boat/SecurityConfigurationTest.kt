@@ -28,4 +28,10 @@ internal class SecurityConfigurationTest {
         // the sha256 of BoatController.CONFIRM_OTHER_YEAR_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-kAMKK2f6uc1ssSKtI+Ljn2nvCPg3rbcOC/jy9L/znIo='")
     }
+
+    @Test
+    fun shouldAllowTheConfirmationOfDeletingAndQueueingAFile() {
+        // the sha256 of AdminController.CONFIRM_DELETE_AND_QUEUE_SCRIPT, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-vsDPdPL7vAtuZEH9NoxPbKnSf4q5AdB6GGukHvPukj0='")
+    }
 }

@@ -49,8 +49,9 @@ internal class AdminControllerTest {
     private val renameRun: RenameRunService = mockk(relaxed = true) {
         every { state } returns RenameRunService.State.Idle
     }
+    private val queueService: boat.info.QueueService = mockk(relaxed = true)
     private var libraryRoot: String? = "remote:Library"
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun) { libraryRoot }
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun, queueService) { libraryRoot }
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -621,5 +622,60 @@ internal class AdminControllerTest {
 
         assertThat(java.net.URLDecoder.decode(location(controller.deleteEmptyFolders(null)), "UTF-8")).contains("nothing deleted")
         verify(exactly = 0) { cloudFileService.deleteEmptyDirectory(any()) }
+    }
+
+    private val gb = 1024L * 1024 * 1024
+
+    @Test
+    fun shouldListTheFilesAbove45GbLargestFirst() {
+        every { cloudFileService.listFilesWithSizeRecursively("remote:Library") } returns listOf(
+            CloudFileService.RemoteFile("Movies/A/a.mkv", 46 * gb),
+            CloudFileService.RemoteFile("Movies/B/b.mkv", 45 * gb),
+            CloudFileService.RemoteFile("Movies/C/c.mkv", 60 * gb),
+        )
+
+        val html = controller.largeFilesPage()
+
+        assertThat(html).contains("60.0 GB Movies/C/c.mkv", "46.0 GB Movies/A/a.mkv", "action=\"./deleteAndQueue\"", "action=\"./deleteFile\"")
+        assertThat(html).doesNotContain("b.mkv")
+        assertThat(html.indexOf("c.mkv")).isLessThan(html.indexOf("a.mkv"))
+    }
+
+    @Test
+    fun shouldDeleteAMovieAndQueueItByItsId() {
+        val movie = MediaItem("Some Movie", year = 2001, type = MediaType.Movie, id = "{tmdb-1}")
+        every { mediaProxyService.findByRemoteMediaId("{tmdb-1}", any(), null) } returns movie
+        every { cloudFileService.deleteFile("remote:Library/Movies/S/Some Movie (2001) {tmdb-1}.mkv") } returns null
+
+        val target = location(controller.deleteAndQueue("Movies/S/Some Movie (2001) {tmdb-1}.mkv", null))
+
+        assertThat(java.net.URLDecoder.decode(target, "UTF-8")).contains("deleted [Movies/S/Some Movie (2001) {tmdb-1}.mkv] and queued [Some Movie (2001)]")
+        io.mockk.verifyOrder {
+            cloudFileService.deleteFile("remote:Library/Movies/S/Some Movie (2001) {tmdb-1}.mkv")
+            queueService.add(movie)
+        }
+    }
+
+    @Test
+    fun shouldQueueAMovieWithoutIdByItsNameAndYear() {
+        every { cloudFileService.deleteFile(any()) } returns null
+
+        controller.deleteAndQueue("Movies/S/Some.Movie.2001.2160p.REMUX.mkv", null)
+
+        verify { queueService.add(match { it.title == "Some Movie" && it.year == 2001 && it.type == MediaType.Movie }) }
+    }
+
+    @Test
+    fun shouldKeepAFileWhichIsNoMovieOrCantBeDeleted() {
+        every { mediaProxyService.findByRemoteMediaId("{tvdb-2}", any(), null) } returns MediaItem("Some Show", type = MediaType.Series, id = "{tvdb-2}")
+        every { cloudFileService.deleteFile(any()) } returns "rclone failed"
+
+        val series = java.net.URLDecoder.decode(location(controller.deleteAndQueue("Series-Shows/S/Some Show {tvdb-2}/Season 1/e.mkv", null)), "UTF-8")
+        val failed = java.net.URLDecoder.decode(location(controller.deleteAndQueue("Movies/S/Some.Movie.2001.mkv", null)), "UTF-8")
+
+        assertThat(series).contains("only movies can be queued, nothing deleted")
+        assertThat(failed).contains("rclone failed", "not queued")
+        verify(exactly = 1) { cloudFileService.deleteFile(any()) }
+        verify(exactly = 0) { queueService.add(any()) }
     }
 }

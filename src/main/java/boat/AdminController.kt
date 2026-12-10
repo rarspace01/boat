@@ -2,6 +2,11 @@ package boat
 
 import boat.info.CloudFileService
 import boat.info.CloudService
+import boat.info.MediaItem
+import boat.info.MediaType
+import boat.info.QueueService
+import boat.rename.MovieNameParser
+import boat.torrent.TorrentComparator
 import boat.info.MediaProxyService
 import boat.model.User
 import boat.rename.DuplicateCleaner
@@ -59,6 +64,7 @@ class AdminController internal constructor(
     private val cloudService: CloudService,
     private val duplicateCleanup: DuplicateCleanupService,
     private val renameRun: RenameRunService,
+    private val queueService: QueueService,
     /** The rclone path of the library, e.g. `remote:Library`. */
     private val libraryRoot: () -> String?,
 ) {
@@ -75,9 +81,10 @@ class AdminController internal constructor(
         cloudService: CloudService,
         duplicateCleanup: DuplicateCleanupService,
         renameRun: RenameRunService,
+        queueService: QueueService,
     ) : this(
         userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
-        torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun,
+        torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun, queueService,
         { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) },
     )
 
@@ -141,6 +148,7 @@ class AdminController internal constructor(
         /** The only script of the file browser, allowed by its hash in [SecurityConfiguration.CONTENT_SECURITY_POLICY]. */
         const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
 
+        const val CONFIRM_DELETE_AND_QUEUE_SCRIPT = "return confirm('Delete this file from the library and queue the title again?')"
         const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
         const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
         const val CONFIRM_RENAME_ALL_SCRIPT = "return confirm('Rename all files of the preview?')"
@@ -182,6 +190,13 @@ class AdminController internal constructor(
                 .filter { it.count { c -> c == '/' } + 1 >= MIN_EMPTY_FOLDER_DEPTH && it !in foldersWithFiles }
                 .sortedWith(compareByDescending<String> { it.count { c -> c == '/' } }.thenBy(String.CASE_INSENSITIVE_ORDER) { it })
         }
+
+        private const val HUGE_SIZE_IN_GB = (TorrentComparator.HUGE_SIZE_IN_MB / 1024).toInt()
+        private const val BYTES_PER_GB = 1024.0 * 1024 * 1024
+
+        /** The files above 45 GB, the largest first. */
+        internal fun largeFiles(files: List<CloudFileService.RemoteFile>): List<CloudFileService.RemoteFile> =
+            files.filter { it.size > TorrentComparator.HUGE_SIZE_IN_MB * 1024 * 1024 }.sortedByDescending { it.size }
 
         /** The folder above [relativePath], "" for the root. */
         internal fun parentPath(relativePath: String): String = relativePath.substringBeforeLast('/', "")
@@ -254,6 +269,7 @@ class AdminController internal constructor(
                 " <a href=\"./admin/duplicates\">Check for duplicates</a>" +
                 " <a href=\"./admin/renameRun\">Rename run</a>" +
                 " <a href=\"./admin/emptyFolders\">Empty folders</a>" +
+                " <a href=\"./admin/largeFiles\">Large files</a>" +
                 "<h3>Add user</h3>" +
                 """<form method="post" action="./admin/addUser">""" +
                 """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
@@ -797,6 +813,60 @@ class AdminController internal constructor(
             }
         }
         return redirect("deleted $deleted empty folder(s)" + if (failed.isEmpty()) "" else ", ${failed.size} failed, first: [${failed.first()}]")
+    }
+
+    /** The files above [TorrentComparator.HUGE_SIZE_IN_MB] (45 GB), largest first, with the buttons to delete them. */
+    @GetMapping("/largeFiles")
+    fun largeFilesPage(): String {
+        val header = page + "<a href=\"../admin\">Back to admin</a><h3>Files above $HUGE_SIZE_IN_GB GB</h3>"
+        val footer = "</body>\n</html>\n"
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return header + "RCLONEDIR is not set" + footer
+        val files = cloudFileService.listFilesWithSizeRecursively(root) ?: return header + "the library can't be listed" + footer
+        val large = largeFiles(files)
+        if (large.isEmpty()) return header + "No files above $HUGE_SIZE_IN_GB GB found." + footer
+        return header + "Delete and queue deletes the file and queues the title, so the queue looks for another release. " +
+                "The buttons open in a new tab, this list stays.<br/><br/>" +
+                large.joinToString("<br/>") { file ->
+                    val path = HtmlUtils.htmlEscape(file.path)
+                    "%.1f GB ".format(java.util.Locale.ROOT, file.size / BYTES_PER_GB) + path +
+                            " <a href=\"${HtmlUtils.htmlEscape(filesLink(parentPath(file.path)))}\" target=\"_blank\" title=\"open the folder\">📁</a> " +
+                            deleteFileFormHtml(file.path, "_blank") +
+                            """ <form method="post" action="./deleteAndQueue" style="display:inline" target="_blank" onsubmit="$CONFIRM_DELETE_AND_QUEUE_SCRIPT">""" +
+                            """<input type="hidden" name="path" value="$path"><button type="submit" title="delete and queue">🗑 + queue</button></form>"""
+                } + footer
+    }
+
+    /**
+     * Deletes a movie of the library and queues its title, so the queue looks for another release. The title is looked
+     * up before anything is deleted: a file which can't be queued stays.
+     */
+    @PostMapping("/deleteAndQueue")
+    fun deleteAndQueue(@RequestParam("path") path: String, authentication: Authentication?): ResponseEntity<Void> {
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return redirectToFiles("", "RCLONEDIR is not set")
+        val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return redirectToFiles("", "invalid path")
+        val parent = parentPath(relativePath)
+        val mediaItem = movieToQueue(relativePath)
+            ?: return redirectToFiles(parent, "could not queue [$relativePath], only movies can be queued, nothing deleted")
+        val remote = remotePath(root, relativePath)
+        cloudFileService.deleteFile(remote)?.let { error ->
+            logger.warn("deleting [{}] failed: {}", remote, error)
+            return redirectToFiles(parent, "could not delete [$relativePath]: $error, not queued")
+        }
+        logger.info("deleted [{}] and queued {} (admin {})", remote, mediaItem, authentication?.name)
+        forgetCachedListing(root, relativePath)
+        queueService.add(mediaItem)
+        return redirectToFiles(parent, "deleted [$relativePath] and queued [${mediaItem.title}${mediaItem.year?.let { " ($it)" } ?: ""}]")
+    }
+
+    /** The movie of a file: by the id in its path, otherwise by the title and year of its name. Null for anything but a movie. */
+    private fun movieToQueue(relativePath: String): MediaItem? {
+        val name = relativePath.substringAfterLast('/').substringBeforeLast('.')
+        val remoteId = remoteMediaIdPattern.findAll(relativePath).lastOrNull()?.value
+        if (remoteId != null) {
+            return mediaProxyService.findByRemoteMediaId(remoteId, name, null)?.takeIf { it.type == MediaType.Movie }
+        }
+        val (title, year) = MovieNameParser.parseMovieName(name)
+        return title.takeIf { it.isNotBlank() }?.let { MediaItem(title = it, year = year, type = MediaType.Movie) }
     }
 
     /** Deletes one file of the library, folders can't be deleted. */
