@@ -33,7 +33,7 @@ object FileAttributes {
         "amv", "mpe", "m2v", "nsv", "nuv", "ty", "pva", "viv", "vp3", "svq3", "dv", "fli", "bivx", "xvid"
     )
 
-    private val languageCodes = java.util.Locale.getISOLanguages().flatMap { listOfNotNull(it, runCatching { java.util.Locale.of(it).isO3Language }.getOrNull()) }.toSet() +
+    internal val languageCodes = java.util.Locale.getISOLanguages().flatMap { listOfNotNull(it, runCatching { java.util.Locale.of(it).isO3Language }.getOrNull()) }.toSet() +
             setOf("alb", "arm", "baq", "bur", "chi", "cze", "dut", "fre", "geo", "ger", "gre", "ice", "mac", "mao", "may", "per", "rum", "slo", "tib", "wel")
 
     /**

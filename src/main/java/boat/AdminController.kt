@@ -6,6 +6,7 @@ import boat.info.MediaItem
 import boat.info.MediaType
 import boat.info.QueueService
 import boat.rename.MovieNameParser
+import boat.rename.OrphanSubtitles
 import boat.torrent.TorrentComparator
 import boat.info.MediaProxyService
 import boat.model.User
@@ -191,6 +192,9 @@ class AdminController internal constructor(
                 .sortedWith(compareByDescending<String> { it.count { c -> c == '/' } }.thenBy(String.CASE_INSENSITIVE_ORDER) { it })
         }
 
+        /** The folders of the library with movies and episodes, what is below the others is not looked at. */
+        private val MEDIA_FOLDERS = listOf("Movies", "Series-Shows", "Documentaries")
+
         private const val HUGE_SIZE_IN_GB = (TorrentComparator.HUGE_SIZE_IN_MB / 1024).toInt()
         private const val BYTES_PER_GB = 1024.0 * 1024 * 1024
 
@@ -270,6 +274,7 @@ class AdminController internal constructor(
                 " <a href=\"./admin/renameRun\">Rename run</a>" +
                 " <a href=\"./admin/emptyFolders\">Empty folders</a>" +
                 " <a href=\"./admin/largeFiles\">Large files</a>" +
+                " <a href=\"./admin/orphanSubtitles\">Orphan subtitles</a>" +
                 "<h3>Add user</h3>" +
                 """<form method="post" action="./admin/addUser">""" +
                 """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
@@ -813,6 +818,66 @@ class AdminController internal constructor(
             }
         }
         return redirect("deleted $deleted empty folder(s)" + if (failed.isEmpty()) "" else ", ${failed.size} failed, first: [${failed.first()}]")
+    }
+
+    /** The orphans of the listed folders and the folders which can't be listed. */
+    private fun findOrphanSubtitles(root: String): Pair<List<OrphanSubtitles.Orphan>, List<String>> {
+        val files = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        MEDIA_FOLDERS.forEach { folder ->
+            cloudFileService.listFilesRecursively(remotePath(root, folder))?.let { listing -> files += listing.map { "$folder/$it" } }
+                ?: failed.add(folder)
+        }
+        return OrphanSubtitles.find(files) to failed
+    }
+
+    /**
+     * The subtitles whose movie or episode isn't in the library anymore. Those with a library name or an episode are
+     * known to miss their video, the others (e.g. "3_English.srt") are left to be deleted one by one.
+     */
+    @GetMapping("/orphanSubtitles")
+    fun orphanSubtitlesPage(): String {
+        val header = page + "<a href=\"../admin\">Back to admin</a><h3>Subtitles without a video</h3>"
+        val footer = "</body>\n</html>\n"
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return header + "RCLONEDIR is not set" + footer
+        val (orphans, failed) = findOrphanSubtitles(root)
+        val failedHtml = failed.joinToString("") { "<b>${HtmlUtils.htmlEscape(it)} can't be listed, not checked</b><br/>" }
+        if (orphans.isEmpty()) return header + failedHtml + "No subtitles without a video found." + footer
+        fun rows(list: List<OrphanSubtitles.Orphan>) = list.joinToString("<br/>") {
+            HtmlUtils.htmlEscape(it.path) + " <a href=\"${HtmlUtils.htmlEscape(filesLink(parentPath(it.path)))}\" target=\"_blank\" title=\"open the folder\">📁</a> " +
+                    deleteFileFormHtml(it.path, "_blank")
+        }
+        val (certain, unclear) = orphans.partition { it.certain }
+        return header + failedHtml +
+                (if (certain.isEmpty()) "" else
+                    "<h4>Their movie or episode is gone [${certain.size}]</h4>" +
+                            """<form method="post" action="./deleteOrphanSubtitles"><button type="submit">delete these ${certain.size} subtitle(s)</button></form><p>""" +
+                            rows(certain) + "</p>") +
+                (if (unclear.isEmpty()) "" else
+                    "<h4>Unclear, no video of the same name, check them one by one [${unclear.size}]</h4><p>" + rows(unclear) + "</p>") +
+                footer
+    }
+
+    /** Deletes the subtitles whose movie or episode is gone, searched again, the unclear ones stay. */
+    @PostMapping("/deleteOrphanSubtitles")
+    fun deleteOrphanSubtitles(authentication: Authentication?): ResponseEntity<Void> {
+        val root = libraryRoot()?.takeIf { it.isNotBlank() } ?: return redirect("RCLONEDIR is not set")
+        val certain = findOrphanSubtitles(root).first.filter { it.certain }
+        var deleted = 0
+        val failed = mutableListOf<String>()
+        for (orphan in certain) {
+            val remote = remotePath(root, orphan.path)
+            val error = cloudFileService.deleteFile(remote)
+            if (error == null) {
+                logger.info("deleted the subtitle [{}] without a video (admin {})", remote, authentication?.name)
+                forgetCachedListing(root, orphan.path)
+                deleted++
+            } else {
+                logger.warn("deleting the subtitle [{}] failed: {}", remote, error)
+                failed += orphan.path
+            }
+        }
+        return redirect("deleted $deleted subtitle(s) without a video" + if (failed.isEmpty()) "" else ", ${failed.size} failed, first: [${failed.first()}]")
     }
 
     /** The files above [TorrentComparator.HUGE_SIZE_IN_MB] (45 GB), largest first, with the buttons to delete them. */
