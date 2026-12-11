@@ -12,6 +12,7 @@ import boat.model.TransferStatus
 import boat.multifileHoster.MultifileHosterService
 import boat.rename.MovieNameParser
 import boat.services.ConfigurationService
+import boat.services.ShutdownService
 import boat.services.TransferService
 import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
@@ -45,8 +46,6 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.*
 import java.util.concurrent.Executors
-import kotlin.concurrent.thread
-import kotlin.system.exitProcess
 
 @RestController
 class BoatController @Autowired constructor(
@@ -58,6 +57,7 @@ class BoatController @Autowired constructor(
     private val cloudFileService: CloudFileService,
     private val transferService: TransferService,
     private val configurationService: ConfigurationService,
+    private val shutdownService: ShutdownService,
 ) {
 
     companion object {
@@ -634,12 +634,5 @@ $switchToSearchList$switchToProgress""" + htmlFooter
     }
 
     @GetMapping("/boat/shutdown")
-    fun shutdownServer(): String {
-        logger.info("shutdown request received")
-        thread(start = true) {
-            Thread.sleep(1000)
-            exitProcess(0)
-        }
-        return "shutting down/restarting"
-    }
+    fun shutdownServer(): String = shutdownService.shutdownWhenNoUploadIsRunning("shutdown request")
 }

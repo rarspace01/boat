@@ -13,6 +13,7 @@ import boat.model.TransferStatus
 import boat.multifileHoster.MultifileHosterService
 import boat.multifileHoster.MultifileHosterService.QueuedTorrentResult
 import boat.services.ConfigurationService
+import boat.services.ShutdownService
 import boat.services.TransferService
 import boat.torrent.SeasonRelease
 import boat.torrent.Torrent
@@ -35,7 +36,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.system.exitProcess
 
 @EnableAsync
 @Component
@@ -49,7 +49,8 @@ class DownloadMonitor(
     private val transferService: TransferService,
     private val configurationService: ConfigurationService,
     private val httpHelper: HttpHelper,
-    private val mediaProxyService: MediaProxyService
+    private val mediaProxyService: MediaProxyService,
+    private val shutdownService: ShutdownService,
 ) {
     /**
      * The `@Async` jobs which are running. A job is skipped while its last run is still going (each runs on a thread of
@@ -125,7 +126,8 @@ class DownloadMonitor(
     @Async
     @Scheduled(fixedRate = (SECONDS_BETWEEN_DOWNLOAD_POLLING * 1000).toLong())
     fun checkForDownloadableTorrents() {
-        if (configurationService.isDownloadMode()) {
+        // a restart waits for the running upload, no other one starts meanwhile
+        if (configurationService.isDownloadMode() && !shutdownService.isShuttingDown) {
             multifileHosterService.checkForDownloadableTorrentsAndDownload()
         }
     }
@@ -145,12 +147,8 @@ class DownloadMonitor(
         if (githubVersion.isNullOrBlank()) return
         if (!isVersionUpToDate(PropertiesHelper.version, githubVersion)) {
             logger.info("Local [{}] != Github [{}]", PropertiesHelper.version, githubVersion)
-            if (transferService.getAll().any { it.transferStatus == TransferStatus.UPLOADING_TO_DRIVE }) {
-                logger.info("update available, but an upload is running, retrying later")
-                return
-            }
             logger.warn("version out of date, shutting down")
-            exitProcess(0)
+            shutdownService.shutdownWhenNoUploadIsRunning("new version $githubVersion")
         }
     }
 

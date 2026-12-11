@@ -50,6 +50,12 @@ class CloudService internal constructor(
         private val FOLDER_RETRY_NANOS = TimeUnit.MINUTES.toNanos(1)
         private val FREE_SPACE_NANOS = TimeUnit.MINUTES.toNanos(10)
 
+        /**
+         * A letter folder of the library ([basePath] is `RCLONEDIR`), e.g. "remote:Library/Movies/A/": also the key of its
+         * listing in the `filesCache`, whoever forgets a listing builds the key with this.
+         */
+        fun letterFolder(basePath: String?, typeFolder: String, letter: String): String = "$basePath/$typeFolder/$letter/"
+
         /** How many folders [refreshListings] lists at a time, more mostly wait for the remote. */
         const val LISTING_PARALLELISM = 4
     }
@@ -130,7 +136,7 @@ class CloudService internal constructor(
         val basePath = PropertiesHelper.getProperty(RCLONE_DIR)
         val preparedTorrentName = prepareTorrentName(torrentName)
         val firstTorrentLetter = StringUtil.deductFirstTorrentLetter(preparedTorrentName)
-        return basePath + "/" + typeOfMedia.type + "/" + firstTorrentLetter + "/"
+        return letterFolder(basePath, typeOfMedia.type, firstTorrentLetter)
     }
 
     /**

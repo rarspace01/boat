@@ -35,6 +35,7 @@ internal class DownloadMonitorTest {
     private val configurationService: ConfigurationService = mockk(relaxed = true)
     private val httpHelper: HttpHelper = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk(relaxed = true)
+    private val shutdownService: boat.services.ShutdownService = mockk(relaxed = true)
 
     private lateinit var downloadMonitor: DownloadMonitor
 
@@ -55,7 +56,8 @@ internal class DownloadMonitorTest {
             transferService,
             configurationService,
             httpHelper,
-            mediaProxyService
+            mediaProxyService,
+            shutdownService,
         )
         every { cloudService.isTargetFolderReady } returns true
         every { configurationService.isSearchMode() } returns true
@@ -350,6 +352,19 @@ internal class DownloadMonitorTest {
     }
 
     private fun daysAgo(days: Long) = java.time.Instant.now().minus(java.time.Duration.ofDays(days)).minusSeconds(60)
+
+    @Test
+    fun shouldStartNoUploadWhileARestartWaitsForTheRunningOne() {
+        every { configurationService.isDownloadMode() } returns true
+        every { shutdownService.isShuttingDown } returns true
+
+        downloadMonitor.checkForDownloadableTorrents()
+        verify(exactly = 0) { multifileHosterService.checkForDownloadableTorrentsAndDownload() }
+
+        every { shutdownService.isShuttingDown } returns false
+        downloadMonitor.checkForDownloadableTorrents()
+        verify(exactly = 1) { multifileHosterService.checkForDownloadableTorrentsAndDownload() }
+    }
 
     @Test
     fun shouldDeleteAFailedUploadWithItsFilesAtTheHosterAfterAWeek() {
