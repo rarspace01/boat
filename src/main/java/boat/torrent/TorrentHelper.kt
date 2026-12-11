@@ -48,12 +48,38 @@ object TorrentHelper {
     val mediaFileRegex = Regex("(?<![a-z0-9])(mp4|mkv|avi|divx|ts|mpeg|divx|xvid|mov|webm|wmv|avchd|flv)\$")
     val seriesRegex = "(s[0-9]{1,2}[a-z]+)|(season)".toRegex()
 
-    // compiled once, a search rates thousands of names; the tags are text ("5.1" must not match "5x1")
-    private val releaseTagCleaners: List<Regex> by lazy {
-        torrentService.getReleaseTags().filter { it.isNotBlank() }.map { "([ .-]+${Regex.escape(it)})([ .-]+|$)".toRegex() }
+    // compiled once, a search rates thousands of names; the tags are text ("5.1" must not match "5x1"). A regex can
+    // only match if its tag is in the string, the much cheaper check comes first: most names have only a few tags
+    private class ReleaseTag(val text: String, val regex: Regex) {
+        val lowerCaseText: String = text.lowercase(Locale.ROOT)
     }
-    private val releaseTagRemovers: List<Regex> by lazy {
-        torrentService.getReleaseTags().filter { it.isNotBlank() }.map { "\\s(?i)${Regex.escape(it)}\\s".toRegex() }
+
+    private val releaseTagCleaners: List<ReleaseTag> by lazy {
+        torrentService.getReleaseTags().filter { it.isNotBlank() }.map { ReleaseTag(it, "([ .-]+${Regex.escape(it)})([ .-]+|$)".toRegex()) }
+    }
+    private val releaseTagRemovers: List<ReleaseTag> by lazy {
+        torrentService.getReleaseTags().filter { it.isNotBlank() }.map { ReleaseTag(it, "\\s(?i)${Regex.escape(it)}\\s".toRegex()) }
+    }
+
+    private val releaseGroupRegex = REGEX_RELEASE_GROUP.toRegex()
+    private val quoteLikeRegex = "['`´!]".toRegex()
+    private val commaRegex = ",".toRegex()
+    private val doubleQuoteRegex = "\"".toRegex()
+    private val bracketTagRegex = "\\[[A-Za-z0-9. -]*\\]".toRegex()
+    private val lowerCaseBracketTagRegex = "\\[[a-z0-9. -]*\\]".toRegex()
+    private val parenthesesRegex = "[()]+".toRegex()
+    private val whitespaceRegex = "\\s".toRegex()
+    private val dotRegex = "\\.".toRegex()
+    private val anyYearRegex = ".*[1-2][09][0-9][0-9].*".toRegex()
+
+    /** The search string of the last rating, a search rates all its torrents against the same one. */
+    @Volatile
+    private var lastSearchWords: Pair<String, List<String>>? = null
+
+    private fun searchWordsOf(searchName: String): List<String> {
+        lastSearchWords?.takeIf { it.first == searchName }?.let { return it.second }
+        return getNormalizedTorrentStringWithSpaces(searchName).split(" ").dropLastWhile { it.isEmpty() }
+            .also { lastSearchWords = searchName to it }
     }
 
     fun extractTorrentSizeFromString(tempTorrent: Torrent): Double {
@@ -99,13 +125,10 @@ object TorrentHelper {
         }
         val normalizedTorrentName = getNormalizedTorrentString(torrentName)
         val normalizedTorrentNameWithSpaces = getNormalizedTorrentStringWithSpaces(torrentName)
-        val normalizedSearchNameWithSpaces = getNormalizedTorrentStringWithSpaces(searchName)
 
         //check individual words
-        val searchWords =
-            listOf(*normalizedSearchNameWithSpaces.split(" ".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray())
-        val torrentWords =
-            listOf(*normalizedTorrentNameWithSpaces.split(" ".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray())
+        val searchWords = searchWordsOf(searchName)
+        val torrentWords = normalizedTorrentNameWithSpaces.split(" ").dropLastWhile { it.isEmpty() }
         val torrentWordCount = torrentWords.size
         val matches = AtomicInteger()
         searchWords.forEach(Consumer { searchWord: String? ->
@@ -118,7 +141,7 @@ object TorrentHelper {
 
         // bonus for year in torrentName, the selected one if it is known
         val yearMatch = yearMatchOf(torrentName, mediaYear)
-        if (if (mediaYear == null) normalizedTorrentNameWithSpaces.matches(".*[1-2][09][0-9][0-9].*".toRegex()) else yearMatch == YearMatch.MATCH) {
+        if (if (mediaYear == null) normalizedTorrentNameWithSpaces.matches(anyYearRegex) else yearMatch == YearMatch.MATCH) {
             additionalRating += 0.5
             debugAdditional += "📅"
         }
@@ -241,24 +264,24 @@ object TorrentHelper {
     }
 
     fun getNormalizedTorrentString(name: String): String {
-        val lowerCase = name.replace(REGEX_RELEASE_GROUP.toRegex(), "").lowercase(Locale.getDefault())
+        val lowerCase = name.replace(releaseGroupRegex, "").lowercase(Locale.getDefault())
         val trimmedAndCleaned =
-            lowerCase.trim { it <= ' ' }.replace("['`´!]".toRegex(), "").replace(",".toRegex(), ".")
-                .replace("\\[[A-Za-z0-9. -]*\\]".toRegex(), "")
+            lowerCase.trim { it <= ' ' }.replace(quoteLikeRegex, "").replace(commaRegex, ".")
+                .replace(bracketTagRegex, "")
         val regexCleaned = getRegexCleaned(trimmedAndCleaned)
-        return regexCleaned.replace("[()]+".toRegex(), "").replace("\\s".toRegex(), "").replace("\\.".toRegex(), "")
+        return regexCleaned.replace(parenthesesRegex, "").replace(whitespaceRegex, "").replace(dotRegex, "")
     }
 
     private fun getRegexCleaned(inputString: String): String =
-        releaseTagCleaners.fold(inputString) { cleaned, tag -> cleaned.replace(tag, ".") }
+        releaseTagCleaners.fold(inputString) { cleaned, tag -> if (cleaned.contains(tag.text)) cleaned.replace(tag.regex, ".") else cleaned }
 
     fun getNormalizedTorrentStringWithSpaces(name: String): String {
         val lowerCase =
-            name.replace(REGEX_RELEASE_GROUP.toRegex(), "").lowercase(Locale.getDefault()).replace("\"".toRegex(), "")
+            name.replace(releaseGroupRegex, "").lowercase(Locale.getDefault()).replace(doubleQuoteRegex, "")
         return getRegexCleaned(
-            lowerCase.trim { it <= ' ' }.replace("['`´!]".toRegex(), "").replace("\\[[a-z0-9. -]*\\]".toRegex(), "")
-                .replace(",".toRegex(), ".")
-        ).replace("[()]+".toRegex(), "").replace("\\.".toRegex(), " ").trim { it <= ' ' }
+            lowerCase.trim { it <= ' ' }.replace(quoteLikeRegex, "").replace(lowerCaseBracketTagRegex, "")
+                .replace(commaRegex, ".")
+        ).replace(parenthesesRegex, "").replace(dotRegex, " ").trim { it <= ' ' }
     }
 
     fun getNormalizedTorrentStringWithSpacesKeepCase(name: String?): String? {
@@ -266,13 +289,13 @@ object TorrentHelper {
             return null
         }
         val string =
-            name.replace(REGEX_RELEASE_GROUP.toRegex(), "").lowercase(Locale.getDefault()).replace("\"".toRegex(), "")
+            name.replace(releaseGroupRegex, "").lowercase(Locale.getDefault()).replace(doubleQuoteRegex, "")
         return getRegexCleaned(string.trim { it <= ' ' }
-            .replace("\\[[A-Za-z0-9. -]*\\]".toRegex(), "")).replace("\\.".toRegex(), " ").trim { it <= ' ' }
+            .replace(bracketTagRegex, "")).replace(dotRegex, " ").trim { it <= ' ' }
     }
 
     fun cleanNumberString(value: String): String {
-        return value.replace(",".toRegex(), "")
+        return value.replace(commaRegex, "")
     }
 
     /**
@@ -364,8 +387,17 @@ object TorrentHelper {
         return removeReleaseTags(normalizedTorrentStringWithSpaces)
     }
 
-    private fun removeReleaseTags(string: String?): String =
-        releaseTagRemovers.fold(string.orEmpty()) { removed, tag -> removed.replace(tag, " ") }
+    private fun removeReleaseTags(string: String?): String {
+        var removed = string.orEmpty()
+        // the tags ignore the case (ASCII only, the tags are ASCII), the lower case string is only made again when a tag was removed
+        var lowerCase = removed.lowercase(Locale.ROOT)
+        for (tag in releaseTagRemovers) {
+            if (!lowerCase.contains(tag.lowerCaseText)) continue
+            removed = removed.replace(tag.regex, " ")
+            lowerCase = removed.lowercase(Locale.ROOT)
+        }
+        return removed
+    }
 
     fun humanReadableByteCountBinary(bytes: Long): String {
         val absB = if (bytes == Long.MIN_VALUE) Long.MAX_VALUE else Math.abs(bytes)
