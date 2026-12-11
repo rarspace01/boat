@@ -145,7 +145,6 @@ object LibraryPaths {
     private fun getMediaTypeFolderString(mediaResult: MediaItem): String = when (mediaResult.type) {
         MediaType.Movie -> "Movies"
         MediaType.Series -> "Series-Shows"
-        MediaType.Documentary -> "Documentaries"
         else -> "transfer"
     }
 }

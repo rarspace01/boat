@@ -682,7 +682,6 @@ internal class AdminControllerTest {
     private fun givenLibraryFiles(movies: List<String>? = emptyList(), series: List<String>? = emptyList()) {
         every { cloudFileService.listFilesRecursively("remote:Library/Movies") } returns movies
         every { cloudFileService.listFilesRecursively("remote:Library/Series-Shows") } returns series
-        every { cloudFileService.listFilesRecursively("remote:Library/Documentaries") } returns emptyList()
     }
 
     @Test

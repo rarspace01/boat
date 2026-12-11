@@ -167,6 +167,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                 file.absolutePath.contains("/Anime/", ignoreCase = true) ||
                 file.absolutePath.contains("/Cartoons/", ignoreCase = true)
 
+        // the former "Documentaries" folder is drained into the movies and series: documentaries without episodes are movies
         val isMoviePath = file.absolutePath.contains("/Movies/", ignoreCase = true) ||
                 file.absolutePath.contains("\\Movies\\", ignoreCase = true) ||
                 file.absolutePath.contains("/Films/", ignoreCase = true) ||
