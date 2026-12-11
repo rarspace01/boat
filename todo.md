@@ -75,6 +75,10 @@ Ordered by how much they matter, from the review of 2026-10-23 (on top of #581).
 - Library listings (`filesCache`): the refresh (every 6 h, and the letters of an upload) lists 4 folders at a time and
   only replaces a listing once the new one is there, a folder which can't be listed keeps its last listing. A folder is
   listed only once at a time, the search, the queue and the refresh asking for it at the same time share that listing.
+- Local library: if `RCLONEDIR` is an absolute local folder, the listings (search cache, admin pages) walk it with Java
+  instead of starting rclone, with the same paths rclone would give (files and folders, symbolic links skipped) and
+  the same timeout, in case the folder is a hanging network mount. Remotes (`name:path`) are still listed with rclone,
+  and everything else (moves, deletes, uploads) still goes through rclone for both.
 - rclone `copyurl` skips a file which already exists with the size the hoster reports. The size doesn't prove identical
   content; a file of another size is replaced.
 - Media proxy cache: `MediaProxyService.refreshCache` is only used by the manual `refreshLocalMediaProxyCache` test (refreshes
