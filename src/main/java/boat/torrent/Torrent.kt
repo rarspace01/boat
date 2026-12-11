@@ -172,9 +172,8 @@ data class Torrent(
                 null
             }
         }
-    override fun compareTo(other: Torrent): Int {
-        return if (sizeInMB < other.sizeInMB) -1 else 1
-    }
+    /** By size, the same size compares equal (the old order never did, which breaks sorting). */
+    override fun compareTo(other: Torrent): Int = sizeInMB.compareTo(other.sizeInMB)
 
     fun getByteSize(): Long {
         return (sizeInMB * 1024 * 1024).toLong()

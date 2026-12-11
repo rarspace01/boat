@@ -151,17 +151,35 @@ class CloudService internal constructor(
             .map { words -> words to words.map { Regex("(?iu)(?<![\\p{L}\\p{N}])" + Regex.escape(it) + "(?![\\p{L}\\p{N}])") } }
         if (names.isEmpty()) return emptyList()
         val basePath = PropertiesHelper.getProperty(RCLONE_DIR) ?: ""
-        return getAllFiles().filter { file ->
-            val fileName = withoutApostrophes(file)
-            // the plain contains rules out nearly all files before the slower whole word patterns
-            names.any { (words, patterns) ->
-                words.all { fileName.contains(it, ignoreCase = true) } && patterns.all { it.containsMatchIn(fileName) }
+        return foldedListings().flatMap { listing ->
+            listing.files.filterIndexed { index, _ ->
+                val fileName = listing.folded[index]
+                // the plain contains rules out nearly all files before the slower whole word patterns
+                names.any { (words, patterns) ->
+                    words.all { fileName.contains(it, ignoreCase = true) } && patterns.all { it.containsMatchIn(fileName) }
+                }
             }
-        }.map { it.replace(basePath, "") }
+        }.map { it.removePrefix(basePath) }
             .also { logger.info("Find files took: {}", Duration.between(start, Instant.now())) }
     }
 
     private fun withoutApostrophes(value: String) = StringUtil.foldAccents(value.replace("'", ""))
+
+    /** A listing of a letter folder and its names as [findExistingFiles] compares them, in the same order. */
+    private class FoldedListing(val files: List<String>, val folded: List<String>)
+
+    private val foldedListingsByFolder = java.util.concurrent.ConcurrentHashMap<String, FoldedListing>()
+
+    /**
+     * The listings of the letter folders with their names folded ([withoutApostrophes]) once per listing: the cache hands
+     * out the same listing until it is listed again, the next search of the files reuses the folded names.
+     */
+    private fun foldedListings(): List<FoldedListing> =
+        letterFolders(TorrentType.entries).map { folder ->
+            val files = cloudFileService.getFilesInPath(folder).orEmpty()
+            foldedListingsByFolder[folder]?.takeIf { it.files === files }
+                ?: FoldedListing(files, files.map(::withoutApostrophes)).also { foldedListingsByFolder[folder] = it }
+        }
 
     fun getAllFiles(): List<String> =
         letterFolders(TorrentType.entries).flatMap { destinationPath ->
@@ -171,9 +189,14 @@ class CloudService internal constructor(
 
     /** The letter folders of the [types], their listings are cached (see [CloudFileService.getFilesInPath]). */
     fun letterFolders(types: List<TorrentType>): List<String> =
-        "abcdefghijklmnopqrstuvwxyz+0".map { it.toString() }.flatMap { letter ->
-            types.map { buildDestinationPathWithTypeOfMediaWithoutSubFolders(letter, it) }
+        // the same for the same library, only built again if RCLONEDIR changes
+        letterFoldersByLibrary.computeIfAbsent(PropertiesHelper.getProperty(RCLONE_DIR) to types.toList()) {
+            "abcdefghijklmnopqrstuvwxyz+0".map { it.toString() }.flatMap { letter ->
+                types.map { buildDestinationPathWithTypeOfMediaWithoutSubFolders(letter, it) }
+            }
         }
+
+    private val letterFoldersByLibrary = java.util.concurrent.ConcurrentHashMap<Pair<String?, List<TorrentType>>, List<String>>()
 
     /**
      * Lists the [folders] again and replaces their listings in [filesCache], the cache of

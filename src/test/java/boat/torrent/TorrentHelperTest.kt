@@ -608,4 +608,30 @@ internal class TorrentHelperTest {
         assertThat(newer.searchRating).isEqualTo(older.searchRating)
         assertThat(older.debugRating).doesNotContain("📅❌")
     }
+
+    @Test
+    fun shouldRateTheSameWithDoubleSpacesInTheSearch() {
+        fun rating(search: String) = TorrentHelper.evaluateRating(
+            Torrent("E").apply { name = "Opave.2010.1080p.BluRay.x264-GRP"; sizeInMB = 4000.0; seeder = 10; leecher = 1 }, search
+        ).searchRating
+
+        assertThat(rating("Opave  Xyzzy")).isEqualTo(rating("Opave Xyzzy"))
+    }
+
+    @Test
+    fun shouldReadTheReleaseTagsWithoutEmptyOnes() {
+        assertThat(TorrentService(null).getReleaseTags()).isNotEmpty.noneMatch { it.isBlank() || it != it.trim() }
+    }
+
+    @Test
+    fun shouldCompareTorrentsBySizeBothWays() {
+        val small = Torrent("E").apply { sizeInMB = 700.0 }
+        val big = Torrent("E").apply { sizeInMB = 4000.0 }
+        val sameSize = Torrent("F").apply { sizeInMB = 700.0 }
+
+        assertThat(small.compareTo(big)).isNegative
+        assertThat(big.compareTo(small)).isPositive
+        assertThat(small.compareTo(sameSize)).isZero
+        assertThat(listOf(big, small, sameSize).sorted()).containsExactly(small, sameSize, big)
+    }
 }

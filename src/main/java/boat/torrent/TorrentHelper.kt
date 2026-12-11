@@ -78,7 +78,8 @@ object TorrentHelper {
 
     private fun searchWordsOf(searchName: String): List<String> {
         lastSearchWords?.takeIf { it.first == searchName }?.let { return it.second }
-        return getNormalizedTorrentStringWithSpaces(searchName).split(" ").dropLastWhile { it.isEmpty() }
+        // double spaces would make empty words, which every name contains
+        return getNormalizedTorrentStringWithSpaces(searchName).split(" ").filter { it.isNotEmpty() }
             .also { lastSearchWords = searchName to it }
     }
 

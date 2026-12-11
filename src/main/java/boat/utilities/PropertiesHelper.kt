@@ -22,9 +22,31 @@ object PropertiesHelper {
     fun getProperty(propname: String, default: String? = null): String? {
         System.getenv(propname)?.let { return it }
 
-        val value = propertyFile?.let { path -> loadedProperties(File(path))?.getProperty(propname) }
+        val value = currentProperties()?.getProperty(propname)
         if (value == null) logger.debug("'{}' not found, using '{}'", propname, default)
         return value ?: default
+    }
+
+    /** The settings file as last checked, for which path and when. */
+    private class CheckedFile(val configPath: String, val checkedAtNanos: Long, val properties: Properties?)
+
+    @Volatile
+    private var checkedFile: CheckedFile? = null
+
+    /**
+     * How long the file isn't looked at again: the settings are read for every url and rclone command, each look at the
+     * file costs three file system calls. A changed file is still read again within this time.
+     */
+    @Volatile
+    internal var recheckIntervalNanos: Long = java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+
+    private fun currentProperties(): Properties? {
+        val configPath = System.getProperty(CONFIG_FILE_PROPERTY) ?: PROPERTIY_FILE
+        val now = System.nanoTime()
+        checkedFile?.takeIf { it.configPath == configPath && now - it.checkedAtNanos < recheckIntervalNanos }?.let { return it.properties }
+        val properties = propertyFile?.let { path -> loadedProperties(File(path)) }
+        checkedFile = CheckedFile(configPath, now, properties)
+        return properties
     }
 
     /** The file as read last time, read again when it changed (path, time or size). */

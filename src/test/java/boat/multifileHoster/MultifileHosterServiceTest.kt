@@ -965,6 +965,23 @@ internal class MultifileHosterServiceTest {
     }
 
     @Test
+    fun shouldReuseTheTorrentsOfTheHostersUntilBoatChangesThem() {
+        stubRemoteTransfers(remoteTransfer("remote-123", "Ivakisaka.2010.1080p.mkv", "10e93389d579ba4538c68b8d297268a81620fae2"))
+
+        val first = multifileHosterService.remoteTorrents
+        first.single().remoteStatusText = "changed by the caller"
+        val second = multifileHosterService.remoteTorrents
+
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("transfer/list") }) }
+        // each caller gets its own copies
+        assertThat(second.single().remoteStatusText).isNotEqualTo("changed by the caller")
+
+        multifileHosterService.delete(second.single())
+        multifileHosterService.remoteTorrents
+        verify(exactly = 2) { httpHelper.getPage(match { it.contains("transfer/list") }) }
+    }
+
+    @Test
     fun shouldOnlySaveATransferWhenTheHosterReportsAChange() {
         val hash = "10e93389d579ba4538c68b8d297268a81620fae2"
         val transfer = Transfer(

@@ -394,8 +394,8 @@ class MediaProxyService(
      */
     fun findByRemoteMediaId(remoteMediaId: String?, nameHint: String? = null, mediaType: MediaType? = null): MediaItem? {
         if (remoteMediaId.isNullOrBlank()) return null
-        val cached = cache.values.flatMap { it.items }.filter { it.id == remoteMediaId && (mediaType == null || it.type == mediaType) }
-            .distinctBy { it.type }
+        val cached = cache.values.asSequence().flatMap { it.items.asSequence() }
+            .filter { it.id == remoteMediaId && (mediaType == null || it.type == mediaType) }.distinctBy { it.type }.toList()
         if (cached.isNotEmpty()) return pickByName(cached, nameHint)
         val mediaItem = fetchByRemoteMediaId(remoteMediaId, nameHint, mediaType) ?: return null
         // only cache hits, so a transient API failure doesn't stick
