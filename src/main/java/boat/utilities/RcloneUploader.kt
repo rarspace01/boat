@@ -96,6 +96,16 @@ class RcloneUploader internal constructor(
         }
     }
 
+    /** Whether the rclone program can be run, by its version output. */
+    fun isInstalled(): Boolean = runCatching {
+        ProcessBuilder(executable, "version")
+            .directory(File(System.getProperty("user.home")))
+            .redirectErrorStream(true)
+            .start()
+            .inputStream.bufferedReader().use { it.readText() }
+            .contains("rclone v")
+    }.getOrDefault(false)
+
     /** The size of the file at [path], null if there is no file (or rclone can't tell). */
     internal fun existingFileSize(path: String): Long? {
         val command = listOf(executable) + certificateArguments() + listOf("lsjson", "--stat", path.replace("'", ""))

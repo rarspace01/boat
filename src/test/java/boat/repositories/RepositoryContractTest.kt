@@ -1,0 +1,185 @@
+package boat.repositories
+
+import boat.info.MediaItem
+import boat.info.MediaType
+import boat.info.QueueService
+import boat.model.QueueEntry
+import boat.model.Transfer
+import boat.model.TransferStatus
+import boat.model.TransferType
+import boat.model.User
+import boat.services.TransferService
+import com.mongodb.client.MongoClient
+import org.assertj.core.api.Assertions.assertThat
+import org.bson.Document
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.dao.OptimisticLockingFailureException
+import org.springframework.data.mongodb.core.MongoTemplate
+import org.springframework.data.mongodb.repository.support.MongoRepositoryFactory
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+/**
+ * What boat stores in MongoDB and asks it for, through the repositories and the services on top of them. Runs against
+ * a real MongoDB ([MongoDbRepositoryTest]) and against the server in the JVM the Spring tests use
+ * ([InMemoryMongoRepositoryTest]), so that one is known to answer like the real one.
+ */
+internal abstract class RepositoryContractTest {
+
+    abstract fun client(): MongoClient
+
+    private lateinit var template: MongoTemplate
+    private lateinit var queueRepository: QueueRepository
+    private lateinit var transferRepository: TransferRepository
+    private lateinit var userRepository: UserRepository
+
+    @BeforeEach
+    fun emptyDatabase() {
+        template = MongoTemplate(client(), "boat-repository-test")
+        template.db.drop()
+        val factory = MongoRepositoryFactory(template)
+        queueRepository = factory.getRepository(QueueRepository::class.java)
+        transferRepository = factory.getRepository(TransferRepository::class.java)
+        userRepository = factory.getRepository(UserRepository::class.java)
+    }
+
+    // MongoDB keeps milliseconds
+    private fun now() = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+
+    @Test
+    fun shouldListTheQueueInTheOrderOfItsSequence() {
+        queueRepository.save(QueueEntry.of(MediaItem("Third"), 30))
+        queueRepository.save(QueueEntry.of(MediaItem("First"), 10))
+        queueRepository.save(QueueEntry.of(MediaItem("Second"), 20))
+
+        assertThat(queueRepository.findAllByOrderBySequenceAsc().map { it.title }).containsExactly("First", "Second", "Third")
+    }
+
+    @Test
+    fun shouldKeepTheQueueFirstInFirstOut() {
+        val queue = QueueService(queueRepository)
+        val series = MediaItem("The Osugol", year = 2020, type = MediaType.Series, id = "{tvdb-1}", season = 2, episode = 3)
+
+        queue.add(MediaItem("Another Osugol", year = 2021, type = MediaType.Movie))
+        queue.add(series)
+        queue.add(MediaItem("Another Osugol", year = 2021, type = MediaType.Movie))
+
+        assertThat(queue.getQueue()).containsExactly(MediaItem("Another Osugol", year = 2021, type = MediaType.Movie), series)
+        queue.remove(series)
+        assertThat(queue.getQueue().map { it.title }).containsExactly("Another Osugol")
+        assertThat(queue.clear()).isEqualTo(1)
+        assertThat(queue.getQueue()).isEmpty()
+    }
+
+    @Test
+    fun shouldMoveAQueueEntryToItsCurrentId() {
+        queueRepository.save(QueueEntry.of(MediaItem("The Osugol", year = 2020), 5).copy(id = "older id"))
+
+        QueueService(queueRepository).updateIds()
+
+        assertThat(queueRepository.findAll().map { it.id to it.sequence }).containsExactly("The Osugol (2020)" to 5L)
+    }
+
+    @Test
+    fun shouldKeepAllFieldsOfATransfer() {
+        val transfer = Transfer(
+            id = "t1", name = "The Osugol | The.Osugol.2020.1080p", remoteId = "remote-1", remoteMediaId = "{tmdb-8}",
+            mediaType = MediaType.Movie, source = "Premiumize", uri = "magnet:?xt=urn:btih:abc",
+            transferStatus = TransferStatus.UPLOADING_TO_DRIVE, transferType = TransferType.TORRENT, progressInPercentage = 0.42,
+            sizeInBytes = 2_147_483_648, feedbackMessage = "uploading", eta = Duration.ofMinutes(3).plusSeconds(5),
+            speedBytesPerSecond = 1_048_576, failedUploadsToDrive = 1, failedAddsToHoster = 2, season = 3,
+        )
+
+        TransferService(transferRepository, template).save(transfer)
+
+        val stored = transferRepository.findById("t1").orElseThrow()
+        assertThat(stored).usingRecursiveComparison().ignoringFields("updated").isEqualTo(transfer)
+        assertThat(stored.updated).isEqualTo(transfer.updated.truncatedTo(ChronoUnit.MILLIS))
+    }
+
+    @Test
+    fun shouldNotOverwriteATransferWhichChangedSinceItWasRead() {
+        val service = TransferService(transferRepository, template)
+        service.save(Transfer(id = "t1", name = "The Osugol", transferStatus = TransferStatus.ADDED))
+        val first = service.getById("t1")!!
+        val second = service.getById("t1")!!
+
+        first.transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER
+        service.save(first)
+        second.transferStatus = TransferStatus.ERROR
+
+        assertThrows(OptimisticLockingFailureException::class.java) { service.save(second) }
+        assertThat(service.getById("t1")!!.transferStatus).isEqualTo(TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
+        assertThat(service.getById("t1")!!.version).isEqualTo(1L)
+    }
+
+    @Test
+    fun shouldNotBringBackADeletedTransfer() {
+        val service = TransferService(transferRepository, template)
+        service.save(Transfer(id = "t1", name = "The Osugol"))
+        val stale = service.getById("t1")!!
+        service.delete(stale)
+
+        assertThrows(OptimisticLockingFailureException::class.java) { service.save(stale) }
+        assertThat(service.getAll()).isEmpty()
+    }
+
+    @Test
+    fun shouldKeepWhenATransferWentWrong() {
+        val service = TransferService(transferRepository, template)
+        val transfer = Transfer(id = "t1", name = "The Osugol", transferStatus = TransferStatus.ERROR)
+
+        service.save(transfer)
+        val errorSince = service.getById("t1")!!.errorSince
+        assertThat(errorSince).isNotNull()
+        service.save(service.getById("t1")!!.apply { feedbackMessage = "still wrong" })
+        assertThat(service.getById("t1")!!.errorSince).isEqualTo(errorSince)
+        service.save(service.getById("t1")!!.apply { transferStatus = TransferStatus.ADDED })
+        assertThat(service.getById("t1")!!.errorSince).isNull()
+    }
+
+    @Test
+    fun shouldGiveTransfersWithoutVersionTheirFirstOne() {
+        template.getCollection("transfer").insertOne(Document(mapOf("_id" to "old", "name" to "The Osugol", "transferStatus" to "ADDED")))
+        val service = TransferService(transferRepository, template)
+        service.save(Transfer(id = "new", name = "Another Osugol"))
+        service.save(service.getById("new")!!)
+
+        service.addVersionToOlderTransfers()
+
+        assertThat(service.getById("old")!!.version).isEqualTo(0L)
+        assertThat(service.getById("new")!!.version).isEqualTo(1L)
+        service.save(service.getById("old")!!)
+        assertThat(service.getAll()).hasSize(2)
+    }
+
+    @Test
+    fun shouldFindAUserByName() {
+        userRepository.save(User(username = "osugol", password = "{bcrypt}hash", roles = listOf("USER", "ADMIN")))
+
+        val user = userRepository.findByUsername("osugol")!!
+        assertThat(user.id).isNotBlank()
+        assertThat(user.roles).containsExactly("USER", "ADMIN")
+        assertThat(userRepository.findByUsername("Osugol")).isNull()
+        assertThat(userRepository.findByUsername("nobody")).isNull()
+    }
+
+    @Test
+    fun shouldOnlySetTheLastLoginOfAUser() {
+        val saved = userRepository.save(User(username = "osugol", password = "{bcrypt}old"))
+        // changed meanwhile by someone else, e.g. a reset of the password
+        userRepository.save(saved.copy(password = "{bcrypt}new"))
+        val login = now()
+
+        assertThat(userRepository.updateLastLoginByUsername("osugol", login)).isEqualTo(1)
+        assertThat(userRepository.updateLastLoginByUsername("nobody", login)).isEqualTo(0)
+
+        val user = userRepository.findByUsername("osugol")!!
+        assertThat(user.lastLogin).isEqualTo(login)
+        assertThat(user.password).isEqualTo("{bcrypt}new")
+        assertThat(userRepository.count()).isEqualTo(1)
+    }
+}

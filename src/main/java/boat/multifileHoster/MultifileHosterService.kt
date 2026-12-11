@@ -21,7 +21,6 @@ import boat.torrent.TorrentType
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
-import boat.utilities.ProcessUtil
 import boat.utilities.RcloneUploader
 import boat.utilities.PropertiesHelper
 import boat.utilities.StringUtil
@@ -917,7 +916,7 @@ class MultifileHosterService(
         val now = System.nanoTime()
         if (isRcloneInstalled == false && now - rcloneCheckedAtNanos < TimeUnit.MINUTES.toNanos(RCLONE_CHECK_MINUTES)) return false
         rcloneCheckedAtNanos = now
-        isRcloneInstalled = ProcessUtil.isRcloneInstalled
+        isRcloneInstalled = rcloneUploader.isInstalled()
         if (isRcloneInstalled == false) {
             log.error("no rclone found. Downloads not possible")
         }

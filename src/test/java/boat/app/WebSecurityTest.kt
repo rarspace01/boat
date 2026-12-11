@@ -1,0 +1,240 @@
+package boat.app
+
+import boat.AdminController
+import boat.BoatController
+import boat.SecurityConfiguration
+import boat.info.MediaItem
+import boat.info.MediaType
+import boat.info.QueueService
+import boat.model.User
+import boat.repositories.UserRepository
+import boat.security.CachedAuthenticationProvider
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.security.crypto.password.PasswordEncoder
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.util.Base64
+
+/** The pages over HTTP with the real security: who may open what, the cross site check, the headers, the redirects. */
+internal class WebSecurityTest : BoatSpringTest() {
+
+    @Autowired
+    lateinit var userRepository: UserRepository
+
+    @Autowired
+    lateinit var passwordEncoder: PasswordEncoder
+
+    @Autowired
+    lateinit var authenticationProvider: CachedAuthenticationProvider
+
+    @Autowired
+    lateinit var queueService: QueueService
+
+    private val client: HttpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
+
+    private val userPassword = "user password 123"
+    private val adminPassword = "admin password 123"
+
+    @BeforeEach
+    fun addUsers() {
+        authenticationProvider.clearAuthenticationCache()
+        userRepository.save(User(username = "user", password = passwordEncoder.encode(userPassword)!!))
+        userRepository.save(User(username = "admin", password = passwordEncoder.encode(adminPassword)!!, roles = listOf("USER", AdminController.ADMIN_ROLE)))
+    }
+
+    private fun basic(username: String, password: String) =
+        "Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray())
+
+    private val asUser get() = basic("user", userPassword)
+    private val asAdmin get() = basic("admin", adminPassword)
+
+    private fun request(path: String, login: String? = null, vararg headers: Pair<String, String>): HttpRequest.Builder =
+        HttpRequest.newBuilder(URI.create("http://localhost:$port$path")).apply {
+            // like a browser, the pages are only html for those who ask for it
+            header("Accept", BROWSER_ACCEPT)
+            login?.let { header("Authorization", it) }
+            headers.forEach { (name, value) -> header(name, value) }
+        }
+
+    private fun get(path: String, login: String? = null, vararg headers: Pair<String, String>): HttpResponse<String> =
+        client.send(request(path, login, *headers).GET().build(), HttpResponse.BodyHandlers.ofString())
+
+    private fun post(path: String, form: Map<String, String>, login: String? = asUser, vararg headers: Pair<String, String>): HttpResponse<String> {
+        val body = form.entries.joinToString("&") { (key, value) -> key + "=" + URLEncoder.encode(value, Charsets.UTF_8) }
+        val request = request(path, login, *headers)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build()
+        return client.send(request, HttpResponse.BodyHandlers.ofString())
+    }
+
+    private fun HttpResponse<String>.location() = headers().firstValue("Location").orElse(null)
+
+    @Test
+    fun shouldGreetWithoutLogin() {
+        val response = get("/")
+
+        assertThat(response.statusCode()).isEqualTo(200)
+        assertThat(response.body()).isEqualTo("Greetings from Spring Boot!")
+    }
+
+    @Test
+    fun shouldAskForALogin() {
+        for (path in listOf("/boat/info", "/boat/search", "/boat/admin", "/boat/unknown")) {
+            val response = get(path)
+            assertThat(response.statusCode()).describedAs(path).isEqualTo(401)
+            assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).describedAs(path).startsWith("Basic")
+        }
+        assertThat(get("/boat/info", basic("user", "wrong password")).statusCode()).isEqualTo(401)
+        assertThat(get("/boat/info", basic("nobody", userPassword)).statusCode()).isEqualTo(401)
+    }
+
+    @Test
+    fun shouldShowThePagesToUsersWithTheSecurityHeaders() {
+        val response = get("/boat/info", asUser)
+
+        assertThat(response.statusCode()).isEqualTo(200)
+        assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("text/html")
+        assertThat(response.headers().firstValue("Content-Security-Policy").orElse(null)).isEqualTo(SecurityConfiguration.CONTENT_SECURITY_POLICY)
+        assertThat(response.headers().firstValue("X-Frame-Options").orElse(null)).isEqualTo("DENY")
+        assertThat(response.headers().firstValue("X-Content-Type-Options").orElse(null)).isEqualTo("nosniff")
+        assertThat(response.headers().firstValue("Set-Cookie")).describedAs("stateless, no session").isEmpty
+        assertThat(response.body()).contains("MODE: BOTH", "target folder: ✅").doesNotContain("./admin")
+        for (path in listOf("/boat/search", "/boat/direct", "/boat/searchList")) {
+            assertThat(get(path, asUser).statusCode()).describedAs(path).isEqualTo(200)
+        }
+    }
+
+    @Test
+    fun shouldAnswerClientsWhichDontAskForHtmlWithText() {
+        val response = client.send(
+            HttpRequest.newBuilder(URI.create("http://localhost:$port/boat/info")).header("Authorization", asUser).GET().build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+
+        assertThat(response.statusCode()).isEqualTo(200)
+        assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("text/plain")
+    }
+
+    @Test
+    fun shouldRecordTheLastLogin() {
+        assertThat(userRepository.findByUsername("user")!!.lastLogin).isNull()
+
+        get("/boat/info", asUser)
+
+        assertThat(userRepository.findByUsername("user")!!.lastLogin).isNotNull()
+        // only the login is changed, not the rest of the user
+        assertThat(passwordEncoder.matches(userPassword, userRepository.findByUsername("user")!!.password)).isTrue
+    }
+
+    @Test
+    fun shouldKeepTheAdminPagesForAdmins() {
+        assertThat(get("/boat/admin", asUser).statusCode()).isEqualTo(403)
+        assertThat(post("/boat/admin/addUser", mapOf("username" to "intruder", "password" to "long enough password"), asUser).statusCode()).isEqualTo(403)
+        assertThat(userRepository.findByUsername("intruder")).isNull()
+
+        val admin = get("/boat/admin", asAdmin)
+        assertThat(admin.statusCode()).isEqualTo(200)
+        assertThat(admin.body()).contains("Users [2]", "admin (USER, ADMIN)")
+        assertThat(get("/boat/info", asAdmin).body()).contains("<a href=\"./admin\">Admin</a>")
+    }
+
+    @Test
+    fun shouldAddAUserWhoCanLogInRightAway() {
+        val response = post("/boat/admin/addUser", mapOf("username" to " newcomer ", "password" to "newcomer password 1"), asAdmin)
+
+        assertThat(response.statusCode()).isIn(302, 303)
+        assertThat(response.location()).contains("added+user")
+        assertThat(get("/boat/info", basic("newcomer", "newcomer password 1")).statusCode()).isEqualTo(200)
+        assertThat(get("/boat/admin", basic("newcomer", "newcomer password 1")).statusCode()).isEqualTo(403)
+    }
+
+    @Test
+    fun shouldQueueRemoveAndClearOverTheForms() {
+        val item = MediaItem("The Osugol", year = 2020, type = MediaType.Movie, id = "{tmdb-8}")
+
+        val queued = post("/boat/queueConfirm", mapOf("item" to BoatController.encodeSelection(item)))
+        assertThat(queued.statusCode()).isEqualTo(303)
+        assertThat(queued.location()).isEqualTo("./info?message=queued+1+title%28s%29")
+        assertThat(queueService.getQueue().map { it.title }).containsExactly("The Osugol")
+        assertThat(get("/boat/info", asUser).body()).contains("The Osugol")
+
+        val removed = post("/boat/queueRemove", mapOf("id" to "The Osugol (2020) {tmdb-8}"))
+        assertThat(removed.statusCode()).isEqualTo(303)
+        assertThat(queueService.getQueue()).isEmpty()
+
+        queueService.add(MediaItem("Another Osugol"))
+        assertThat(post("/boat/queueClear", emptyMap()).statusCode()).isEqualTo(303)
+        assertThat(queueService.getQueue()).isEmpty()
+    }
+
+    @Test
+    fun shouldRejectChangesStartedByOtherSites() {
+        queueService.add(MediaItem("The Osugol"))
+
+        for (site in listOf("cross-site", "same-site", "none")) {
+            val response = post("/boat/queueClear", emptyMap(), asUser, "Sec-Fetch-Site" to site)
+            assertThat(response.statusCode()).describedAs(site).isEqualTo(403)
+            assertThat(response.body()).describedAs(site).isEqualTo("cross site requests are not allowed, open the page directly")
+        }
+        assertThat(queueService.getQueue()).hasSize(1)
+
+        // the page itself, and clients which don't send the header (curl, the deployment scripts)
+        assertThat(post("/boat/queueClear", emptyMap(), asUser, "Sec-Fetch-Site" to "same-origin").statusCode()).isEqualTo(303)
+        queueService.add(MediaItem("The Osugol"))
+        assertThat(post("/boat/queueClear", emptyMap(), asUser).statusCode()).isEqualTo(303)
+        assertThat(queueService.getQueue()).isEmpty()
+    }
+
+    @Test
+    fun shouldOpenTheEntryPagesFromLinksOfOtherSites() {
+        val navigation = arrayOf("Sec-Fetch-Site" to "cross-site", "Sec-Fetch-Mode" to "navigate", "Sec-Fetch-Dest" to "document")
+
+        assertThat(get("/boat/info", asUser, *navigation).statusCode()).isEqualTo(200)
+        assertThat(get("/boat/search", asUser, *navigation).statusCode()).isEqualTo(200)
+        // not in a frame of the other site, and no other page
+        assertThat(get("/boat/info", asUser, "Sec-Fetch-Site" to "cross-site", "Sec-Fetch-Mode" to "navigate", "Sec-Fetch-Dest" to "iframe").statusCode()).isEqualTo(403)
+        assertThat(get("/boat/admin", asAdmin, *navigation).statusCode()).isEqualTo(403)
+        // typed urls and bookmarks
+        assertThat(get("/boat/admin", asAdmin, "Sec-Fetch-Site" to "none").statusCode()).isEqualTo(200)
+    }
+
+    @Test
+    fun shouldTakeTheNewTabFormsOfItsOwnPagesOnly() {
+        val ownOrigin = "http://localhost:$port"
+
+        val own = post("/boat/queueList", mapOf("qqq" to ""), asUser, "Sec-Fetch-Site" to "cross-site", "Origin" to ownOrigin)
+        assertThat(own.statusCode()).isEqualTo(200)
+        assertThat(own.body()).contains("Error: nothing to search")
+
+        val foreign = post("/boat/queueList", mapOf("qqq" to ""), asUser, "Sec-Fetch-Site" to "cross-site", "Origin" to "https://other.example")
+        assertThat(foreign.statusCode()).isEqualTo(403)
+        // only those forms
+        assertThat(post("/boat/queueClear", emptyMap(), asUser, "Sec-Fetch-Site" to "cross-site", "Origin" to ownOrigin).statusCode()).isEqualTo(403)
+    }
+
+    @Test
+    fun shouldRedirectTheOldInfoPage() {
+        val response = get("/boat/debug?message=hello", asUser)
+
+        assertThat(response.statusCode()).isEqualTo(301)
+        assertThat(response.location()).isEqualTo("./info?message=hello")
+    }
+
+    @Test
+    fun shouldAnswerTheBrowsersPreflightWithoutLogin() {
+        val response = client.send(request("/boat/info").method("OPTIONS", HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString())
+
+        assertThat(response.statusCode()).isEqualTo(200)
+    }
+
+    private companion object {
+        const val BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    }
+}

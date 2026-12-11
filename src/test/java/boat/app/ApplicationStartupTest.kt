@@ -1,0 +1,111 @@
+package boat.app
+
+import boat.AdminController
+import boat.Application
+import boat.BoatController
+import boat.DownloadMonitor
+import boat.cli.RenameRunCommand
+import boat.info.CloudService
+import boat.info.MediaItem
+import boat.info.QueueService
+import boat.model.QueueEntry
+import boat.model.Transfer
+import boat.model.TransferStatus
+import boat.multifileHoster.MultifileHosterService
+import boat.services.TransferService
+import org.assertj.core.api.Assertions.assertThat
+import org.bson.Document
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.SpringApplication
+import org.springframework.boot.web.server.context.WebServerApplicationContext
+import org.springframework.context.ApplicationContext
+import java.io.File
+
+/** The whole application starts offline with its real wiring, and what it does on the start with older data. */
+internal class ApplicationStartupTest : BoatSpringTest() {
+
+    @Autowired
+    lateinit var context: ApplicationContext
+
+    @Autowired
+    lateinit var transferService: TransferService
+
+    @Autowired
+    lateinit var queueService: QueueService
+
+    @Autowired
+    lateinit var multifileHosterService: MultifileHosterService
+
+    @Test
+    fun shouldStartWithAllItsParts() {
+        assertThat(context.getBeansOfType(BoatController::class.java)).hasSize(1)
+        assertThat(context.getBeansOfType(AdminController::class.java)).hasSize(1)
+        assertThat(context.getBeansOfType(DownloadMonitor::class.java)).hasSize(1)
+        assertThat(context).isInstanceOf(WebServerApplicationContext::class.java)
+        assertThat(multifileHosterService.getActiveMultifileHosters().map { it.getName() }).containsExactly("Premiumize", "Alldebrid")
+        assertThat(context.getBean(CloudService::class.java).isTargetFolderReady).isTrue
+        // the fake rclone is used for the uploads too
+        assertThat(multifileHosterService.isRcloneInstalled()).isTrue
+    }
+
+    @Test
+    fun shouldGiveOlderTransfersAVersion() {
+        mongoTemplate.getCollection("transfer").insertOne(
+            Document(mapOf("_id" to "old-1", "name" to "The Osugol", "transferStatus" to "ADDED", "source" to "Premiumize"))
+        )
+
+        transferService.addVersionToOlderTransfers()
+
+        val transfer = transferService.getById("old-1")!!
+        assertThat(transfer.version).isEqualTo(0L)
+        transfer.feedbackMessage = "saved again"
+        transferService.save(transfer)
+        assertThat(transferService.getAll()).hasSize(1)
+        assertThat(transferService.getById("old-1")!!.version).isEqualTo(1L)
+    }
+
+    @Test
+    fun shouldMoveQueueEntriesToTheirCurrentIdInTheirPlace() {
+        val item = MediaItem("The Osugol", year = 2020)
+        mongoTemplate.save(QueueEntry.of(item, 1).copy(id = "The Osugol 2020 (old id)"))
+        queueService.add(MediaItem("Another Osugol", year = 2021))
+
+        queueService.updateIds()
+
+        assertThat(mongoTemplate.findAll(QueueEntry::class.java).map { it.id })
+            .containsExactlyInAnyOrder(QueueEntry.idOf(item), "Another Osugol (2021)")
+        assertThat(queueService.getQueue().map { it.title }).containsExactly("The Osugol", "Another Osugol")
+    }
+
+    @Test
+    fun shouldUploadAgainWhatARestartInterrupted() {
+        transferService.save(Transfer(id = "t1", name = "The Osugol", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.4))
+        transferService.save(Transfer(id = "t2", name = "Other", transferStatus = TransferStatus.ADDED))
+
+        multifileHosterService.resumeInterruptedUploads()
+
+        val interrupted = transferService.getById("t1")!!
+        assertThat(interrupted.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+        assertThat(interrupted.progressInPercentage).isZero()
+        assertThat(interrupted.feedbackMessage).isEqualTo("upload interrupted by a restart")
+        assertThat(transferService.getById("t2")!!.transferStatus).isEqualTo(TransferStatus.ADDED)
+    }
+
+    @Test
+    fun shouldRunTheRenameRunWithoutWebServer(@TempDir library: File) {
+        val application = SpringApplication(Application::class.java)
+        Application.configureForRenameRun(application)
+
+        val args = Application.renameRunArgs(arrayOf("--${RenameRunCommand.OPTION}=${library.path}", "--logging.file.name=build/spring-tests.log"))
+        val renameRun = application.run(*args)
+        try {
+            assertThat(renameRun).isNotInstanceOf(WebServerApplicationContext::class.java)
+            // no Movies or Series-Shows folder in it
+            assertThat(SpringApplication.exit(renameRun)).isEqualTo(RenameRunCommand.USAGE_ERROR)
+        } finally {
+            if (renameRun.isActive) renameRun.close()
+        }
+    }
+}

@@ -51,6 +51,10 @@ dependencies {
     testImplementation("io.mockk:mockk:1.14.13")
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testImplementation("org.springframework.boot:spring-boot-starter-test:$springBootVersion")
+    // MongoDB in the test JVM for the Spring tests which run everywhere, Testcontainers for the real one (needs Docker)
+    testImplementation("de.bwaldvogel:mongo-java-server:1.47.0")
+    testImplementation("org.testcontainers:testcontainers-mongodb")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 
     implementation("org.jetbrains.kotlin:kotlin-reflect:$kotlinVersion")
 }
@@ -128,7 +132,8 @@ tasks.test {
     }
     // the dummy settings of the offline tests, a boat.cfg of the developer is not used (environment variables still win)
     systemProperty("boat.config", file("src/test/resources/boat.test.cfg").absolutePath)
-    jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off", "--sun-misc-unsafe-memory-access=allow")
+    // native access: JNA of Testcontainers (boat.repositories.MongoDbRepositoryTest)
+    jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off", "--sun-misc-unsafe-memory-access=allow", "--enable-native-access=ALL-UNNAMED")
     // the test classes share no files (temporary directories, ephemeral ports), each fork is its own JVM
     maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     // only failures, with the whole stack trace; the output of every test is in build/reports/tests (CI uploads it
