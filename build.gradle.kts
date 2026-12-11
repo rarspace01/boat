@@ -8,6 +8,7 @@ plugins {
     kotlin("jvm") version "2.5.0"
     kotlin("plugin.spring") version "2.5.0"
     id("eclipse")
+    jacoco
     id("idea")
     id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
@@ -135,6 +136,20 @@ tasks.test {
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+// coverage of the offline tests: ./gradlew test jacocoTestReport, the report is in build/reports/jacoco/test (the xml
+// one is what the coveralls plugin reads)
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required = true
+        html.required = true
     }
 }
 
