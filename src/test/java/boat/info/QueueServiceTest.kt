@@ -50,4 +50,33 @@ internal class QueueServiceTest {
         queueService.remove(first)
         assertThat(queueService.getQueue()).containsExactly(second)
     }
+
+    @Test
+    fun aMovieAndASeriesOfTheSameTitleAndYearDoNotCollide() {
+        val queueService = queueService()
+        val movie = MediaItem("Daca", year = 2021, type = MediaType.Movie, id = "{tmdb-1}")
+        val series = MediaItem("Daca", year = 2021, type = MediaType.Series, id = "{tvdb-2}")
+        queueService.addAll(listOf(movie, series))
+        assertThat(queueService.getQueue()).containsExactly(movie, series)
+
+        queueService.remove(movie)
+        assertThat(queueService.getQueue()).containsExactly(series)
+    }
+
+    @Test
+    fun entriesWithAnOlderIdGetTheirCurrentIdInTheirPlace() {
+        val first = MediaItem("Daca", year = 2021, type = MediaType.Movie, id = "{tmdb-1}")
+        val second = MediaItem("Dobi", season = 2, id = "{tvdb-2}")
+        val third = MediaItem("Opave")
+        stored["Daca (2021)"] = QueueEntry.of(first, 1).copy(id = "Daca (2021)")
+        stored["Dobi S02"] = QueueEntry.of(second, 2).copy(id = "Dobi S02")
+        stored["Opave"] = QueueEntry.of(third, 3)
+
+        val queueService = queueService().apply { updateIds() }
+
+        assertThat(stored.keys).containsExactlyInAnyOrder("Daca (2021) {tmdb-1}", "Dobi S02 {tvdb-2}", "Opave")
+        assertThat(queueService.getQueue()).containsExactly(first, second, third)
+        queueService.remove(first)
+        assertThat(queueService.getQueue()).containsExactly(second, third)
+    }
 }

@@ -2,6 +2,7 @@ package boat
 
 import boat.info.CloudFileService
 import boat.info.CloudService
+import boat.info.findExistingFilesOf
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
@@ -247,14 +248,7 @@ class DownloadMonitor(
                 val episode = mediaItem.episode?.takeIf { season != null }
                 val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") +
                         (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
-                val existingFiles = if (season == null) {
-                    cloudService.findExistingFiles(listOfNotNull(cleanedTitle, remoteMediaId))
-                } else {
-                    // other seasons of the show don't count, only the folder of this one
-                    cloudService.findExistingFiles(listOf(remoteMediaId ?: cleanedTitle))
-                        .filter { it.contains("/Season $season/") }
-                        .filter { episode == null || SeasonRelease.isEpisode(it.substringAfterLast('/'), season, episode) }
-                }
+                val existingFiles = cloudService.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode)
                 if (existingFiles.isEmpty()) {
                     val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
                     val search = torrentSearchEngineService.search(torrentSearchString, imdbId)

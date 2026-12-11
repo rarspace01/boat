@@ -298,7 +298,7 @@ internal class BoatControllerTest {
         assertThat(boatController.removeFromQueue("Daca (1984)").statusCode).isEqualTo(HttpStatus.SEE_OTHER)
         assertThat(boatController.clearQueue().headers.getFirst(HttpHeaders.LOCATION)).contains("removed+3+entries")
         assertThat(BoatController.queueHtml(listOf(daca)))
-            .contains("action=\"./queueClear\"", "action=\"./queueRemove\"", "value=\"Daca (1984)\"", BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT)
+            .contains("action=\"./queueClear\"", "action=\"./queueRemove\"", "value=\"Daca (1984) {tmdb-1}\"", BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT)
     }
 
     @Test

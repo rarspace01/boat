@@ -12,6 +12,9 @@ import jakarta.annotation.PreDestroy
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -71,7 +74,8 @@ class MediaProxyService(
     }
 
     private val logger by LoggerDelegate()
-    private val gson = GsonBuilder().setPrettyPrinting().create()
+    // not pretty printed, the file has up to 20k lookups
+    private val gson = GsonBuilder().create()
     private val cacheLock = Any()
     internal val cache = ConcurrentHashMap<String, CacheEntry>()
     internal var maxCacheEntries = MAX_CACHE_ENTRIES
@@ -167,9 +171,17 @@ class MediaProxyService(
             if (!dirty && !force) return
             try {
                 cache.entries.removeIf { isObsolete(it.value) }
-                val file = File(cacheFileName)
+                val file = File(cacheFileName).absoluteFile
                 file.parentFile?.mkdirs()
-                file.writeText(gson.toJson(cache))
+                // a kill while writing (the restart of a deploy) must not leave a broken file, which would drop the
+                // whole cache on the next start: written next to it first, then moved over it in one step
+                val temporary = File(file.parentFile, file.name + ".tmp")
+                temporary.bufferedWriter().use { gson.toJson(cache, it) }
+                try {
+                    Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (e: AtomicMoveNotSupportedException) {
+                    Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
                 dirty = false
             } catch (e: Exception) {
                 logger.warn("Failed to save media proxy cache to $cacheFileName", e)
@@ -356,11 +368,6 @@ class MediaProxyService(
         return results.flatten().distinctBy(::distinctKey)
     }
 
-    /**
-     * Resolves a remote media id like `{tmdb-27205}` or `{tvdb-81189}`. TMDB ids are only unique per
-     * media type, so [mediaType] restricts the lookup if known. Otherwise, if both a movie and a series
-     * match, [nameHint] (e.g. the torrent name) picks one.
-     */
     private val seasonNames = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()
 
     /**
@@ -380,9 +387,16 @@ class MediaProxyService(
         }
     }
 
+    /**
+     * Resolves a remote media id like `{tmdb-27205}` or `{tvdb-81189}`. TMDB ids are only unique per
+     * media type, so [mediaType] restricts the lookup if known. Otherwise, if both a movie and a series
+     * match, [nameHint] (e.g. the torrent name) picks one, from the cache like from the databases.
+     */
     fun findByRemoteMediaId(remoteMediaId: String?, nameHint: String? = null, mediaType: MediaType? = null): MediaItem? {
         if (remoteMediaId.isNullOrBlank()) return null
-        cache.values.flatMap { it.items }.firstOrNull { it.id == remoteMediaId && (mediaType == null || it.type == mediaType) }?.let { return it }
+        val cached = cache.values.flatMap { it.items }.filter { it.id == remoteMediaId && (mediaType == null || it.type == mediaType) }
+            .distinctBy { it.type }
+        if (cached.isNotEmpty()) return pickByName(cached, nameHint)
         val mediaItem = fetchByRemoteMediaId(remoteMediaId, nameHint, mediaType) ?: return null
         // only cache hits, so a transient API failure doesn't stick
         putInCache("$REMOTE_ID_KEY_PREFIX$remoteMediaId", listOf(mediaItem))
@@ -400,12 +414,7 @@ class MediaProxyService(
             "tvdb" -> theTVDBService.findById(id)
             else -> {
                 val typesToQuery = mediaType?.let { listOf(it) } ?: listOf(MediaType.Movie, MediaType.Series)
-                val candidates = typesToQuery.mapNotNull { theMovieDataBaseService.findById(id, it) }
-                if (candidates.size > 1 && !nameHint.isNullOrBlank()) {
-                    rankResults(nameHint, candidates).firstOrNull() ?: candidates.first()
-                } else {
-                    candidates.firstOrNull()
-                }
+                typesToQuery.mapNotNull { theMovieDataBaseService.findById(id, it) }.takeIf { it.isNotEmpty() }?.let { pickByName(it, nameHint) }
             }
         }
         if (mediaItem == null) {
@@ -413,6 +422,11 @@ class MediaProxyService(
         }
         return mediaItem
     }
+
+    /** The one of the [candidates] (a movie and a series of the same TMDB id) [nameHint] names best, else the first. */
+    private fun pickByName(candidates: List<MediaItem>, nameHint: String?): MediaItem =
+        if (candidates.size > 1 && !nameHint.isNullOrBlank()) rankResults(nameHint, candidates).firstOrNull() ?: candidates.first()
+        else candidates.first()
 
     private val imdbIds = ConcurrentHashMap<String, String>()
 

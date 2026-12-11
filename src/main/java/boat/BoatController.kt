@@ -3,6 +3,7 @@ package boat
 import boat.info.MediaProxyService
 import boat.info.CloudFileService
 import boat.info.CloudService
+import boat.info.findExistingFilesOf
 import boat.info.MediaItem
 import boat.info.QueueService
 import boat.model.QueueEntry
@@ -484,8 +485,10 @@ $switchToSearchList$switchToProgress""" + htmlFooter
             htmlHeader + torrentSearchForm(searchString, mediaId, mediaType, mediaYear) + torrentList.joinToString(separator = "") { it.toHtml(mediaId, mediaType, mediaYear) } + htmlFooter
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
-            val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) + (selectedEpisode?.takeIf { e -> e > 0 }?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
-            val existingFiles = cloudService.findExistingFiles(listOfNotNull(cleanedTitle, mediaId))
+            val episode = selectedEpisode?.takeIf { it > 0 && season != null }
+            val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
+            // like the queue: of a season only the files of that season (and episode) count
+            val existingFiles = cloudService.findExistingFilesOf(cleanedTitle, mediaId, season, episode)
             if (existingFiles.isNotEmpty()) {
                 htmlHeader + ("We already found some files:<br/>" + existingFiles.joinToString("<br/>") { HtmlUtils.htmlEscape(it) }
                         + "<br/>Still want to search? <a href=\"?q=" + urlEncode(torrentSearchString) + midParam + "\">Yes</a>") + htmlFooter
