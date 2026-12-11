@@ -8,6 +8,7 @@ import org.springframework.cache.annotation.Cacheable
 import org.springframework.stereotype.Service
 import java.io.File
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
@@ -18,6 +19,7 @@ class CloudFileService(
     private val rclone: String = "rclone",
     private val listingTimeoutSeconds: Long = LISTING_TIMEOUT_SECONDS,
 ) {
+    @Volatile
     var isCacheFilled = false
 
     /** A build of the search cache (the listings of all letter folders): when it ended, how long it took and how many folders it listed. */
@@ -251,10 +253,37 @@ class CloudFileService(
      * failed listing is tried again the next time.
      */
     @Cacheable("filesCache", unless = "#result == null")
-    fun getFilesInPath(destinationPath: String): List<String>? = listFiles(destinationPath, 3)
+    fun getFilesInPath(destinationPath: String): List<String>? = listFilesShared(destinationPath)
 
-    /** Like [getFilesInPath], but always from rclone and not from the cache, null if rclone can't list it. */
-    fun getFilesInPathUncached(destinationPath: String): List<String>? = listFiles(destinationPath, 3)
+    /**
+     * Like [getFilesInPath], but always from rclone and not from the cache, null if rclone can't list it. A listing of
+     * the same folder which is running already is waited for instead of starting another one.
+     */
+    fun getFilesInPathUncached(destinationPath: String): List<String>? = listFilesShared(destinationPath)
+
+    /** The listings which are running by their folder, so a folder is listed only once at a time. */
+    private val runningListings = ConcurrentHashMap<String, CompletableFuture<List<String>?>>()
+
+    /**
+     * A recursive listing takes up to minutes. Asked for the same folder at the same time (the search, the queue and the
+     * refresh of the cache), rclone lists it once and all of them get that listing.
+     */
+    private fun listFilesShared(destinationPath: String): List<String>? {
+        val listing = CompletableFuture<List<String>?>()
+        val running = runningListings.putIfAbsent(destinationPath, listing)
+        if (running != null) {
+            logger.debug("waiting for the listing of [{}] which is running", destinationPath)
+            return running.join()
+        }
+        try {
+            return listFiles(destinationPath, 3).also { listing.complete(it) }
+        } catch (e: Throwable) {
+            listing.completeExceptionally(e)
+            throw e
+        } finally {
+            runningListings.remove(destinationPath, listing)
+        }
+    }
 
     fun getFilesInPathWithRetries(destinationPath: String, retriesLeft: Int): List<String> =
         listFiles(destinationPath, retriesLeft).orEmpty()

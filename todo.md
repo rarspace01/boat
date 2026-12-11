@@ -67,6 +67,14 @@ Ordered by how much they matter, from the review of 2026-10-23 (on top of #581).
   torrent, a finished one waits for traffic or space as long as it takes. A transfer whose torrent is gone from the
   hoster is removed after a day; while a hoster lists no torrents at all (maybe a failure) its transfers are left alone.
   Torrents at the hoster without any transfer (e.g. added by hand) are never touched.
+- Transfers are versioned (`@Version`, optimistic locking): the status updates, the uploads and the info page change them
+  from different threads, a save based on an outdated read fails instead of overwriting the other change or bringing a
+  deleted transfer back. Changes which must not get lost (the answer of the hoster to an add, a failed upload, the upload
+  progress) are applied to the transfer as it is now and saved again; a status update of the hoster is just skipped, the
+  next one comes 30 s later. Transfers saved before the version existed get version 0 at the start.
+- Library listings (`filesCache`): the refresh (every 6 h, and the letters of an upload) lists 4 folders at a time and
+  only replaces a listing once the new one is there, a folder which can't be listed keeps its last listing. A folder is
+  listed only once at a time, the search, the queue and the refresh asking for it at the same time share that listing.
 - rclone `copyurl` skips a file which already exists with the size the hoster reports. The size doesn't prove identical
   content; a file of another size is replaced.
 - Media proxy cache: `MediaProxyService.refreshCache` is only used by the manual `refreshLocalMediaProxyCache` test (refreshes

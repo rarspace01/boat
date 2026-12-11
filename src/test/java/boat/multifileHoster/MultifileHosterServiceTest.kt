@@ -28,6 +28,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.cache.CacheManager
+import org.springframework.dao.OptimisticLockingFailureException
 
 internal class MultifileHosterServiceTest {
 
@@ -89,6 +90,59 @@ internal class MultifileHosterServiceTest {
         assertThat(transfer.failedAddsToHoster).isEqualTo(6)
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ERROR)
         verify(exactly = 6) { httpHelper.getPage(match { it.contains("transfer/create") }) }
+    }
+
+    @Test
+    fun shouldKeepWhatTheHosterAnsweredIfTheTransferChangedMeanwhile() {
+        val hash = "10e93389d579ba4538c68b8d297268a81620fae2"
+        val stale = Transfer(id = "t1", source = "Premiumize", uri = "magnet:?xt=urn:btih:$hash", transferStatus = TransferStatus.ADDED, version = 1)
+        val current = stale.copy(feedbackMessage = "changed meanwhile", version = 2)
+        every { transferService.getAll() } returns listOf(stale)
+        every { transferService.getById("t1") } returns current
+        every { transferService.save(stale) } throws OptimisticLockingFailureException("changed meanwhile")
+        every { httpHelper.getPage(match { it.contains("transfer/create") }) } returns "{\"status\":\"success\",\"id\":\"remote-9\"}"
+
+        multifileHosterService.addTransfersToDownloadQueue()
+
+        assertThat(current.transferStatus).isEqualTo(TransferStatus.ADDED_TO_MULTIHOSTER)
+        assertThat(current.remoteId).isEqualTo("remote-9")
+        verify(exactly = 1) { transferService.save(current) }
+    }
+
+    @Test
+    fun shouldGoOnWithTheOtherTransfersIfOneChangedMeanwhile() {
+        val hash1 = "10e93389d579ba4538c68b8d297268a81620fae2"
+        val hash2 = "20e93389d579ba4538c68b8d297268a81620fae2"
+        val changed = Transfer(name = "One", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "r1", uri = "magnet:?xt=urn:btih:$hash1", source = "Premiumize")
+        val other = Transfer(name = "Two", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "r2", uri = "magnet:?xt=urn:btih:$hash2", source = "Premiumize")
+        stubTransfers(listOf(changed, other))
+        every { transferService.save(changed) } throws OptimisticLockingFailureException("changed meanwhile")
+        stubRemoteTransfers(
+            remoteTransfer("r1", "One", hash1, status = "finished", progress = 1.0),
+            remoteTransfer("r2", "Two", hash2, status = "finished", progress = 1.0),
+        )
+
+        multifileHosterService.updateTransferStatus()
+
+        verify(exactly = 1) { transferService.save(other) }
+    }
+
+    @Test
+    fun shouldNotBringBackATransferWhichWasDeletedDuringItsUpload() {
+        val transfer = Transfer(
+            name = "Ivakisaka.2010.1080p.mkv", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-123", source = "Premiumize",
+        )
+        every { transferService.getAll() } returns listOf(transfer)
+        // deleted on the info page while it was uploaded
+        every { transferService.getById(any()) } returns null
+        every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
+        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+                "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
+
+        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        verify(exactly = 0) { transferService.save(any()) }
     }
 
     @Test
@@ -672,7 +726,7 @@ internal class MultifileHosterServiceTest {
         val refreshedLetters = mutableListOf<String>()
         verify { cloudService.buildDestinationPathWithTypeOfMediaWithoutSubFolders(capture(refreshedLetters), any()) }
         assertThat(refreshedLetters.distinct()).containsExactlyInAnyOrder("A", "0-9", "?")
-        verify(exactly = 3 * TorrentType.entries.size) { cloudFileService.getFilesInPath(any()) }
+        verify(exactly = 1) { cloudService.refreshListings(match { it.size == 3 * TorrentType.entries.size }, any()) }
     }
 
     private fun stubUploadableTransfers(vararg names: String): MutableList<Transfer> {

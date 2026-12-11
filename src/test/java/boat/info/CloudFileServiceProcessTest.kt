@@ -138,4 +138,31 @@ internal class CloudFileServiceProcessTest {
         assertThat(CloudFileService(rclone).listFilesWithSizeRecursively("remote:Library"))
             .containsExactly(CloudFileService.RemoteFile("A/y.mkv", 7), CloudFileService.RemoteFile("b/x.mkv", 5))
     }
+
+    @Test
+    fun `should list a folder only once when it is asked for at the same time`(@TempDir tempDir: Path) {
+        val calls = File(tempDir.toFile(), "calls")
+        val rclone = fakeRclone(tempDir.toFile(), """echo x >> '${calls.path}'; sleep 1; echo '[{"Path":"a.mkv"}]'""")
+        val service = CloudFileService(rclone)
+
+        val results = java.util.concurrent.Executors.newFixedThreadPool(3).use { executor ->
+            (1..3).map { executor.submit<List<String>?> { service.getFilesInPathUncached("remote:Movies/A/") } }.map { it.get() }
+        }
+
+        assertThat(results).allMatch { it == listOf("remote:Movies/A/a.mkv") }
+        assertThat(calls.readLines()).hasSize(1)
+    }
+
+    @Test
+    fun `should list a folder again once its listing ended`(@TempDir tempDir: Path) {
+        val calls = File(tempDir.toFile(), "calls")
+        val rclone = fakeRclone(tempDir.toFile(), """echo x >> '${calls.path}'; echo '[{"Path":"a.mkv"}]'""")
+        val service = CloudFileService(rclone)
+
+        service.getFilesInPathUncached("remote:Movies/A/")
+        service.getFilesInPathUncached("remote:Movies/A/")
+
+        assertThat(calls.readLines()).hasSize(2)
+    }
 }
+

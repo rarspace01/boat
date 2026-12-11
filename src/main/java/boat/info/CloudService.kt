@@ -9,13 +9,16 @@ import boat.utilities.PropertiesHelper
 import boat.utilities.StringUtil
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.cache.Cache
 import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Service
 import org.springframework.util.StringUtils
 import java.time.Duration
 import java.time.Instant
 import java.util.*
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import java.util.stream.Collectors
 
@@ -45,6 +48,9 @@ class CloudService internal constructor(
         private val FOLDER_READY_NANOS = TimeUnit.DAYS.toNanos(1)
         private val FOLDER_RETRY_NANOS = TimeUnit.MINUTES.toNanos(1)
         private val FREE_SPACE_NANOS = TimeUnit.MINUTES.toNanos(10)
+
+        /** How many folders [refreshListings] lists at a time, more mostly wait for the remote. */
+        const val LISTING_PARALLELISM = 4
     }
 
     /**
@@ -161,6 +167,35 @@ class CloudService internal constructor(
         "abcdefghijklmnopqrstuvwxyz+0".map { it.toString() }.flatMap { letter ->
             types.map { buildDestinationPathWithTypeOfMediaWithoutSubFolders(letter, it) }
         }
+
+    /**
+     * Lists the [folders] again and replaces their listings in [filesCache], the cache of
+     * [CloudFileService.getFilesInPath]. The old listing is only replaced once the new one is there, and stays if rclone
+     * can't list the folder: the search and the queue keep seeing the library meanwhile and don't start listings of their
+     * own. [LISTING_PARALLELISM] folders are listed at a time. Returns how many folders were listed.
+     */
+    fun refreshListings(folders: Collection<String>, filesCache: Cache?): Int {
+        val distinctFolders = folders.filter { it.isNotBlank() }.distinct()
+        if (distinctFolders.isEmpty()) return 0
+        val listed = AtomicInteger()
+        val executor = Executors.newFixedThreadPool(minOf(LISTING_PARALLELISM, distinctFolders.size))
+        try {
+            distinctFolders.map { folder ->
+                executor.submit {
+                    val files = cloudFileService.getFilesInPathUncached(folder)
+                    if (files != null) {
+                        filesCache?.put(folder, files)
+                        listed.incrementAndGet()
+                    } else {
+                        logger.warn("couldn't list [{}], its last listing stays", folder)
+                    }
+                }
+            }.forEach { it.get() }
+        } finally {
+            executor.shutdownNow()
+        }
+        return listed.get()
+    }
 
     /** The folder of a download without a matched title, by the kind of files in it. */
     fun buildDestinationPath(name: String?, filesFromTorrent: List<TorrentFile>): Pair<String, String> =
