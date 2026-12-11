@@ -30,6 +30,8 @@ data class RcloneProgress(
 @Component
 class RcloneUploader internal constructor(
     private val statsInterval: String,
+    // tests run a stand-in script instead of the real rclone
+    private val executable: String = "rclone",
 ) {
     @Autowired
     constructor() : this(DEFAULT_STATS_INTERVAL)
@@ -51,7 +53,7 @@ class RcloneUploader internal constructor(
             return true
         }
         log.info("D>[{}]", destinationPath)
-        val command = listOf("rclone") + certificateArguments() + listOf(
+        val command = listOf(executable) + certificateArguments() + listOf(
             "--retries", "1",
             "--stats", statsInterval,
             "--stats-log-level", "NOTICE",
@@ -96,7 +98,7 @@ class RcloneUploader internal constructor(
 
     /** The size of the file at [path], null if there is no file (or rclone can't tell). */
     internal fun existingFileSize(path: String): Long? {
-        val command = listOf("rclone") + certificateArguments() + listOf("lsjson", "--stat", path.replace("'", ""))
+        val command = listOf(executable) + certificateArguments() + listOf("lsjson", "--stat", path.replace("'", ""))
         return try {
             val process = ProcessBuilder(command)
                 .directory(File(System.getProperty("user.home")))
