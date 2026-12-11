@@ -4,6 +4,7 @@ import boat.multifileHoster.MultifileHosterService
 import boat.torrent.searchEngines.*
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
+import boat.utilities.Parallel
 import jakarta.annotation.PreDestroy
 import org.springframework.stereotype.Service
 import java.time.Duration
@@ -145,12 +146,11 @@ class TorrentSearchEngineService(
             logger.warn("no search engine answers, [{}] couldn't be searched", searchString)
             return SearchResult(emptyList(), couldSearch = false)
         }
-        val returnResults: List<Torrent> = ArrayList(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))
-        val cacheStateOfTorrents = mutableListOf<Torrent>()
-        cacheStateOfTorrents.addAll(multifileHosterService.getCachedStateOfTorrents(returnResults))
+        val candidates: MutableList<Torrent> = ArrayList(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))
+        refreshCacheStateAndStats(candidates)
 
         // the search engines return as many results as they have, only now the list is cut to what is shown
-        return SearchResult(rateResults(cacheStateOfTorrents, searchString, mediaYear).take(MAX_SEARCH_RESULTS), couldSearch = true)
+        return SearchResult(rankResults(candidates, searchString, mediaYear).take(MAX_SEARCH_RESULTS), couldSearch = true)
     }
 
     /** Whether one of the [engines] answers right now ([TorrentSearchEngine.isAvailable]), each gets [engineDeadline]. */
@@ -216,7 +216,12 @@ class TorrentSearchEngineService(
      */
     internal fun rateResults(torrents: MutableList<Torrent>, searchString: String, mediaYear: Int? = null): List<Torrent> {
         torrentInfoService.refreshTorrentStats(torrents)
-        return torrents.filter { torrent: Torrent -> torrent.seeder > 0 || torrent.cached.isNotEmpty() }
+        return rankResults(torrents, searchString, mediaYear)
+    }
+
+    /** Like [rateResults] for torrents which have their seeders and cache state already. */
+    private fun rankResults(torrents: List<Torrent>, searchString: String, mediaYear: Int?): List<Torrent> =
+        torrents.filter { torrent: Torrent -> torrent.seeder > 0 || torrent.cached.isNotEmpty() }
             .map { torrent: Torrent ->
                 TorrentHelper.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && multifileHosterService.canTakeCached(torrent), mediaYear)
             }
@@ -225,12 +230,21 @@ class TorrentSearchEngineService(
                 compareBy<Torrent> { TorrentHelper.yearMatchOf(it.name, mediaYear) == TorrentHelper.YearMatch.MISMATCH }
                     .thenByDescending { it.cached.isNotEmpty() }.then(TorrentComparator)
             )
-    }
 
-    /** The cache state and the seeders of torrents which come without them, like one picked on the search page. */
+    /**
+     * The cache state at the multifilehosters and the seeders from the tracker, both at the same time: they don't
+     * depend on each other (one sets [Torrent.cached], the other the seeders). A hoster which can't tell its cache
+     * (down, an answer which isn't JSON) leaves the torrents as not cached, the search goes on without it.
+     */
     fun refreshCacheStateAndStats(torrents: List<Torrent>) {
-        multifileHosterService.getCachedStateOfTorrents(torrents)
-        torrentInfoService.refreshTorrentStats(torrents.toMutableList())
+        Parallel.all(listOf(
+            {
+                runCatching { multifileHosterService.getCachedStateOfTorrents(torrents) }
+                    .onFailure { logger.warn("the cache state of {} torrents is unknown: {}", torrents.size, it.toString()) }
+                Unit
+            },
+            { torrentInfoService.refreshTorrentStats(torrents.toMutableList()) },
+        ))
     }
 
     /** The better rated one of torrents with the same info hash, in the order of the first one. */

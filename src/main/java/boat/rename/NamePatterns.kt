@@ -204,7 +204,7 @@ internal val categoryFolderNames = setOf(
     "series-shows", "series shows", "series", "shows", "tv", "tv shows", "tv show", "tv-shows",
     "tv series", "tv-series", "movies", "movie", "films", "film", "anime",
     "cartoons", "cartoon", "documentaries", "documentary", "downloads", "download",
-    "torrents", "torrent", "complete", "incomplete", "pfdb", "data", "videos",
+    "torrents", "torrent", "complete", "incomplete", "library", "data", "videos",
     "video", "media", "home", "root", "desktop"
 )
 

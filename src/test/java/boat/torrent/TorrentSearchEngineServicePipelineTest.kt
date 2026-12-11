@@ -202,5 +202,32 @@ internal class TorrentSearchEngineServicePipelineTest {
         assertThat(result.torrents).containsExactly(torrent(1))
         assertThat(checked).isFalse
     }
-}
 
+    @Test
+    fun shouldAskTheHostersAndTheTrackerAtTheSameTime() {
+        val service = service(engine { listOf(torrent(1)) })
+        // each waits for the other to have started, one after the other they would wait forever
+        val cacheCheckStarted = java.util.concurrent.CountDownLatch(1)
+        val statsStarted = java.util.concurrent.CountDownLatch(1)
+        every { multifileHosterService.getCachedStateOfTorrents(any()) } answers {
+            cacheCheckStarted.countDown()
+            assertThat(statsStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue
+            firstArg()
+        }
+        every { torrentInfoService.refreshTorrentStats(any()) } answers {
+            statsStarted.countDown()
+            assertThat(cacheCheckStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue
+        }
+
+        assertThat(service.searchTorrents("Daca 2021")).containsExactly(torrent(1))
+    }
+
+    @Test
+    fun shouldSearchOnIfAHosterCantTellItsCache() {
+        val alive = torrent(1, seeders = 5)
+        val service = service(engine { listOf(alive) })
+        every { multifileHosterService.getCachedStateOfTorrents(any()) } throws com.google.gson.JsonSyntaxException("not json")
+
+        assertThat(service.searchTorrents("Daca 2021")).containsExactly(alive)
+    }
+}

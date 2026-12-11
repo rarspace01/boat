@@ -102,7 +102,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
     fun decodeIfEncoded(name: String): String = FileAttributes.decodeIfEncoded(name)
 
     /**
-     * Renames and moves the media files below [path] into the library at [basePath] (default ~/pfdb/PFDB).
+     * Renames and moves the media files below [path] into the library at [basePath] (default `RCLONEDIR` of boat.cfg).
      * With [skipFilesWithRemoteId] (the default) files that already carry a remote media id like `{tmdb-123}` are left
      * alone, so no lookups are made for the files that were renamed before. Turn it off to check them again.
      * Returns what was moved, or what would be moved in a test run.

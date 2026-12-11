@@ -13,6 +13,7 @@ import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.LibraryFolders.extraNameInFeaturettes
 import boat.utilities.StringUtil
 import java.io.File
+import boat.utilities.PropertiesHelper
 
 /**
  * Where a file goes in the library: the folder structure and the new file name.
@@ -45,9 +46,9 @@ object LibraryPaths {
 
     val invalidFileCharsPattern = Regex("[\\\\/:*?\"<>|]")
 
-    /** The library on the mount in the home folder. */
+    /** The library of the installation, `RCLONEDIR` in boat.cfg (or the environment). */
     val defaultBasePath: String
-        get() = System.getProperty("user.home") + "/pfdb/PFDB"
+        get() = PropertiesHelper.requireProperty("RCLONEDIR").trimEnd('/')
 
     fun getTargetFile(
         file: File,

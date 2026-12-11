@@ -44,7 +44,7 @@ class ContentRenamerCollisionTest {
     @Test
     fun liveRunDoesNotOverwriteAnything(@TempDir tempDir: File) {
         val incoming = File(tempDir, "incoming/Series-Shows")
-        val library = File(tempDir, "PFDB")
+        val library = File(tempDir, "Library")
         fun file(path: String) = File(incoming, path).apply { parentFile.mkdirs(); writeText(path) }
 
         // an episode already in the library
@@ -130,7 +130,7 @@ class ContentRenamerCollisionTest {
     @Test
     fun repeatedRunsKeepTheNames(@TempDir tempDir: File) {
         // incoming files next to the library, a run visits the files it moved again
-        val library = File(tempDir, "PFDB")
+        val library = File(tempDir, "Library")
         val incoming = File(library, "Series-Shows/H/HAK 5 all Seasons (Youtube Channel Clone) 1080p").apply { mkdirs() }
         File(incoming, "hak5--1718--free-virtualization-clusters-and-breadboards--hd720p30.h264.mp4").writeText("episode")
         val hak5 = MediaItem("Hak5", year = 2005, type = MediaType.Series, id = "{tvdb-79008}")
@@ -150,7 +150,7 @@ class ContentRenamerCollisionTest {
 
     @Test
     fun liveRunKeepsTheLetterFoldersItEmpties(@TempDir tempDir: File) {
-        val library = File(tempDir, "PFDB")
+        val library = File(tempDir, "Library")
         val release = File(library, "Series-Shows/X/Bogabo.S01.1080p").apply { mkdirs() }
         File(release, "Bogabo.S01E01.1080p.mkv").writeText("episode")
         val bogabo = MediaItem("Bogabo", year = 2001, type = MediaType.Series, id = "{tvdb-1}")
@@ -176,7 +176,7 @@ class ContentRenamerCollisionTest {
         every { mediaProxyService.search(any(), any<Int>(), any<MediaType>()) } answers { lookup(firstArg()) }
 
         val log = File(tempDir, "extraction.log")
-        contentRenamer.processFilesFromDirectory(incoming.parentFile.parentFile.absolutePath, log, isTestRun = true, basePath = File(tempDir, "PFDB").absolutePath)
+        contentRenamer.processFilesFromDirectory(incoming.parentFile.parentFile.absolutePath, log, isTestRun = true, basePath = File(tempDir, "Library").absolutePath)
 
         assertThat(log.readText()).contains("Would move:").contains(".x264.dup1.mkv").contains("skipped, padding file").contains("skipped, no media file")
         assertThat(incoming.list()).hasSize(4)

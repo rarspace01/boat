@@ -3,6 +3,7 @@ package boat
 import boat.info.MediaProxyService
 import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
+import boat.rename.LibraryPaths
 import boat.rename.splitArchiveExtensionPattern
 import boat.utilities.HttpHelper
 import org.junit.jupiter.api.Disabled
@@ -10,8 +11,6 @@ import org.junit.jupiter.api.Test
 import java.io.File
 
 class ContentRenamerIntegrationTest {
-    val homeDir: String? = System.getProperty("user.home")
-
     // archives and disc images plus the non-media files the renamer skips, qBittorrent's downloads only in the library
     private val deletableExtensions = setOf("vob", "ifo", "bup") +
             (ContentRenamer.nonMediaExtensions - "!qb")
@@ -19,25 +18,25 @@ class ContentRenamerIntegrationTest {
     @Disabled
     @Test
     fun manualFullRun() {
-        renameAll("$homeDir/pfdb/PFDB/Series-Shows/")
+        renameAll("${LibraryPaths.defaultBasePath}/Series-Shows/")
     }
 
     @Disabled
     @Test
     fun manualFullRunMovies() {
-        renameAll("$homeDir/pfdb/PFDB/Movies/")
+        renameAll("${LibraryPaths.defaultBasePath}/Movies/")
     }
 
     @Disabled
     @Test
     fun deleteAll() {
-        processFile(File("$homeDir/pfdb/PFDB/Series-Shows/"))
+        processFile(File("${LibraryPaths.defaultBasePath}/Series-Shows/"))
     }
 
     @Disabled
     @Test
     fun deleteAllMovies() {
-        processFile(File("$homeDir/pfdb/PFDB/Movies/"))
+        processFile(File("${LibraryPaths.defaultBasePath}/Movies/"))
     }
 
     private fun renameAll(path: String) {
@@ -48,7 +47,7 @@ class ContentRenamerIntegrationTest {
         val logFile = File("extraction.log")
         if (logFile.exists()) logFile.delete()
         if (File(path).exists()) {
-            contentRenamer.processFilesFromDirectory(path, logFile, basePath = "$homeDir/pfdb/PFDB")
+            contentRenamer.processFilesFromDirectory(path, logFile, basePath = LibraryPaths.defaultBasePath)
         }
     }
 
