@@ -1,5 +1,6 @@
 package boat.info
 
+import boat.torrent.SeasonRelease
 import boat.torrent.TorrentFile
 import boat.torrent.TorrentHelper.determineTypeOfMedia
 import boat.torrent.TorrentHelper.prepareTorrentName
@@ -217,3 +218,17 @@ class CloudService internal constructor(
     }
 
 }
+
+/**
+ * The files of the library of a title, [findExistingFiles] by its [title] and [remoteMediaId]. With a [season] only the
+ * files in the folder of that season count (other seasons of the show don't), with an [episode] as well only that
+ * episode. Then only the id is looked for if there is one, the title of a series is often part of others.
+ */
+fun CloudService.findExistingFilesOf(title: String, remoteMediaId: String?, season: Int? = null, episode: Int? = null): List<String> =
+    if (season == null) {
+        findExistingFiles(listOfNotNull(title, remoteMediaId))
+    } else {
+        findExistingFiles(listOf(remoteMediaId ?: title))
+            .filter { it.contains("/Season $season/") }
+            .filter { episode == null || SeasonRelease.isEpisode(it.substringAfterLast('/'), season, episode) }
+    }

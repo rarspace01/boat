@@ -147,11 +147,28 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldSearchForTheSeasonWhenSearchingAgainDespiteExistingFiles() {
-        every { cloudService.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 1/Dobi.S01E01.mkv")
+        every { cloudService.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 3/Dobi.S03E01.mkv")
 
         val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
 
         assertThat(html).contains("?q=Dobi+S03&mid=%7Btvdb-334824%7D&mt=Series\"")
+    }
+
+    @Test
+    fun shouldOnlyCountTheFilesOfTheSelectedSeasonAndEpisode() {
+        // other seasons of the show are no reason to ask, like in the queue; only the id is looked for
+        every { cloudService.findExistingFiles(listOf("{tvdb-334824}")) } returns listOf(
+            "remote:Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mkv",
+            "remote:Series-Shows/D/Dobi {tvdb-334824}/Season 3/Dobi.S03E01.mkv",
+        )
+        every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
+
+        assertThat(controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)).doesNotContain("We already found some files")
+        verify { torrentSearchEngineService.searchTorrents("Dobi S02", any(), any()) }
+        assertThat(controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 2)).doesNotContain("We already found some files")
+        verify { torrentSearchEngineService.searchTorrents("Dobi S03E02", any(), any()) }
+        assertThat(controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)).contains("We already found some files", "Season 3/Dobi.S03E01.mkv")
+        assertThat(controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 1)).contains("We already found some files")
     }
 
     @Test

@@ -9,6 +9,10 @@ import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.ByteBuffer
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.Flow
 import java.nio.charset.Charset
 import java.security.cert.X509Certificate
 import java.time.Duration
@@ -149,7 +153,45 @@ class HttpHelper {
         } else {
             builder.GET()
         }
-        return client.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray())
+        return client.send(builder.build()) { LimitedBody(MAX_ANSWER_BYTES) }
+    }
+
+    /**
+     * Collects the answer like `BodyHandlers.ofByteArray`, but stops at [limit] bytes: the search sites aren't trusted,
+     * one answering without end would fill the memory. A larger answer fails like a broken connection.
+     */
+    internal class LimitedBody(private val limit: Int) : HttpResponse.BodySubscriber<ByteArray> {
+        private val body = CompletableFuture<ByteArray>()
+        private val collected = java.io.ByteArrayOutputStream()
+        private var subscription: Flow.Subscription? = null
+
+        override fun getBody(): CompletionStage<ByteArray> = body
+
+        override fun onSubscribe(subscription: Flow.Subscription) {
+            this.subscription = subscription
+            subscription.request(Long.MAX_VALUE)
+        }
+
+        override fun onNext(item: List<ByteBuffer>) {
+            if (body.isDone) return
+            item.forEach { buffer ->
+                val bytes = ByteArray(buffer.remaining())
+                buffer.get(bytes)
+                collected.write(bytes)
+            }
+            if (collected.size() > limit) {
+                subscription?.cancel()
+                body.completeExceptionally(IOException("the answer is larger than ${limit / (1024 * 1024)} MB, stopped reading it"))
+            }
+        }
+
+        override fun onError(throwable: Throwable) {
+            body.completeExceptionally(throwable)
+        }
+
+        override fun onComplete() {
+            body.complete(collected.toByteArray())
+        }
     }
 
     private fun readPage(url: String, response: HttpResponse<ByteArray>): String {
@@ -209,6 +251,8 @@ class HttpHelper {
         const val DEFAULT_TIMEOUT = 30 * 1000
         const val SHORT_TIMEOUT = 10 * 1000
         private const val MAX_REDIRECTS = 3
+        /** No page, api answer or tracker answer comes near it. */
+        internal const val MAX_ANSWER_BYTES = 20 * 1024 * 1024
         private val REDIRECT_STATUSES = setOf(301, 302, 303, 307, 308)
         private val log = LoggerFactory.getLogger(HttpHelper::class.java)
 

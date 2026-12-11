@@ -54,6 +54,17 @@ internal class HttpHelperServerTest {
                     exchange.responseHeaders.add("Location", "http://localhost:${server.address.port}/ok"); respond(exchange, 302, ByteArray(0))
                 }
                 exchange.requestURI.path == "/bytes" -> respond(exchange, 200, byteArrayOf(0xff.toByte(), 0x00, 0x80.toByte()))
+                // without a length, sent until the client stops reading
+                exchange.requestURI.path == "/endless" -> {
+                    exchange.sendResponseHeaders(200, 0)
+                    val chunk = ByteArray(64 * 1024) { 'x'.code.toByte() }
+                    try {
+                        exchange.responseBody.use { out -> repeat(HttpHelper.MAX_ANSWER_BYTES / chunk.size + 100) { out.write(chunk) } }
+                    } catch (e: java.io.IOException) {
+                        // the client stopped reading
+                    }
+                    exchange.close()
+                }
                 exchange.requestURI.path == "/slow" -> { Thread.sleep(1500); respond(exchange, 200, "late".toByteArray()) }
                 else -> respond(exchange, 500, ByteArray(0))
             }
@@ -95,6 +106,17 @@ internal class HttpHelperServerTest {
     fun shouldReturnNothingForErrorStatus() {
         assertThat(helper.getPage(url("/missing"))).isEmpty()
         assertThat(helper.getPage(url("/other"))).isEmpty()
+    }
+
+    @Test
+    fun shouldStopReadingAnAnswerLargerThanTheLimit() {
+        val errors = boat.expectedErrors(HttpHelper::class.java) {
+            assertThat(helper.getPage(url("/endless"))).isEmpty()
+        }
+        assertThat(errors.single().formattedMessage).contains("larger than 20 MB")
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException::class.java) { helper.getBinary(url("/endless")) }
+        // the next answer comes as before
+        assertThat(helper.getPage(url("/ok"))).isEqualTo("hello")
     }
 
     @Test

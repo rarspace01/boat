@@ -241,6 +241,30 @@ class MediaProxyServiceCachingTest {
     }
 
     @Test
+    fun `saving should replace the cache file in one step and keep the old one if writing fails`(@TempDir tempDir: Path) {
+        val cacheFile = tempDir.resolve("mediaProxyCache").toFile()
+        val movie = MediaItem("Icibokamelid", "Icibokamelid", 2014, MediaType.Movie)
+        every { tmdbService.search(any()) } returns listOf(movie)
+        every { tvdbService.search(any()) } returns emptyList()
+        val service = MediaProxyService(tmdbService, tvdbService, cacheFile.path)
+        service.search("Icibokamelid")
+        service.saveCache()
+        assertThat(File(cacheFile.path + ".tmp")).doesNotExist()
+        val saved = cacheFile.readText()
+
+        // the next save can't write its file (here a folder is in the way, like a full disk), the saved cache stays whole
+        File(cacheFile.path + ".tmp").mkdirs()
+        service.search("Opave")
+        service.saveCache()
+
+        assertThat(cacheFile.readText()).isEqualTo(saved)
+        assertThat(MediaProxyService(tmdbService, tvdbService, cacheFile.path).cachedEntries).isEqualTo(1)
+        File(cacheFile.path + ".tmp").delete()
+        service.saveCache()
+        assertThat(MediaProxyService(tmdbService, tvdbService, cacheFile.path).cachedEntries).isEqualTo(2)
+    }
+
+    @Test
     fun `search should persist cache to file and reload on new service instance`(@TempDir tempDir: Path) {
         val cacheFile = tempDir.resolve("testMediaProxyCache").toFile()
         val cachePath = cacheFile.absolutePath
