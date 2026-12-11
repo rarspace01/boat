@@ -40,6 +40,27 @@ class MediaProxyServiceCachingTest {
     }
 
     @Test
+    fun `lookUpExactMatch tells that nothing was found because TMDB could not be asked`() {
+        every { tmdbService.search("Arapef", 2009) } returns null
+        every { tvdbService.search("Arapef", 2009) } returns emptyList()
+        every { tmdbService.search("Arapef 2009") } returns null
+        every { tvdbService.search("Arapef 2009") } returns emptyList()
+
+        val match = mediaProxyService.lookUpExactMatch("Arapef", 2009)
+
+        assertThat(match.item).isNull()
+        assertThat(match.complete).isFalse
+    }
+
+    @Test
+    fun `lookUpExactMatch tells that there is no such title if both answered`() {
+        every { tmdbService.search("Arapef") } returns emptyList()
+        every { tvdbService.search("Arapef") } returns emptyList()
+
+        assertThat(mediaProxyService.lookUpExactMatch("Arapef", null)).isEqualTo(MediaProxyService.ExactMatch(null, complete = true))
+    }
+
+    @Test
     fun `findExactMatch needs the whole title and the year`() {
         val dacaCase = MediaItem("Daca Case", "Daca Case", 2005, MediaType.Series)
         every { tmdbService.search("Daca") } returns listOf(dacaCase)

@@ -160,4 +160,47 @@ internal class TorrentSearchEngineServicePipelineTest {
 
         assertThat(service.responseTimes!!.engines).hasSize(1)
     }
+
+    private fun engine(available: Boolean, results: () -> List<Torrent>) = object : TorrentSearchEngine {
+        override fun searchTorrents(searchName: String): List<Torrent> = results()
+        override fun isAvailable(): Boolean = available
+        override fun getBaseUrl(): String = "http://engine.test"
+    }
+
+    @Test
+    fun shouldTellThatNothingCouldBeSearchedIfNoEngineAnswers() {
+        val service = service(engine(available = false) { emptyList() }, engine(available = false) { emptyList() })
+
+        val result = service.search("Daca 2021")
+
+        assertThat(result.couldSearch).isFalse
+        assertThat(result.torrents).isEmpty()
+    }
+
+    @Test
+    fun shouldTellThatNothingWasFoundIfAnEngineAnswers() {
+        val service = service(engine(available = false) { emptyList() }, engine(available = true) { emptyList() })
+
+        val result = service.search("Daca 2021")
+
+        assertThat(result.couldSearch).isTrue
+        assertThat(result.torrents).isEmpty()
+    }
+
+    @Test
+    fun shouldNotCheckTheEnginesIfSomethingWasFound() {
+        var checked = false
+        val service = service(object : TorrentSearchEngine {
+            override fun searchTorrents(searchName: String): List<Torrent> = listOf(torrent(1))
+            override fun isAvailable(): Boolean = true.also { checked = true }
+            override fun getBaseUrl(): String = "http://engine.test"
+        })
+
+        val result = service.search("Daca 2021")
+
+        assertThat(result.couldSearch).isTrue
+        assertThat(result.torrents).containsExactly(torrent(1))
+        assertThat(checked).isFalse
+    }
 }
+

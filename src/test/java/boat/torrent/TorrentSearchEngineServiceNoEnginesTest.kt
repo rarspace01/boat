@@ -18,5 +18,6 @@ internal class TorrentSearchEngineServiceNoEnginesTest {
         val torrents = torrentSearchEngineService.searchTorrents("Ivakisaka")
         // Then
         assertThat(torrents).isEmpty()
+        assertThat(torrentSearchEngineService.search("Ivakisaka").couldSearch).isFalse
     }
 }

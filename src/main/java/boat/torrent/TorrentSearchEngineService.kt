@@ -111,11 +111,22 @@ class TorrentSearchEngineService(
      * known: releases of another year come last, they are probably another title of the same name. It is not part of
      * the search, most releases of a series have no year in their name.
      */
-    fun searchTorrents(searchString: String, imdbId: String? = null, mediaYear: Int? = null): List<Torrent> {
+    fun searchTorrents(searchString: String, imdbId: String? = null, mediaYear: Int? = null): List<Torrent> =
+        search(searchString, imdbId, mediaYear).torrents
+
+    /**
+     * The torrents of a search, [couldSearch] is false if the search said nothing: no engine was active, or none of them
+     * found anything and none of them answers at all right now (the network or the sites are down). Nothing found is
+     * only certain if an engine could be asked.
+     */
+    class SearchResult(val torrents: List<Torrent>, val couldSearch: Boolean)
+
+    /** Like [searchTorrents], it also tells whether the engines could be asked at all, see [SearchResult]. */
+    fun search(searchString: String, imdbId: String? = null, mediaYear: Int? = null): SearchResult {
         val activeSearchEngines: List<TorrentSearchEngine> = getActiveSearchEngines()
         if (activeSearchEngines.isEmpty()) {
             logger.warn("no active search engines for [{}]", searchString)
-            return emptyList()
+            return SearchResult(emptyList(), couldSearch = false)
         }
         val searches = activeSearchEngines.map { torrentSearchEngine: TorrentSearchEngine ->
             torrentSearchEngine to searchPool.submit(Callable {
@@ -129,12 +140,39 @@ class TorrentSearchEngineService(
             })
         }
         val combineResults = resultsWithinDeadline(searches, searchString)
+        // the engines return an empty list when their site can't be reached, so nothing at all might be an outage
+        if (combineResults.isEmpty() && !isAnyEngineAnswering(activeSearchEngines)) {
+            logger.warn("no search engine answers, [{}] couldn't be searched", searchString)
+            return SearchResult(emptyList(), couldSearch = false)
+        }
         val returnResults: List<Torrent> = ArrayList(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))
         val cacheStateOfTorrents = mutableListOf<Torrent>()
         cacheStateOfTorrents.addAll(multifileHosterService.getCachedStateOfTorrents(returnResults))
 
         // the search engines return as many results as they have, only now the list is cut to what is shown
-        return rateResults(cacheStateOfTorrents, searchString, mediaYear).take(MAX_SEARCH_RESULTS)
+        return SearchResult(rateResults(cacheStateOfTorrents, searchString, mediaYear).take(MAX_SEARCH_RESULTS), couldSearch = true)
+    }
+
+    /** Whether one of the [engines] answers right now ([TorrentSearchEngine.isAvailable]), each gets [engineDeadline]. */
+    private fun isAnyEngineAnswering(engines: List<TorrentSearchEngine>): Boolean {
+        val checks = engines.map { engine -> searchPool.submit(Callable { runCatching { engine.isAvailable() }.getOrDefault(false) }) }
+        val end = System.nanoTime() + engineDeadline.toNanos()
+        return try {
+            checks.any { check ->
+                try {
+                    check.get(maxOf(0, end - System.nanoTime()), TimeUnit.NANOSECONDS)
+                } catch (e: TimeoutException) {
+                    false
+                } catch (e: ExecutionException) {
+                    false
+                }
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        } finally {
+            checks.forEach { it.cancel(true) }
+        }
     }
 
     /** The results of the engines which answered within [engineDeadline], the search doesn't wait for the others. */

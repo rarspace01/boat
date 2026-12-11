@@ -213,17 +213,20 @@ class MediaProxyService(
      * Entries older than their ttl are looked up again. If that fails, the old results are used until the next try.
      * Results of a failed lookup are never cached, so an outage doesn't block anything.
      */
-    private fun getCachedOrPut(cacheKey: String, compute: () -> FetchResult): List<MediaItem> {
+    private fun getCachedOrPut(cacheKey: String, compute: () -> FetchResult): List<MediaItem> = lookUp(cacheKey, compute).items
+
+    /** Like [getCachedOrPut], [FetchResult.complete] is false if the services failed and nothing was cached for the key. */
+    private fun lookUp(cacheKey: String, compute: () -> FetchResult): FetchResult {
         val cached = cache[cacheKey]
         if (cached != null && !isExpired(cached)) {
-            return cached.items
+            return FetchResult(cached.items)
         }
         val fetched = compute()
         if (!fetched.complete) {
-            return cached?.items ?: fetched.items
+            return cached?.let { FetchResult(it.items) } ?: fetched
         }
         putInCache(cacheKey, fetched.items)
-        return fetched.items
+        return fetched
     }
 
     private fun putInCache(cacheKey: String, results: List<MediaItem>) {
@@ -307,11 +310,13 @@ class MediaProxyService(
 
     private fun parseMediaType(type: String) = MediaType.entries.firstOrNull { it.name == type }
 
-    fun search(name: String?): List<MediaItem> {
-        if (name.isNullOrBlank()) return emptyList()
-        val cacheKey = "$SEARCH_KEY_PREFIX$name"
-        val results = getCachedOrPut(cacheKey) { fetch(name) }
-        return rankResults(name, results)
+    fun search(name: String?): List<MediaItem> = rankedSearch(name).items
+
+    /** The ranked results of [search], incomplete if the services couldn't be asked. */
+    private fun rankedSearch(name: String?): FetchResult {
+        if (name.isNullOrBlank()) return FetchResult(emptyList())
+        val result = lookUp("$SEARCH_KEY_PREFIX$name") { fetch(name) }
+        return FetchResult(rankResults(name, result.items), result.complete)
     }
 
     /**
@@ -499,10 +504,24 @@ class MediaProxyService(
      * year might be part of the title (e.g. "Space 1999"). Null otherwise: the first result of a search can be anything
      * which shares a word with the title, too little to download it unattended.
      */
-    fun findExactMatch(title: String, year: Int?): MediaItem? {
-        if (year == null) return search(title).firstOrNull { isCalled(it, title) }
-        return search(title, year).firstOrNull { it.year == year && isCalled(it, title) }
-            ?: search("$title $year").firstOrNull { isCalled(it, "$title $year") }
+    fun findExactMatch(title: String, year: Int?): MediaItem? = lookUpExactMatch(title, year).item
+
+    /**
+     * What [findExactMatch] found. [complete] is false if TMDB or TVDB couldn't be asked (and nothing was cached), then
+     * a missing [item] doesn't mean there is no such title.
+     */
+    data class ExactMatch(val item: MediaItem?, val complete: Boolean = true)
+
+    /** Like [findExactMatch], it also tells whether the services could be asked, see [ExactMatch]. */
+    fun lookUpExactMatch(title: String, year: Int?): ExactMatch {
+        if (year == null) {
+            val results = rankedSearch(title)
+            return ExactMatch(results.items.firstOrNull { isCalled(it, title) }, results.complete)
+        }
+        val withYear = rankedSearch(title, year)
+        withYear.items.firstOrNull { it.year == year && isCalled(it, title) }?.let { return ExactMatch(it) }
+        val yearInTitle = rankedSearch("$title $year")
+        return ExactMatch(yearInTitle.items.firstOrNull { isCalled(it, "$title $year") }, withYear.complete && yearInTitle.complete)
     }
 
     private fun isCalled(item: MediaItem, name: String): Boolean {
@@ -513,11 +532,12 @@ class MediaProxyService(
             .any { isSameName(it.replace(YEAR_SUFFIX_PATTERN, ""), normalizedName) }
     }
 
-    fun search(name: String?, year: Int): List<MediaItem> {
-        if (name.isNullOrBlank()) return emptyList()
-        val cacheKey = "$SEARCH_KEY_PREFIX$name:$year"
-        val results = getCachedOrPut(cacheKey) { fetch(name, year) }
-        return rankResults(name, results, year)
+    fun search(name: String?, year: Int): List<MediaItem> = rankedSearch(name, year).items
+
+    private fun rankedSearch(name: String?, year: Int): FetchResult {
+        if (name.isNullOrBlank()) return FetchResult(emptyList())
+        val result = lookUp("$SEARCH_KEY_PREFIX$name:$year") { fetch(name, year) }
+        return FetchResult(rankResults(name, result.items, year), result.complete)
     }
 
     private fun fetch(name: String, year: Int): FetchResult =

@@ -171,4 +171,53 @@ internal class PremiumizeParsingTest {
 
         assertThat(files).isEmpty()
     }
+
+    private fun file(id: String, name: String) =
+        "{\"id\":\"$id\",\"name\":\"$name\",\"type\":\"file\",\"size\":1000,\"link\":\"https://dl.example/$name\"}"
+
+    private fun folder(id: String) = "{\"id\":\"$id\",\"name\":\"$id\",\"type\":\"folder\"}"
+
+    private fun content(vararg entries: String) = "{\"status\":\"success\",\"content\":[" + entries.joinToString(",") + "]}"
+
+    private fun singleFileTorrent(folderId: String?) = Torrent("Premiumize").apply {
+        name = "Ivakisaka"
+        file_id = "f1"
+        folder_id = folderId
+    }
+
+    @Test
+    fun shouldFindTheFileOfASingleFileTransferWithoutListingTheOtherFolders() {
+        every { httpHelper.getPage(match { it.contains("folder/list") && !it.contains("id=") }) } returns
+                content(folder("other1"), folder("other2"), file("f1", "Ivakisaka.mkv"))
+
+        val files = premiumize.getFilesFromTorrent(singleFileTorrent(folderId = null))
+
+        assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }) }
+    }
+
+    @Test
+    fun shouldLookInTheFolderOfASingleFileTransfer() {
+        every { httpHelper.getPage(match { it.contains("folder/list?id=folder-1&") }) } returns content(file("f1", "Ivakisaka.mkv"))
+
+        val files = premiumize.getFilesFromTorrent(singleFileTorrent(folderId = "folder-1"))
+
+        assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }) }
+    }
+
+    @Test
+    fun shouldSkipAFolderWhichCantBeReadWhileLookingForTheFileOfASingleFileTransfer() {
+        every { httpHelper.getPage(match { it.contains("folder/list") && !it.contains("id=") }) } returns
+                content(folder("broken"), folder("sub"))
+        every { httpHelper.getPage(match { it.contains("folder/list?id=broken&") }) } returns "<html>maintenance</html>"
+        every { httpHelper.getPage(match { it.contains("folder/list?id=sub&") }) } returns content(file("f1", "Ivakisaka.mkv"))
+
+        var files = emptyList<boat.torrent.TorrentFile>()
+        val warnings = expectedErrors(Premiumize::class.java) { files = premiumize.getFilesFromTorrent(singleFileTorrent(folderId = null)) }
+
+        assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
+        assertThat(warnings.single().formattedMessage).contains("broken")
+    }
 }
+
