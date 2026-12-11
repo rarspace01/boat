@@ -164,8 +164,12 @@ class RenameRunService internal constructor(
          * `transfer` folder, where the downloads go which were neither found as movie nor as series. Only those which exist.
          */
         fun foldersToCheck(libraryFolder: File, includeTransfer: Boolean): List<File> =
-            (listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS) + if (includeTransfer) listOf(TorrentType.TRANSFER) else emptyList())
-                .map { File(libraryFolder, it.type) }.filter { it.isDirectory }
+            (listOf(TorrentType.MOVIES.type, TorrentType.SERIES_SHOWS.type, LEGACY_DOCUMENTARIES_FOLDER) +
+                if (includeTransfer) listOf(TorrentType.TRANSFER.type) else emptyList())
+                .map { File(libraryFolder, it) }.filter { it.isDirectory }
+
+        // the dropped library folder, its files are still renamed into the movies and series until it is drained
+        private const val LEGACY_DOCUMENTARIES_FOLDER = "Documentaries"
 
         private val logger by LoggerDelegate()
     }
