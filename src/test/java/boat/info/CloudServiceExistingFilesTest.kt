@@ -97,4 +97,16 @@ internal class CloudServiceExistingFilesTest {
     fun shouldFindTheFilesOfAnyNameOnce() {
         assertThat(cloudService.findExistingFiles(listOf("Ivakisaka", "{tmdb-27205}", "{tmdb-1}"))).hasSize(2)
     }
+
+    @Test
+    fun shouldSearchTheNewListingOnceAFolderWasListedAgain() {
+        val moviesPath = cloudService.buildDestinationPathWithTypeOfMediaWithoutSubFolders("O", TorrentType.MOVIES)
+        every { cloudFileService.getFilesInPath(moviesPath) } returns listOf(moviesPath + "Opave.2010.mkv")
+        assertThat(cloudService.findExistingFiles(listOf("Opave"))).hasSize(1)
+        assertThat(cloudService.findExistingFiles(listOf("Opave's Etifan"))).isEmpty()
+
+        every { cloudFileService.getFilesInPath(moviesPath) } returns listOf(moviesPath + "Opave.2010.mkv", moviesPath + "Opaves Etifan.2012.mkv")
+
+        assertThat(cloudService.findExistingFiles(listOf("Opave's Etifan")).single()).endsWith("/Movies/O/Opaves Etifan.2012.mkv")
+    }
 }

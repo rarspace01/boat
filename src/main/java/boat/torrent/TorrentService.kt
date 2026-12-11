@@ -4,7 +4,6 @@ import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import java.io.IOException
 import java.io.InputStreamReader
-import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
 
 class TorrentService(val httpHelper: HttpHelper?) {
@@ -64,7 +63,7 @@ class TorrentService(val httpHelper: HttpHelper?) {
     private val cachedReleaseTags: List<String> by lazy {
         try {
             val inputStream = this.javaClass.getResourceAsStream("/releasetags.txt")
-            InputStreamReader(inputStream, Charset.defaultCharset()).use { it.readText() }.split("\n").map { it.lowercase() }
+            InputStreamReader(inputStream, Charsets.UTF_8).use { it.readText() }.lines().map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         } catch (e: IOException) {
             emptyList()
         }

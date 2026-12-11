@@ -44,12 +44,17 @@ internal class PropertiesHelperTest {
         val file = java.io.File(dir, "boat.cfg").apply { writeText("BOAT_TEST_SETTING = one\n") }
         val before = System.getProperty(PropertiesHelper.CONFIG_FILE_PROPERTY)
         System.setProperty(PropertiesHelper.CONFIG_FILE_PROPERTY, file.absolutePath)
+        val interval = PropertiesHelper.recheckIntervalNanos
         try {
             assertThat(PropertiesHelper.getProperty("BOAT_TEST_SETTING")).isEqualTo("one")
             file.writeText("BOAT_TEST_SETTING = second\n")
             file.setLastModified(file.lastModified() + 2000)
+            // within the interval the file isn't looked at
+            assertThat(PropertiesHelper.getProperty("BOAT_TEST_SETTING")).isEqualTo("one")
+            PropertiesHelper.recheckIntervalNanos = 0
             assertThat(PropertiesHelper.getProperty("BOAT_TEST_SETTING")).isEqualTo("second")
         } finally {
+            PropertiesHelper.recheckIntervalNanos = interval
             if (before == null) System.clearProperty(PropertiesHelper.CONFIG_FILE_PROPERTY) else System.setProperty(PropertiesHelper.CONFIG_FILE_PROPERTY, before)
         }
     }

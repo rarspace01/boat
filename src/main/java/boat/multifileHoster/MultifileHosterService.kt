@@ -225,6 +225,7 @@ class MultifileHosterService(
             val transfersForHoster = transfersToBeDownloaded.filter { transfer -> transfer.source == multifileHoster.getName() }
             transfersForHoster.forEach { transfer ->
                 val addTransferResult = multifileHoster.addTorrentToDownloadQueue(TorrentMapper.mapTransferToTorrent(transfer))
+                forgetRemoteTorrents()
                 val addTorrentToQueueMessage = addTransferResult.message
                 if (addTorrentToQueueMessage.contains("error")) {
                     log.error("addTorrentToQueueMessage error: {} for transfer {}", addTorrentToQueueMessage, transfer)
@@ -264,9 +265,31 @@ class MultifileHosterService(
         return null
     }
 
+    /**
+     * The torrents at the multifilehosters. The status, the queue, the uploads and the cleanup all ask for them, each is
+     * an API call per hoster: the list is reused for [REMOTE_TORRENTS_CACHE_SECONDS] and asked for again after boat added
+     * or deleted a torrent. Every caller gets copies, some change the torrents they get.
+     */
     val remoteTorrents: List<Torrent>
-        get() = Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getRemoteTorrents() } })
-                .flatten()
+        get() {
+            val cached = cachedRemoteTorrents
+            val now = System.nanoTime()
+            val torrents = if (cached != null && now - cached.first < TimeUnit.SECONDS.toNanos(REMOTE_TORRENTS_CACHE_SECONDS)) {
+                cached.second
+            } else {
+                Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getRemoteTorrents() } })
+                    .flatten().also { cachedRemoteTorrents = now to it }
+            }
+            return torrents.map { it.copy(cached = it.cached.toMutableList(), fileList = it.fileList.toList()) }
+        }
+
+    @Volatile
+    private var cachedRemoteTorrents: Pair<Long, List<Torrent>>? = null
+
+    /** The torrents at the hosters changed, the next [remoteTorrents] asks them again. */
+    private fun forgetRemoteTorrents() {
+        cachedRemoteTorrents = null
+    }
 
     private fun isSingleFileDownload(torrentFiles: List<TorrentFile>): Boolean {
         var sumFileSize = 0L
@@ -330,6 +353,7 @@ class MultifileHosterService(
         if (hoster != null) {
             log.info("Deleting torrent: {}", torrent)
             hoster.delete(torrent)
+            forgetRemoteTorrents()
         } else {
             log.error("Deletion of Torrent not possible: {}", torrent.toString())
         }
@@ -419,7 +443,9 @@ class MultifileHosterService(
     }
 
     fun updateTransferStatus() {
-        val transfers = transferService.getAll()
+        // read once per check, also for the log of the torrents without a transfer
+        val allTransfers = transferService.getAll()
+        val transfers = allTransfers
                 .filter { transfer -> multifileHosterListForDownloads.any { multifileHoster -> multifileHoster.getName() == transfer.source } }
                 // the multifilehoster still reports these as ready, which would start the download again
                 .filter { transfer -> transfer.transferStatus !in listOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.UPLOADED, TransferStatus.UPLOAD_TO_DRIVE_FAILED) }
@@ -429,8 +455,14 @@ class MultifileHosterService(
         val torrentsForDownload = remoteTorrents
         matchTransfersAndTorrentsByIdAndUpdateStatus(torrentsForDownload, transfers, matchedTransfers, matchedTorrents)
 
-        fun unmatchedTransfers() = transfers.filter { matchedTransfers.none { matchedTransfer -> matchedTransfer.id == it.id } }
-        fun unmatchedTorrents() = torrentsForDownload.filter { matchedTorrents.none { matchedTorrent -> matchedTorrent.torrentId == it.torrentId } }
+        fun unmatchedTransfers(): List<Transfer> {
+            val matchedIds = matchedTransfers.mapTo(HashSet()) { it.id }
+            return transfers.filter { it.id !in matchedIds }
+        }
+        fun unmatchedTorrents(): List<Torrent> {
+            val matchedIds = matchedTorrents.mapTo(HashSet()) { it.torrentId }
+            return torrentsForDownload.filter { it.torrentId !in matchedIds }
+        }
 
         // the names must be the same first, then up to two words may differ
         for (maxDiff in listOf(0, 2)) {
@@ -450,7 +482,7 @@ class MultifileHosterService(
         }
         unmatchedTorrents().forEach { torrent ->
             // the transfers which are left out on purpose, so the log tells why a torrent has none
-            transferService.getAll().filter { it !in transfers && it.remoteId != null && it.remoteId == torrent.remoteId && TransferMatching.isAtTheHosterOf(it, torrent) }.forEach {
+            allTransfers.filter { it !in transfers && it.remoteId != null && it.remoteId == torrent.remoteId && TransferMatching.isAtTheHosterOf(it, torrent) }.forEach {
                 log.warn("torrent {} belongs to transfer {} in status {}", torrent.name, it.name, it.transferStatus)
             }
         }
@@ -946,6 +978,7 @@ class MultifileHosterService(
             return !transfer.updated.plus(pause).isAfter(now)
         }
         const val TRAFFIC_CACHE_SECONDS = 30L
+        const val REMOTE_TORRENTS_CACHE_SECONDS = 10L
 
         /** A new transfer goes to a multifilehoster with more traffic left than this (and than the torrent needs). */
         private const val MIN_TRAFFIC_FOR_NEW_TRANSFER_MB = 30000.0
