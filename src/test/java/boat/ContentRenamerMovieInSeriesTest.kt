@@ -54,8 +54,8 @@ class ContentRenamerMovieInSeriesTest {
     @Test
     fun titlesDontMakeHiddenFiles() {
         val hack = MediaItem(".hack//G.U. Trilogy", year = 2007, type = MediaType.Movie, id = "{tmdb-26595}")
-        assertThat(contentRenamer.getTargetFile(File("[GAX]dot_hack-G.U._Trilogy_-_Movie(ger.sub)(h264)[525944DF].mkv"), hack, "", null, null, "/PFDB"))
-            .isEqualTo("/PFDB/Movies/H/hack G.U. Trilogy (2007) {tmdb-26595}.h264.mkv")
+        assertThat(contentRenamer.getTargetFile(File("[GAX]dot_hack-G.U._Trilogy_-_Movie(ger.sub)(h264)[525944DF].mkv"), hack, "", null, null, "/Library"))
+            .isEqualTo("/Library/Movies/H/hack G.U. Trilogy (2007) {tmdb-26595}.h264.mkv")
     }
 
     @Test
@@ -73,7 +73,7 @@ class ContentRenamerMovieInSeriesTest {
         every { mediaProxyService.search(any(), any<Int>(), MediaType.Series) } returns listOf(series)
         every { mediaProxyService.search(any(), MediaType.Series) } returns listOf(series)
 
-        val library = File(tempDir, "PFDB").absolutePath
+        val library = File(tempDir, "Library").absolutePath
         contentRenamer.processFilesFromDirectory(File(tempDir, "Series-Shows").absolutePath, isTestRun = false, basePath = library)
 
         // the episode stays a series, one edition of the movie is moved, the other one is kept next to it as a ".dup1" file
@@ -95,7 +95,7 @@ class ContentRenamerMovieInSeriesTest {
         val log = File(tempDir, "rename.log")
 
         contentRenamer.processFilesFromDirectory(
-            File(tempDir, "Series-Shows").absolutePath, log, isTestRun = true, basePath = File(tempDir, "PFDB").absolutePath
+            File(tempDir, "Series-Shows").absolutePath, log, isTestRun = true, basePath = File(tempDir, "Library").absolutePath
         )
 
         // the file name carries no year, so the year of the looked up show is logged
@@ -108,7 +108,7 @@ class ContentRenamerMovieInSeriesTest {
         every { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) } returns listOf(pupilemo)
         every { mediaProxyService.search(any(), MediaType.Movie) } returns listOf(pupilemo)
         every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns pupilemo
-        val library = File(tempDir, "PFDB")
+        val library = File(tempDir, "Library")
         val folder = File(library, "Movies/P").apply { mkdirs() }
         val plain = File(folder, "Pupilemo (1993) {tmdb-14919}.1080p.mkv").apply { writeText("plain") }
         val marked = File(folder, "Pupilemo (1993) {tmdb-14919}.1080p.dup1.mkv").apply { writeText("marked") }
@@ -128,7 +128,7 @@ class ContentRenamerMovieInSeriesTest {
         val pupilemo = MediaItem("Pupilemo", year = 1993, type = MediaType.Movie, id = "{tmdb-14919}")
         every { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) } returns listOf(pupilemo)
         every { mediaProxyService.search(any(), MediaType.Movie) } returns listOf(pupilemo)
-        val library = File(tempDir, "PFDB")
+        val library = File(tempDir, "Library")
         val libraryFolder = File(library, "Movies/P").apply { mkdirs() }
         File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.mkv").writeText("library")
         File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.en.srt").writeText("library")
