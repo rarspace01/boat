@@ -5,6 +5,7 @@ import boat.info.MediaType
 import boat.torrent.TorrentHelper.formatDuration
 import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import org.springframework.data.annotation.Id
+import org.springframework.data.annotation.Version
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -35,6 +36,13 @@ data class Transfer(
     var errorSince: Instant? = null,
     /** The season which was queued, null if none was. */
     var season: Int? = null,
+    /**
+     * Optimistic locking: a save of a transfer which was changed or deleted since it was read fails with an
+     * [org.springframework.dao.OptimisticLockingFailureException] instead of overwriting the change (or bringing a
+     * deleted transfer back). Null for a transfer which was never saved.
+     */
+    @Version
+    var version: Long? = null,
 ) {
     override fun toString(): String {
         return String.format(

@@ -94,25 +94,14 @@ class DownloadMonitor(
             logger.info("refreshCloudFileServiceCache()")
             val startOfCache = System.currentTimeMillis()
             if (multifileHosterService.isRcloneInstalled()) {
-                val filesCache = cacheManager.getCache("filesCache")
-                val started = java.time.Instant.now()
+                val started = Instant.now()
                 cloudFileService.cacheBuildStartedAt = started
-                var folders = 0
                 try {
-                    "abcdefghijklmnopqrstuvwxyz+0".split(Regex("")).filter { it.isNotBlank() }.forEach { searchName: String ->
-                        TorrentType.entries
-                            .forEach { torrentType: TorrentType ->
-                                val destinationPath = cloudService
-                                    .buildDestinationPathWithTypeOfMediaWithoutSubFolders(searchName, torrentType)
-                                filesCache?.evictIfPresent(destinationPath)
-                                cloudFileService.getFilesInPath(destinationPath)
-                                folders++
-                            }
-                        logger.info("Cache refresh done for: {}", searchName)
-                    }
-                    logger.info("Cache refresh done in: {}ms", System.currentTimeMillis() - startOfCache)
-                    val finished = java.time.Instant.now()
-                    cloudFileService.lastCacheBuild = CloudFileService.CacheBuild(finished, java.time.Duration.between(started, finished), folders)
+                    val folders = cloudService.letterFolders(TorrentType.entries)
+                    val listed = cloudService.refreshListings(folders, cacheManager.getCache("filesCache"))
+                    val finished = Instant.now()
+                    logger.info("Cache refresh done in: {}ms, {} of {} folders listed", System.currentTimeMillis() - startOfCache, listed, folders.size)
+                    cloudFileService.lastCacheBuild = CloudFileService.CacheBuild(finished, Duration.between(started, finished), listed)
                     cloudFileService.isCacheFilled = true
                 } finally {
                     cloudFileService.cacheBuildStartedAt = null

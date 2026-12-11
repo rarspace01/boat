@@ -28,7 +28,7 @@ its dummy values are not used:
 | Setting | Default | |
 |---|---|---|
 | `MONGO_URI` | | **required**, boat doesn't start without it |
-| `RCLONEDIR` | | **required**, the rclone path of the library, e.g. `remote:PFDB` |
+| `RCLONEDIR` | | **required**, the rclone path of the library, e.g. `remote:Library`, or an absolute local folder (e.g. `/mnt/library`), which boat then lists itself without rclone |
 | `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY` | | at least one multifilehoster, a warning is logged if none is set |
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |

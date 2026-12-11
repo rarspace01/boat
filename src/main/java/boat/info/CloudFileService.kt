@@ -7,7 +7,15 @@ import com.google.gson.JsonParser
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.stereotype.Service
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
@@ -18,6 +26,7 @@ class CloudFileService(
     private val rclone: String = "rclone",
     private val listingTimeoutSeconds: Long = LISTING_TIMEOUT_SECONDS,
 ) {
+    @Volatile
     var isCacheFilled = false
 
     /** A build of the search cache (the listings of all letter folders): when it ended, how long it took and how many folders it listed. */
@@ -59,6 +68,83 @@ class CloudFileService(
             listOf("rclone") + RcloneUploader.certificateArguments() + "lsjson" +
                     (if (destinationPath.contains("/transfer/")) emptyList() else listOf("--recursive")) +
                     destinationPath
+
+        /**
+         * Whether [path] is a folder on this machine (an absolute path like `/mnt/library/Movies/a/`), which is listed
+         * directly instead of through rclone. Remotes (`name:path`) and relative paths are left to rclone.
+         */
+        internal fun isLocalPath(path: String): Boolean = path.startsWith("/") && File(path).isAbsolute
+    }
+
+    /** A file or folder found below a local folder, [path] is relative to it with `/` between the folders. */
+    private class LocalEntry(val path: String, val isDirectory: Boolean, val size: Long)
+
+    /** The base folder of a local listing doesn't exist. */
+    private class LocalFolderMissing : Exception()
+
+    /**
+     * Lists the local folder [base] down to [maxDepth] (1 = only what is directly in it) like `rclone lsjson` would:
+     * files and folders, without symbolic links (rclone skips them too), sorted. A folder below it which can't be read
+     * is left out with a warning. Throws [LocalFolderMissing] if [base] doesn't exist; null if it can't be read or the
+     * listing takes longer than the rclone listings may (a hanging network mount).
+     */
+    private fun listLocal(base: String, maxDepth: Int = Int.MAX_VALUE): List<LocalEntry>? {
+        val root = Path.of(base)
+        if (!Files.exists(root)) throw LocalFolderMissing()
+        if (!Files.isDirectory(root) || !Files.isReadable(root)) {
+            logger.warn("can't list the local folder [{}]", base)
+            return null
+        }
+        val walk = CompletableFuture.supplyAsync({
+            val entries = ArrayList<LocalEntry>()
+            fun relative(path: Path) = root.relativize(path).joinToString("/")
+            Files.walkFileTree(root, emptySet(), maxDepth, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (Thread.currentThread().isInterrupted) return FileVisitResult.TERMINATE
+                    if (dir != root) entries += LocalEntry(relative(dir), true, -1)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    // at maxDepth folders come here instead of to preVisitDirectory
+                    when {
+                        attrs.isDirectory -> entries += LocalEntry(relative(file), true, -1)
+                        attrs.isRegularFile -> entries += LocalEntry(relative(file), false, attrs.size())
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                    if (file == root) throw exc
+                    if (exc !is NoSuchFileException) logger.warn("can't list [{}]: {}", file, exc.toString())
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                    if (exc != null) logger.warn("can't list all of [{}]: {}", dir, exc.toString())
+                    return FileVisitResult.CONTINUE
+                }
+            })
+            entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
+        }, outputReaders)
+        return try {
+            walk.get(listingTimeoutSeconds, TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            walk.cancel(true)
+            logger.warn("listing the local folder [{}] took more than {}s, stopped it", base, listingTimeoutSeconds)
+            null
+        } catch (e: java.util.concurrent.ExecutionException) {
+            logger.warn("can't list the local folder [{}]: {}", base, e.cause?.toString())
+            null
+        }
+    }
+
+    /** [listLocal], but null with a warning if the folder doesn't exist, as rclone fails on a missing folder. */
+    private fun listLocalExisting(base: String): List<LocalEntry>? = try {
+        listLocal(base)
+    } catch (e: LocalFolderMissing) {
+        logger.warn("can't list [{}]: the folder doesn't exist", base)
+        null
     }
 
     /** Whether rclone can list the folder (an empty one is fine), false if it or its remote doesn't exist or can't be reached. */
@@ -123,6 +209,7 @@ class CloudFileService(
 
     /** The files in [path] and its folders, relative to it, null if rclone can't list it. */
     fun listFilesRecursively(path: String): List<String>? {
+        if (isLocalPath(path)) return listLocalExisting(path)?.filterNot { it.isDirectory }?.map { it.path }
         val command = listOf("rclone") + RcloneUploader.certificateArguments() +
                 listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
         return try {
@@ -145,6 +232,7 @@ class CloudFileService(
 
     /** The files in [path] and its folders with their size in bytes, null if rclone can't list it. */
     fun listFilesWithSizeRecursively(path: String): List<RemoteFile>? {
+        if (isLocalPath(path)) return listLocalExisting(path)?.filterNot { it.isDirectory }?.map { RemoteFile(it.path, it.size) }
         val command = listOf("rclone") + RcloneUploader.certificateArguments() +
                 listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
         return try {
@@ -165,6 +253,7 @@ class CloudFileService(
 
     /** The folders in [path] and below it, relative to it, null if rclone can't list it. */
     fun listDirectoriesRecursively(path: String): List<String>? {
+        if (isLocalPath(path)) return listLocalExisting(path)?.filter { it.isDirectory }?.map { it.path }
         val command = listOf("rclone") + RcloneUploader.certificateArguments() +
                 listOf("lsjson", "--recursive", "--dirs-only", "--no-modtime", "--no-mimetype", path)
         return try {
@@ -251,15 +340,43 @@ class CloudFileService(
      * failed listing is tried again the next time.
      */
     @Cacheable("filesCache", unless = "#result == null")
-    fun getFilesInPath(destinationPath: String): List<String>? = listFiles(destinationPath, 3)
+    fun getFilesInPath(destinationPath: String): List<String>? = listFilesShared(destinationPath)
 
-    /** Like [getFilesInPath], but always from rclone and not from the cache, null if rclone can't list it. */
-    fun getFilesInPathUncached(destinationPath: String): List<String>? = listFiles(destinationPath, 3)
+    /**
+     * Like [getFilesInPath], but always listed and not from the cache, null if it can't be listed. A listing of
+     * the same folder which is running already is waited for instead of starting another one.
+     */
+    fun getFilesInPathUncached(destinationPath: String): List<String>? = listFilesShared(destinationPath)
+
+    /** The listings which are running by their folder, so a folder is listed only once at a time. */
+    private val runningListings = ConcurrentHashMap<String, CompletableFuture<List<String>?>>()
+
+    /**
+     * A recursive listing takes up to minutes. Asked for the same folder at the same time (the search, the queue and the
+     * refresh of the cache), rclone lists it once and all of them get that listing.
+     */
+    private fun listFilesShared(destinationPath: String): List<String>? {
+        val listing = CompletableFuture<List<String>?>()
+        val running = runningListings.putIfAbsent(destinationPath, listing)
+        if (running != null) {
+            logger.debug("waiting for the listing of [{}] which is running", destinationPath)
+            return running.join()
+        }
+        try {
+            return listFiles(destinationPath, 3).also { listing.complete(it) }
+        } catch (e: Throwable) {
+            listing.completeExceptionally(e)
+            throw e
+        } finally {
+            runningListings.remove(destinationPath, listing)
+        }
+    }
 
     fun getFilesInPathWithRetries(destinationPath: String, retriesLeft: Int): List<String> =
         listFiles(destinationPath, retriesLeft).orEmpty()
 
     private fun listFiles(destinationPath: String, retriesLeft: Int): List<String>? {
+        if (isLocalPath(destinationPath)) return listFilesLocally(destinationPath)
         val fileList: MutableList<String> = ArrayList()
         val startCounter = System.currentTimeMillis()
         logger.debug("Search in [$destinationPath]")
@@ -294,6 +411,19 @@ class CloudFileService(
             return null
         }
         logger.info("Took {}ms with [$destinationPath] for ${fileList.size} files", System.currentTimeMillis() - startCounter)
+        return fileList
+    }
+
+    /** [listFiles] for a local folder: the same paths rclone would give, files and folders, `transfer` not recursive. */
+    private fun listFilesLocally(destinationPath: String): List<String>? {
+        val startCounter = System.currentTimeMillis()
+        val entries = try {
+            listLocal(destinationPath, if (destinationPath.contains("/transfer/")) 1 else Int.MAX_VALUE) ?: return null
+        } catch (e: LocalFolderMissing) {
+            return emptyList()
+        }
+        val fileList = entries.map { destinationPath + it.path }
+        logger.info("Took {}ms with local [$destinationPath] for ${fileList.size} files", System.currentTimeMillis() - startCounter)
         return fileList
     }
 
