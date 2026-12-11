@@ -173,8 +173,15 @@ class DownloadMonitor(
         }
     }
 
-    /** Queue entries (by id) which wait until then for the traffic of the hoster which has their torrent cached. */
-    private val waitingForCachedHoster = ConcurrentHashMap<String, Instant>()
+    /**
+     * Queue entries (by id) which wait until then: for the traffic of the hoster which has their torrent cached, or
+     * because the search engines or TMDB/TVDB couldn't be asked. The others go first meanwhile.
+     */
+    private val deferredEntries = ConcurrentHashMap<String, Instant>()
+
+    private fun defer(mediaItem: MediaItem, until: Instant) {
+        deferredEntries[QueueEntry.idOf(mediaItem)] = until
+    }
 
     /** Why the queue waited the last time, so the reason is only logged when it changes and not every 30 s. */
     @Volatile
@@ -215,19 +222,27 @@ class DownloadMonitor(
             if (readyTorrents.size > torrentsWaitingForDownload.size) {
                 logger.debug("finished torrents at the hoster which aren't downloaded: {}", (readyTorrents - torrentsWaitingForDownload.toSet()).map { it.name })
             }
-            // an entry which waits for the traffic of the hoster which has its torrent cached lets the others go first
+            // a deferred entry lets the others go first
             val now = Instant.now()
-            waitingForCachedHoster.values.removeIf { it.isBefore(now) }
-            queue.firstOrNull { !waitingForCachedHoster.containsKey(QueueEntry.idOf(it)) }?.let { mediaItem: MediaItem ->
+            deferredEntries.values.removeIf { it.isBefore(now) }
+            queue.firstOrNull { !deferredEntries.containsKey(QueueEntry.idOf(it)) }?.let { mediaItem: MediaItem ->
                 logger.info("picked {} ({} entries in the queue)", mediaItem, queue.size)
-                logger.info("picked {}", mediaItem)
                 // items of the search list are already matched, other entries are matched now
                 val matchedMediaItem = if (isMatched(mediaItem)) {
                     mediaItem
                 } else {
-                    mediaProxyService.findExactMatch(mediaItem.title, mediaItem.year)
-                        // with an id the title was selected before
-                        ?: mediaItem.takeIf { !it.id.isNullOrBlank() }
+                    val match = mediaProxyService.lookUpExactMatch(mediaItem.title, mediaItem.year)
+                    // with an id the title was selected before
+                    match.item ?: mediaItem.takeIf { !it.id.isNullOrBlank() } ?: run {
+                        if (!match.complete) {
+                            // not found because TMDB/TVDB didn't answer, the entry isn't lost for that
+                            logger.warn("TMDB/TVDB couldn't be asked for {}, it stays in the queue and is tried again in {} min",
+                                mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                            defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                            return
+                        }
+                        null
+                    }
                 }
                 val cleanedTitle = removeSpecialCharacters(matchedMediaItem?.title.orEmpty())
                 if (matchedMediaItem == null || cleanedTitle.isBlank()) {
@@ -253,7 +268,15 @@ class DownloadMonitor(
                 }
                 if (existingFiles.isEmpty()) {
                     val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
-                    val found = torrentSearchEngineService.searchTorrents(torrentSearchString, imdbId)
+                    val search = torrentSearchEngineService.search(torrentSearchString, imdbId)
+                    if (!search.couldSearch) {
+                        // no engine answered, that says nothing about the torrents of the entry
+                        logger.warn("[{}] couldn't be searched, {} stays in the queue and is tried again in {} min",
+                            torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                        defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                        return
+                    }
+                    val found = search.torrents
                     val torrents = when {
                         season == null -> found
                         episode != null -> found.filter { SeasonRelease.isEpisode(TorrentHelper.extractTorrentName(it), season, episode) }
@@ -264,7 +287,7 @@ class DownloadMonitor(
                         QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
                             logger.info("[{}] is only cached without seeders, at hosters without enough traffic, it stays in the queue for {}h",
                                     torrentSearchString, WAIT_FOR_CACHED_HOSTER.toHours())
-                            waitingForCachedHoster[QueueEntry.idOf(mediaItem)] = now.plus(WAIT_FOR_CACHED_HOSTER)
+                            defer(mediaItem, now.plus(WAIT_FOR_CACHED_HOSTER))
                             return
                         }
                         QueuedTorrentResult.NothingDownloadable ->
@@ -287,14 +310,26 @@ class DownloadMonitor(
         if (configurationService.isDownloadMode()) {
             logger.info("clearTransferTorrents()")
             val transfers = transferService.getAll()
-            multifileHosterService.remoteTorrents.stream()
+            val remoteTorrents = multifileHosterService.remoteTorrents
+            remoteTorrents
                 .filter { torrent: Torrent -> isTorrentStuckOnError(torrent) }
                 // the error stays visible at the hoster as long as it does at the transfer
                 .filter { torrent: Torrent -> transfers.none { it.remoteId == torrent.remoteId && it.transferStatus.isError() && !isTransferObsolete(it) } }
-                .forEach { torrent: Torrent? -> multifileHosterService.delete(torrent!!) }
-            transfers.stream()
-                .filter { transfer: Transfer -> isTransferObsolete(transfer) }
-                .forEach { transfer: Transfer? -> transferService.delete(transfer!!) }
+                .forEach { torrent: Torrent -> multifileHosterService.delete(torrent) }
+            transfers.forEach { transfer ->
+                val torrent = remoteTorrents.firstOrNull { belongsTo(transfer, it) }
+                // no torrent of a hoster at all might be a failure of that hoster, then it isn't known what is still there
+                val atHoster = when {
+                    torrent != null -> true
+                    remoteTorrents.any { it.source == transfer.source } -> false
+                    else -> null
+                }
+                if (isTransferObsolete(transfer, atHoster)) {
+                    // the files of a failed upload or a stalled download go with it, torrents in error are deleted above
+                    if (torrent != null && !isTorrentStuckOnError(torrent)) multifileHosterService.delete(torrent)
+                    transferService.delete(transfer)
+                }
+            }
         }
     }
 
@@ -310,13 +345,44 @@ class DownloadMonitor(
         internal fun isVersionUpToDate(localVersion: String?, githubVersion: String): Boolean =
             localVersion != null && Regex("(?<![0-9.])" + Regex.escape(githubVersion) + "(?![0-9.])").containsMatchIn(localVersion)
 
-        /** Transfers waiting in [TransferStatus.ADDED] for traffic are not updated, so they get more time. */
-        internal fun isTransferObsolete(transfer: Transfer, now: Instant = Instant.now()): Boolean {
+        /** How long a transfer whose upload to the drive failed for good is kept (with its files at the hoster) for a restart. */
+        internal val FAILED_UPLOAD_KEPT: Duration = Duration.ofDays(7)
+
+        /** A download at the hoster which didn't change for this long is stalled (e.g. no seeders), it is removed. */
+        internal val STALLED_AT_HOSTER: Duration = Duration.ofDays(3)
+
+        /**
+         * Whether the cleanup removes the transfer. [atHoster] tells if its hoster still has its torrent, null if that
+         * isn't known. A transfer is only saved when something changed, so [Transfer.updated] is its last change:
+         * - errors are kept visible for [ERROR_VISIBLE_HOURS],
+         * - a failed upload for [FAILED_UPLOAD_KEPT], so it can be restarted (its files at the hoster go with it),
+         * - a transfer waiting in [TransferStatus.ADDED] for traffic for 7 days,
+         * - a finished one at the hoster waits for traffic or space as long as it takes, a download at the hoster which
+         *   didn't change for [STALLED_AT_HOSTER] is stalled,
+         * - one whose torrent is gone from the hoster for a day.
+         */
+        internal fun isTransferObsolete(transfer: Transfer, atHoster: Boolean? = null, now: Instant = Instant.now()): Boolean {
             // e.g. no seeders found, the error stays visible for a while before it is cleaned up
             if (transfer.transferStatus.isError()) return (transfer.errorSince ?: transfer.updated).isBefore(now.minus(ERROR_VISIBLE_HOURS, ChronoUnit.HOURS))
-            val maxAgeInDays = if (TransferStatus.ADDED == transfer.transferStatus) 7L else 1L
-            return transfer.updated.isBefore(now.minus(maxAgeInDays, ChronoUnit.DAYS))
+            fun unchangedFor(duration: Duration) = transfer.updated.isBefore(now.minus(duration))
+            return when (transfer.transferStatus) {
+                TransferStatus.UPLOAD_TO_DRIVE_FAILED -> unchangedFor(FAILED_UPLOAD_KEPT)
+                TransferStatus.ADDED -> unchangedFor(Duration.ofDays(7))
+                // saved every few seconds while the upload runs, the hoster isn't asked for these
+                TransferStatus.SERVER_ERROR, TransferStatus.UPLOADING_TO_DRIVE -> unchangedFor(Duration.ofDays(1))
+                else -> when (atHoster) {
+                    true -> transfer.transferStatus != TransferStatus.READY_TO_BE_DOWNLOADED && unchangedFor(STALLED_AT_HOSTER)
+                    false -> unchangedFor(Duration.ofDays(1))
+                    null -> false
+                }
+            }
         }
+
+        /** Whether the [torrent] at a hoster is the one of the [transfer]: at its hoster, by the remote id or the info hash. */
+        internal fun belongsTo(transfer: Transfer, torrent: Torrent): Boolean =
+            transfer.source == torrent.source &&
+                    ((transfer.remoteId != null && transfer.remoteId == torrent.remoteId) ||
+                            (torrent.torrentId.isNotEmpty() && transfer.uri.lowercase().contains(torrent.torrentId.lowercase())))
 
         /**
          * True if a transfer will download the finished [torrent]: one in [TransferStatus.READY_TO_BE_DOWNLOADED] or
@@ -335,6 +401,9 @@ class DownloadMonitor(
 
         const val MIN_GB_FOR_QUEUE = 150
         private val WAIT_FOR_CACHED_HOSTER: Duration = Duration.ofHours(1)
+
+        /** An entry whose search or lookup failed (engines or TMDB/TVDB down) is tried again after this. */
+        internal val WAIT_AFTER_FAILED_SEARCH: Duration = Duration.ofMinutes(15)
         const val MAX_QUEUE_DOWNLOADS_LIMIT = 20
         private const val SECONDS_BETWEEN_DOWNLOAD_POLLING = 30
         private const val SECONDS_BETWEEN_TRANSFER_POLLING = 30

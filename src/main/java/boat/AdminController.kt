@@ -199,7 +199,7 @@ class AdminController internal constructor(
         private const val HUGE_SIZE_IN_GB = (TorrentComparator.HUGE_SIZE_IN_MB / 1024).toInt()
         private const val BYTES_PER_GB = 1024.0 * 1024 * 1024
 
-        /** The files above 45 GB, the largest first. */
+        /** The files above 40 GB, the largest first. */
         internal fun largeFiles(files: List<CloudFileService.RemoteFile>): List<CloudFileService.RemoteFile> =
             files.filter { it.size > TorrentComparator.HUGE_SIZE_IN_MB * 1024 * 1024 }.sortedByDescending { it.size }
 
@@ -892,7 +892,7 @@ class AdminController internal constructor(
         return redirect("deleted $deleted subtitle(s) without a video" + if (failed.isEmpty()) "" else ", ${failed.size} failed, first: [${failed.first()}]")
     }
 
-    /** The files above [TorrentComparator.HUGE_SIZE_IN_MB] (45 GB), largest first, with the buttons to delete them. */
+    /** The files above [TorrentComparator.HUGE_SIZE_IN_MB] (40 GB), largest first, with the buttons to delete them. */
     @GetMapping("/largeFiles")
     fun largeFilesPage(): String {
         val header = page + "<a href=\"../admin\">Back to admin</a><h3>Files above $HUGE_SIZE_IN_GB GB</h3>"

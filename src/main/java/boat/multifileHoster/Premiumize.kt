@@ -151,19 +151,12 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
     }
 
     override fun getFilesFromTorrent(torrent: Torrent): List<TorrentFile> {
+        if (isSingleFileTorrent(torrent)) return listOfNotNull(findSingleFile(torrent))
         val returnList: MutableList<TorrentFile> = ArrayList()
-        val responseFilesPage = if (isSingleFileTorrent(torrent)) {
-            httpHelper.getPage(
-                "https://www.premiumize.me/api/folder/list?" +
-                        "includebreadcrumbs=false&apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
-            )
-        } else {
-            httpHelper.getPage(
-                "https://www.premiumize.me/api/folder/list?id=" + torrent.folder_id +
-                        "&includebreadcrumbs=false&apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
-            )
-        }
-
+        val responseFilesPage = httpHelper.getPage(
+            "https://www.premiumize.me/api/folder/list?id=" + torrent.folder_id +
+                    "&includebreadcrumbs=false&apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
+        )
         try {
             val rootNode = jsonMapper.readTree(responseFilesPage)
             val localNodes = rootNode.path("content")
@@ -180,12 +173,49 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
             log.error("could not read the files of [{}]: {}", torrent.name, e.message)
             return emptyList()
         }
-        val filteredList: List<TorrentFile> = if (isSingleFileTorrent(torrent)) {
-            returnList.filter { torrentFile -> torrentFile.id.equals(torrent.file_id) }
-        } else {
-            returnList
+        return returnList
+    }
+
+    /**
+     * The file of a single file transfer, by its `file_id`. It is looked for in the folder of the transfer (the root of
+     * the cloud if it has none), only if it isn't there directly the folders below are looked through, one level after
+     * the other. Those are the folders of other transfers: one which can't be read is skipped, it doesn't fail this one.
+     */
+    private fun findSingleFile(torrent: Torrent): TorrentFile? {
+        val folderId = torrent.folder_id?.takeIf { it.isNotBlank() && it != "null" }
+        var folders = listOf(folderId)
+        val seen = mutableSetOf<String?>()
+        while (folders.isNotEmpty()) {
+            val subFolders = mutableListOf<String?>()
+            for (folder in folders) {
+                if (!seen.add(folder)) continue
+                val entries = listFolder(folder) ?: if (folder == folderId) return null else continue
+                entries.firstOrNull { it.path("type").asString() == "file" && it.path("id").asString() == torrent.file_id }?.let { file ->
+                    return runCatching { mutableListOf<TorrentFile>().also { extractTorrentFileFromJSON(it, file, "") }.single() }
+                        .onFailure { log.error("could not read the file of [{}]: {}", torrent.name, it.message) }
+                        .getOrNull()
+                }
+                entries.filter { it.path("type").asString() == "folder" }.mapTo(subFolders) { it.path("id").asString() }
+            }
+            folders = subFolders
         }
-        return filteredList
+        log.warn("file [{}] of [{}] not found at Premiumize", torrent.file_id, torrent.name)
+        return null
+    }
+
+    /** The files and folders directly in the folder (the root without an id), null if it can't be read. */
+    private fun listFolder(folderId: String?): List<JsonNode>? {
+        val page = httpHelper.getPage(
+            "https://www.premiumize.me/api/folder/list?" + (folderId?.let { "id=" + TorrentHelper.urlEncode(it) + "&" } ?: "") +
+                    "includebreadcrumbs=false&apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
+        )
+        return try {
+            val content = jsonMapper.readTree(page).path("content")
+            if (content.isArray) content.toList() else null
+        } catch (e: Exception) {
+            log.warn("could not list the folder [{}] at Premiumize: {}", folderId ?: "root", e.message)
+            null
+        }
     }
 
     private fun isSingleFileTorrent(torrent: Torrent) =

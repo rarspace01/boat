@@ -454,14 +454,19 @@ class MultifileHosterService(
         }
     }
 
+    /**
+     * Only saved if something changed: [Transfer.updated] then tells the last change, which orders the waiting uploads
+     * (a failed one goes after the others) and tells a stalled download at the hoster ([boat.DownloadMonitor.isTransferObsolete]).
+     */
     private fun updateTransferFromTorrent(transfer: Transfer, torrent: Torrent) {
+        val before = transfer.copy()
         transfer.transferStatus = torrent.remoteTransferStatus
         transfer.progressInPercentage = torrent.remoteProgressInPercent
         transfer.updateHosterName(TorrentHelper.resolveDownloadName(torrent, transfer.hosterName()))
         transfer.eta = torrent.eta
         transfer.speedBytesPerSecond = torrent.speedBytesPerSecond
         transfer.remoteId = torrent.remoteId
-        transferService.save(transfer)
+        if (transfer != before) transferService.save(transfer)
     }
 
     private fun matchTransfersAndTorrentsByIdAndUpdateStatus(

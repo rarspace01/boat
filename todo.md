@@ -59,8 +59,14 @@ Ordered by how much they matter, from the review of 2026-10-23 (on top of #581).
   PR #614) for the fallback, empty by default.
 - Downloads: a transfer whose upload to the drive failed, or whose hoster returned no files, is retried
   `MAX_UPLOAD_TO_DRIVE_RETRIES` (2) times, then it is `UPLOAD_TO_DRIVE_FAILED` and the files stay on the hoster
-  (restart on the info page). The torrent is only deleted at the hoster after all files are uploaded. A transfer the hoster
+  (restart on the info page) for 7 days, then the cleanup removes the transfer together with its torrent at the hoster.
+  The torrent is only deleted at the hoster after all files are uploaded. A transfer the hoster
   rejects (`SERVER_ERROR`) is sent again after 5, 10, 20, 40 and 80 minutes, then it is `ERROR` and the cleanup removes it.
+  A transfer is only saved when the hoster reports a change, so `updated` is its last change: waiting uploads go by it (a
+  failed one after the others), a download at the hoster which didn't change for 3 days is stalled and removed with its
+  torrent, a finished one waits for traffic or space as long as it takes. A transfer whose torrent is gone from the
+  hoster is removed after a day; while a hoster lists no torrents at all (maybe a failure) its transfers are left alone.
+  Torrents at the hoster without any transfer (e.g. added by hand) are never touched.
 - rclone `copyurl` skips a file which already exists with the size the hoster reports. The size doesn't prove identical
   content; a file of another size is replaced.
 - Media proxy cache: `MediaProxyService.refreshCache` is only used by the manual `refreshLocalMediaProxyCache` test (refreshes

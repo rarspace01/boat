@@ -14,29 +14,55 @@ internal class DownloadMonitorCleanupTest {
     private fun transfer(status: TransferStatus, ageInDays: Long) =
         Transfer(transferStatus = status, updated = now.minus(ageInDays, ChronoUnit.DAYS).minusSeconds(60))
 
+    private fun isObsolete(transfer: Transfer, atHoster: Boolean? = null) = DownloadMonitor.isTransferObsolete(transfer, atHoster, now)
+
     @Test
     fun shouldKeepTransfersWithErrorsVisibleForADay() {
         val errorSince = now.minus(23, ChronoUnit.HOURS)
-        assertThat(DownloadMonitor.isTransferObsolete(Transfer(transferStatus = TransferStatus.ERROR, errorSince = errorSince), now)).isFalse
-        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 0), now)).isFalse
+        assertThat(isObsolete(Transfer(transferStatus = TransferStatus.ERROR, errorSince = errorSince))).isFalse
+        assertThat(isObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 0))).isFalse
     }
 
     @Test
     fun shouldDeleteTransfersWithErrorsAfterADay() {
         val errorSince = now.minus(25, ChronoUnit.HOURS)
-        assertThat(DownloadMonitor.isTransferObsolete(Transfer(transferStatus = TransferStatus.ERROR, errorSince = errorSince, updated = now), now)).isTrue
-        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 2), now)).isTrue
+        assertThat(isObsolete(Transfer(transferStatus = TransferStatus.ERROR, errorSince = errorSince, updated = now))).isTrue
+        assertThat(isObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 2))).isTrue
     }
 
     @Test
-    fun shouldDeleteStaleTransfersAfterADay() {
-        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 0), now)).isFalse
-        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 1), now)).isTrue
+    fun shouldDeleteTransfersWhoseTorrentIsGoneFromTheHosterAfterADay() {
+        assertThat(isObsolete(transfer(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 0), atHoster = false)).isFalse
+        assertThat(isObsolete(transfer(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 1), atHoster = false)).isTrue
+        assertThat(isObsolete(transfer(TransferStatus.READY_TO_BE_DOWNLOADED, 1), atHoster = false)).isTrue
     }
 
     @Test
     fun shouldKeepTransfersWaitingForTrafficLonger() {
-        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.ADDED, 3), now)).isFalse
-        assertThat(DownloadMonitor.isTransferObsolete(transfer(TransferStatus.ADDED, 7), now)).isTrue
+        assertThat(isObsolete(transfer(TransferStatus.ADDED, 3))).isFalse
+        assertThat(isObsolete(transfer(TransferStatus.ADDED, 7))).isTrue
+    }
+
+    @Test
+    fun shouldDeleteADownloadAtTheHosterWhichStalled() {
+        assertThat(isObsolete(transfer(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 2), atHoster = true)).isFalse
+        assertThat(isObsolete(transfer(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 3), atHoster = true)).isTrue
+    }
+
+    @Test
+    fun shouldKeepAFinishedTorrentAtTheHosterAsLongAsItWaitsForTrafficOrSpace() {
+        assertThat(isObsolete(transfer(TransferStatus.READY_TO_BE_DOWNLOADED, 30), atHoster = true)).isFalse
+    }
+
+    @Test
+    fun shouldNotDeleteTransfersWhenItIsUnknownWhatTheHosterHas() {
+        assertThat(isObsolete(transfer(TransferStatus.READY_TO_BE_DOWNLOADED, 30), atHoster = null)).isFalse
+        assertThat(isObsolete(transfer(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 30), atHoster = null)).isFalse
+    }
+
+    @Test
+    fun shouldKeepAFailedUploadForAWeekToRestartIt() {
+        assertThat(isObsolete(transfer(TransferStatus.UPLOAD_TO_DRIVE_FAILED, 6), atHoster = true)).isFalse
+        assertThat(isObsolete(transfer(TransferStatus.UPLOAD_TO_DRIVE_FAILED, 7), atHoster = true)).isTrue
     }
 }

@@ -895,6 +895,23 @@ internal class MultifileHosterServiceTest {
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.UPLOAD_TO_DRIVE_FAILED)
     }
 
+    @Test
+    fun shouldOnlySaveATransferWhenTheHosterReportsAChange() {
+        val hash = "10e93389d579ba4538c68b8d297268a81620fae2"
+        val transfer = Transfer(
+            name = "Ivakisaka.2010.1080p.mkv", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "remote-123",
+            uri = "magnet:?xt=urn:btih:$hash", source = "Premiumize",
+        )
+        stubTransfers(listOf(transfer))
+        stubRemoteTransfers(remoteTransfer("remote-123", "Ivakisaka.2010.1080p.mkv", hash, status = "finished", progress = 1.0))
+
+        multifileHosterService.updateTransferStatus()
+        multifileHosterService.updateTransferStatus()
+
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+        verify(exactly = 1) { transferService.save(transfer) }
+    }
+
     private fun remoteTransfer(id: String, name: String, hash: String, status: String = "running", progress: Double = 0.5) =
         "{\"id\":\"$id\",\"name\":\"$name\",\"status\":\"$status\",\"folder_id\":null,\"file_id\":null," +
                 "\"src\":\"magnet:?xt=urn:btih:$hash\",\"message\":\"\",\"progress\":$progress}"
