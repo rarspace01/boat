@@ -125,7 +125,12 @@ tasks.withType<Test>().configureEach {
     environment("LC_ALL", "C.UTF-8")
 }
 
-tasks.test {
+// the tests which start the whole application (boat.app) or use MongoDB (boat.repositories), they run in a task of their
+// own next to the unit tests (the configuration cache runs the two at the same time)
+val integrationTestPackages = listOf("boat.app.*", "boat.repositories.*")
+
+/** What the offline tests share: the dummy settings, no live tests, the log of failures only. */
+fun Test.offlineTests() {
     // tests tagged "live" need the internet (search engines, TMDB, TVDB, trackers) and run with ./gradlew liveTest
     useJUnitPlatform {
         excludeTags("live")
@@ -134,8 +139,6 @@ tasks.test {
     systemProperty("boat.config", file("src/test/resources/boat.test.cfg").absolutePath)
     // native access: JNA of Testcontainers (boat.repositories.MongoDbRepositoryTest)
     jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off", "--sun-misc-unsafe-memory-access=allow", "--enable-native-access=ALL-UNNAMED")
-    // the test classes share no files (temporary directories, ephemeral ports), each fork is its own JVM
-    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     // only failures, with the whole stack trace; the output of every test is in build/reports/tests (CI uploads it
     // when the build fails)
     testLogging {
@@ -144,14 +147,40 @@ tasks.test {
     }
 }
 
-// coverage of the offline tests: ./gradlew test jacocoTestReport, the report is in build/reports/jacoco/test (the xml
+tasks.test {
+    offlineTests()
+    filter {
+        integrationTestPackages.forEach { excludeTestsMatching(it) }
+    }
+    // the test classes share no files (temporary directories, ephemeral ports), each fork is its own JVM
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+}
+
+val integrationTest = tasks.register<Test>("integrationTest") {
+    description = "Runs the tests which start the whole application offline and those which use MongoDB (a real one needs Docker)."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    offlineTests()
+    filter {
+        integrationTestPackages.forEach { includeTestsMatching(it) }
+    }
+    // one JVM: the classes of boat.app share the started application
+}
+
+tasks.check {
+    dependsOn(integrationTest)
+}
+
+// coverage of the offline tests: ./gradlew check jacocoTestReport, the report is in build/reports/jacoco/test (the xml
 // one is what the coveralls plugin reads)
 jacoco {
     toolVersion = "0.8.14"
 }
 
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(tasks.test, integrationTest)
+    executionData(tasks.test.get(), integrationTest.get())
     reports {
         xml.required = true
         html.required = true
@@ -170,7 +199,7 @@ val liveTest = tasks.register<Test>("liveTest") {
     testLogging {
         events("started", "passed", "skipped", "failed")
     }
-    shouldRunAfter(tasks.test)
+    shouldRunAfter(tasks.test, integrationTest)
 }
 
 tasks.wrapper {

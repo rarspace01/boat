@@ -200,8 +200,10 @@ which is already in the library, tick *also check the files which already have a
 
 ## Tests
 
-`./gradlew test` runs the offline tests, `./gradlew liveTest` those which need the internet (search engines, TMDB,
-TVDB, trackers). `./gradlew test jacocoTestReport` writes the coverage to `build/reports/jacoco/test`.
+`./gradlew test` runs the offline unit tests, `./gradlew integrationTest` the integration tests (`boat.app`,
+`boat.repositories`), `./gradlew check` both. `./gradlew liveTest` runs those which need the internet (search engines,
+TMDB, TVDB, trackers). `./gradlew jacocoTestReport` writes the coverage of unit and integration tests to
+`build/reports/jacoco/test`. CI runs the integration tests in a job of their own, next to the build.
 
 The tests in `boat.app` start the whole application offline: MongoDB runs in the test JVM, the internet is replaced by
 a fake which answers the urls of the hosters, search engines and TMDB (`FakeWeb`) and rclone by a script working on a

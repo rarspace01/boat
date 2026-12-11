@@ -6,6 +6,7 @@ import boat.info.MediaProxyService
 import boat.info.MediaType
 import boat.info.QueueService
 import boat.model.TransferStatus
+import boat.multifileHoster.MultifileHosterService
 import boat.services.TransferService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -44,6 +45,9 @@ internal class DownloadFlowTest : BoatSpringTest() {
     @Autowired
     lateinit var cacheManager: CacheManager
 
+    @Autowired
+    lateinit var multifileHosterService: MultifileHosterService
+
     private val hash = "0123456789abcdef0123456789abcdef01234567"
     private val releaseName = "The.Osugol.2020.1080p.BluRay.x264-GRP"
     private val fileLink = "https://dl.hoster.example/files/$releaseName.mkv"
@@ -54,6 +58,8 @@ internal class DownloadFlowTest : BoatSpringTest() {
 
     @BeforeEach
     fun setUp() {
+        // the hoster is asked every time instead of after 10 s, the context isn't used after this class
+        multifileHosterService.remoteTorrentsCacheNanos = 0
         mediaProxyService.clearCache()
         cacheManager.cacheNames.forEach { cacheManager.getCache(it)?.clear() }
         searchEngineFinds(releaseName)

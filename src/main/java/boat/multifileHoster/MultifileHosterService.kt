@@ -61,6 +61,9 @@ class MultifileHosterService(
     private val multifileHosterList: List<MultifileHoster> = createMultifileHosters(httpHelper, PropertiesHelper::getProperty)
     private val multifileHosterListForDownloads: List<MultifileHoster> = multifileHosterList
 
+    /** How long [remoteTorrents] reuses the list of the hosters, shorter in tests. */
+    internal var remoteTorrentsCacheNanos: Long = TimeUnit.SECONDS.toNanos(REMOTE_TORRENTS_CACHE_SECONDS)
+
     /** How often live rclone progress callbacks are saved to the transfer repository. */
     internal var progressUpdateIntervalNanos: Long = TimeUnit.SECONDS.toNanos(5)
 
@@ -273,7 +276,7 @@ class MultifileHosterService(
         get() {
             val cached = cachedRemoteTorrents
             val now = System.nanoTime()
-            val torrents = if (cached != null && now - cached.first < TimeUnit.SECONDS.toNanos(REMOTE_TORRENTS_CACHE_SECONDS)) {
+            val torrents = if (cached != null && now - cached.first < remoteTorrentsCacheNanos) {
                 cached.second
             } else {
                 Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getRemoteTorrents() } })
