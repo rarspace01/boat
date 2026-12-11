@@ -36,6 +36,8 @@ class RenameRunService internal constructor(
             val libraryFolder: File,
             val result: ContentRenamer.RunResult,
             val checkedRenamedFiles: Boolean,
+            /** Whether the `transfer` folder was checked as well. */
+            val includedTransfer: Boolean = false,
         ) : State
 
         class Renamed(val report: String) : State
@@ -49,18 +51,20 @@ class RenameRunService internal constructor(
 
     /**
      * Tells what the renaming would do with the movies and series below [libraryFolder], nothing changes. With
-     * [checkRenamedFiles] the files which already carry a remote media id are checked as well (slower). False if a task
-     * is running.
+     * [checkRenamedFiles] the files which already carry a remote media id are checked as well (slower). With
+     * [includeTransfer] the downloads in the `transfer` folder are identified as well, they move into the movies and
+     * series. False if a task is running.
      */
     @Synchronized
-    fun preview(libraryFolder: File, checkRenamedFiles: Boolean): Boolean {
+    fun preview(libraryFolder: File, checkRenamedFiles: Boolean, includeTransfer: Boolean = false): Boolean {
         if (state is State.Running) return false
         // the files found are shown while it runs, the preview gets its id right away
         val result = ContentRenamer.RunResult()
-        val preview = State.Previewed(UUID.randomUUID().toString(), libraryFolder, result, checkRenamedFiles)
+        val preview = State.Previewed(UUID.randomUUID().toString(), libraryFolder, result, checkRenamedFiles, includeTransfer)
         run("identifying the files", preview) {
-            val folders = listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS).map { File(libraryFolder, it.type) }.filter { it.isDirectory }
-            check(folders.isNotEmpty()) { "no movies or series folder in $libraryFolder" }
+            val folders = foldersToCheck(libraryFolder, includeTransfer)
+            // the transfer folder alone is no library
+            check(foldersToCheck(libraryFolder, includeTransfer = false).isNotEmpty()) { "no movies or series folder in $libraryFolder" }
             folders.forEach { folder ->
                 val folderResult = contentRenamer.processFilesFromDirectory(
                     folder.path, isTestRun = true, basePath = libraryFolder.path, skipFilesWithRemoteId = !checkRenamedFiles, result = result
@@ -155,6 +159,14 @@ class RenameRunService internal constructor(
     }
 
     companion object {
+        /**
+         * The folders of [libraryFolder] a rename run checks: the movies and series, with [includeTransfer] also the
+         * `transfer` folder, where the downloads go which were neither found as movie nor as series. Only those which exist.
+         */
+        fun foldersToCheck(libraryFolder: File, includeTransfer: Boolean): List<File> =
+            (listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS) + if (includeTransfer) listOf(TorrentType.TRANSFER) else emptyList())
+                .map { File(libraryFolder, it.type) }.filter { it.isDirectory }
+
         private val logger by LoggerDelegate()
     }
 }

@@ -200,4 +200,26 @@ internal class RenameRunCommandTest {
             "--boat.scheduling.enabled=false", "--logging.file.name=boat-rename-run.log", "--rename-run=/mnt/media", "--logging.threshold.console=INFO"
         )
     }
+
+    @Test
+    fun shouldCheckTheTransferFolderOnlyIfAskedTo() {
+        file("Series-Shows/D/Dobi.S01E01.mkv")
+        file("transfer/E/Elomi.S01E01.mkv")
+        renamerFills("transfer") {}
+
+        command.run(DefaultApplicationArguments("--rename-run=${library.path}", "--dry-run"))
+        verify(exactly = 0) { contentRenamer.processFilesFromDirectory(File(library, "transfer").path, any(), any(), any(), any(), any()) }
+
+        command.run(DefaultApplicationArguments("--rename-run=${library.path}", "--include-transfer", "--dry-run"))
+        verify { contentRenamer.processFilesFromDirectory(File(library, "transfer").path, null, true, library.path, true, any()) }
+        assertThat(output.toString()).contains("checking 2 files")
+    }
+
+    @Test
+    fun shouldNotTakeTheTransferFolderAloneForALibrary() {
+        file("transfer/E/Elomi.S01E01.mkv")
+
+        assertThat(command.run(library, checkRenamed = false, dryRun = true, includeTransfer = true)).isEqualTo(RenameRunCommand.USAGE_ERROR)
+        verify(exactly = 0) { contentRenamer.processFilesFromDirectory(any(), any(), any(), any(), any(), any()) }
+    }
 }

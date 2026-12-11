@@ -637,6 +637,7 @@ class AdminController internal constructor(
         output.write(
             """<form method="post" action="./previewRename">""" +
                     """<label><input type="checkbox" name="checkRenamed" value="true"> also check the files which already have an id (slower)</label> """ +
+                    """<label><input type="checkbox" name="includeTransfer" value="true"> also sort the downloads in transfer (more guesses, check them)</label> """ +
                     """<button type="submit"${if (isLocal && !isRunning) "" else " disabled"}>Preview</button></form>""" +
                     (if (isLocal) "Identifies the movies and series again, you confirm before anything is renamed."
                     else "The rename run needs RCLONEDIR to be a local folder, e.g. a mounted library.") + "<br/><br/>\n"
@@ -697,7 +698,8 @@ class AdminController internal constructor(
 
     private fun renamePreviewSummaryHtml(preview: RenameRunService.State.Previewed): String {
         val result = preview.result
-        val scope = if (preview.checkedRenamedFiles) "all files" else "the files without an id"
+        val scope = (if (preview.checkedRenamedFiles) "all files" else "the files without an id") +
+                if (preview.includedTransfer) ", transfer included" else ""
         return "<p>${result.moves.size} file(s) to rename, ${result.collisions.size} not renamed as the target exists, " +
                 "nothing found for ${result.unidentified.size}, checked $scope. Untick what should stay where it is.<br/>" +
                 (if (result.moves.isEmpty()) "Nothing to rename."
@@ -734,8 +736,11 @@ class AdminController internal constructor(
 
     /** Starts the preview of the rename run, nothing is renamed. */
     @PostMapping("/previewRename")
-    fun previewRename(@RequestParam(value = "checkRenamed", required = false) checkRenamed: Boolean?): ResponseEntity<Void> {
-        libraryRoot()?.let { localLibrary(it) }?.let { renameRun.preview(it, checkRenamed == true) }
+    fun previewRename(
+        @RequestParam(value = "checkRenamed", required = false) checkRenamed: Boolean?,
+        @RequestParam(value = "includeTransfer", required = false) includeTransfer: Boolean? = null,
+    ): ResponseEntity<Void> {
+        libraryRoot()?.let { localLibrary(it) }?.let { renameRun.preview(it, checkRenamed == true, includeTransfer == true) }
         return redirectToRenameRun()
     }
 
