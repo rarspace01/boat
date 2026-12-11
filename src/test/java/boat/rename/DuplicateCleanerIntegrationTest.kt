@@ -13,30 +13,28 @@ import java.io.File
  * Rename the library first, duplicates are only found by the remote media id in the names. Needs ffprobe (ffmpeg).
  */
 class DuplicateCleanerIntegrationTest {
-    val homeDir: String? = System.getProperty("user.home")
-
     @Disabled
     @Test
     fun manualTestRunMovies() {
-        findDuplicates("$homeDir/pfdb/PFDB/Movies/", isTestRun = true)
+        findDuplicates("${LibraryPaths.defaultBasePath}/Movies/", isTestRun = true)
     }
 
     @Disabled
     @Test
     fun manualTestRunSeries() {
-        findDuplicates("$homeDir/pfdb/PFDB/Series-Shows/", isTestRun = true)
+        findDuplicates("${LibraryPaths.defaultBasePath}/Series-Shows/", isTestRun = true)
     }
 
     @Disabled
     @Test
     fun deleteDuplicateMovies() {
-        findDuplicates("$homeDir/pfdb/PFDB/Movies/", isTestRun = false)
+        findDuplicates("${LibraryPaths.defaultBasePath}/Movies/", isTestRun = false)
     }
 
     @Disabled
     @Test
     fun deleteDuplicateSeries() {
-        findDuplicates("$homeDir/pfdb/PFDB/Series-Shows/", isTestRun = false)
+        findDuplicates("${LibraryPaths.defaultBasePath}/Series-Shows/", isTestRun = false)
     }
 
     private fun runtimeLookup(): RuntimeLookup {

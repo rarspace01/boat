@@ -1,6 +1,7 @@
 package boat.cli
 
 import boat.ContentRenamer
+import boat.services.RenameRunService
 import boat.torrent.TorrentType
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
@@ -15,7 +16,9 @@ import java.time.Duration
  * and series below the library again and moves every file it identifies right away, without a preview to confirm.
  * Nothing is overwritten. Every move, collision and file nothing was found for is printed as it happens, with how many
  * files were checked; while nothing happens a status line tells where it is. `--check-renamed` checks the files which
- * already carry a remote media id as well, `--dry-run` only prints what would move. The application then exits (see
+ * already carry a remote media id as well, `--include-transfer` also the downloads in the `transfer` folder (they were
+ * neither found as movie nor as series, so more of them are wrong, try `--dry-run` first), `--dry-run` only prints
+ * what would move. The application then exits (see
  * [boat.Application.main]): 0 if it went through, 1 if a move or the run failed, 2 if the library has no movies or
  * series folder.
  */
@@ -31,21 +34,25 @@ class RenameRunCommand(private val contentRenamer: ContentRenamer) : Application
         if (!args.containsOption(OPTION)) return
         val path = args.getOptionValues(OPTION)?.firstOrNull()?.takeIf { it.isNotBlank() }
         exitCode = if (path == null) {
-            out.println("usage: java -jar boat.jar --$OPTION=<library folder> [--$CHECK_RENAMED] [--$DRY_RUN]")
+            out.println("usage: java -jar boat.jar --$OPTION=<library folder> [--$CHECK_RENAMED] [--$INCLUDE_TRANSFER] [--$DRY_RUN]")
             USAGE_ERROR
         } else {
-            run(expandHome(path), checkRenamed = args.containsOption(CHECK_RENAMED), dryRun = args.containsOption(DRY_RUN))
+            run(
+                expandHome(path), checkRenamed = args.containsOption(CHECK_RENAMED), dryRun = args.containsOption(DRY_RUN),
+                includeTransfer = args.containsOption(INCLUDE_TRANSFER),
+            )
         }
     }
 
     override fun getExitCode(): Int = exitCode
 
-    internal fun run(libraryFolder: File, checkRenamed: Boolean, dryRun: Boolean): Int {
-        val folders = listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS).map { File(libraryFolder, it.type) }.filter { it.isDirectory }
-        if (folders.isEmpty()) {
+    internal fun run(libraryFolder: File, checkRenamed: Boolean, dryRun: Boolean, includeTransfer: Boolean = false): Int {
+        // the transfer folder alone is no library
+        if (RenameRunService.foldersToCheck(libraryFolder, includeTransfer = false).isEmpty()) {
             out.println("no ${TorrentType.MOVIES.type} or ${TorrentType.SERIES_SHOWS.type} folder in $libraryFolder")
             return USAGE_ERROR
         }
+        val folders = RenameRunService.foldersToCheck(libraryFolder, includeTransfer)
         // the lookups of the server are reused, its cache file is relative to the working directory
         val mediaCache = File(contentRenamer.mediaProxyService.cacheFileName).absoluteFile
         val cachedEntries = contentRenamer.mediaProxyService.cachedEntries
@@ -141,6 +148,7 @@ class RenameRunCommand(private val contentRenamer: ContentRenamer) : Application
         const val OPTION = "rename-run"
         const val CHECK_RENAMED = "check-renamed"
         const val DRY_RUN = "dry-run"
+        const val INCLUDE_TRANSFER = "include-transfer"
         const val FAILED = 1
         const val USAGE_ERROR = 2
 

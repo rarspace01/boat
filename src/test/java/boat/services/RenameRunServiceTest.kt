@@ -136,4 +136,40 @@ internal class RenameRunServiceTest {
         // the result the renamer filled is not added a second time
         assertThat(done.result.moves).containsExactly(move)
     }
+
+    @Test
+    fun shouldCheckTheTransferFolderOnlyIfAskedTo() {
+        listOf("Movies", "Series-Shows", "transfer").forEach { File(library, it).mkdirs() }
+        every { contentRenamer.processFilesFromDirectory(any(), any(), any(), any(), any(), any()) } returns ContentRenamer.RunResult()
+
+        service.preview(library, checkRenamedFiles = false)
+        io.mockk.verify(exactly = 0) { contentRenamer.processFilesFromDirectory(File(library, "transfer").path, any(), any(), any(), any(), any()) }
+        assertThat((service.state as RenameRunService.State.Previewed).includedTransfer).isFalse
+
+        service.preview(library, checkRenamedFiles = false, includeTransfer = true)
+        io.mockk.verify { contentRenamer.processFilesFromDirectory(File(library, "transfer").path, null, true, library.path, true, any()) }
+        assertThat((service.state as RenameRunService.State.Previewed).includedTransfer).isTrue
+    }
+
+    @Test
+    fun shouldNotTakeTheTransferFolderAloneForALibrary() {
+        File(library, "transfer").mkdirs()
+
+        service.preview(library, checkRenamedFiles = false, includeTransfer = true)
+
+        assertThat((service.state as RenameRunService.State.Failed).message).contains("no movies or series folder")
+    }
+
+    @Test
+    fun shouldMoveADownloadOutOfTransferAndKeepTheLetterFolder() {
+        val download = file("transfer/D/Dobi.S01.1080p/Dobi.S01E01.mkv")
+        val target = File(library, "Series-Shows/D/Dobi {tvdb-2}/Season 1/Dobi.S01E01.1080p.mkv")
+        val preview = preview(ContentRenamer.Move(download, target))
+
+        service.rename(preview.id, setOf(0))
+
+        assertThat(target).exists()
+        assertThat(File(library, "transfer/D/Dobi.S01.1080p")).doesNotExist()
+        assertThat(File(library, "transfer/D")).isDirectory()
+    }
 }

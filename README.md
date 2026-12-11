@@ -172,7 +172,10 @@ downloads does, if `RCLONEDIR` is a local folder (e.g. a mounted library). *Prev
 what can't be renamed because the target exists and what nothing was found for. The page shows every file as soon as
 it is found, with how many files were checked and the folder it is in; the button which renames comes when it's done. By default the files which already
 carry a TMDB or TVDB id are left out; tick *also check the files which already have an id* to check them too, e.g. to
-clean up odd names (slower, one lookup per show or movie). After a confirmation, only the ticked files are moved to
+clean up odd names (slower, one lookup per show or movie). Tick *also sort the downloads in transfer* to identify the
+downloads in `transfer` as well (the ones boat couldn't tell apart as movie or series) and move them into the movies
+and series. Without a movies or series folder to tell them apart, more of them are guessed wrong, so check the preview;
+files which aren't videos or subtitles (software, music, unfinished uploads) stay where they are. After a confirmation, only the ticked files are moved to
 the targets shown. Nothing is overwritten, and the folders the run empties are removed.
 
 The same run works from the command line, without the preview: it moves every file it identifies right away and prints
@@ -180,11 +183,12 @@ each move, collision and file nothing was found for as it goes, with how many fi
 happens, the folder it is in.
 
 ```
-java -jar boat.jar --rename-run=~/media [--check-renamed] [--dry-run]
+java -jar boat.jar --rename-run=~/media [--check-renamed] [--include-transfer] [--dry-run]
 ```
 
-`--check-renamed` checks the files which already carry a TMDB or TVDB id as well, `--dry-run` only prints what would be
-moved. Start it in the folder of the server, with the same `boat.cfg`: it reuses the cached TMDB/TVDB lookups
+`--check-renamed` checks the files which already carry a TMDB or TVDB id as well, `--include-transfer` the downloads in
+`transfer` too (run it with `--dry-run` first, there is no preview to untick wrong guesses), `--dry-run` only prints
+what would be moved. Start it in the folder of the server, with the same `boat.cfg`: it reuses the cached TMDB/TVDB lookups
 (`mediaProxyCache`) and says how many it found. It may run next to the server, it starts no web server and no
 downloads or uploads; its log goes to `boat-rename-run.log`. The exit code is 0 if it went through, 1 if a move or the
 run failed. The server keeps listing the old names until its file cache is refreshed.
