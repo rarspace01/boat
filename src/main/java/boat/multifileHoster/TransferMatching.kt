@@ -40,7 +40,36 @@ object TransferMatching {
             (
                     (transferInTorrentCount.toDouble() / transferWordList.count().toDouble() > 0.75) && transferDiffCount <= maxDiff &&
                             (torrentInTransferCount.toDouble() / torrentWordList.count().toDouble() > 0.75) && torrentDiffCount <= maxDiff
-                    )
+                    ) && !namesOtherRelease(transfer.hosterName(), torrent.name)
         }
+    }
+
+    // "s01e02", "s01", "e05", "season 2", "staffel 2" as words of their own
+    private val seasonEpisodePattern =
+        Regex("(?i)(?<![a-z0-9])(?:s(\\d{1,2})(?:[ .]?e(\\d{1,4}))?|e(\\d{2,4})|(?:season|staffel)[ ._-]?(\\d{1,2}))(?![a-z0-9])")
+
+    /** The seasons and episodes [name] names, e.g. "s1e2", "s3", "e5", the numbers without leading zeros. */
+    internal fun seasonsAndEpisodes(name: String): Set<String> =
+        seasonEpisodePattern.findAll(name).map { match ->
+            val (season, episode, onlyEpisode, namedSeason) = match.destructured
+            when {
+                season.isNotEmpty() -> "s${season.toInt()}" + (episode.takeIf { it.isNotEmpty() }?.let { "e${it.toInt()}" } ?: "")
+                onlyEpisode.isNotEmpty() -> "e${onlyEpisode.toInt()}"
+                else -> "s${namedSeason.toInt()}"
+            }
+        }.toSet()
+
+    /**
+     * Whether two names which are nearly the same are releases of another season, episode or year: "Dobi.S01.1080p"
+     * and "Dobi.S02.1080p" differ in one word only, the fuzzy match must not take one for the other. A name the hoster
+     * cut short may lack the season or the year, only both having one and differing counts.
+     */
+    internal fun namesOtherRelease(name: String, otherName: String): Boolean {
+        val seasons = seasonsAndEpisodes(name)
+        val otherSeasons = seasonsAndEpisodes(otherName)
+        if (seasons.isNotEmpty() && otherSeasons.isNotEmpty() && seasons != otherSeasons) return true
+        val years = TorrentHelper.releaseYears(name).toSet()
+        val otherYears = TorrentHelper.releaseYears(otherName).toSet()
+        return years.isNotEmpty() && otherYears.isNotEmpty() && years != otherYears
     }
 }

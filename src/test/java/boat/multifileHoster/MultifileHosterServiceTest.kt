@@ -228,6 +228,21 @@ internal class MultifileHosterServiceTest {
     }
 
     @Test
+    fun shouldNotMatchNearlyTheSameNameOfAnotherSeasonEpisodeOrYear() {
+        fun matches(transferName: String, torrentName: String) =
+            TransferMatching.transferMatchedTorrentByName(Transfer(name = transferName), Torrent("Test").apply { name = torrentName }, 2)
+
+        assertThat(matches("Dobi.S01.1080p.WEB.x264-GRP", "Dobi.S02.1080p.WEB.x264-GRP")).isFalse
+        assertThat(matches("Dobi.S01E04.1080p.WEB.x264-GRP", "Dobi.S01E05.1080p.WEB.x264-GRP")).isFalse
+        assertThat(matches("Dobi Season 1 Complete 1080p", "Dobi Season 2 Complete 1080p")).isFalse
+        assertThat(matches("Daca.1984.1080p.BluRay.x264-GRP", "Daca.2021.1080p.BluRay.x264-GRP")).isFalse
+        // the same release named a bit differently still matches, a name cut short too
+        assertThat(matches("Dobi.S01.1080p.WEB.x264-GRP", "Dobi S01 1080p WEB x264 [rarbg]")).isTrue
+        assertThat(matches("Dobi.S01E04.1080p.WEB", "Dobi.S01E04.1080p.WEB.x264-GRP")).isTrue
+        assertThat(TransferMatching.seasonsAndEpisodes("Dobi.S01E04.Staffel 1")).containsExactlyInAnyOrder("s1e4", "s1")
+    }
+
+    @Test
     fun shouldGetETABeforeFirstFile() {
         // Given
         val torrent = Torrent("Test")

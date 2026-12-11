@@ -34,6 +34,8 @@ Ordered by how much they matter, from the review of 2026-10-23 (on top of #581).
   no seeders from it, asking a second tracker isn't worth the longer search.
 - The release jar is not signed: the checksum next to `boat.jar` protects against corrupted or tampered downloads, not
   against a compromised GitHub release. Accepted as is.
+- A restart (`/boat/shutdown`, a new release found by the version check) waits until no transfer is uploading, at most
+  60 min, and starts no new upload meanwhile; after that it shuts down anyway, the upload starts again after the restart.
 - `/boat/shutdown` and `/` stay unauthenticated (`permitAll`): the deployment/Docker setup restarts the app through
   `/boat/shutdown`. Don't secure it without changing the deployment first. Anyone who knows the endpoint can restart
   boat (a short outage, nothing is lost), it is not published anywhere, so this is accepted for now to keep deployments

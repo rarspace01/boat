@@ -326,6 +326,18 @@ internal class AdminControllerTest {
     }
 
     @Test
+    fun shouldForgetTheListingUnderTheKeyTheListingsAreCachedWith() {
+        // a root of only the remote: the listings are keyed "remote:/Movies/A/" (CloudService.letterFolder)
+        libraryRoot = "remote:"
+        every { cloudFileService.deleteFile("remote:Movies/A/Some Movie/a.mkv") } returns null
+
+        controller.deleteFile("Movies/A/Some Movie/a.mkv", auth("root"))
+
+        verify { filesCache.evictIfPresent(boat.info.CloudService.letterFolder("remote:", "Movies", "A")) }
+        verify { filesCache.evictIfPresent("remote:/Movies/A/") }
+    }
+
+    @Test
     fun shouldTellWhyAFileCouldNotBeDeleted() {
         every { cloudFileService.deleteFile(any()) } returns "is a directory"
 

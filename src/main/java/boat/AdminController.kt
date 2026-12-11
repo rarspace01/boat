@@ -1038,7 +1038,8 @@ class AdminController internal constructor(
     /** The search shows the existing files of the library from this cache, keyed by the letter folders like "remote:Library/Movies/A/". */
     private fun forgetCachedListing(root: String, relativePath: String) {
         relativePath.split('/').takeIf { it.size > 2 }?.let { segments ->
-            cacheManager?.getCache("filesCache")?.evictIfPresent(remotePath(root, segments.take(2).joinToString("/")) + "/")
+            // the listings are keyed like the letter folders are built, "remote:/Movies/A/" for a root of "remote:"
+            cacheManager?.getCache("filesCache")?.evictIfPresent(CloudService.letterFolder(root, segments[0], segments[1]))
         }
     }
 

@@ -39,6 +39,7 @@ internal class BoatControllerTest {
     private val cloudFileService: CloudFileService = mockk()
     private val transferService: TransferService = mockk()
     private val configurationService: ConfigurationService = mockk()
+    private val shutdownService: boat.services.ShutdownService = mockk()
 
     private val boatController = BoatController(
         torrentSearchEngineService,
@@ -48,7 +49,8 @@ internal class BoatControllerTest {
         queueService,
         cloudFileService,
         transferService,
-        configurationService
+        configurationService,
+        shutdownService,
     )
 
     @Test
@@ -288,6 +290,13 @@ internal class BoatControllerTest {
 
         assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
         verify(exactly = 1) { queueService.addAll(listOf(daca)) }
+    }
+
+    @Test
+    fun shouldLeaveTheShutdownToTheServiceWhichWaitsForTheUpload() {
+        every { shutdownService.shutdownWhenNoUploadIsRunning(any()) } returns "shutting down/restarting after the running upload (at most 60 min)"
+
+        assertThat(boatController.shutdownServer()).contains("after the running upload")
     }
 
     @Test

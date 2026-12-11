@@ -26,7 +26,7 @@ internal class BoatControllerSearchTest {
 
     private val controller = BoatController(
         torrentSearchEngineService, cloudService, mediaProxyService, mockk<MultifileHosterService>(),
-        mockk<QueueService>(), mockk<CloudFileService>(), mockk<TransferService>(), mockk<ConfigurationService>()
+        mockk<QueueService>(), mockk<CloudFileService>(), mockk<TransferService>(), mockk<ConfigurationService>(), mockk<boat.services.ShutdownService>()
     )
 
     private val daca = MediaItem("Daca", "Daca", 2021, MediaType.Movie, "{tmdb-438631}")

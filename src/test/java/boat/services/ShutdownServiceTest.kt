@@ -1,0 +1,60 @@
+package boat.services
+
+import boat.model.Transfer
+import boat.model.TransferStatus
+import io.mockk.every
+import io.mockk.mockk
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+internal class ShutdownServiceTest {
+
+    private val transferService: TransferService = mockk()
+    private val exited = CountDownLatch(1)
+    private val exitCode = AtomicInteger(-1)
+
+    private fun service(maxWait: Duration = Duration.ofSeconds(5)) =
+        ShutdownService(transferService, { exitCode.set(it); exited.countDown() }, Duration.ofMillis(20), maxWait)
+
+    private fun uploading() = Transfer(transferStatus = TransferStatus.UPLOADING_TO_DRIVE)
+
+    @Test
+    fun shouldShutDownRightAwayWithoutAnUpload() {
+        every { transferService.getAll() } returns listOf(Transfer(transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED))
+        val service = service()
+
+        assertThat(service.shutdownWhenNoUploadIsRunning("test")).isEqualTo("shutting down/restarting")
+
+        assertThat(service.isShuttingDown).isTrue
+        assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
+        assertThat(exitCode.get()).isEqualTo(0)
+    }
+
+    @Test
+    fun shouldWaitForTheRunningUpload() {
+        var uploads = listOf(uploading())
+        every { transferService.getAll() } answers { uploads }
+        val service = service()
+
+        assertThat(service.shutdownWhenNoUploadIsRunning("test")).contains("after the running upload")
+        assertThat(exited.await(300, TimeUnit.MILLISECONDS)).isFalse
+        // a second request changes nothing
+        assertThat(service.shutdownWhenNoUploadIsRunning("test")).contains("already waiting")
+
+        uploads = emptyList()
+        assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
+    }
+
+    @Test
+    fun shouldShutDownAnywayAfterTheLongestWait() {
+        every { transferService.getAll() } returns listOf(uploading())
+
+        service(maxWait = Duration.ofMillis(200)).shutdownWhenNoUploadIsRunning("test")
+
+        assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
+    }
+}
