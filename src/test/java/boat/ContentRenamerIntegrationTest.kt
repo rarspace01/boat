@@ -29,12 +29,6 @@ class ContentRenamerIntegrationTest {
 
     @Disabled
     @Test
-    fun manualFullRunDocumentaries() {
-        renameAll("${LibraryPaths.defaultBasePath}/Documentaries/")
-    }
-
-    @Disabled
-    @Test
     fun deleteAll() {
         processFile(File("${LibraryPaths.defaultBasePath}/Series-Shows/"))
     }
@@ -43,12 +37,6 @@ class ContentRenamerIntegrationTest {
     @Test
     fun deleteAllMovies() {
         processFile(File("${LibraryPaths.defaultBasePath}/Movies/"))
-    }
-
-    @Disabled
-    @Test
-    fun deleteAllDocumentaries() {
-        processFile(File("${LibraryPaths.defaultBasePath}/Documentaries/"))
     }
 
     private fun renameAll(path: String) {

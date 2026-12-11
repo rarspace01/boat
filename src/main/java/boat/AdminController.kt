@@ -194,7 +194,7 @@ class AdminController internal constructor(
         }
 
         /** The folders of the library with movies and episodes, what is below the others is not looked at. */
-        private val MEDIA_FOLDERS = listOf("Movies", "Series-Shows", "Documentaries")
+        private val MEDIA_FOLDERS = listOf("Movies", "Series-Shows")
 
         private const val HUGE_SIZE_IN_GB = (TorrentComparator.HUGE_SIZE_IN_MB / 1024).toInt()
         private const val BYTES_PER_GB = 1024.0 * 1024 * 1024

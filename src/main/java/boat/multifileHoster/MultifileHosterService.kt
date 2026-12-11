@@ -624,7 +624,7 @@ class MultifileHosterService(
                     log.info("MFD - {}", transferToBeDownloaded)
                     val filesToDownload = when (mediaItem?.type) {
                         MediaType.Movie -> withoutMovieExtras(filesFromTorrent)
-                        MediaType.Series, MediaType.Documentary -> withoutNonMediaFiles(filesFromTorrent)
+                        MediaType.Series -> withoutNonMediaFiles(filesFromTorrent)
                         else -> filesFromTorrent
                     }
                     val targets = filesToDownload.map { torrentFile ->
