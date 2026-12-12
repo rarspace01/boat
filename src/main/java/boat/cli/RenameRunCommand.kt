@@ -1,6 +1,6 @@
 package boat.cli
 
-import boat.ContentRenamer
+import boat.rename.ContentRenamer
 import boat.services.RenameRunService
 import boat.torrent.TorrentType
 import org.springframework.boot.ApplicationArguments

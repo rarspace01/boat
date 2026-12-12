@@ -8,6 +8,8 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import boat.rename.ContentRenamer
+import boat.rename.MediaNameParser
 
 class ContentRenamerSuggestionTest {
 
@@ -84,7 +86,7 @@ class ContentRenamerSuggestionTest {
 
         assertThat(suggestion.mediaItem).isEqualTo(item)
         assertThat(withoutYear.mediaItem).isEqualTo(item)
-        assertThat(contentRenamer.extractYear("Movies/M/Mock.Story.4K.BT2020.mp4")).isNull()
+        assertThat(MediaNameParser.extractYear("Movies/M/Mock.Story.4K.BT2020.mp4")).isNull()
     }
 
     @Test

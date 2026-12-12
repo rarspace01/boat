@@ -1,27 +1,14 @@
-package boat
+package boat.rename
 
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
-import boat.rename.EpisodeParser
-import boat.rename.FileAttributes
 import boat.rename.FileAttributes.isMovieFile
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.FileAttributes.videoExtensions
-import boat.rename.JunkDetector
 import boat.rename.JunkDetector.getSkipReason
-import boat.rename.LibraryFolders
 import boat.rename.LibraryFolders.isInExtrasFolder
-import boat.rename.LibraryPaths
-import boat.rename.MediaNameParser
-import boat.rename.MovieMatcher
-import boat.rename.MovieNameParser
 import boat.rename.MovieNameParser.normalizeMovieTitle
-import boat.rename.NamedSeasons
-import boat.rename.NameCleaner
-import boat.rename.nonMediaExtensions as renameNonMediaExtensions
-import boat.rename.paddingFilePattern as renamePaddingFilePattern
-import boat.rename.remoteMediaIdPattern as renameRemoteMediaIdPattern
 import boat.utilities.LoggerDelegate
 import java.io.BufferedWriter
 import java.io.File
@@ -37,7 +24,6 @@ import org.springframework.stereotype.Service
  * episodes), [FileAttributes] (resolution, codec, subtitle language), [LibraryFolders] (what the folders say),
  * [MediaNameParser] (the show of a series file), [MovieNameParser] (title and year of a movie), [MovieMatcher]
  * (finding the movie in the media proxy) and [LibraryPaths] (the new path).
- * The functions of those which are used from outside are available here as well.
  */
 @Service
 class ContentRenamer(val mediaProxyService: MediaProxyService) {
@@ -47,59 +33,12 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
     private val movieMatcher = MovieMatcher(mediaProxyService)
 
     companion object {
-        val remoteMediaIdPattern = renameRemoteMediaIdPattern
-        val paddingFilePattern = renamePaddingFilePattern
-        val nonMediaExtensions = renameNonMediaExtensions
-
         // extras released on their own, e.g. "Some.Movie.Extras-Grym"
         private val extrasReleaseFolderPattern = "(?i)[\\s._-]extras(?:-[a-z0-9]+)?$".toRegex()
 
         // Plex names extras behind a dash, "Uveki.Goba/Abaconep Tico-other.mkv"
         val plexExtraSuffixPattern = "(?i)-(?:behindthescenes|deleted|featurette|interview|scene|short|trailer|other)$".toRegex()
     }
-
-    fun extractName(file: File): String = MediaNameParser.extractName(file)
-
-    fun extractEpisode(file: File, mediaItem: MediaItem? = null): Int? = EpisodeParser.extractEpisode(file, mediaItem)
-
-    fun isJunk(name: String): Boolean = JunkDetector.isJunk(name)
-
-    fun removeEpisodeNumber(seriesName: String, file: File): String = LibraryFolders.removeEpisodeNumber(seriesName, file)
-
-    fun extractSeason(file: File): Int? = EpisodeParser.extractSeason(file)
-
-    fun getTargetFile(
-        file: File,
-        mediaResult: MediaItem,
-        extractedName: String,
-        season: Int?,
-        episode: Int?,
-        basePath: String? = null
-    ): String = LibraryPaths.getTargetFile(file, mediaResult, extractedName, season, episode, basePath)
-
-    fun extractYear(fullName: String): Int? = MediaNameParser.extractYear(fullName)
-
-    fun getSafeTitle(mediaResult: MediaItem): String = LibraryPaths.getSafeTitle(mediaResult)
-
-    fun getSafeTitle(title: String): String = LibraryPaths.getSafeTitle(title)
-
-    fun isMovieInSeriesFolder(file: File): Boolean = LibraryFolders.isMovieInSeriesFolder(file)
-
-    fun hasSeriesMarkers(file: File): Boolean = LibraryFolders.hasSeriesMarkers(file)
-
-    fun extractSeasonAndEpisode(file: File, mediaItem: MediaItem): Pair<Int?, Int?> = EpisodeParser.extractSeasonAndEpisode(file, mediaItem)
-
-    fun extractMovieNameAndYear(file: File): Pair<String, Int?> = MovieNameParser.extractMovieNameAndYear(file)
-
-    fun removeReleaseGroups(name: String): String = NameCleaner.removeReleaseGroups(name)
-
-    fun parseMovieName(rawName: String): Pair<String, Int?> = MovieNameParser.parseMovieName(rawName)
-
-    fun extractResolution(file: File): String? = FileAttributes.extractResolution(file)
-
-    fun extractMovieInSeriesNameAndYear(file: File): Pair<String, Int?> = MovieNameParser.extractMovieInSeriesNameAndYear(file)
-
-    fun decodeIfEncoded(name: String): String = FileAttributes.decodeIfEncoded(name)
 
     /**
      * Renames and moves the media files below [path] into the library at [basePath] (default `RCLONEDIR` of boat.cfg).
@@ -156,8 +95,8 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
      */
     private fun identify(file: File, skipFilesWithRemoteId: Boolean, trustRemoteMediaId: Boolean): Identification {
         val fullName = file.absolutePath
-        var season = extractSeason(file)
-        var episode = extractEpisode(file)
+        var season = EpisodeParser.extractSeason(file)
+        var episode = EpisodeParser.extractEpisode(file)
 
         val isSeriesPath = file.absolutePath.contains("/Series-Shows/", ignoreCase = true) ||
                 file.absolutePath.contains("\\Series-Shows\\", ignoreCase = true) ||
@@ -175,8 +114,8 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
 
         // the folder wins over season/episode detection, titles like "Apitig 13" would be detected as episode,
         // only explicit series markers move a file from the movies folder to the series
-        val isSeriesInMoviePath = isMoviePath && !isSeriesPath && hasSeriesMarkers(file)
-        val isMovieInSeriesPath = isSeriesPath && !isMoviePath && isMovieInSeriesFolder(file)
+        val isSeriesInMoviePath = isMoviePath && !isSeriesPath && LibraryFolders.hasSeriesMarkers(file)
+        val isMovieInSeriesPath = isSeriesPath && !isMoviePath && LibraryFolders.isMovieInSeriesFolder(file)
         val mediaIndicator = when {
             isMovieInSeriesPath -> MediaType.Movie
             isSeriesPath || isSeriesInMoviePath -> MediaType.Series
@@ -187,16 +126,16 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
 
         // extract Movie or TV show name from full path
         val nameAndYear = if (isMovieInSeriesPath) {
-            extractMovieInSeriesNameAndYear(file)
+            MovieNameParser.extractMovieInSeriesNameAndYear(file)
         } else if (mediaIndicator == MediaType.Movie) {
             // a year from the future is part of a hash like [6D2027D6]
             val currentYear = java.time.Year.now().value
-            extractMovieNameAndYear(file).let { (name, movieYear) -> Pair(name, movieYear ?: extractYear(fullName)?.takeIf { it <= currentYear }) }
+            MovieNameParser.extractMovieNameAndYear(file).let { (name, movieYear) -> Pair(name, movieYear ?: MediaNameParser.extractYear(fullName)?.takeIf { it <= currentYear }) }
         } else {
-            val seriesName = if (isSeriesInMoviePath) removeEpisodeNumber(extractName(file), file) else extractName(file)
+            val seriesName = if (isSeriesInMoviePath) LibraryFolders.removeEpisodeNumber(MediaNameParser.extractName(file), file) else MediaNameParser.extractName(file)
             // a year from the future is part of a hash like [6D2027D6]
             val currentYear = java.time.Year.now().value
-            Pair(seriesName, extractYear(fullName)?.takeIf { it <= currentYear })
+            Pair(seriesName, MediaNameParser.extractYear(fullName)?.takeIf { it <= currentYear })
         }
         val extractedName = nameAndYear.first
         var year = nameAndYear.second
@@ -215,7 +154,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
             else movieMatcher.searchMediaForFile(extractedName, year, mediaIndicator, (isSeriesPath && !isMovieInSeriesPath) || isSeriesInMoviePath)
 
         if (mediaResult != null) {
-            val seasonAndEpisode = extractSeasonAndEpisode(file, mediaResult)
+            val seasonAndEpisode = EpisodeParser.extractSeasonAndEpisode(file, mediaResult)
             season = seasonAndEpisode.first
             episode = seasonAndEpisode.second
             // a part of the show numbered from season 1 on ("Bogabo Part II.S01E15" is S02E15 if season 2 is "Part 2")
@@ -249,7 +188,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
      */
     private fun namedSeason(file: File, mediaResult: MediaItem): Int? {
         val id = mediaResult.id ?: return null
-        val name = decodeIfEncoded(file.nameWithoutExtension)
+        val name = FileAttributes.decodeIfEncoded(file.nameWithoutExtension)
         val match = EpisodeParser.explicitSeasonEpisodePattern.find(name) ?: return null
         val title = name.substring(0, match.range.first)
         val showTitles = listOfNotNull(mediaResult.title, mediaResult.originalTitle)
@@ -295,7 +234,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
             if (mediaResult.type == MediaType.Movie && !isMovieFile(file)) {
                 return RenameSuggestion(null, mediaResult, problem = "the renaming leaves this file alone: no movie file")
             }
-            val target = getTargetFile(
+            val target = LibraryPaths.getTargetFile(
                 file, mediaResult, identification.extractedName, identification.season, identification.episode, library.absolutePath
             )
             return RenameSuggestion(
@@ -344,7 +283,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                                 if (isSkippedMovieFile) " skipped, no movie file" else if (isUnsureMovie) " unsure, title differs" else ""
                     if (mediaResult == null) result.unidentified += file
                     mediaResult?.takeUnless { isSkippedMovieFile }?.let {
-                        val targetFile = getTargetFile(file, mediaResult, extractedName, season, episode, basePath)
+                        val targetFile = LibraryPaths.getTargetFile(file, mediaResult, extractedName, season, episode, basePath)
                         // actual move
                         // Create the parent directories if they don't exist
                         var newFile = File(targetFile)

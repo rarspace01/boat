@@ -43,7 +43,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         alldebrid("v4/user", """{"status":"success","data":{"user":{"isPremium":true,"isTrial":false}}}""")
         multifileHosterService = MultifileHosterService(
             httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper)), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
-            mockk<MediaProxyService>(relaxed = true), mockk(relaxed = true), mockk<RcloneUploader>(relaxed = true)
+            mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
     }
 
@@ -266,7 +266,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         // the traffic is reused for a short time
         multifileHosterService = MultifileHosterService(
             httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper)), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
-            mockk<MediaProxyService>(relaxed = true), mockk(relaxed = true), mockk<RcloneUploader>(relaxed = true)
+            mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
         assertThat(addedTo(addQueued(alive("Ivakisaka.2010")))).isEqualTo("Alldebrid")
     }
@@ -323,7 +323,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         premiumizeTrafficLeftInGB(5.0)
         multifileHosterService = MultifileHosterService(
             httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper)), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
-            mockk<MediaProxyService>(relaxed = true), mockk(relaxed = true), mockk<RcloneUploader>(relaxed = true)
+            mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
         assertThat(multifileHosterService.addTorrentToTransfer(cachedAtPremiumize(seeders = 0))).isFalse
         verify(exactly = 1) { transferService.save(any()) }

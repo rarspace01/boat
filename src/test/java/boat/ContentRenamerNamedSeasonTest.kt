@@ -10,6 +10,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import boat.rename.ContentRenamer
 
 /** Parts of a show numbered from season 1 on go to the season of the database which is named after the part. */
 class ContentRenamerNamedSeasonTest {

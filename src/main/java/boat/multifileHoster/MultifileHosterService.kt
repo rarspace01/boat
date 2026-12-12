@@ -1,6 +1,5 @@
 package boat.multifileHoster
 
-import boat.ContentRenamer
 import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaItem
@@ -38,6 +37,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import java.util.regex.Pattern
+import boat.rename.EpisodeParser
 
 @Service
 class MultifileHosterService(
@@ -49,7 +49,6 @@ class MultifileHosterService(
         private val cacheManager: CacheManager,
         private val cloudFileService: CloudFileService,
         private val mediaProxyService: MediaProxyService,
-        private val contentRenamer: ContentRenamer = ContentRenamer(mediaProxyService),
         private val rcloneUploader: RcloneUploader = RcloneUploader(),
 ) : HttpUser(httpHelper) {
     private val isDownloadInProgress = AtomicBoolean(false)
@@ -798,7 +797,7 @@ class MultifileHosterService(
             val torrentFile = torrentFiles[index]
             val file = File(torrentFile.name?.takeIf { it.isNotBlank() } ?: DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
             val alternatives = listOfNotNull(
-                mediaItem?.let { contentRenamer.getTargetFile(file, it, contentRenamer.getSafeTitle(it), null, null, basePath) },
+                mediaItem?.let { LibraryPaths.getTargetFile(file, it, LibraryPaths.getSafeTitle(it), null, null, basePath) },
                 targets[index].substringBeforeLast('/', "") + "/" + LibraryPaths.getSafeName(file.name)
             )
             val alternative = alternatives.firstOrNull { it.isNotBlank() && assigned.add(it) }
@@ -816,11 +815,11 @@ class MultifileHosterService(
      * from season 1 or name none, their episodes go to the [queuedSeason].
      */
     private fun buildMediaTargetFile(file: File, mediaItem: MediaItem, basePath: String, queuedSeason: Int?): Pair<String, String> {
-        val safeTitle = contentRenamer.getSafeTitle(mediaItem)
-        val (namedSeason, episode) = contentRenamer.extractSeasonAndEpisode(file, mediaItem)
+        val safeTitle = LibraryPaths.getSafeTitle(mediaItem)
+        val (namedSeason, episode) = EpisodeParser.extractSeasonAndEpisode(file, mediaItem)
         val isNumberedFromTheStart = episode != null && (namedSeason == null || namedSeason == 1)
         val season = if (queuedSeason != null && isNumberedFromTheStart) queuedSeason else namedSeason
-        val targetFilePath = contentRenamer.getTargetFile(file, mediaItem, safeTitle, season, episode, basePath)
+        val targetFilePath = LibraryPaths.getTargetFile(file, mediaItem, safeTitle, season, episode, basePath)
         return Pair(targetFilePath, StringUtil.deductFirstTorrentLetter(safeTitle))
     }
 
