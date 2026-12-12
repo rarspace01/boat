@@ -19,7 +19,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     private fun hash(index: Int) = String.format("%040x", index.toLong() + 1)
 
     private fun torrent(index: Int, name: String = "Daca.2021.$index.1080p.BluRay.x264", seeders: Int = 10, sizeInMB: Double = 4000.0) =
-        Torrent("E").apply {
+        SearchHit("E").apply {
             this.name = name
             magnetUri = "magnet:?xt=urn:btih:" + hash(index)
             seeder = seeders
@@ -28,8 +28,8 @@ internal class TorrentSearchEngineServicePipelineTest {
             size = "4 GB"
         }
 
-    private fun engine(results: () -> List<Torrent>) = object : TorrentSearchEngine {
-        override fun searchTorrents(searchName: String): List<Torrent> = results()
+    private fun engine(results: () -> List<SearchHit>) = object : TorrentSearchEngine {
+        override fun searchTorrents(searchName: String): List<SearchHit> = results()
         override fun getBaseUrl(): String = "http://engine.test"
     }
 
@@ -73,7 +73,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     fun shouldAskForTheCacheAndTrackerStatsOfEverythingBeforeTheCut() {
         val torrents = (1..250).map { torrent(it) }
         val service = service(engine { torrents })
-        val checked = slot<List<Torrent>>()
+        val checked = slot<List<SearchHit>>()
         every { multifileHosterService.getCachedStateOfTorrents(capture(checked)) } answers { firstArg() }
 
         service.searchTorrents("Daca 2021")
@@ -88,7 +88,7 @@ internal class TorrentSearchEngineServicePipelineTest {
         val noMagnet = torrent(3).apply { magnetUri = "" }
         val noSize = torrent(4, sizeInMB = 0.0)
         val explicit = torrent(5, name = "Daca.2021.porn.1080p")
-        val checked = slot<List<Torrent>>()
+        val checked = slot<List<SearchHit>>()
         val service = service(engine { listOf(good, cam, noMagnet, noSize, explicit) })
         every { multifileHosterService.getCachedStateOfTorrents(capture(checked)) } answers { firstArg() }
 
@@ -152,7 +152,7 @@ internal class TorrentSearchEngineServicePipelineTest {
 
     @Test
     fun shouldKeepTheResponseTimesOfTheActiveEnginesOnly() {
-        val service = service(engine { listOf(Torrent("test")) }, engine { emptyList() })
+        val service = service(engine { listOf(SearchHit("test")) }, engine { emptyList() })
         assertThat(service.responseTimes).isNull()
 
         service.refreshTorrentSearchEngines()
@@ -160,8 +160,8 @@ internal class TorrentSearchEngineServicePipelineTest {
         assertThat(service.responseTimes!!.engines).hasSize(1)
     }
 
-    private fun engine(available: Boolean, results: () -> List<Torrent>) = object : TorrentSearchEngine {
-        override fun searchTorrents(searchName: String): List<Torrent> = results()
+    private fun engine(available: Boolean, results: () -> List<SearchHit>) = object : TorrentSearchEngine {
+        override fun searchTorrents(searchName: String): List<SearchHit> = results()
         override fun isAvailable(): Boolean = available
         override fun getBaseUrl(): String = "http://engine.test"
     }
@@ -190,7 +190,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     fun shouldNotCheckTheEnginesIfSomethingWasFound() {
         var checked = false
         val service = service(object : TorrentSearchEngine {
-            override fun searchTorrents(searchName: String): List<Torrent> = listOf(torrent(1))
+            override fun searchTorrents(searchName: String): List<SearchHit> = listOf(torrent(1))
             override fun isAvailable(): Boolean = true.also { checked = true }
             override fun getBaseUrl(): String = "http://engine.test"
         })

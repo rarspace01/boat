@@ -36,7 +36,7 @@ object ReleaseNames {
     private val whitespaceRegex = "\\s".toRegex()
     private val dotRegex = "\\.".toRegex()
 
-    fun extractTorrentSizeFromString(tempTorrent: Torrent): Double {
+    fun extractTorrentSizeFromString(tempTorrent: SearchHit): Double {
         return extractTorrentSizeFromString(tempTorrent.size)
     }
 
@@ -140,7 +140,7 @@ object ReleaseNames {
             .trim()
     }
 
-    fun extractTorrentName(torrent: Torrent): String {
+    fun extractTorrentName(torrent: SearchHit): String {
         return if (isUsableName(torrent.name)) {
             torrent.name
         } else {
@@ -175,12 +175,12 @@ object ReleaseNames {
         if (!isMagnetUriLike(uri)) {
             return if (uri.startsWith("http")) Formatting.urlDecode(uri.substringBefore("?").substringAfterLast("/")).ifBlank { null } else null
         }
-        val nameFromUri = Torrent.of(uri).torrentNameFromUri?.let { Formatting.urlDecode(it) }
+        val nameFromUri = MagnetUris.displayName(uri)?.let { Formatting.urlDecode(it) }
         return if (isUsableName(nameFromUri)) nameFromUri else null
     }
 
     private fun hashFromUri(uri: String?): String? {
         if (uri.isNullOrBlank() || !isMagnetUriLike(uri)) return null
-        return Torrent.of(uri).infoHash
+        return MagnetUris.infoHash(uri)
     }
 }

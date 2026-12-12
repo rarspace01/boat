@@ -2,7 +2,7 @@ package boat.torrent.searchEngines
 
 import boat.config.BoatSettings
 import boat.torrent.HttpUser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.Formatting
 import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
@@ -17,7 +17,7 @@ import java.util.*
 @Component
 class TorrentsCSV internal constructor(httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) : HttpUser(httpHelper), TorrentSearchEngine {
 
-    override fun searchTorrents(searchName: String): List<Torrent> {
+    override fun searchTorrents(searchName: String): List<SearchHit> {
         // the search needs at least 3 characters
         if (searchName.trim { it <= ' ' }.length < 3) {
             return emptyList()
@@ -50,8 +50,8 @@ class TorrentsCSV internal constructor(httpHelper: HttpHelper, private val setti
         return "https://torrents-csv.com"
     }
 
-    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<Torrent> {
-        val torrentList = ArrayList<Torrent>()
+    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<SearchHit> {
+        val torrentList = ArrayList<SearchHit>()
         try {
             val jsonRoot = JsonParser.parseString(pageContent)
             if (jsonRoot == null || !jsonRoot.isJsonObject) {
@@ -59,7 +59,7 @@ class TorrentsCSV internal constructor(httpHelper: HttpHelper, private val setti
             }
             val results = jsonRoot.asJsonObject["torrents"] ?: return torrentList
             torrentList += SearchHits.parseEach(this, results.asJsonArray) { jsonTorrentElement: JsonElement ->
-                val tempTorrent = Torrent(toString())
+                val tempTorrent = SearchHit(toString())
                 val jsonTorrent = jsonTorrentElement.asJsonObject
                 tempTorrent.name = jsonTorrent["name"].asString
                 tempTorrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(

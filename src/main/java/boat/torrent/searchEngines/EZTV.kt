@@ -1,7 +1,7 @@
 package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.Formatting
 import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
@@ -21,9 +21,9 @@ class EZTV internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), 
         private val seasonPattern = Regex("\\b(?:S|Season )(\\d{1,3})(?:E(\\d{1,4}))?\\b", RegexOption.IGNORE_CASE)
     }
 
-    override fun searchTorrents(searchName: String): List<Torrent> = emptyList()
+    override fun searchTorrents(searchName: String): List<SearchHit> = emptyList()
 
-    override fun searchTorrents(searchName: String, imdbId: String?): List<Torrent> {
+    override fun searchTorrents(searchName: String, imdbId: String?): List<SearchHit> {
         val id = imdbId?.removePrefix("tt")?.trimStart('0')?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
             ?: return emptyList()
         val wanted = seasonPattern.find(searchName)
@@ -59,8 +59,8 @@ class EZTV internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), 
 
     private fun JsonObject.text(field: String): String? = get(field)?.takeIf { !it.isJsonNull }?.asString
 
-    private fun parse(hit: JsonObject): Torrent {
-        val torrent = Torrent(toString())
+    private fun parse(hit: JsonObject): SearchHit {
+        val torrent = SearchHit(toString())
         torrent.name = hit["title"].asString.replace("(?i)\\s*\\[?eztvx?(\\.to)?]?\\s*$".toRegex(), "").trim()
         torrent.magnetUri = hit.text("magnet_url") ?: ReleaseNames.buildMagnetUriFromHash(hit["hash"].asString, torrent.name)
         val sizeInBytes = hit.text("size_bytes")?.toLongOrNull() ?: 0L

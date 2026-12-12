@@ -1,6 +1,6 @@
 package boat.torrent.searchEngines
 
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.utilities.HttpHelper
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
@@ -14,7 +14,7 @@ class TorrentsCSVTest {
     fun shouldFindTorrents() {
         // Given
         // When
-        assertDoesNotThrow<List<Torrent>> { TorrentsCSV(HttpHelper()).searchTorrents("planet") }
+        assertDoesNotThrow<List<SearchHit>> { TorrentsCSV(HttpHelper()).searchTorrents("planet") }
         // Then
     }
 

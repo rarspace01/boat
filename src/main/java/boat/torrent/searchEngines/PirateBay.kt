@@ -1,7 +1,7 @@
 package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.Formatting
 import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
@@ -23,7 +23,7 @@ class PirateBay internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelp
         private val logger by LoggerDelegate()
     }
 
-    override fun searchTorrents(searchName: String): List<Torrent> {
+    override fun searchTorrents(searchName: String): List<SearchHit> {
         val resultString = httpHelper.getPageWithCookies(buildSearchUrl(searchName), "lw=s", HttpHelper.SHORT_TIMEOUT)
         val torrentList = CopyOnWriteArrayList(
             parseTorrentsOnResultPage(resultString, searchName)
@@ -40,14 +40,14 @@ class PirateBay internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelp
         return "https://apibay.org"
     }
 
-    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<Torrent> {
-        val torrentList = ArrayList<Torrent>()
+    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<SearchHit> {
+        val torrentList = ArrayList<SearchHit>()
         try {
             val jsonRoot = JsonParser.parseString(pageContent)
             if (jsonRoot.isJsonArray) {
                 val listOfTorrents = jsonRoot.asJsonArray
                 listOfTorrents.forEach(Consumer { jsonElement: JsonElement ->
-                    val tempTorrent = Torrent(toString())
+                    val tempTorrent = SearchHit(toString())
                     val jsonObject = jsonElement.asJsonObject
                     tempTorrent.name = jsonObject["name"].asString
                     tempTorrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(jsonObject["info_hash"].asString, tempTorrent.name)

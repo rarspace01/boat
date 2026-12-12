@@ -103,7 +103,7 @@ internal class WebControllerTest {
 
     @Test
     fun shouldTrimTheDirectDownloadUrlsAndSkipBlankOnes() {
-        val added = mutableListOf<boat.torrent.Torrent>()
+        val added = mutableListOf<boat.torrent.SearchHit>()
         every { transferCommands.addTorrentToTransfer(capture(added), any(), any()) } returns true
         every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } returns Unit
 

@@ -1,7 +1,6 @@
 package boat.model
 
 import boat.html.html
-import boat.web.torrentEntry
 import boat.web.transferEntry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test

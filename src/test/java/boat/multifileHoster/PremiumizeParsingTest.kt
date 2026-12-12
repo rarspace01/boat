@@ -2,6 +2,7 @@ package boat.multifileHoster
 
 import boat.expectedErrors
 import boat.model.TransferStatus
+import boat.torrent.SearchHit
 import boat.torrent.Torrent
 import boat.utilities.HttpHelper
 import io.mockk.every
@@ -16,8 +17,8 @@ internal class PremiumizeParsingTest {
     private val httpHelper: HttpHelper = mockk(relaxed = true)
     private val premiumize = Premiumize(httpHelper)
 
-    private fun torrents(count: Int): List<Torrent> = (0 until count).map { index ->
-        Torrent("Test").apply { magnetUri = "magnet:?xt=urn:btih:" + String.format("%040x", index) + "&dn=Torrent$index" }
+    private fun torrents(count: Int): List<SearchHit> = (0 until count).map { index ->
+        SearchHit("Test").apply { magnetUri = "magnet:?xt=urn:btih:" + String.format("%040x", index) + "&dn=Torrent$index" }
     }
 
     private fun answerCacheCheckWithAllCached() {

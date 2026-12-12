@@ -1,7 +1,7 @@
 package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.Formatting
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
@@ -15,15 +15,15 @@ import java.nio.charset.StandardCharsets
 @Component
 class NekoBT internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
 
-    override fun searchTorrents(searchName: String): List<Torrent> {
+    override fun searchTorrents(searchName: String): List<SearchHit> {
         val encodedSearch = URLEncoder.encode(searchName, StandardCharsets.UTF_8)
         // a torznab API, it answers with RSS
         val xml = httpHelper.getPage("$baseUrl/api/torznab/api?t=search&q=$encodedSearch&limit=100")
         return SearchHits.parseEach(this, Jsoup.parse(xml, "", Parser.xmlParser()).select("rss > channel > item")) { item: Element -> parse(item) }
     }
 
-    private fun parse(item: Element): Torrent? {
-        val torrent = Torrent(toString())
+    private fun parse(item: Element): SearchHit? {
+        val torrent = SearchHit(toString())
         torrent.name = item.selectFirst("title")?.text() ?: return null
         torrent.magnetUri = item.selectFirst("enclosure")?.attr("url")?.takeIf { it.startsWith("magnet:") } ?: return null
         val sizeInBytes = item.selectFirst("size")?.text()?.toLongOrNull() ?: 0L

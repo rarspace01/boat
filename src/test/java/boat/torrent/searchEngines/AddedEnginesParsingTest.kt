@@ -1,6 +1,6 @@
 package boat.torrent.searchEngines
 
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.utilities.HttpHelper
 import io.mockk.every
 import io.mockk.mockk
@@ -18,7 +18,7 @@ internal class AddedEnginesParsingTest {
         return httpHelper
     }
 
-    private fun assertTorrent(torrents: List<Torrent>, seeders: Int) {
+    private fun assertTorrent(torrents: List<SearchHit>, seeders: Int) {
         assertThat(torrents).hasSize(1)
         assertThat(torrents.single().name).isEqualTo("The Osugol")
         assertThat(torrents.single().torrentId).isEqualTo(hash)

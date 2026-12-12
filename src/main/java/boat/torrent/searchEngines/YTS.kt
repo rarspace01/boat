@@ -2,7 +2,7 @@ package boat.torrent.searchEngines
 
 import boat.config.BoatSettings
 import boat.torrent.HttpUser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
@@ -20,7 +20,7 @@ import java.util.function.Consumer
 @Component
 class YTS internal constructor(httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) : HttpUser(httpHelper), TorrentSearchEngine {
 
-    override fun searchTorrents(searchName: String): List<Torrent> {
+    override fun searchTorrents(searchName: String): List<SearchHit> {
         return SearchPaging.collect(settings.searchMaxResultsPerEngine) { page -> parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName, page)), searchName) }
     }
 
@@ -37,8 +37,8 @@ class YTS internal constructor(httpHelper: HttpHelper, private val settings: Boa
         return "https://movies-api.accel.li"
     }
 
-    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<Torrent> {
-        val torrentList = ArrayList<Torrent>()
+    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<SearchHit> {
+        val torrentList = ArrayList<SearchHit>()
         try {
             val jsonRoot = JsonParser.parseString(pageContent)
             if (jsonRoot == null || !jsonRoot.isJsonObject) {
@@ -48,7 +48,7 @@ class YTS internal constructor(httpHelper: HttpHelper, private val settings: Boa
             val results = data.asJsonObject["movies"] ?: return torrentList
             val jsonArray = results.asJsonArray
             torrentList += SearchHits.parseEach(this, jsonArray) { jsonTorrentElement: JsonElement ->
-                val tempTorrent = Torrent(toString())
+                val tempTorrent = SearchHit(toString())
                 val jsonTorrent = jsonTorrentElement.asJsonObject
                 tempTorrent.name = jsonTorrent["title"].asString + " " + jsonTorrent["year"].asInt
                 val bestTorrentSource = retrieveBestTorrent(jsonTorrent["torrents"].asJsonArray)

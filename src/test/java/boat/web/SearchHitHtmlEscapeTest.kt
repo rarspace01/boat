@@ -1,19 +1,21 @@
 package boat.web
 
 import boat.html.html
+import boat.html.sourceComment
+import boat.torrent.SearchHit
 import boat.torrent.Torrent
 
 import boat.model.Transfer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
-internal class TorrentHtmlEscapeTest {
+internal class SearchHitHtmlEscapeTest {
 
     private val evil = "<script>alert(1)</script>--><img src=x onerror=alert(2)>"
 
     @Test
     fun shouldEscapeTorrentNameInHtml() {
-        val html = html { torrentEntry(Torrent(evil).apply { magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40) }) }
+        val html = html { searchHitEntry(SearchHit(evil).apply { magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40) }) }
 
         assertThat(html).doesNotContain("<script>", "<img")
         assertThat(html).contains("&lt;script&gt;", "--&gt;")
@@ -23,7 +25,7 @@ internal class TorrentHtmlEscapeTest {
     @Test
     fun shouldDownloadWithAPostFormCarryingTheMagnetAndTheMedia() {
         val magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40)
-        val html = html { torrentEntry(Torrent("name").apply { this.magnetUri = magnetUri }, "{tmdb-1\"><b>}", boat.info.MediaType.Movie) }
+        val html = html { searchHitEntry(SearchHit("name").apply { this.magnetUri = magnetUri }, "{tmdb-1\"><b>}", boat.info.MediaType.Movie) }
 
         val base64 = java.util.Base64.getUrlEncoder().encodeToString(magnetUri.toByteArray())
         assertThat(html).contains("<input type=\"hidden\" name=\"d\" value=\"$base64\">")
@@ -34,32 +36,21 @@ internal class TorrentHtmlEscapeTest {
 
     @Test
     fun shouldEscapeTheSizeFromTheSearchSites() {
-        val html = html { torrentEntry(Torrent("name").apply { size = evil }) }
+        val html = html { searchHitEntry(SearchHit("name").apply { size = evil }) }
 
         assertThat(html).doesNotContain("<script>", "<img")
     }
 
     @Test
-    fun shouldEscapeRemoteTorrentFields() {
+    fun shouldEscapeTheTorrentsOfTheHostersOnTheInfoPage() {
+        // the info page lists them in an html comment, the progress of Premiumize is the json value as it is
         val torrent = Torrent("name").apply {
             remoteId = "<b>id</b>"
             remoteStatusText = "<i>status</i>"
-            remoteProgress = "1"
-        }
-
-        assertThat(html { torrentEntry(torrent) }).doesNotContain("<b>id", "<i>status")
-    }
-
-    @Test
-    fun shouldEscapeTheProgressOfTheHoster() {
-        // the progress of Premiumize is the json value as it is, the info page shows it inside an html comment
-        val torrent = Torrent("name").apply {
-            remoteId = "1"
-            remoteStatusText = "running"
             remoteProgress = evil
         }
 
-        assertThat(html { torrentEntry(torrent) }).doesNotContain("-->", "<img", "<script>")
+        assertThat(html { sourceComment(" D [1]: ${listOf(torrent)} ") }.removeSuffix("-->")).doesNotContain("-->", "<img", "<script>", "<b>id", "<i>status")
     }
 
     @Test
@@ -72,12 +63,14 @@ internal class TorrentHtmlEscapeTest {
 
     @Test
     fun shouldLogTorrentsAsPlainText() {
-        val torrent = Torrent(name = evil, source = "Engine", size = "1 GB", seeder = 5, leecher = 2).apply {
+        val hit = SearchHit(name = evil, source = "Engine", size = "1 GB", seeder = 5, leecher = 2).apply {
             magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40)
         }
+        val torrent = Torrent(name = "Some.Title", source = "Premiumize", remoteId = "r-1", remoteStatusText = "running", remoteProgress = "0.5")
 
-        assertThat(torrent.toString()).isEqualTo("Torrent[$evil, Engine, 1 GB, S/L 5/2]")
-        assertThat(torrent.toString()).doesNotContain("<form", "<!--", "</br>")
+        assertThat(hit.toString()).isEqualTo("SearchHit[$evil, Engine, 1 GB, S/L 5/2]")
+        assertThat(hit.toString()).doesNotContain("<form", "<!--", "</br>")
+        assertThat(torrent.toString()).isEqualTo("Torrent[Some.Title, Premiumize, remote r-1, \"running\" 0.5]")
     }
 
     @Test
@@ -100,9 +93,9 @@ internal class TorrentHtmlEscapeTest {
     @Test
     fun shouldAskBeforeDownloadingAReleaseOfAnotherYearThanTheSelectedTitle() {
         val magnet = "magnet:?xt=urn:btih:" + "a".repeat(40)
-        val other = html { torrentEntry(Torrent(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series, 2011) }
-        val same = html { torrentEntry(Torrent(name = "Dobi.x.Dobi.2011.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series, 2011) }
-        val unknown = html { torrentEntry(Torrent(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series) }
+        val other = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series, 2011) }
+        val same = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.2011.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series, 2011) }
+        val unknown = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series) }
 
         assertThat(other).contains("⚠ 1999 is not 2011", "onsubmit=\"${WebPages.CONFIRM_OTHER_YEAR_SCRIPT}\"")
         assertThat(same).doesNotContain("⚠", "onsubmit")

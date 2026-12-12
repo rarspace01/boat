@@ -150,7 +150,6 @@ class PackageDependencyTest {
             "boat.services -> boat.repositories",
             "boat.services -> boat.torrent",
             "boat.services -> boat.utilities",
-            "boat.torrent -> boat.info",
             "boat.torrent -> boat.model",
             "boat.torrent -> boat.utilities",
             "boat.torrent.searchEngines -> boat.config",

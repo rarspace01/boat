@@ -1,6 +1,6 @@
 package boat.torrent.searchEngines;
 
-import boat.torrent.Torrent;
+import boat.torrent.SearchHit;
 import boat.utilities.HttpHelper;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -25,7 +25,7 @@ class LimeTorrentsTest {
     void shouldFindNoTorrents() {
         // Given
         // When
-        List<Torrent> torrentList = new LimeTorrents(new HttpHelper())
+        List<SearchHit> torrentList = new LimeTorrents(new HttpHelper())
             .searchTorrents("ThisshouldntbeafindableStringAtall");
         // Then
         assertEquals(0, torrentList.size());

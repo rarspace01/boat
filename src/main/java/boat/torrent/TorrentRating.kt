@@ -58,8 +58,8 @@ object TorrentRating {
      * worse (a remake or an older series of the same title). No year in the name is neither.
      */
     fun evaluateRating(
-        tempTorrent: Torrent, searchName: String, isCachedUsable: Boolean = tempTorrent.cached.isNotEmpty(), mediaYear: Int? = null
-    ): Torrent {
+        tempTorrent: SearchHit, searchName: String, isCachedUsable: Boolean = tempTorrent.cached.isNotEmpty(), mediaYear: Int? = null
+    ): SearchHit {
         tempTorrent.debugRating = ""
         tempTorrent.searchRating = 0.0
         var debugAdditional = ""
@@ -213,7 +213,7 @@ object TorrentRating {
      * Adult releases carry "XXX" as a tag after their title. The movies "xXx" (2002, 2005, 2017) start with it, so
      * when the search itself is for "xxx", torrents named after the movie are kept.
      */
-    fun isExplicitContent(torrent: Torrent, searchName: String): Boolean {
+    fun isExplicitContent(torrent: SearchHit, searchName: String): Boolean {
         val torrentNameLowerCased = torrent.name.lowercase(Locale.getDefault())
         if (torrentNameLowerCased.contains("porn") || torrentNameLowerCased.contains("sluts")) return true
         if (!torrentNameLowerCased.contains("xxx")) return false
@@ -237,7 +237,7 @@ object TorrentRating {
     /**
      * Explicit content depends on the search, it is filtered by [TorrentSearchEngineService] with [isExplicitContent].
      */
-    fun isValidTorrent(torrent: Torrent): Boolean {
+    fun isValidTorrent(torrent: SearchHit): Boolean {
         return !isBadQualityName(torrent.name.lowercase(Locale.getDefault())) && torrent.sizeInMB > 0 && torrent.magnetUri.isNotBlank()
     }
 }

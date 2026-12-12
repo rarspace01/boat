@@ -2,14 +2,13 @@ package boat.multifileHoster
 
 import boat.info.MediaProxyService
 import boat.info.MediaType
-import boat.mapper.TorrentMapper
 import boat.model.Transfer
 import boat.model.TransferLifecycle.restart
 import boat.model.TransferLifecycle.uploading
 import boat.model.TransferStatus
 import boat.model.TransferType
 import boat.services.TransferService
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.ReleaseNames
 import boat.utilities.LoggerDelegate
 import org.springframework.dao.OptimisticLockingFailureException
@@ -17,7 +16,7 @@ import org.springframework.stereotype.Component
 
 /** What [TransferCommands.addQueuedTorrentToTransfer] did with the torrents found for an entry of the queue. */
 sealed interface QueuedTorrentResult {
-    data class Added(val torrent: Torrent, val hoster: String) : QueuedTorrentResult
+    data class Added(val torrent: SearchHit, val hoster: String) : QueuedTorrentResult
 
     /** Only cached torrents without seeders, at hosters without enough traffic: the entry should wait. */
     data object WaitsForTrafficOfCachedHoster : QueuedTorrentResult
@@ -37,7 +36,7 @@ class TransferCommands(
      * without seeders can only come from a hoster which has it cached: it goes there if that one has the traffic for
      * it, otherwise it isn't added (false), the caller can queue its title instead.
      */
-    fun addTorrentToTransfer(torrent: Torrent, remoteMediaId: String? = null, mediaType: MediaType? = null): Boolean {
+    fun addTorrentToTransfer(torrent: SearchHit, remoteMediaId: String? = null, mediaType: MediaType? = null): Boolean {
         val hoster = if (torrent.cached.isNotEmpty() && torrent.seeder <= 0) {
             hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) ?: run {
                 log.info("[{}] is cached at {} without seeders, but there is not enough traffic left there: {}",
@@ -59,7 +58,7 @@ class TransferCommands(
      * enough traffic it is skipped for the next.
      */
     fun addQueuedTorrentToTransfer(
-        torrents: List<Torrent>, remoteMediaId: String? = null, mediaType: MediaType? = null, season: Int? = null,
+        torrents: List<SearchHit>, remoteMediaId: String? = null, mediaType: MediaType? = null, season: Int? = null,
     ): QueuedTorrentResult {
         var waitsForCachedHoster = false
         for (torrent in torrents) {
@@ -79,9 +78,9 @@ class TransferCommands(
     }
 
     /** Whether a hoster which has the torrent cached has the traffic for it. */
-    fun canTakeCached(torrent: Torrent): Boolean = hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) != null
+    fun canTakeCached(torrent: SearchHit): Boolean = hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) != null
 
-    private fun saveTransfer(torrent: Torrent, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?, season: Int? = null) {
+    private fun saveTransfer(torrent: SearchHit, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?, season: Int? = null) {
         val hosterName = ReleaseNames.extractTorrentName(torrent)
         val mediaItem = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, hosterName, mediaType) }
         val transfer = Transfer(
@@ -93,7 +92,7 @@ class TransferCommands(
                 uri = torrent.magnetUri,
                 remoteMediaId = remoteMediaId,
                 mediaType = mediaItem?.type ?: mediaType,
-                sizeInBytes = torrent.getByteSize(),
+                sizeInBytes = torrent.sizeInBytes,
                 season = season,
         )
         transferService.save(transfer)
@@ -159,7 +158,7 @@ class TransferCommands(
      * The cache check is a request to the hosters, if it fails the torrent counts as not cached.
      */
     private fun selectHosterForRestart(transfer: Transfer): MultifileHoster {
-        val torrent = TorrentMapper.mapTransferToTorrent(transfer).apply { sizeInMB = transfer.sizeInBytes / 1024.0 / 1024.0 }
+        val torrent = SearchHit(source = transfer.source, name = transfer.hosterName, magnetUri = transfer.uri, sizeInMB = transfer.sizeInBytes / 1024.0 / 1024.0)
         runCatching { hosters.getCachedStateOfTorrents(listOf(torrent)) }
                 .onFailure { log.warn("could not check the cache state of {}: {}", transfer.name, it.message) }
         return hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0)

@@ -97,7 +97,7 @@ class TorrentSearchEngineService(
      * known: releases of another year come last, they are probably another title of the same name. It is not part of
      * the search, most releases of a series have no year in their name.
      */
-    fun searchTorrents(searchString: String, imdbId: String? = null, mediaYear: Int? = null): List<Torrent> =
+    fun searchTorrents(searchString: String, imdbId: String? = null, mediaYear: Int? = null): List<SearchHit> =
         search(searchString, imdbId, mediaYear).torrents
 
     /**
@@ -105,7 +105,7 @@ class TorrentSearchEngineService(
      * found anything and none of them answers at all right now (the network or the sites are down). Nothing found is
      * only certain if an engine could be asked.
      */
-    class SearchResult(val torrents: List<Torrent>, val couldSearch: Boolean)
+    class SearchResult(val torrents: List<SearchHit>, val couldSearch: Boolean)
 
     /** Like [searchTorrents], it also tells whether the engines could be asked at all, see [SearchResult]. */
     fun search(searchString: String, imdbId: String? = null, mediaYear: Int? = null): SearchResult {
@@ -131,7 +131,7 @@ class TorrentSearchEngineService(
             logger.warn("no search engine answers, [{}] couldn't be searched", searchString)
             return SearchResult(emptyList(), couldSearch = false)
         }
-        val candidates: MutableList<Torrent> = ArrayList(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))
+        val candidates: MutableList<SearchHit> = ArrayList(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))
         refreshCacheStateAndStats(candidates)
 
         // the search engines return as many results as they have, only now the list is cut to what is shown
@@ -162,9 +162,9 @@ class TorrentSearchEngineService(
 
     /** The results of the engines which answered within [engineDeadline], the search doesn't wait for the others. */
     private fun resultsWithinDeadline(
-        searches: List<Pair<TorrentSearchEngine, Future<List<Torrent>>>>,
+        searches: List<Pair<TorrentSearchEngine, Future<List<SearchHit>>>>,
         searchString: String
-    ): List<Torrent> {
+    ): List<SearchHit> {
         val end = System.nanoTime() + engineDeadline.toNanos()
         return searches.flatMap { (torrentSearchEngine, search) ->
             try {
@@ -188,7 +188,7 @@ class TorrentSearchEngineService(
      * Drops what is never wanted (explicit content for this search, bad quality, no size or magnet) before the
      * lookups at the multifilehosters and trackers, and rates the rest (the better of two duplicates is kept).
      */
-    internal fun prepareCandidates(torrents: List<Torrent>, searchString: String, mediaYear: Int? = null): List<Torrent> =
+    internal fun prepareCandidates(torrents: List<SearchHit>, searchString: String, mediaYear: Int? = null): List<SearchHit> =
         torrents
             .filterNot { TorrentRating.isExplicitContent(it, searchString) }
             .filter { TorrentRating.isValidTorrent(it) }
@@ -199,29 +199,29 @@ class TorrentSearchEngineService(
      * the cache needs them), then drops the dead ones, rates and sorts the rest (cached ones first, each group by rating). A cached torrent stays without
      * seeders, it can come from the hoster which has it (or wait in the queue until that one has traffic again).
      */
-    internal fun rateResults(torrents: MutableList<Torrent>, searchString: String, mediaYear: Int? = null): List<Torrent> {
+    internal fun rateResults(torrents: MutableList<SearchHit>, searchString: String, mediaYear: Int? = null): List<SearchHit> {
         torrentInfoService.refreshTorrentStats(torrents)
         return rankResults(torrents, searchString, mediaYear)
     }
 
     /** Like [rateResults] for torrents which have their seeders and cache state already. */
-    private fun rankResults(torrents: List<Torrent>, searchString: String, mediaYear: Int?): List<Torrent> =
-        torrents.filter { torrent: Torrent -> torrent.seeder > 0 || torrent.cached.isNotEmpty() }
-            .map { torrent: Torrent ->
+    private fun rankResults(torrents: List<SearchHit>, searchString: String, mediaYear: Int?): List<SearchHit> =
+        torrents.filter { torrent: SearchHit -> torrent.seeder > 0 || torrent.cached.isNotEmpty() }
+            .map { torrent: SearchHit ->
                 TorrentRating.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && cacheStateLookup.canTakeCached(torrent), mediaYear)
             }
             // releases of another year than the selected title last, even the cached ones
             .sortedWith(
-                compareBy<Torrent> { TorrentRating.yearMatchOf(it.name, mediaYear) == TorrentRating.YearMatch.MISMATCH }
+                compareBy<SearchHit> { TorrentRating.yearMatchOf(it.name, mediaYear) == TorrentRating.YearMatch.MISMATCH }
                     .thenByDescending { it.cached.isNotEmpty() }.then(TorrentComparator)
             )
 
     /**
      * The cache state at the multifilehosters and the seeders from the tracker, both at the same time: they don't
-     * depend on each other (one sets [Torrent.cached], the other the seeders). A hoster which can't tell its cache
+     * depend on each other (one sets [SearchHit.cached], the other the seeders). A hoster which can't tell its cache
      * (down, an answer which isn't JSON) leaves the torrents as not cached, the search goes on without it.
      */
-    fun refreshCacheStateAndStats(torrents: List<Torrent>) {
+    fun refreshCacheStateAndStats(torrents: List<SearchHit>) {
         Parallel.all(listOf(
             {
                 runCatching { cacheStateLookup.getCachedStateOfTorrents(torrents) }
@@ -233,8 +233,8 @@ class TorrentSearchEngineService(
     }
 
     /** The better rated one of torrents with the same info hash, in the order of the first one. */
-    fun cleanDuplicates(combineResults: List<Torrent>): List<Torrent> {
-        val cleanedTorrents = LinkedHashMap<Torrent, Torrent>()
+    fun cleanDuplicates(combineResults: List<SearchHit>): List<SearchHit> {
+        val cleanedTorrents = LinkedHashMap<SearchHit, SearchHit>()
         combineResults.forEach { result ->
             val existingTorrent = cleanedTorrents[result]
             if (existingTorrent == null || existingTorrent.searchRating < result.searchRating) {

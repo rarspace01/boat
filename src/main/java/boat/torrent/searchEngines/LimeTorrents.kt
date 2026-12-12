@@ -1,7 +1,7 @@
 package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.Formatting
 import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
@@ -22,7 +22,7 @@ class LimeTorrents internal constructor(httpHelper: HttpHelper) : HttpUser(httpH
         private val logger by LoggerDelegate()
     }
 
-    override fun searchTorrents(searchName: String): List<Torrent> {
+    override fun searchTorrents(searchName: String): List<SearchHit> {
         // only the first page (the best seeded torrents), the site is too slow to read further ones
         return parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName)), searchName)
     }
@@ -36,15 +36,15 @@ class LimeTorrents internal constructor(httpHelper: HttpHelper) : HttpUser(httpH
         return "https://limetorrents.fun"
     }
 
-    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<Torrent> {
-        val torrentList = ArrayList<Torrent>()
+    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<SearchHit> {
+        val torrentList = ArrayList<SearchHit>()
         val doc = Jsoup.parse(pageContent)
         val torrentListOnPage = doc.select(".table2 tr:has(td)")
         if (torrentListOnPage.isEmpty()) {
             return torrentList
         }
         torrentListOnPage.forEach(Consumer { torrentElement: Element ->
-            val tempTorrent = Torrent(toString())
+            val tempTorrent = SearchHit(toString())
             tempTorrent.name = torrentElement.getElementsByClass("tt-name").first()?.text() ?: ""
             // the link to the torrent file holds the hash: http://itorrents.net/torrent/<hash>.torrent?title=...
             val torrentHash = torrentElement.getElementsByClass("tt-name").first()

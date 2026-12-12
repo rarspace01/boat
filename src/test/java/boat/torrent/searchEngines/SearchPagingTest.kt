@@ -1,6 +1,6 @@
 package boat.torrent.searchEngines
 
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.utilities.HttpHelper
 import io.mockk.every
 import io.mockk.mockk
@@ -12,7 +12,7 @@ internal class SearchPagingTest {
 
     private fun hash(index: Int) = String.format("%040x", index.toLong() + 1)
 
-    private fun torrent(index: Int, seeders: Int = 10) = Torrent("T$index").apply {
+    private fun torrent(index: Int, seeders: Int = 10) = SearchHit("T$index").apply {
         magnetUri = "magnet:?xt=urn:btih:" + hash(index)
         seeder = seeders
     }

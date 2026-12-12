@@ -21,7 +21,7 @@ internal class TorrentInfoServiceScrapeTest {
     private fun hash(index: Int) = String.format("%040x", index.toLong() * 0x0101010101L + 0xf0f0f0f0f0L)
 
     private fun torrents(count: Int) = (1..count).map { index ->
-        Torrent("Test $index").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(index) }
+        SearchHit("Test $index").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(index) }
     }.toMutableList()
 
     /** hashes of the request, the url encoding is the binary hash */
@@ -69,7 +69,7 @@ internal class TorrentInfoServiceScrapeTest {
     fun shouldKeepHashesWithBytesAbove127IntactInTheAnswer() {
         val service = service()
         val highBytes = "ff".repeat(10) + "80".repeat(10)
-        val torrent = Torrent("High").apply { magnetUri = "magnet:?xt=urn:btih:$highBytes" }
+        val torrent = SearchHit("High").apply { magnetUri = "magnet:?xt=urn:btih:$highBytes" }
         every { httpHelper.getBinary(any(), any()) } answers {
             assertThat(requestedHashes(firstArg())).containsExactly(highBytes)
             HttpHelper.BinaryResponse(200, answer(mapOf(highBytes to (7 to 2))))
@@ -160,10 +160,10 @@ internal class TorrentInfoServiceScrapeTest {
     @Test
     fun shouldAskForCachedTorrentsTooSkipInvalidHashesAndAskOnceForDuplicates() {
         val service = service()
-        val cached = Torrent("Cached").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(1); cached.add("Premiumize") }
-        val first = Torrent("Daca").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(2) }
-        val duplicate = Torrent("Daca again").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(2) }
-        val noHash = Torrent("No hnud").apply { magnetUri = "https://example.org/file.torrent" }
+        val cached = SearchHit("Cached").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(1); cached.add("Premiumize") }
+        val first = SearchHit("Daca").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(2) }
+        val duplicate = SearchHit("Daca again").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(2) }
+        val noHash = SearchHit("No hnud").apply { magnetUri = "https://example.org/file.torrent" }
         every { httpHelper.getBinary(any(), any()) } answers {
             val hashes = requestedHashes(firstArg())
             assertThat(hashes).containsExactlyInAnyOrder(hash(1), hash(2))

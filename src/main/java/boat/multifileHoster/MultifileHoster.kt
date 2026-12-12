@@ -1,12 +1,13 @@
 package boat.multifileHoster
 
+import boat.torrent.SearchHit
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 
 interface MultifileHoster {
     fun addTorrentToDownloadQueue(toBeAddedTorrent: Torrent): AddTransferResult
     fun getRemoteTorrents(): List<Torrent>
-    fun enrichCacheStateOfTorrents(torrents: List<Torrent>)
+    fun enrichCacheStateOfTorrents(torrents: List<SearchHit>)
     fun delete(remoteTorrent: Torrent)
     fun getFilesFromTorrent(torrent: Torrent): List<TorrentFile>
     fun getPrio(): Int

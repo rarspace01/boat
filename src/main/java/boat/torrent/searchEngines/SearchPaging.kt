@@ -1,6 +1,6 @@
 package boat.torrent.searchEngines
 
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 
 /**
  * Search engines list more results on further pages. They are fetched until `SEARCH_MAX_RESULTS_PER_ENGINE` torrents are
@@ -13,8 +13,8 @@ internal object SearchPaging {
     /**
      * @param fetchPage the torrents of a page, the first page is 1. An empty list ends the search.
      */
-    fun collect(maxResults: Int, fetchPage: (page: Int) -> List<Torrent>): List<Torrent> {
-        val collected = LinkedHashMap<String, Torrent>()
+    fun collect(maxResults: Int, fetchPage: (page: Int) -> List<SearchHit>): List<SearchHit> {
+        val collected = LinkedHashMap<String, SearchHit>()
         for (page in 1..MAX_PAGES) {
             val torrents = fetchPage(page)
             val before = collected.size
