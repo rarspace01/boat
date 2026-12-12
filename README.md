@@ -32,6 +32,7 @@ its dummy values are not used:
 | `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY` | | at least one multifilehoster, a warning is logged if none is set |
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
+| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |

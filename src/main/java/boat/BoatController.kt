@@ -602,7 +602,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
                 + String.format(
             "<br/>Transfers [%d]: %s",
             transfers.size,
-            transfers.joinToString(separator = ", ", prefix = "[", postfix = "]") { it.toString() + transferControls(it) }
+            transfers.joinToString(separator = ", ", prefix = "[", postfix = "]") { it.toHtml() + transferControls(it) }
         ) + String.format("<br/><!-- D [%d]: %s -->", remoteTorrents.size, remoteTorrents) + queueHtml(queueService.getQueue())) + htmlFooter
     }
 
