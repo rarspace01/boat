@@ -1,14 +1,12 @@
 package boat.utilities
 
-import boat.config.BoatSettings
+import boat.library.RcloneClient
 import com.google.gson.JsonParser
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
-import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
 
 /** Progress snapshot parsed from rclone's `--stats-one-line` output (or [SKIPPED] when already complete). */
@@ -32,13 +30,12 @@ data class RcloneProgress(
 class RcloneUploader internal constructor(
     private val statsInterval: String,
     // tests run a stand-in script instead of the real rclone
-    private val executable: String = "rclone",
-    private val settings: BoatSettings = BoatSettings(),
+    private val rclone: RcloneClient = RcloneClient(),
 ) {
     @Autowired
-    constructor(settings: BoatSettings) : this(DEFAULT_STATS_INTERVAL, settings = settings)
+    constructor(rclone: RcloneClient) : this(DEFAULT_STATS_INTERVAL, rclone)
 
-    /** For [ProcessUtil] and tests, with the settings of boat.cfg. */
+    /** For tests, with the settings of boat.cfg. */
     constructor() : this(DEFAULT_STATS_INTERVAL)
 
     /**
@@ -58,7 +55,7 @@ class RcloneUploader internal constructor(
             return true
         }
         log.info("D>[{}]", destinationPath)
-        val command = listOf(executable) + certificateArguments(settings.rcloneNoCheckCertificate) + listOf(
+        val arguments = listOf(
             "--retries", "1",
             "--stats", statsInterval,
             "--stats-log-level", "NOTICE",
@@ -68,22 +65,16 @@ class RcloneUploader internal constructor(
             destinationPath.replace("'", ""),
         )
         // the direct link of the hoster downloads the file without login until it expires, the log only gets its host
-        log.info(withoutLink(command.joinToString(" "), url))
+        log.info(withoutLink(rclone.commandLine(arguments).joinToString(" "), url))
         val exitCode = try {
-            val process = ProcessBuilder(command)
-                .directory(File(System.getProperty("user.home")))
-                .redirectErrorStream(true)
-                .start()
-            process.inputStream.bufferedReader().useLines { lines ->
-                lines.map { withoutLink(it, url) }.forEach { line ->
-                    if (isErrorLine(line)) log.error("rclone: {}", line) else log.info("rclone: {}", line)
-                    parseProgress(line)?.let { progress ->
-                        runCatching { onProgress(progress) }
-                            .onFailure { log.warn("progress callback failed: {}", it.message) }
-                    }
+            rclone.stream(arguments) { rawLine ->
+                val line = withoutLink(rawLine, url)
+                if (isErrorLine(line)) log.error("rclone: {}", line) else log.info("rclone: {}", line)
+                parseProgress(line)?.let { progress ->
+                    runCatching { onProgress(progress) }
+                        .onFailure { log.warn("progress callback failed: {}", it.message) }
                 }
             }
-            process.waitFor()
         } catch (e: IOException) {
             log.error("upload failed: {} - {}", destinationPath, e.message)
             return false
@@ -102,29 +93,14 @@ class RcloneUploader internal constructor(
     }
 
     /** Whether the rclone program can be run, by its version output. */
-    fun isInstalled(): Boolean = runCatching {
-        ProcessBuilder(executable, "version")
-            .directory(File(System.getProperty("user.home")))
-            .redirectErrorStream(true)
-            .start()
-            .inputStream.bufferedReader().use { it.readText() }
-            .contains("rclone v")
-    }.getOrDefault(false)
+    fun isInstalled(): Boolean = rclone.isInstalled()
 
     /** The size of the file at [path], null if there is no file (or rclone can't tell). */
     internal fun existingFileSize(path: String): Long? {
-        val command = listOf(executable) + certificateArguments(settings.rcloneNoCheckCertificate) + listOf("lsjson", "--stat", path.replace("'", ""))
         return try {
-            val process = ProcessBuilder(command)
-                .directory(File(System.getProperty("user.home")))
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
-            if (!process.waitFor(STAT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return null
-            }
-            if (process.exitValue() != 0) return null
-            val json = JsonParser.parseString(process.inputStream.bufferedReader().readText()).asJsonObject
+            val result = rclone.run(listOf("lsjson", "--stat", path.replace("'", "")), STAT_TIMEOUT_SECONDS) ?: return null
+            if (result.exitCode != 0) return null
+            val json = JsonParser.parseString(result.output).asJsonObject
             if (json["IsDir"]?.asBoolean == true) null else json["Size"]?.asLong?.takeIf { it >= 0 }
         } catch (e: Exception) {
             log.warn("could not check if [{}] exists: {}", path, e.message)
@@ -159,13 +135,6 @@ class RcloneUploader internal constructor(
             "tib" to 1024.0 * 1024.0 * 1024.0 * 1024.0,
             "pib" to 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0,
         )
-
-        /**
-         * rclone verifies certificates unless `RCLONE_NO_CHECK_CERTIFICATE=true` is set, e.g. for a webdav remote
-         * with a self-signed certificate.
-         */
-        fun certificateArguments(noCheckCertificate: Boolean): List<String> =
-            if (noCheckCertificate) listOf("--no-check-certificate") else emptyList()
 
         internal fun isErrorLine(line: String): Boolean = errorLinePattern.containsMatchIn(line)
 

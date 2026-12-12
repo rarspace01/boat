@@ -1,5 +1,6 @@
 package boat.app
 
+import boat.library.RcloneClient
 import boat.info.CloudFileService
 import boat.utilities.HttpHelper
 import boat.utilities.RcloneUploader
@@ -68,9 +69,9 @@ abstract class BoatSpringTest {
         fun httpHelper(): HttpHelper = web
 
         @JvmStatic
-        fun rcloneUploader(): RcloneUploader = RcloneUploader("1s", rclone.path)
+        fun rcloneUploader(): RcloneUploader = RcloneUploader("1s", RcloneClient(rclone.path))
 
         @JvmStatic
-        fun cloudFileService(): CloudFileService = CloudFileService(rclone.path)
+        fun cloudFileService(): CloudFileService = CloudFileService(RcloneClient(rclone.path))
     }
 }

@@ -1,5 +1,6 @@
 package boat.info
 
+import boat.library.RcloneClient
 import boat.expectedErrors
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -24,7 +25,7 @@ internal class CloudFileServiceProcessTest {
         )
         val start = System.nanoTime()
 
-        val files = CloudFileService(rclone).getFilesInPathWithRetries("remote:Movies/M/", 0)
+        val files = CloudFileService(RcloneClient(rclone)).getFilesInPathWithRetries("remote:Movies/M/", 0)
 
         assertThat(files).hasSize(20_000)
         assertThat(files.first()).isEqualTo("remote:Movies/M/Movie 00000.mkv")
@@ -38,7 +39,7 @@ internal class CloudFileServiceProcessTest {
             """awk 'BEGIN { for (i = 0; i < 5000; i++) print "NOTICE: some message which is repeated a lot of times" > "/dev/stderr" }'; echo '[{"Path":"a.mkv"}]'"""
         )
 
-        assertThat(CloudFileService(rclone).getFilesInPathWithRetries("remote:Movies/A/", 0)).containsExactly("remote:Movies/A/a.mkv")
+        assertThat(CloudFileService(RcloneClient(rclone)).getFilesInPathWithRetries("remote:Movies/A/", 0)).containsExactly("remote:Movies/A/a.mkv")
     }
 
     @Test
@@ -46,7 +47,7 @@ internal class CloudFileServiceProcessTest {
         val rclone = fakeRclone(tempDir.toFile(), "sleep 30")
         val start = System.nanoTime()
 
-        val files = CloudFileService(rclone, listingTimeoutSeconds = 1).getFilesInPathWithRetries("remote:Movies/A/", 0)
+        val files = CloudFileService(RcloneClient(rclone), listingTimeoutSeconds = 1).getFilesInPathWithRetries("remote:Movies/A/", 0)
 
         assertThat(files).isEmpty()
         assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(5_000)
@@ -56,22 +57,22 @@ internal class CloudFileServiceProcessTest {
     fun `should treat a missing folder as empty`(@TempDir tempDir: Path) {
         val rclone = fakeRclone(tempDir.toFile(), """echo "ERROR : error listing: directory not found" >&2; exit 3""")
 
-        assertThat(CloudFileService(rclone).getFilesInPathWithRetries("remote:Movies/Q/", 0)).isEmpty()
+        assertThat(CloudFileService(RcloneClient(rclone)).getFilesInPathWithRetries("remote:Movies/Q/", 0)).isEmpty()
     }
 
     @Test
     fun `should tell an empty folder apart from a failed listing`(@TempDir tempDir: Path) {
         val dir = tempDir.toFile()
 
-        assertThat(CloudFileService(fakeRclone(dir, "echo '[]'")).getFilesInPath("remote:Movies/Q/")).isNotNull().isEmpty()
-        assertThat(CloudFileService(fakeRclone(dir, """echo "directory not found" >&2; exit 3""")).getFilesInPath("remote:Movies/Q/")).isNotNull().isEmpty()
-        assertThat(CloudFileService(fakeRclone(dir, """echo "couldn't connect" >&2; exit 1""")).getFilesInPath("remote:Movies/Q/")).isNull()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, "echo '[]'"))).getFilesInPath("remote:Movies/Q/")).isNotNull().isEmpty()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo "directory not found" >&2; exit 3"""))).getFilesInPath("remote:Movies/Q/")).isNotNull().isEmpty()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo "couldn't connect" >&2; exit 1"""))).getFilesInPath("remote:Movies/Q/")).isNull()
     }
 
     @Test
     fun `should return nothing if rclone is not installed`() {
         val errors = expectedErrors(CloudFileService::class.java) {
-            assertThat(CloudFileService("rclone-which-does-not-exist").getFilesInPathWithRetries("remote:Movies/A/", 0)).isEmpty()
+            assertThat(CloudFileService(RcloneClient("rclone-which-does-not-exist")).getFilesInPathWithRetries("remote:Movies/A/", 0)).isEmpty()
         }
 
         assertThat(errors).isNotEmpty()
@@ -79,18 +80,18 @@ internal class CloudFileServiceProcessTest {
 
     @Test
     fun `should tell if a folder can be listed`(@TempDir tempDir: Path) {
-        assertThat(CloudFileService(fakeRclone(tempDir.toFile(), "echo '[]'")).isDirectoryReachable("remote:Library")).isTrue()
-        assertThat(CloudFileService(fakeRclone(tempDir.toFile(), """echo "ERROR : directory not found" >&2; exit 3""")).isDirectoryReachable("remote:Library")).isFalse()
-        assertThat(CloudFileService(File(tempDir.toFile(), "no-rclone").path).isDirectoryReachable("remote:Library")).isFalse()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(tempDir.toFile(), "echo '[]'"))).isDirectoryReachable("remote:Library")).isTrue()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(tempDir.toFile(), """echo "ERROR : directory not found" >&2; exit 3"""))).isDirectoryReachable("remote:Library")).isFalse()
+        assertThat(CloudFileService(RcloneClient(File(tempDir.toFile(), "no-rclone").path)).isDirectoryReachable("remote:Library")).isFalse()
     }
 
     @Test
     fun `should read the free space of the remote`(@TempDir tempDir: Path) {
         val dir = tempDir.toFile()
-        assertThat(CloudFileService(fakeRclone(dir, """echo '{"total":1000,"used":400,"free":600}'""")).getFreeSpaceInBytes("remote:Library")).isEqualTo(600L)
-        assertThat(CloudFileService(fakeRclone(dir, """echo '{"used":400}'""")).getFreeSpaceInBytes("remote:Library")).isNull()
-        assertThat(CloudFileService(fakeRclone(dir, """echo "ERROR : not supported" >&2; exit 1""")).getFreeSpaceInBytes("remote:Library")).isNull()
-        assertThat(CloudFileService(File(dir, "no-rclone").path).getFreeSpaceInBytes("remote:Library")).isNull()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo '{"total":1000,"used":400,"free":600}'"""))).getFreeSpaceInBytes("remote:Library")).isEqualTo(600L)
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo '{"used":400}'"""))).getFreeSpaceInBytes("remote:Library")).isNull()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo "ERROR : not supported" >&2; exit 1"""))).getFreeSpaceInBytes("remote:Library")).isNull()
+        assertThat(CloudFileService(RcloneClient(File(dir, "no-rclone").path)).getFreeSpaceInBytes("remote:Library")).isNull()
     }
 
     @Test
@@ -100,12 +101,12 @@ internal class CloudFileServiceProcessTest {
             """echo '[{"Path":"b.mkv","Name":"b.mkv","Size":10,"ModTime":"2026-01-02T03:04:05Z","IsDir":false},{"Path":"Z","Name":"Z","Size":-1,"IsDir":true},{"Path":"a.srt","Name":"a.srt","Size":1,"IsDir":false}]'"""
         )
 
-        assertThat(CloudFileService(rclone).listDirectory("remote:Library/Movies")).containsExactly(
+        assertThat(CloudFileService(RcloneClient(rclone)).listDirectory("remote:Library/Movies")).containsExactly(
             CloudFileService.RemoteEntry("Z", true, -1, null),
             CloudFileService.RemoteEntry("a.srt", false, 1, null),
             CloudFileService.RemoteEntry("b.mkv", false, 10, "2026-01-02T03:04:05Z"),
         )
-        assertThat(CloudFileService(fakeRclone(tempDir.toFile(), """echo "ERROR : directory not found" >&2; exit 3""")).listDirectory("remote:Library/X")).isNull()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(tempDir.toFile(), """echo "ERROR : directory not found" >&2; exit 3"""))).listDirectory("remote:Library/X")).isNull()
     }
 
     @Test
@@ -113,9 +114,9 @@ internal class CloudFileServiceProcessTest {
         val dir = tempDir.toFile()
         val arguments = File(dir, "arguments")
 
-        assertThat(CloudFileService(fakeRclone(dir, """echo "$@" > '${arguments.path}'""")).deleteFile("remote:Library/Movies/a.mkv")).isNull()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo "$@" > '${arguments.path}'"""))).deleteFile("remote:Library/Movies/a.mkv")).isNull()
         assertThat(arguments.readText().trim()).isEqualTo("deletefile remote:Library/Movies/a.mkv")
-        assertThat(CloudFileService(fakeRclone(dir, """echo "ERROR : Movies: is a directory not a file" >&2; exit 1""")).deleteFile("remote:Library/Movies"))
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo "ERROR : Movies: is a directory not a file" >&2; exit 1"""))).deleteFile("remote:Library/Movies"))
             .isEqualTo("ERROR : Movies: is a directory not a file")
     }
 
@@ -124,10 +125,10 @@ internal class CloudFileServiceProcessTest {
         val dir = tempDir.toFile()
         val arguments = File(dir, "arguments")
 
-        assertThat(CloudFileService(fakeRclone(dir, """echo '[{"Path":"b"},{"Path":"A/x"}]'""")).listDirectoriesRecursively("remote:Library")).containsExactly("A/x", "b")
-        assertThat(CloudFileService(fakeRclone(dir, """echo "$@" > '${arguments.path}'""")).deleteEmptyDirectory("remote:Library/Movies/A/x")).isNull()
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo '[{"Path":"b"},{"Path":"A/x"}]'"""))).listDirectoriesRecursively("remote:Library")).containsExactly("A/x", "b")
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo "$@" > '${arguments.path}'"""))).deleteEmptyDirectory("remote:Library/Movies/A/x")).isNull()
         assertThat(arguments.readText().trim()).isEqualTo("rmdir remote:Library/Movies/A/x")
-        assertThat(CloudFileService(fakeRclone(dir, """echo "ERROR : directory not empty" >&2; exit 1""")).deleteEmptyDirectory("remote:Library/Movies/A/x"))
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo "ERROR : directory not empty" >&2; exit 1"""))).deleteEmptyDirectory("remote:Library/Movies/A/x"))
             .isEqualTo("ERROR : directory not empty")
     }
 
@@ -135,7 +136,7 @@ internal class CloudFileServiceProcessTest {
     fun `should list the files with their size`(@TempDir tempDir: Path) {
         val rclone = fakeRclone(tempDir.toFile(), """echo '[{"Path":"b/x.mkv","Size":5},{"Path":"A/y.mkv","Size":7}]'""")
 
-        assertThat(CloudFileService(rclone).listFilesWithSizeRecursively("remote:Library"))
+        assertThat(CloudFileService(RcloneClient(rclone)).listFilesWithSizeRecursively("remote:Library"))
             .containsExactly(CloudFileService.RemoteFile("A/y.mkv", 7), CloudFileService.RemoteFile("b/x.mkv", 5))
     }
 
@@ -143,7 +144,7 @@ internal class CloudFileServiceProcessTest {
     fun `should list a folder only once when it is asked for at the same time`(@TempDir tempDir: Path) {
         val calls = File(tempDir.toFile(), "calls")
         val rclone = fakeRclone(tempDir.toFile(), """echo x >> '${calls.path}'; sleep 1; echo '[{"Path":"a.mkv"}]'""")
-        val service = CloudFileService(rclone)
+        val service = CloudFileService(RcloneClient(rclone))
 
         val results = java.util.concurrent.Executors.newFixedThreadPool(3).use { executor ->
             (1..3).map { executor.submit<List<String>?> { service.getFilesInPathUncached("remote:Movies/A/") } }.map { it.get() }
@@ -157,7 +158,7 @@ internal class CloudFileServiceProcessTest {
     fun `should list a folder again once its listing ended`(@TempDir tempDir: Path) {
         val calls = File(tempDir.toFile(), "calls")
         val rclone = fakeRclone(tempDir.toFile(), """echo x >> '${calls.path}'; echo '[{"Path":"a.mkv"}]'""")
-        val service = CloudFileService(rclone)
+        val service = CloudFileService(RcloneClient(rclone))
 
         service.getFilesInPathUncached("remote:Movies/A/")
         service.getFilesInPathUncached("remote:Movies/A/")
