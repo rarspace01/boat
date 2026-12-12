@@ -57,6 +57,7 @@ class BoatController @Autowired constructor(
     private val transferService: TransferService,
     private val configurationService: ConfigurationService,
     private val shutdownService: ShutdownService,
+    private val jobs: DownloadMonitor,
 ) {
 
     companion object {
@@ -553,7 +554,8 @@ $switchToSearchList$switchToProgress""" + htmlFooter
         val mediaType = parseMediaType(mediaTypeString)
         val queued = torrentsToBeDownloaded.filterNot { multifileHosterService.addTorrentToTransfer(it, mediaId, mediaType) }
             .map { queueInstead(it, mediaId, mediaType) }
-        multifileHosterService.addTransfersToDownloadQueue()
+        // the sync job sends them to the hoster, not this request (docs/adr/0001-concurrency.md)
+        jobs.requestSync()
         val queuedHtml = if (queued.isEmpty()) "" else "<b>" + HtmlUtils.htmlEscape(
             "cached without seeders and no traffic left at the hoster which has it, queued instead: $queued"
         ) + "</b><br/>"

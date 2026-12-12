@@ -11,7 +11,12 @@ import boat.info.MediaType
 import boat.info.QueueService
 import boat.model.Transfer
 import boat.model.TransferStatus
-import boat.multifileHoster.MultifileHosterService
+import boat.multifileHoster.DriveUploader
+import boat.multifileHoster.HosterGateway
+import boat.multifileHoster.TransferCommands
+import boat.multifileHoster.TransferSync
+import boat.services.QueueProcessor
+import boat.services.TransferCleanup
 import boat.multifileHoster.QueuedTorrentResult
 import boat.services.ConfigurationService
 import boat.services.TransferService
@@ -28,7 +33,10 @@ import org.junit.jupiter.api.Test
 internal class DownloadMonitorTest {
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk(relaxed = true)
     private val cloudService: CloudService = mockk(relaxed = true)
-    private val multifileHosterService: MultifileHosterService = mockk(relaxed = true)
+    private val hosters: HosterGateway = mockk(relaxed = true)
+    private val commands: TransferCommands = mockk(relaxed = true)
+    private val transferSync: TransferSync = mockk(relaxed = true)
+    private val driveUploader: DriveUploader = mockk(relaxed = true)
     private val libraryIndex: LibraryIndex = spyk(LibraryIndex(mockk(relaxed = true), BoatSettings { null }))
     private val queueService: QueueService = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
@@ -47,22 +55,15 @@ internal class DownloadMonitorTest {
         every { mediaProxyService.lookUpExactMatch(any(), any()) } returns ExactMatch(null)
         every { torrentSearchEngineService.search(any(), any()) } returns found(emptyList())
         downloadMonitor = DownloadMonitor(
-            torrentSearchEngineService,
-            cloudService,
-            multifileHosterService,
-            libraryIndex,
-            queueService,
-            transferService,
-            configurationService,
-            httpHelper,
-            mediaProxyService,
-            shutdownService,
+            torrentSearchEngineService, cloudService, libraryIndex, configurationService, httpHelper, shutdownService,
+            QueueProcessor(torrentSearchEngineService, libraryIndex, queueService, transferService, mediaProxyService, hosters, commands),
+            TransferCleanup(transferService, hosters), transferSync, driveUploader,
         )
         every { cloudService.isTargetFolderReady } returns true
         every { configurationService.isSearchMode() } returns true
-        every { multifileHosterService.remoteTorrents } returns emptyList()
-        every { multifileHosterService.getRemainingTrafficInMB() } returns 200_000.0
-        every { multifileHosterService.addQueuedTorrentToTransfer(any(), any(), any()) } returns QueuedTorrentResult.NothingDownloadable
+        every { hosters.remoteTorrents } returns emptyList()
+        every { hosters.getRemainingTrafficInMB() } returns 200_000.0
+        every { commands.addQueuedTorrentToTransfer(any(), any(), any()) } returns QueuedTorrentResult.NothingDownloadable
     }
 
     @Test
@@ -71,8 +72,8 @@ internal class DownloadMonitorTest {
 
         downloadMonitor.checkForQueueEntries()
 
-        verify(exactly = 0) { multifileHosterService.remoteTorrents }
-        verify(exactly = 0) { multifileHosterService.getRemainingTrafficInMB() }
+        verify(exactly = 0) { hosters.remoteTorrents }
+        verify(exactly = 0) { hosters.getRemainingTrafficInMB() }
     }
 
     @Test
@@ -112,7 +113,7 @@ internal class DownloadMonitorTest {
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 1) { torrentSearchEngineService.search("Arapef 2009") }
-        verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(torrent), "{tmdb-19995}", MediaType.Movie) }
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(torrent), "{tmdb-19995}", MediaType.Movie) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
@@ -130,7 +131,7 @@ internal class DownloadMonitorTest {
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 1) { torrentSearchEngineService.search("Bacozami Bap Season 1") }
-        verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(torrent), "{tvdb-81189}", MediaType.Series) }
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(torrent), "{tvdb-81189}", MediaType.Series) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
@@ -146,7 +147,7 @@ internal class DownloadMonitorTest {
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 0) { torrentSearchEngineService.search(any()) }
-        verify(exactly = 0) { multifileHosterService.addQueuedTorrentToTransfer(any(), any(), any()) }
+        verify(exactly = 0) { commands.addQueuedTorrentToTransfer(any(), any(), any()) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
@@ -162,7 +163,7 @@ internal class DownloadMonitorTest {
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 0) { mediaProxyService.lookUpExactMatch(any(), any()) }
-        verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(torrent), "{tmdb-19995}", MediaType.Movie) }
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(torrent), "{tmdb-19995}", MediaType.Movie) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
@@ -179,7 +180,7 @@ internal class DownloadMonitorTest {
 
         downloadMonitor.checkForQueueEntries()
 
-        verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(season), "{tvdb-1}", MediaType.Series, 2) }
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(season), "{tvdb-1}", MediaType.Series, 2) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
@@ -196,7 +197,7 @@ internal class DownloadMonitorTest {
 
         downloadMonitor.checkForQueueEntries()
 
-        verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(episode), "{tvdb-1}", MediaType.Series, 2) }
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(episode), "{tvdb-1}", MediaType.Series, 2) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
@@ -213,7 +214,7 @@ internal class DownloadMonitorTest {
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 1) { torrentSearchEngineService.search("Custom Show 2021") }
-        verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(torrent), "{custom-id}", null) }
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(torrent), "{custom-id}", null) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
@@ -229,7 +230,7 @@ internal class DownloadMonitorTest {
 
         downloadMonitor.checkForQueueEntries()
 
-        verify(exactly = 1) { multifileHosterService.addQueuedTorrentToTransfer(listOf(torrent), "{tvdb-77853}", MediaType.Series) }
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(torrent), "{tvdb-77853}", MediaType.Series) }
     }
 
     private fun finishedTorrent(remoteId: String) = Torrent("Premiumize").apply {
@@ -248,7 +249,7 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldWaitWhileAFinishedTorrentIsDownloaded() {
         queueOneMovie()
-        every { multifileHosterService.remoteTorrents } returns listOf(finishedTorrent("r1"))
+        every { hosters.remoteTorrents } returns listOf(finishedTorrent("r1"))
         every { transferService.getAll() } returns listOf(Transfer(remoteId = "r1", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED))
 
         downloadMonitor.checkForQueueEntries()
@@ -259,7 +260,7 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldNotWaitForFinishedTorrentsWhichAreNeverDownloaded() {
         val queueItem = queueOneMovie()
-        every { multifileHosterService.remoteTorrents } returns listOf(finishedTorrent("failed"), finishedTorrent("orphan"))
+        every { hosters.remoteTorrents } returns listOf(finishedTorrent("failed"), finishedTorrent("orphan"))
         every { transferService.getAll() } returns listOf(Transfer(remoteId = "failed", transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED))
 
         downloadMonitor.checkForQueueEntries()
@@ -271,7 +272,7 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldWaitWithoutEnoughTraffic() {
         queueOneMovie()
-        every { multifileHosterService.getRemainingTrafficInMB() } returns 1024.0
+        every { hosters.getRemainingTrafficInMB() } returns 1024.0
 
         downloadMonitor.checkForQueueEntries()
 
@@ -284,7 +285,7 @@ internal class DownloadMonitorTest {
         val next = MediaItem(title = "Daca", year = 2021, type = MediaType.Movie, id = "{tmdb-1}")
         every { queueService.getQueue() } returns listOf(waiting, next)
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
-        every { multifileHosterService.addQueuedTorrentToTransfer(any(), "{tmdb-19995}", any()) } returns QueuedTorrentResult.WaitsForTrafficOfCachedHoster
+        every { commands.addQueuedTorrentToTransfer(any(), "{tmdb-19995}", any()) } returns QueuedTorrentResult.WaitsForTrafficOfCachedHoster
 
         downloadMonitor.checkForQueueEntries()
 
@@ -307,7 +308,7 @@ internal class DownloadMonitorTest {
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 0) { torrentSearchEngineService.search(any()) }
-        verify(exactly = 0) { multifileHosterService.addQueuedTorrentToTransfer(any(), any(), any()) }
+        verify(exactly = 0) { commands.addQueuedTorrentToTransfer(any(), any(), any()) }
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
@@ -321,7 +322,7 @@ internal class DownloadMonitorTest {
 
         downloadMonitor.checkForQueueEntries()
 
-        verify(exactly = 0) { multifileHosterService.addQueuedTorrentToTransfer(any(), any(), any()) }
+        verify(exactly = 0) { commands.addQueuedTorrentToTransfer(any(), any(), any()) }
         verify(exactly = 0) { queueService.remove(first) }
 
         downloadMonitor.checkForQueueEntries()
@@ -358,11 +359,11 @@ internal class DownloadMonitorTest {
         every { shutdownService.isShuttingDown } returns true
 
         downloadMonitor.checkForDownloadableTorrents()
-        verify(exactly = 0) { multifileHosterService.checkForDownloadableTorrentsAndDownload() }
+        verify(exactly = 0) { driveUploader.checkForDownloadableTorrentsAndDownload() }
 
         every { shutdownService.isShuttingDown } returns false
         downloadMonitor.checkForDownloadableTorrents()
-        verify(exactly = 1) { multifileHosterService.checkForDownloadableTorrentsAndDownload() }
+        verify(exactly = 1) { driveUploader.checkForDownloadableTorrentsAndDownload() }
     }
 
     @Test
@@ -373,13 +374,13 @@ internal class DownloadMonitorTest {
         val torrent1 = hosterTorrent("r1", TransferStatus.READY_TO_BE_DOWNLOADED)
         val torrent2 = hosterTorrent("r2", TransferStatus.READY_TO_BE_DOWNLOADED)
         every { transferService.getAll() } returns listOf(failed, recent)
-        every { multifileHosterService.remoteTorrents } returns listOf(torrent1, torrent2)
+        every { hosters.remoteTorrents } returns listOf(torrent1, torrent2)
 
         downloadMonitor.clearTransferAndTorrentsWithErrors()
 
-        verify(exactly = 1) { multifileHosterService.delete(torrent1) }
+        verify(exactly = 1) { hosters.delete(torrent1) }
         verify(exactly = 1) { transferService.delete(failed) }
-        verify(exactly = 0) { multifileHosterService.delete(torrent2) }
+        verify(exactly = 0) { hosters.delete(torrent2) }
         verify(exactly = 0) { transferService.delete(recent) }
     }
 
@@ -391,13 +392,13 @@ internal class DownloadMonitorTest {
         val stalledTorrent = hosterTorrent("r1", TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
         val finishedTorrent = hosterTorrent("r2", TransferStatus.READY_TO_BE_DOWNLOADED)
         every { transferService.getAll() } returns listOf(stalled, waiting)
-        every { multifileHosterService.remoteTorrents } returns listOf(stalledTorrent, finishedTorrent)
+        every { hosters.remoteTorrents } returns listOf(stalledTorrent, finishedTorrent)
 
         downloadMonitor.clearTransferAndTorrentsWithErrors()
 
-        verify(exactly = 1) { multifileHosterService.delete(stalledTorrent) }
+        verify(exactly = 1) { hosters.delete(stalledTorrent) }
         verify(exactly = 1) { transferService.delete(stalled) }
-        verify(exactly = 0) { multifileHosterService.delete(finishedTorrent) }
+        verify(exactly = 0) { hosters.delete(finishedTorrent) }
         verify(exactly = 0) { transferService.delete(waiting) }
     }
 
@@ -406,7 +407,7 @@ internal class DownloadMonitorTest {
         every { configurationService.isDownloadMode() } returns true
         val waiting = Transfer(source = "Premiumize", remoteId = "r1", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, updated = daysAgo(30))
         every { transferService.getAll() } returns listOf(waiting)
-        every { multifileHosterService.remoteTorrents } returns emptyList()
+        every { hosters.remoteTorrents } returns emptyList()
 
         downloadMonitor.clearTransferAndTorrentsWithErrors()
 

@@ -1,0 +1,192 @@
+package boat.services
+
+import boat.info.MediaItem
+import boat.info.MediaProxyService
+import boat.info.MediaType
+import boat.info.QueueService
+import boat.library.LibraryIndex
+import boat.model.QueueEntry
+import boat.model.Transfer
+import boat.model.TransferStatus
+import boat.multifileHoster.HosterGateway
+import boat.multifileHoster.QueuedTorrentResult
+import boat.multifileHoster.TransferCommands
+import boat.torrent.SeasonRelease
+import boat.torrent.Torrent
+import boat.torrent.TorrentHelper
+import boat.torrent.TorrentHelper.removeSpecialCharacters
+import boat.torrent.TorrentSearchEngineService
+import boat.utilities.LoggerDelegate
+import org.springframework.stereotype.Component
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+
+/** Works through the queue of titles, one entry per pass ([processNext]); the job of `DownloadMonitor` runs it. */
+@Component
+class QueueProcessor(
+    private val torrentSearchEngineService: TorrentSearchEngineService,
+    private val libraryIndex: LibraryIndex,
+    private val queueService: QueueService,
+    private val transferService: TransferService,
+    private val mediaProxyService: MediaProxyService,
+    private val hosters: HosterGateway,
+    private val commands: TransferCommands,
+) {
+    /**
+     * Queue entries (by id) which wait until then: for the traffic of the hoster which has their torrent cached, or
+     * because the search engines or TMDB/TVDB couldn't be asked. The others go first meanwhile.
+     */
+    private val deferredEntries = ConcurrentHashMap<String, Instant>()
+
+    private fun defer(mediaItem: MediaItem, until: Instant) {
+        deferredEntries[QueueEntry.idOf(mediaItem)] = until
+    }
+
+    /** Why the queue waited the last time, so the reason is only logged when it changes and not every 30 s. */
+    @Volatile
+    private var lastQueueWaitReason: String? = null
+
+    private fun logQueueWaitReason(reason: String?) {
+        if (reason != lastQueueWaitReason) {
+            if (reason != null) logger.info("queue waits: {}", reason) else if (lastQueueWaitReason != null) logger.info("queue continues")
+            lastQueueWaitReason = reason
+        }
+    }
+
+    /**
+     * One pass over the queue, unless it has to wait (torrents at the hoster wait for their upload, too many are
+     * active, too little traffic): the first entry which isn't deferred is matched to its title, looked for in the
+     * library, searched and its best torrent added as a transfer, then it leaves the queue. If the search or the lookup
+     * couldn't be done, or the only torrents are cached at hosters without traffic, it waits a while instead.
+     */
+    fun processNext() {
+        // the hoster is only asked for its transfers and the traffic if there is something to add
+        val queue = queueService.getQueue()
+        if (queue.isEmpty()) {
+            logQueueWaitReason("the queue is empty")
+            return
+        }
+        val remoteTorrents = hosters.remoteTorrents
+        val numberOfActiveRemoteTorrents = remoteTorrents.count { torrent: Torrent -> torrent.remoteTransferStatus != TransferStatus.READY_TO_BE_DOWNLOADED }
+        val readyTorrents = remoteTorrents.filter { torrent: Torrent -> torrent.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
+        // finished torrents nobody downloads (the upload to the drive failed for good, or there is no transfer) don't block the queue
+        val transfers = transferService.getAll()
+        val torrentsWaitingForDownload = readyTorrents.filter { torrent -> isWaitingForDownload(torrent, transfers) }
+        val waitReason = when {
+            torrentsWaitingForDownload.isNotEmpty() ->
+                "${torrentsWaitingForDownload.size} torrent(s) at the hoster wait for their download: ${torrentsWaitingForDownload.map { it.name }}"
+            numberOfActiveRemoteTorrents >= MAX_QUEUE_DOWNLOADS_LIMIT ->
+                "$numberOfActiveRemoteTorrents torrents are active at the hoster (limit $MAX_QUEUE_DOWNLOADS_LIMIT)"
+            else -> hosters.getRemainingTrafficInMB().let { traffic ->
+                if (traffic > MIN_GB_FOR_QUEUE * 1024) null
+                else "%.1f GB traffic left at the hosters, %d GB are needed".format(traffic / 1024, MIN_GB_FOR_QUEUE)
+            }
+        }
+        logQueueWaitReason(waitReason)
+        if (waitReason == null) {
+            if (readyTorrents.size > torrentsWaitingForDownload.size) {
+                logger.debug("finished torrents at the hoster which aren't downloaded: {}", (readyTorrents - torrentsWaitingForDownload.toSet()).map { it.name })
+            }
+            // a deferred entry lets the others go first
+            val now = Instant.now()
+            deferredEntries.values.removeIf { it.isBefore(now) }
+            queue.firstOrNull { !deferredEntries.containsKey(QueueEntry.idOf(it)) }?.let { mediaItem: MediaItem ->
+                logger.info("picked {} ({} entries in the queue)", mediaItem, queue.size)
+                // items of the search list are already matched, other entries are matched now
+                val matchedMediaItem = if (isMatched(mediaItem)) {
+                    mediaItem
+                } else {
+                    val match = mediaProxyService.lookUpExactMatch(mediaItem.title, mediaItem.year)
+                    // with an id the title was selected before
+                    match.item ?: mediaItem.takeIf { !it.id.isNullOrBlank() } ?: run {
+                        if (!match.complete) {
+                            // not found because TMDB/TVDB didn't answer, the entry isn't lost for that
+                            logger.warn("TMDB/TVDB couldn't be asked for {}, it stays in the queue and is tried again in {} min",
+                                mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                            defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                            return
+                        }
+                        null
+                    }
+                }
+                val cleanedTitle = removeSpecialCharacters(matchedMediaItem?.title.orEmpty())
+                if (matchedMediaItem == null || cleanedTitle.isBlank()) {
+                    logger.warn("no movie or series is called like this, removed {} from the queue without searching torrents", mediaItem)
+                    removeFromQueue(mediaItem)
+                    return
+                }
+                val selectedYear = matchedMediaItem.year?.takeIf { matchedMediaItem.type != MediaType.Series }
+                val mediaType = matchedMediaItem.type?.takeIf { it != MediaType.Other }
+                val remoteMediaId = (matchedMediaItem.id ?: mediaItem.id)?.ifBlank { null }
+
+                val season = mediaItem.season
+                val episode = mediaItem.episode?.takeIf { season != null }
+                val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") +
+                        (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
+                val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode)
+                if (existingFiles.isEmpty()) {
+                    val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
+                    val search = torrentSearchEngineService.search(torrentSearchString, imdbId)
+                    if (!search.couldSearch) {
+                        // no engine answered, that says nothing about the torrents of the entry
+                        logger.warn("[{}] couldn't be searched, {} stays in the queue and is tried again in {} min",
+                            torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                        defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                        return
+                    }
+                    val found = search.torrents
+                    val torrents = when {
+                        season == null -> found
+                        episode != null -> found.filter { SeasonRelease.isEpisode(TorrentHelper.extractTorrentName(it), season, episode) }
+                        else -> found.filter { SeasonRelease.isSeason(TorrentHelper.extractTorrentName(it), season) }
+                    }
+                    when (val result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)) {
+                        is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
+                        QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
+                            logger.info("[{}] is only cached without seeders, at hosters without enough traffic, it stays in the queue for {}h",
+                                    torrentSearchString, WAIT_FOR_CACHED_HOSTER.toHours())
+                            defer(mediaItem, now.plus(WAIT_FOR_CACHED_HOSTER))
+                            return
+                        }
+                        QueuedTorrentResult.NothingDownloadable ->
+                            logger.warn("no torrent found for [{}], removed {} from the queue", torrentSearchString, mediaItem)
+                    }
+                } else {
+                    logger.warn("Looks like Torrent was already downloaded, skipped {} - matched files: {}", mediaItem, existingFiles)
+                }
+                removeFromQueue(mediaItem)
+            }
+        }
+    }
+
+    private fun removeFromQueue(mediaItem: MediaItem) {
+        queueService.remove(mediaItem)
+    }
+
+    companion object {
+        private val logger by LoggerDelegate()
+
+        /**
+         * True if a transfer will download the finished [torrent]: one in [TransferStatus.READY_TO_BE_DOWNLOADED] or
+         * already uploading. Its files stay at the hoster if the upload failed for good, and without a transfer nothing
+         * downloads it at all.
+         */
+        internal fun isWaitingForDownload(torrent: Torrent, transfers: List<Transfer>): Boolean =
+            transfers.any { transfer ->
+                transfer.transferStatus in listOf(TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.UPLOADING_TO_DRIVE) &&
+                        ((transfer.remoteId != null && transfer.remoteId == torrent.remoteId) ||
+                                (torrent.torrentId.isNotEmpty() && transfer.uri.lowercase().contains(torrent.torrentId.lowercase())))
+            }
+
+        private fun isMatched(mediaItem: MediaItem) =
+            !mediaItem.id.isNullOrBlank() && mediaItem.type != null && mediaItem.type != MediaType.Other
+
+        const val MIN_GB_FOR_QUEUE = 150
+        private val WAIT_FOR_CACHED_HOSTER: Duration = Duration.ofHours(1)
+
+        /** An entry whose search or lookup failed (engines or TMDB/TVDB down) is tried again after this. */
+        internal val WAIT_AFTER_FAILED_SEARCH: Duration = Duration.ofMinutes(15)
+        const val MAX_QUEUE_DOWNLOADS_LIMIT = 20
+    }
+}

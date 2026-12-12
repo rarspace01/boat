@@ -14,7 +14,7 @@ internal class DownloadMonitorCleanupTest {
     private fun transfer(status: TransferStatus, ageInDays: Long) =
         Transfer(transferStatus = status, updated = now.minus(ageInDays, ChronoUnit.DAYS).minusSeconds(60))
 
-    private fun isObsolete(transfer: Transfer, atHoster: Boolean? = null) = DownloadMonitor.isTransferObsolete(transfer, atHoster, now)
+    private fun isObsolete(transfer: Transfer, atHoster: Boolean? = null) = boat.services.TransferCleanup.isTransferObsolete(transfer, atHoster, now)
 
     @Test
     fun shouldKeepTransfersWithErrorsVisibleForADay() {

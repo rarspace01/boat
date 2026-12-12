@@ -37,7 +37,7 @@ internal class BoatControllerInfoTest {
 
     private val controller = BoatController(
         torrentSearchEngineService, cloudService, mediaProxyService, multifileHosterService, queueService,
-        libraryIndex, transferService, configurationService, shutdownService,
+        libraryIndex, transferService, configurationService, shutdownService, mockk(relaxed = true),
     )
 
     private fun engine(name: String): TorrentSearchEngine = mockk(relaxed = true) { every { this@mockk.toString() } returns name }
