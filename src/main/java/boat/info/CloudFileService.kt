@@ -1,5 +1,6 @@
 package boat.info
 
+import boat.config.BoatSettings
 import boat.utilities.LoggerDelegate
 import boat.utilities.RcloneUploader
 import com.google.gson.JsonElement
@@ -25,7 +26,10 @@ class CloudFileService(
     /** The rclone program, another one in tests. */
     private val rclone: String = "rclone",
     private val listingTimeoutSeconds: Long = LISTING_TIMEOUT_SECONDS,
+    private val settings: BoatSettings = BoatSettings(),
 ) {
+    private val certificateArguments: List<String> get() = RcloneUploader.certificateArguments(settings.rcloneNoCheckCertificate)
+
     @Volatile
     var isCacheFilled = false
 
@@ -64,8 +68,8 @@ class CloudFileService(
         private val outputReaders = Executors.newVirtualThreadPerTaskExecutor()
 
         /** The arguments are passed to rclone directly instead of through a shell, so paths can't break out of the command. */
-        internal fun buildLsjsonCommand(destinationPath: String): List<String> =
-            listOf("rclone") + RcloneUploader.certificateArguments() + "lsjson" +
+        internal fun buildLsjsonCommand(destinationPath: String, certificateArguments: List<String> = emptyList()): List<String> =
+            listOf("rclone") + certificateArguments + "lsjson" +
                     (if (destinationPath.contains("/transfer/")) emptyList() else listOf("--recursive")) +
                     destinationPath
 
@@ -149,7 +153,7 @@ class CloudFileService(
 
     /** Whether rclone can list the folder (an empty one is fine), false if it or its remote doesn't exist or can't be reached. */
     fun isDirectoryReachable(path: String): Boolean {
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("lsjson", "--max-depth", "1", path)
+        val command = listOf("rclone") + certificateArguments + listOf("lsjson", "--max-depth", "1", path)
         return try {
             val result = run(command, DIRECTORY_CHECK_TIMEOUT_SECONDS)
             if (result != null && result.exitCode != 0) logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
@@ -162,7 +166,7 @@ class CloudFileService(
 
     /** The free space on the remote of [path] in bytes, from `rclone about`, null if rclone fails or the remote doesn't tell. */
     fun getFreeSpaceInBytes(path: String): Long? {
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("about", "--json", path)
+        val command = listOf("rclone") + certificateArguments + listOf("about", "--json", path)
         var output = ""
         return try {
             val result = run(command, ABOUT_TIMEOUT_SECONDS) ?: return null
@@ -184,7 +188,7 @@ class CloudFileService(
      * The files and folders directly in [path] (not recursive), folders first, null if rclone can't list it.
      */
     fun listDirectory(path: String): List<RemoteEntry>? {
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("lsjson", "--max-depth", "1", path)
+        val command = listOf("rclone") + certificateArguments + listOf("lsjson", "--max-depth", "1", path)
         return try {
             val result = run(command, BROWSE_TIMEOUT_SECONDS) ?: return null
             if (result.exitCode != 0) {
@@ -210,7 +214,7 @@ class CloudFileService(
     /** The files in [path] and its folders, relative to it, null if rclone can't list it. */
     fun listFilesRecursively(path: String): List<String>? {
         if (isLocalPath(path)) return listLocalExisting(path)?.filterNot { it.isDirectory }?.map { it.path }
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() +
+        val command = listOf("rclone") + certificateArguments +
                 listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
         return try {
             val result = run(command, listingTimeoutSeconds) ?: return null
@@ -233,7 +237,7 @@ class CloudFileService(
     /** The files in [path] and its folders with their size in bytes, null if rclone can't list it. */
     fun listFilesWithSizeRecursively(path: String): List<RemoteFile>? {
         if (isLocalPath(path)) return listLocalExisting(path)?.filterNot { it.isDirectory }?.map { RemoteFile(it.path, it.size) }
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() +
+        val command = listOf("rclone") + certificateArguments +
                 listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
         return try {
             val result = run(command, listingTimeoutSeconds) ?: return null
@@ -254,7 +258,7 @@ class CloudFileService(
     /** The folders in [path] and below it, relative to it, null if rclone can't list it. */
     fun listDirectoriesRecursively(path: String): List<String>? {
         if (isLocalPath(path)) return listLocalExisting(path)?.filter { it.isDirectory }?.map { it.path }
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() +
+        val command = listOf("rclone") + certificateArguments +
                 listOf("lsjson", "--recursive", "--dirs-only", "--no-modtime", "--no-mimetype", path)
         return try {
             val result = run(command, listingTimeoutSeconds) ?: return null
@@ -276,7 +280,7 @@ class CloudFileService(
      * success, otherwise why it failed.
      */
     fun deleteEmptyDirectory(path: String): String? {
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("rmdir", path)
+        val command = listOf("rclone") + certificateArguments + listOf("rmdir", path)
         return try {
             val result = run(command, DELETE_TIMEOUT_SECONDS) ?: return "rclone took too long"
             if (result.exitCode == 0) null
@@ -292,7 +296,7 @@ class CloudFileService(
      * why it failed.
      */
     fun deleteFile(path: String): String? {
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("deletefile", path)
+        val command = listOf("rclone") + certificateArguments + listOf("deletefile", path)
         return try {
             val result = run(command, DELETE_TIMEOUT_SECONDS) ?: return "rclone took too long"
             if (result.exitCode == 0) null
@@ -305,7 +309,7 @@ class CloudFileService(
 
     /** Whether there is a file or folder at [path], null if rclone can't tell. */
     fun exists(path: String): Boolean? {
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("lsjson", "--stat", path)
+        val command = listOf("rclone") + certificateArguments + listOf("lsjson", "--stat", path)
         return try {
             val result = run(command, STAT_TIMEOUT_SECONDS) ?: return null
             when (result.exitCode) {
@@ -324,7 +328,7 @@ class CloudFileService(
      * success, otherwise why it failed.
      */
     fun moveFile(source: String, target: String): String? {
-        val command = listOf("rclone") + RcloneUploader.certificateArguments() + listOf("moveto", source, target)
+        val command = listOf("rclone") + certificateArguments + listOf("moveto", source, target)
         return try {
             val result = run(command, MOVE_TIMEOUT_SECONDS) ?: return "rclone took too long"
             if (result.exitCode == 0) null
@@ -380,7 +384,7 @@ class CloudFileService(
         val fileList: MutableList<String> = ArrayList()
         val startCounter = System.currentTimeMillis()
         logger.debug("Search in [$destinationPath]")
-        val command = buildLsjsonCommand(destinationPath)
+        val command = buildLsjsonCommand(destinationPath, certificateArguments)
         logger.debug(command.joinToString(" "))
         var output = ""
         var error = ""

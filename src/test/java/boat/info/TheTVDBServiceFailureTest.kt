@@ -34,7 +34,7 @@ internal class TheTVDBServiceFailureTest {
     fun shouldWaitLongerAfterEveryFailedLogin() {
         every { httpHelper.getPage(match { it.endsWith("/login") }, anyNullable<String>(), anyNullable<Map<String, String>>()) } returns ""
         var now = 0L
-        val service = TheTVDBService(httpHelper) { now }
+        val service = TheTVDBService(httpHelper, { now })
         fun noSearches() = io.mockk.verify(exactly = 0) { httpHelper.getPage(match { it.contains("/search?") }, anyNullable<String>(), anyNullable<Map<String, String>>()) }
 
         repeat(3) { assertThat(service.search("Dobi")).isNull() }

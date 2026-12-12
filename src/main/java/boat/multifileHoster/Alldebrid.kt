@@ -1,5 +1,6 @@
 package boat.multifileHoster
 
+import boat.config.BoatSettings
 import boat.mapper.TorrentMapper
 import boat.model.TransferStatus
 import boat.torrent.HttpUser
@@ -7,7 +8,6 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.TorrentHelper
 import boat.utilities.HttpHelper
-import boat.utilities.PropertiesHelper
 import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -20,7 +20,7 @@ import java.time.Duration
  */
 class Alldebrid(
     httpHelper: HttpHelper,
-    private val apiKey: () -> String? = { PropertiesHelper.getProperty("ALLDEBRID_APIKEY") },
+    private val apiKey: () -> String? = { BoatSettings().alldebridApiKey },
     /** How often and how long to wait for a link that AllDebrid has to prepare first (`delayed`). */
     private val delayedLinkPollMillis: Long = 5_000,
     private val delayedLinkMaxPolls: Int = 24,

@@ -13,7 +13,6 @@ import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.LibraryFolders.extraNameInFeaturettes
 import boat.utilities.StringUtil
 import java.io.File
-import boat.utilities.PropertiesHelper
 
 /**
  * Where a file goes in the library: the folder structure and the new file name.
@@ -46,19 +45,16 @@ object LibraryPaths {
 
     val invalidFileCharsPattern = Regex("[\\\\/:*?\"<>|]")
 
-    /** The library of the installation, `RCLONEDIR` in boat.cfg (or the environment). */
-    val defaultBasePath: String
-        get() = PropertiesHelper.requireProperty("RCLONEDIR").trimEnd('/')
-
     fun getTargetFile(
         file: File,
         mediaResult: MediaItem,
         extractedName: String,
         season: Int?,
         episode: Int?,
-        basePath: String? = null
+        /** The library, `RCLONEDIR` of the installation. */
+        basePath: String,
     ): String {
-        val base = basePath ?: defaultBasePath
+        val base = basePath
         val idPart = if (!mediaResult.id.isNullOrBlank()) " ${mediaResult.id}" else ""
         if (mediaResult.type == MediaType.Movie) {
             return getMovieTargetFile(file, mediaResult, base, idPart)

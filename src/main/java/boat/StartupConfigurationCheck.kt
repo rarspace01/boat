@@ -1,6 +1,6 @@
 package boat
 
-import boat.info.CloudService
+import boat.config.BoatSettings
 import boat.utilities.LoggerDelegate
 import boat.utilities.PropertiesHelper
 import jakarta.annotation.PostConstruct
@@ -11,19 +11,19 @@ import org.springframework.stereotype.Component
  * later on, and warns about missing api keys (the features using them just don't work).
  */
 @Component
-class StartupConfigurationCheck {
+class StartupConfigurationCheck(private val settings: BoatSettings) {
 
     @PostConstruct
     fun check() {
-        val result = validate(PropertiesHelper::getProperty)
+        val result = validate(settings)
         result.warnings.forEach { logger.warn(it) }
         check(result.errors.isEmpty()) { result.errors.joinToString("; ") }
     }
 
     class Result(val errors: List<String>, val warnings: List<String>)
 
-    internal fun validate(lookup: (String) -> String?): Result {
-        fun isMissing(name: String) = lookup(name).isNullOrBlank()
+    internal fun validate(settings: BoatSettings): Result {
+        fun isMissing(name: String) = !settings.isSet(name)
         val errors = REQUIRED.filter { isMissing(it) }
             .map { "'$it' is not set, set it in ${PropertiesHelper.PROPERTIY_FILE} or as environment variable" }
         val warnings = mutableListOf<String>()
@@ -36,8 +36,8 @@ class StartupConfigurationCheck {
 
     companion object {
         private val logger by LoggerDelegate()
-        private val REQUIRED = listOf("MONGO_URI", CloudService.RCLONE_DIR)
-        private val HOSTER_API_KEYS = listOf("PREMIUMIZE_APIKEY", "ALLDEBRID_APIKEY")
-        private val API_KEYS = listOf("TMDB_APIKEY", "TVDB_APIKEY")
+        private val REQUIRED = listOf(BoatSettings.MONGO_URI, BoatSettings.RCLONE_DIR)
+        private val HOSTER_API_KEYS = listOf(BoatSettings.PREMIUMIZE_APIKEY, BoatSettings.ALLDEBRID_APIKEY)
+        private val API_KEYS = listOf(BoatSettings.TMDB_APIKEY, BoatSettings.TVDB_APIKEY)
     }
 }

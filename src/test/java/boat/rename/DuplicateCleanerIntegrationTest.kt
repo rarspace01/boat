@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.config.BoatSettings
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import boat.info.TheMovieDataBaseService
@@ -16,25 +17,25 @@ class DuplicateCleanerIntegrationTest {
     @Disabled
     @Test
     fun manualTestRunMovies() {
-        findDuplicates("${LibraryPaths.defaultBasePath}/Movies/", isTestRun = true)
+        findDuplicates("${BoatSettings().libraryPath}/Movies/", isTestRun = true)
     }
 
     @Disabled
     @Test
     fun manualTestRunSeries() {
-        findDuplicates("${LibraryPaths.defaultBasePath}/Series-Shows/", isTestRun = true)
+        findDuplicates("${BoatSettings().libraryPath}/Series-Shows/", isTestRun = true)
     }
 
     @Disabled
     @Test
     fun deleteDuplicateMovies() {
-        findDuplicates("${LibraryPaths.defaultBasePath}/Movies/", isTestRun = false)
+        findDuplicates("${BoatSettings().libraryPath}/Movies/", isTestRun = false)
     }
 
     @Disabled
     @Test
     fun deleteDuplicateSeries() {
-        findDuplicates("${LibraryPaths.defaultBasePath}/Series-Shows/", isTestRun = false)
+        findDuplicates("${BoatSettings().libraryPath}/Series-Shows/", isTestRun = false)
     }
 
     private fun runtimeLookup(): RuntimeLookup {

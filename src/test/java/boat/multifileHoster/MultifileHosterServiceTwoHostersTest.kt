@@ -8,16 +8,13 @@ import boat.model.TransferStatus
 import boat.services.TransferService
 import boat.torrent.Torrent
 import boat.utilities.HttpHelper
-import boat.utilities.PropertiesHelper
 import boat.utilities.RcloneUploader
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.slot
-import io.mockk.unmockkObject
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.cache.CacheManager
@@ -35,21 +32,14 @@ internal class MultifileHosterServiceTwoHostersTest {
 
     @BeforeEach
     fun setUp() {
-        mockkObject(PropertiesHelper)
-        every { PropertiesHelper.getProperty("ALLDEBRID_APIKEY") } returns "key"
         every { cloudService.freeSpaceInBytes } returns null
         premiumizeTrafficLeftInGB(500.0)
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
         alldebrid("v4/user", """{"status":"success","data":{"user":{"isPremium":true,"isTrial":false}}}""")
         multifileHosterService = MultifileHosterService(
-            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper)), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
+            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
-    }
-
-    @AfterEach
-    fun tearDown() {
-        unmockkObject(PropertiesHelper)
     }
 
     private fun premiumizeTrafficLeftInGB(gb: Double) {
@@ -265,7 +255,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         alldebridTrialWithGB(120.0)
         // the traffic is reused for a short time
         multifileHosterService = MultifileHosterService(
-            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper)), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
+            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
         assertThat(addedTo(addQueued(alive("Ivakisaka.2010")))).isEqualTo("Alldebrid")
@@ -322,7 +312,7 @@ internal class MultifileHosterServiceTwoHostersTest {
 
         premiumizeTrafficLeftInGB(5.0)
         multifileHosterService = MultifileHosterService(
-            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper)), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
+            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<CacheManager>(relaxed = true), mockk<CloudFileService>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
         assertThat(multifileHosterService.addTorrentToTransfer(cachedAtPremiumize(seeders = 0))).isFalse

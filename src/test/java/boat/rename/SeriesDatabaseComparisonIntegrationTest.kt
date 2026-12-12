@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.config.BoatSettings
 import boat.info.MediaItem
 import boat.info.MediaType
 import boat.info.TheMovieDataBaseService
@@ -27,7 +28,7 @@ class SeriesDatabaseComparisonIntegrationTest {
     @EnabledIfEnvironmentVariable(named = "SERIES_COMPARISON_CSV", matches = ".+")
     fun compareTmdbAndTvdb() {
         val out = File(System.getenv("SERIES_COMPARISON_CSV"))
-        val seriesFolder = File(LibraryPaths.defaultBasePath, "Series-Shows")
+        val seriesFolder = File(BoatSettings().libraryPath, "Series-Shows")
         val httpHelper = HttpHelper()
         val tmdb = TheMovieDataBaseService(httpHelper)
         val tvdb = TheTVDBService(httpHelper)

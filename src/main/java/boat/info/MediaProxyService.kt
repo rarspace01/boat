@@ -1,9 +1,9 @@
 package boat.info
 
+import boat.config.BoatSettings
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
 import boat.utilities.Parallel.await
-import boat.utilities.PropertiesHelper
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
@@ -27,19 +27,18 @@ import kotlin.math.abs
 class MediaProxyService(
     private val theMovieDataBaseService: TheMovieDataBaseService,
     private val theTVDBService: TheTVDBService,
-    var cacheFileName: String = CACHE_FILE_NAME
+    var cacheFileName: String = CACHE_FILE_NAME,
+    settings: BoatSettings = BoatSettings(),
 ) {
     @Autowired
     constructor(
         theMovieDataBaseService: TheMovieDataBaseService,
-        theTVDBService: TheTVDBService
-    ) : this(theMovieDataBaseService, theTVDBService, cacheFilePath(PropertiesHelper.getProperty(CACHE_DIR)))
+        theTVDBService: TheTVDBService,
+        settings: BoatSettings,
+    ) : this(theMovieDataBaseService, theTVDBService, cacheFilePath(settings.cacheDir), settings)
 
     companion object {
         const val CACHE_FILE_NAME = "mediaProxyCache"
-
-        /** The folder of the cache file, the working directory if not set. In the Docker image a volume, so a new container keeps it. */
-        const val CACHE_DIR = "CACHE_DIR"
 
         internal fun cacheFilePath(cacheDir: String?): String =
             cacheDir?.takeIf { it.isNotBlank() }?.let { File(it, CACHE_FILE_NAME).path } ?: CACHE_FILE_NAME
@@ -57,8 +56,6 @@ class MediaProxyService(
         // TMDB allows about 50 requests per second and 20 connections per IP, TVDB publishes no limit. A cache entry
         // takes up to two requests, so stay well below that.
         const val MAX_CACHE_ENTRIES = 20_000
-        const val DEFAULT_FOUND_TTL_DAYS = 90L
-        const val DEFAULT_NOT_FOUND_TTL_DAYS = 7L
         private const val SAVE_INTERVAL_MINUTES = 10L
         const val REFRESH_PARALLELISM = 8
         const val REFRESH_ENTRIES_PER_SECOND = 10
@@ -88,10 +85,10 @@ class MediaProxyService(
     internal var clock: () -> Long = System::currentTimeMillis
 
     /** Days after which cached results are looked up again, 0 keeps them forever (e.g. for local rename test runs). */
-    internal var foundTtlDays: Long = readDays("MEDIA_CACHE_TTL_DAYS", DEFAULT_FOUND_TTL_DAYS)
+    internal var foundTtlDays: Long = settings.mediaCacheTtlDays
 
     /** Same for searches without a result, which are short lived because titles get added to the databases. */
-    internal var notFoundTtlDays: Long = readDays("MEDIA_CACHE_NOT_FOUND_TTL_DAYS", DEFAULT_NOT_FOUND_TTL_DAYS)
+    internal var notFoundTtlDays: Long = settings.mediaCacheNotFoundTtlDays
 
     @Volatile
     private var dirty = false
@@ -111,9 +108,6 @@ class MediaProxyService(
 
     /** How many lookups are cached, e.g. to tell that the cache file was found. */
     val cachedEntries: Int get() = cache.size
-
-    private fun readDays(property: String, default: Long): Long =
-        PropertiesHelper.getProperty(property)?.trim()?.toLongOrNull()?.takeIf { it >= 0 } ?: default
 
     private fun ttlMillis(entry: CacheEntry): Long {
         val days = if (entry.items.isEmpty()) notFoundTtlDays else foundTtlDays

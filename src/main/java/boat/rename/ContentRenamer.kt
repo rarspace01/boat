@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.config.BoatSettings
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
@@ -26,7 +27,7 @@ import org.springframework.stereotype.Service
  * (finding the movie in the media proxy) and [LibraryPaths] (the new path).
  */
 @Service
-class ContentRenamer(val mediaProxyService: MediaProxyService) {
+class ContentRenamer(val mediaProxyService: MediaProxyService, private val settings: BoatSettings = BoatSettings()) {
 
     private val logger by LoggerDelegate()
 
@@ -283,7 +284,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService) {
                                 if (isSkippedMovieFile) " skipped, no movie file" else if (isUnsureMovie) " unsure, title differs" else ""
                     if (mediaResult == null) result.unidentified += file
                     mediaResult?.takeUnless { isSkippedMovieFile }?.let {
-                        val targetFile = LibraryPaths.getTargetFile(file, mediaResult, extractedName, season, episode, basePath)
+                        val targetFile = LibraryPaths.getTargetFile(file, mediaResult, extractedName, season, episode, basePath ?: settings.libraryPath)
                         // actual move
                         // Create the parent directories if they don't exist
                         var newFile = File(targetFile)

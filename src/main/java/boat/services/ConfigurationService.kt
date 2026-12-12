@@ -1,36 +1,18 @@
 package boat.services
 
+import boat.config.BoatSettings
 import boat.model.Mode
-import boat.utilities.LoggerDelegate
-import boat.utilities.PropertiesHelper
 import org.springframework.stereotype.Service
 
+/** The mode of the installation, read once at the start: a changed `MODE` needs a restart. */
 @Service
-class ConfigurationService {
+class ConfigurationService(settings: BoatSettings) {
 
-    private val logger by LoggerDelegate()
+    private val serviceMode: Mode = settings.mode
 
-    private final var serviceMode:Mode = Mode.BOTH
+    fun isSearchMode(): Boolean = serviceMode == Mode.BOTH || serviceMode == Mode.SEARCH
 
-    init {
+    fun isDownloadMode(): Boolean = serviceMode == Mode.BOTH || serviceMode == Mode.DOWNLOAD
 
-            try {
-                serviceMode = Mode.valueOf(PropertiesHelper.getProperty("MODE") ?: "BOTH")
-            } catch (_:Exception) {
-                logger.warn("Mode setting not valid, default is BOTH")
-            }
-    }
-
-    fun isSearchMode():Boolean {
-        return listOf(Mode.BOTH, Mode.SEARCH).contains(serviceMode)
-    }
-
-    fun isDownloadMode():Boolean {
-        return listOf(Mode.BOTH, Mode.DOWNLOAD).contains(serviceMode)
-    }
-
-    fun getServiceMode():Mode {
-        return serviceMode
-    }
-
+    fun getServiceMode(): Mode = serviceMode
 }

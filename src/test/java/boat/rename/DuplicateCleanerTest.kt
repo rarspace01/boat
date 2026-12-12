@@ -224,12 +224,7 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
-    fun `the margin comes from the setting and is 20 by default`() {
-        assertThat(DuplicateCleaner.betterCodecMarginOf(null)).isEqualTo(20)
-        assertThat(DuplicateCleaner.betterCodecMarginOf(" 35 ")).isEqualTo(35)
-        assertThat(DuplicateCleaner.betterCodecMarginOf("0")).isEqualTo(0)
-        assertThat(DuplicateCleaner.betterCodecMarginOf("-5")).isEqualTo(20)
-        assertThat(DuplicateCleaner.betterCodecMarginOf("many")).isEqualTo(20)
+    fun `codecs belong to generations`() {
         assertThat(DuplicateCleaner.codecGenerationOf("av1")).isEqualTo(2)
         assertThat(DuplicateCleaner.codecGenerationOf("hevc")).isEqualTo(2)
         assertThat(DuplicateCleaner.codecGenerationOf("vp9")).isEqualTo(2)
@@ -237,26 +232,6 @@ internal class DuplicateCleanerTest {
         assertThat(DuplicateCleaner.codecGenerationOf("vc1")).isEqualTo(1)
         assertThat(DuplicateCleaner.codecGenerationOf("mpeg4")).isEqualTo(0)
         assertThat(DuplicateCleaner.codecGenerationOf("mpeg2video")).isEqualTo(0)
-    }
-
-    @Test
-    fun `the number of probe threads comes from the setting and is 8 by default`() {
-        assertThat(DuplicateCleaner.probeThreadsOf(null)).isEqualTo(8)
-        assertThat(DuplicateCleaner.probeThreadsOf(" 12 ")).isEqualTo(12)
-        assertThat(DuplicateCleaner.probeThreadsOf("1")).isEqualTo(1)
-        assertThat(DuplicateCleaner.probeThreadsOf("0")).isEqualTo(8)
-        assertThat(DuplicateCleaner.probeThreadsOf("100")).isEqualTo(8)
-        assertThat(DuplicateCleaner.probeThreadsOf("many")).isEqualTo(8)
-    }
-
-    @Test
-    fun `the weight comes from the setting and is 100 by default`() {
-        assertThat(DuplicateCleaner.codecWeightOf(null)).isEqualTo(100)
-        assertThat(DuplicateCleaner.codecWeightOf(" 50 ")).isEqualTo(50)
-        assertThat(DuplicateCleaner.codecWeightOf("0")).isEqualTo(0)
-        assertThat(DuplicateCleaner.codecWeightOf("-5")).isEqualTo(100)
-        assertThat(DuplicateCleaner.codecWeightOf("150")).isEqualTo(100)
-        assertThat(DuplicateCleaner.codecWeightOf("codec")).isEqualTo(100)
     }
 
     @Test

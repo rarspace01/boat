@@ -1,9 +1,9 @@
 package boat.info
 
+import boat.config.BoatSettings
 import boat.torrent.TorrentHelper.urlEncode
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
-import boat.utilities.PropertiesHelper
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -14,9 +14,16 @@ import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
 
 @Service
-class TheTVDBService internal constructor(private val httpHelper: HttpHelper, private val nanoTime: () -> Long) {
+class TheTVDBService internal constructor(
+    private val httpHelper: HttpHelper,
+    private val nanoTime: () -> Long,
+    private val settings: BoatSettings = BoatSettings(),
+) {
 
     @Autowired
+    constructor(httpHelper: HttpHelper, settings: BoatSettings) : this(httpHelper, System::nanoTime, settings)
+
+    /** For tests, with the settings of boat.cfg. */
     constructor(httpHelper: HttpHelper) : this(httpHelper, System::nanoTime)
 
     private val logger by LoggerDelegate()
@@ -28,8 +35,8 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
     private var nextLoginNanos = 0L
 
     private fun login(): String? {
-        val apiKey = PropertiesHelper.getProperty("TVDB_APIKEY")
-        if (apiKey.isNullOrBlank()) {
+        val apiKey = settings.tvdbApiKey
+        if (apiKey == null) {
             logger.warn("TVDB_APIKEY not found")
             return null
         }
@@ -82,7 +89,7 @@ class TheTVDBService internal constructor(private val httpHelper: HttpHelper, pr
      */
     fun search(name: String?): List<MediaItem>? {
         return name?.let {
-            if (PropertiesHelper.getProperty("TVDB_APIKEY").isNullOrBlank()) return emptyList()
+            if (settings.tvdbApiKey == null) return emptyList()
             val jwtToken = getToken() ?: return null
             val headers = mapOf("Authorization" to "Bearer $jwtToken")
             val queries = mutableListOf(name)

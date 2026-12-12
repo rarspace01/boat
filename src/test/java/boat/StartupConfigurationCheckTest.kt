@@ -1,13 +1,14 @@
 package boat
 
+import boat.config.BoatSettings
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 internal class StartupConfigurationCheckTest {
 
-    private val check = StartupConfigurationCheck()
+    private val check = StartupConfigurationCheck(BoatSettings.of())
 
-    private fun settings(vararg pairs: Pair<String, String>): (String) -> String? = pairs.toMap()::get
+    private fun settings(vararg pairs: Pair<String, String>): BoatSettings = BoatSettings.of(*pairs)
 
     @Test
     fun shouldFailWithoutMongoUriAndRcloneDir() {

@@ -1,5 +1,6 @@
 package boat.services
 
+import boat.config.BoatSettings
 import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
 import boat.rename.DuplicateCleaner
@@ -28,9 +29,12 @@ class DuplicateCleanupService internal constructor(
     private val executor: Executor,
 ) {
     @Autowired
-    constructor(theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService) : this(
+    constructor(theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService, settings: BoatSettings) : this(
         {
             DuplicateCleaner(
+                probeThreads = settings.duplicateProbeThreads,
+                codecWeightPercent = settings.duplicateCodecWeightPercent,
+                betterCodecMarginPercent = settings.duplicateBetterCodecMarginPercent,
                 runtimeLookup = OnlineRuntimeLookup(theMovieDataBaseService, theTVDBService),
                 showNames = OnlineShowNames(theMovieDataBaseService, theTVDBService),
                 seriesIdUnifier = SeriesIdUnifier(OnlineSeriesIdLookup(theMovieDataBaseService, theTVDBService)),

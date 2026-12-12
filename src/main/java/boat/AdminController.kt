@@ -1,6 +1,7 @@
 package boat
 
 import boat.info.CloudFileService
+import boat.config.BoatSettings
 import boat.info.CloudService
 import boat.info.MediaItem
 import boat.info.MediaType
@@ -21,7 +22,6 @@ import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentHelper.humanReadableByteCountBinary
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
-import boat.utilities.PropertiesHelper
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.cache.CacheManager
@@ -84,10 +84,11 @@ class AdminController internal constructor(
         duplicateCleanup: DuplicateCleanupService,
         renameRun: RenameRunService,
         queueService: QueueService,
+        settings: BoatSettings,
     ) : this(
         userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
         torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun, queueService,
-        { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) },
+        { settings.rcloneDir },
     )
 
     companion object {

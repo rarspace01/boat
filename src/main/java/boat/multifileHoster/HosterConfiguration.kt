@@ -1,7 +1,7 @@
 package boat.multifileHoster
 
 import boat.utilities.HttpHelper
-import boat.utilities.PropertiesHelper
+import boat.config.BoatSettings
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Condition
 import org.springframework.context.annotation.ConditionContext
@@ -19,17 +19,19 @@ import org.springframework.core.type.AnnotatedTypeMetadata
 class HosterConfiguration {
 
     @Bean
-    fun premiumize(httpHelper: HttpHelper): MultifileHoster = Premiumize(httpHelper)
+    fun premiumize(httpHelper: HttpHelper, settings: BoatSettings): MultifileHoster = Premiumize(httpHelper, settings)
 
     @Bean
     @Conditional(AlldebridKeyIsSet::class)
-    fun alldebrid(httpHelper: HttpHelper): MultifileHoster = Alldebrid(httpHelper)
+    fun alldebrid(httpHelper: HttpHelper, settings: BoatSettings): MultifileHoster = Alldebrid(httpHelper, { settings.alldebridApiKey })
 
-    /** The key is a setting of boat.cfg or the environment, which Spring's own conditions don't read. */
-    class AlldebridKeyIsSet internal constructor(private val lookup: (String) -> String?) : Condition {
-        constructor() : this(PropertiesHelper::getProperty)
+    /**
+     * The key is a setting of boat.cfg or the environment, which Spring's own conditions don't read. The condition is
+     * checked before the beans exist, so it reads the settings itself.
+     */
+    class AlldebridKeyIsSet internal constructor(private val settings: BoatSettings) : Condition {
+        constructor() : this(BoatSettings())
 
-        override fun matches(context: ConditionContext, metadata: AnnotatedTypeMetadata): Boolean =
-            !lookup("ALLDEBRID_APIKEY").isNullOrBlank()
+        override fun matches(context: ConditionContext, metadata: AnnotatedTypeMetadata): Boolean = settings.alldebridApiKey != null
     }
 }

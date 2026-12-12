@@ -52,6 +52,6 @@ class HtpasswdSyncServiceTest {
 
     @Test
     fun `should default to a path in the home of the user`() {
-        assertEquals(System.getProperty("user.home") + "/tmp/htpasswd", HtpasswdSyncService.defaultHtpasswdPath())
+        assertEquals(java.io.File(System.getProperty("user.home") + "/tmp/htpasswd"), boat.config.BoatSettings.of().htpasswdFile)
     }
 }

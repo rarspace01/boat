@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.config.BoatSettings
 import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
 import boat.utilities.HttpHelper
@@ -23,7 +24,7 @@ class AbsoluteEpisodeReportIntegrationTest {
     fun reportAbsoluteEpisodes() {
         val out = File(System.getenv("ABSOLUTE_EPISODES_REPORT"))
         val filter = System.getenv("ABSOLUTE_EPISODES_SHOWS")?.takeIf { it.isNotBlank() }?.toRegex()
-        val seriesFolder = File(LibraryPaths.defaultBasePath, "Series-Shows")
+        val seriesFolder = File(BoatSettings().libraryPath, "Series-Shows")
         val httpHelper = HttpHelper()
         val tmdb = TheMovieDataBaseService(httpHelper)
         val remapper = AbsoluteEpisodeRemapper(OnlineEpisodeTable(TheTVDBService(httpHelper)))
