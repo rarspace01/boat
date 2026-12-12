@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.config.BoatSettings
 import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
 import boat.utilities.HttpHelper
@@ -27,7 +28,7 @@ class SeriesIdMigrationIntegrationTest {
     }
 
     private fun migrate(isTestRun: Boolean) {
-        val seriesFolder = File(LibraryPaths.defaultBasePath, "Series-Shows")
+        val seriesFolder = File(BoatSettings().libraryPath, "Series-Shows")
         val logFile = File("seriesIds.log")
         if (seriesFolder.exists()) {
             val httpHelper = HttpHelper()

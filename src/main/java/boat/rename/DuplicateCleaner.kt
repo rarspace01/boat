@@ -4,7 +4,7 @@ import boat.rename.FileAttributes.isMovieExtra
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.FileAttributes.videoExtensions
 import boat.utilities.LoggerDelegate
-import boat.utilities.PropertiesHelper
+import boat.config.BoatSettings
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
@@ -75,11 +75,11 @@ import kotlin.math.pow
 class DuplicateCleaner(
     private val videoProbe: VideoProbe = FfprobeVideoProbe(),
     /** `DUPLICATE_PROBE_THREADS` in boat.cfg: how many files ffprobe reads at once. */
-    private val probeThreads: Int = probeThreadsFromSettings(),
+    private val probeThreads: Int = BoatSettings.DEFAULT_DUPLICATE_PROBE_THREADS,
     /** `DUPLICATE_CODEC_WEIGHT_PERCENT` in boat.cfg: how much the efficiency of the codec counts, 100 fully, 0 not at all. */
-    private val codecWeightPercent: Int = codecWeightFromSettings(),
+    private val codecWeightPercent: Int = BoatSettings.DEFAULT_DUPLICATE_CODEC_WEIGHT_PERCENT,
     /** `DUPLICATE_BETTER_CODEC_MARGIN_PERCENT` in boat.cfg: the head start of the better codec per generation, 0 for none. */
-    private val betterCodecMarginPercent: Int = betterCodecMarginFromSettings(),
+    private val betterCodecMarginPercent: Int = BoatSettings.DEFAULT_DUPLICATE_BETTER_CODEC_MARGIN_PERCENT,
     /** The official runtime from TMDB/TVDB decides groups whose versions differ in length, none: only the lengths are compared. */
     private val runtimeLookup: RuntimeLookup? = null,
     /** The official names of a show from TMDB/TVDB, a title of a file which is one of them is the show; none: only the name of the folder. */
@@ -579,27 +579,6 @@ class DuplicateCleaner(
     }
 
     companion object {
-        /** More than about 8 threads don't read faster: on the rclone mount of the library it is the mount (one core) which is the limit, not ffprobe. */
-        const val DEFAULT_PROBE_THREADS = 8
-
-        internal fun probeThreadsFromSettings(): Int = probeThreadsOf(PropertiesHelper.getProperty("DUPLICATE_PROBE_THREADS"))
-
-        internal fun probeThreadsOf(value: String?): Int = value?.trim()?.toIntOrNull()?.takeIf { it in 1..64 } ?: DEFAULT_PROBE_THREADS
-
-        const val DEFAULT_CODEC_WEIGHT_PERCENT = 100
-
-        internal fun codecWeightFromSettings(): Int = codecWeightOf(PropertiesHelper.getProperty("DUPLICATE_CODEC_WEIGHT_PERCENT"))
-
-        internal fun codecWeightOf(value: String?): Int = value?.trim()?.toIntOrNull()?.takeIf { it in 0..100 } ?: DEFAULT_CODEC_WEIGHT_PERCENT
-
-        const val DEFAULT_BETTER_CODEC_MARGIN_PERCENT = 20
-
-        internal fun betterCodecMarginFromSettings(): Int =
-            betterCodecMarginOf(PropertiesHelper.getProperty("DUPLICATE_BETTER_CODEC_MARGIN_PERCENT"))
-
-        internal fun betterCodecMarginOf(value: String?): Int =
-            value?.trim()?.toIntOrNull()?.takeIf { it in 0..300 } ?: DEFAULT_BETTER_CODEC_MARGIN_PERCENT
-
         /**
          * How much bitrate a codec needs for the same picture quality, H.264 = 1.0. Rules of thumb from published
          * encoder comparisons (HEVC saves 40 to 50% against H.264, AV1 about 30% more than HEVC, MPEG-4 part 2 like xvid

@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.config.BoatSettings
 import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
 import boat.utilities.HttpHelper
@@ -29,7 +30,7 @@ class AbsoluteEpisodeRenameIntegrationTest {
         val httpHelper = HttpHelper()
         val tmdb = TheMovieDataBaseService(httpHelper)
         val remapper = AbsoluteEpisodeRemapper(OnlineEpisodeTable(TheTVDBService(httpHelper)))
-        val seriesFolder = File(LibraryPaths.defaultBasePath, "Series-Shows")
+        val seriesFolder = File(BoatSettings().libraryPath, "Series-Shows")
         seriesFolder.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }
             .flatMap { letter -> letter.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name } }
             .filter { shows.containsMatchIn(it.name) }

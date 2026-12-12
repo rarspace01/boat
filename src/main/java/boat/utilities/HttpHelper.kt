@@ -1,5 +1,6 @@
 package boat.utilities
 
+import boat.config.BoatSettings
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.io.IOException
@@ -36,7 +37,7 @@ private const val ACCEPT_HEADER =
  * sites, their links and redirects and a tracker list of others, none of them may get boat to call into the local network.
  */
 @Service
-class HttpHelper {
+class HttpHelper(settings: BoatSettings = BoatSettings()) {
 
     class BinaryResponse(val status: Int, val body: ByteArray)
 
@@ -44,7 +45,7 @@ class HttpHelper {
     class PageResponse(val status: Int, val page: String, val retryAfterSeconds: Long? = null)
 
     /** Whether local addresses may be fetched, the tests use a local server. */
-    internal var allowPrivateAddresses: () -> Boolean = { PropertiesHelper.getProperty("ALLOW_PRIVATE_URLS") == "true" }
+    internal var allowPrivateAddresses: () -> Boolean = { settings.allowPrivateUrls }
 
     private val botCheckHosts = ConcurrentHashMap.newKeySet<String>()
 

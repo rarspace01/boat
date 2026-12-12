@@ -1,5 +1,6 @@
 package boat.torrent.searchEngines
 
+import boat.config.BoatSettings
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
@@ -13,7 +14,7 @@ import java.nio.charset.StandardCharsets
 import java.util.*
 
 @Component
-class TorrentsCSV internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
+class TorrentsCSV internal constructor(httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) : HttpUser(httpHelper), TorrentSearchEngine {
 
     override fun searchTorrents(searchName: String): List<Torrent> {
         // the search needs at least 3 characters
@@ -22,7 +23,7 @@ class TorrentsCSV internal constructor(httpHelper: HttpHelper) : HttpUser(httpHe
         }
         // 25 results per page, the answer says where the next page starts
         var after: String? = null
-        return SearchPaging.collect { page ->
+        return SearchPaging.collect(settings.searchMaxResultsPerEngine) { page ->
             if (page > 1 && after == null) return@collect emptyList()
             val resultString = httpHelper.getPage(buildSearchUrl(searchName, after))
             after = nextPageStart(resultString)

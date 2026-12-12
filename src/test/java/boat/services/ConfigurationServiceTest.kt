@@ -1,28 +1,16 @@
 package boat.services
 
 import boat.model.Mode
-import boat.utilities.PropertiesHelper
+import boat.config.BoatSettings
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import java.io.File
 
 internal class ConfigurationServiceTest {
 
-    @TempDir
-    lateinit var dir: File
-
-    /** A [ConfigurationService] which reads a settings file with [settings]. */
+    /** A [ConfigurationService] with the settings of a boat.cfg like [settings]. */
     private fun serviceWith(settings: String): ConfigurationService {
-        val file = File(dir, "boat-${settings.hashCode()}.cfg").apply { writeText(settings) }
-        val before = System.getProperty(PropertiesHelper.CONFIG_FILE_PROPERTY)
-        System.setProperty(PropertiesHelper.CONFIG_FILE_PROPERTY, file.absolutePath)
-        try {
-            return ConfigurationService()
-        } finally {
-            if (before == null) System.clearProperty(PropertiesHelper.CONFIG_FILE_PROPERTY)
-            else System.setProperty(PropertiesHelper.CONFIG_FILE_PROPERTY, before)
-        }
+        val values = settings.lines().filter { "=" in it }.associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
+        return ConfigurationService(BoatSettings(values::get))
     }
 
     @Test

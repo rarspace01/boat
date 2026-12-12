@@ -1,5 +1,6 @@
 package boat.torrent.searchEngines;
 
+import boat.config.BoatSettings;
 import boat.torrent.Torrent;
 import boat.utilities.HttpHelper;
 import org.junit.jupiter.api.Tag;
@@ -17,7 +18,7 @@ class YTSTest {
     void shouldFindTorrents() {
         // Given
         // When
-        assertDoesNotThrow(() -> new YTS(new HttpHelper()).searchTorrents("planet"));
+        assertDoesNotThrow(() -> new YTS(new HttpHelper(), new BoatSettings()).searchTorrents("planet"));
         // Then
     }
 
@@ -26,7 +27,7 @@ class YTSTest {
     void shouldFindTorrentsWithURL() {
         // Given
         // When
-        List<Torrent> torrentList = new YTS(new HttpHelper()).searchTorrents("ThisshouldntbeafindableStringAtall");
+        List<Torrent> torrentList = new YTS(new HttpHelper(), new BoatSettings()).searchTorrents("ThisshouldntbeafindableStringAtall");
         // Then
         assertEquals(0, torrentList.size());
     }

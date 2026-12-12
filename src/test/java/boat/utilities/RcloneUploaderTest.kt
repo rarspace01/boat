@@ -22,7 +22,8 @@ class RcloneUploaderTest {
 
     @Test
     fun shouldVerifyCertificatesByDefault() {
-        assertThat(RcloneUploader.certificateArguments()).isEmpty()
+        assertThat(RcloneUploader.certificateArguments(false)).isEmpty()
+        assertThat(RcloneUploader.certificateArguments(true)).containsExactly("--no-check-certificate")
     }
 
     @Test

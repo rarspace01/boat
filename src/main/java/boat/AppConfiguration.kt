@@ -1,6 +1,6 @@
 package boat
 
-import boat.utilities.PropertiesHelper.requireProperty
+import boat.config.BoatSettings
 import com.mongodb.client.MongoClient
 import com.mongodb.client.MongoClients
 import org.springframework.context.annotation.Bean
@@ -17,14 +17,10 @@ import java.util.concurrent.ScheduledExecutorService
 class AppConfiguration : SchedulingConfigurer {
 
     @Bean
-    fun mongoClient(): MongoClient {
-        return MongoClients.create(requireProperty("MONGO_URI"))
-    }
+    fun mongoClient(settings: BoatSettings): MongoClient = MongoClients.create(settings.mongoUri)
 
     @Bean
-    fun mongoDatabaseFactory(): MongoDatabaseFactory {
-        return SimpleMongoClientDatabaseFactory(mongoClient(), "boat")
-    }
+    fun mongoDatabaseFactory(mongoClient: MongoClient): MongoDatabaseFactory = SimpleMongoClientDatabaseFactory(mongoClient, "boat")
 
     override fun configureTasks(taskRegistrar: ScheduledTaskRegistrar) {
         taskRegistrar.setScheduler(scheduler())

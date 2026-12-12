@@ -1,5 +1,6 @@
 package boat.torrent.searchEngines
 
+import boat.config.BoatSettings
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
@@ -12,7 +13,7 @@ import com.google.gson.JsonParser
 import java.util.*
 
 @Component
-class Knaben internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
+class Knaben internal constructor(httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) : HttpUser(httpHelper), TorrentSearchEngine {
 
     companion object {
         private const val PAGE_SIZE = 300
@@ -20,7 +21,7 @@ class Knaben internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper)
 
     override fun searchTorrents(searchName: String): List<Torrent> {
         // the API gives at most PAGE_SIZE hits per request and sorts them by seeders
-        return SearchPaging.collect { page ->
+        return SearchPaging.collect(settings.searchMaxResultsPerEngine) { page ->
             parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(), body = buildSearchBody(searchName, (page - 1) * PAGE_SIZE)), searchName)
         }
     }

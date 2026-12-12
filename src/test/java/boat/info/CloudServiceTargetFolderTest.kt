@@ -1,14 +1,11 @@
 package boat.info
 
-import boat.utilities.PropertiesHelper
+import boat.config.BoatSettings
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -17,18 +14,8 @@ internal class CloudServiceTargetFolderTest {
 
     private val cloudFileService: CloudFileService = mockk(relaxed = true)
     private var now = 0L
-    private val cloudService = CloudService(cloudFileService) { now }
-
-    @BeforeEach
-    fun setUp() {
-        mockkObject(PropertiesHelper)
-        every { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) } returns "remote:Library"
-    }
-
-    @AfterEach
-    fun tearDown() {
-        unmockkObject(PropertiesHelper)
-    }
+    private var rcloneDir: String? = "remote:Library"
+    private val cloudService = CloudService(cloudFileService, { now }, BoatSettings { if (it == BoatSettings.RCLONE_DIR) rcloneDir else null })
 
     @Test
     fun shouldKeepAReadyFolderForADayAndCheckAFailureAgainAfterAMinute() {
@@ -54,7 +41,7 @@ internal class CloudServiceTargetFolderTest {
 
     @Test
     fun shouldNotBeReadyWithoutATargetFolder() {
-        every { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) } returns null
+        rcloneDir = null
 
         assertThat(cloudService.isTargetFolderReady).isFalse
         verify(exactly = 0) { cloudFileService.isDirectoryReachable(any()) }
@@ -105,7 +92,7 @@ internal class CloudServiceTargetFolderTest {
 
     @Test
     fun shouldNotKnowTheFreeSpaceWithoutATargetFolder() {
-        every { PropertiesHelper.getProperty(CloudService.RCLONE_DIR) } returns null
+        rcloneDir = null
 
         assertThat(cloudService.freeSpaceInBytes).isNull()
         verify(exactly = 0) { cloudFileService.getFreeSpaceInBytes(any()) }

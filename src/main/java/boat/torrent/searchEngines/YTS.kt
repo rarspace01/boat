@@ -1,5 +1,6 @@
 package boat.torrent.searchEngines
 
+import boat.config.BoatSettings
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
@@ -17,10 +18,10 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.function.Consumer
 
 @Component
-class YTS internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
+class YTS internal constructor(httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) : HttpUser(httpHelper), TorrentSearchEngine {
 
     override fun searchTorrents(searchName: String): List<Torrent> {
-        return SearchPaging.collect { page -> parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName, page)), searchName) }
+        return SearchPaging.collect(settings.searchMaxResultsPerEngine) { page -> parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName, page)), searchName) }
     }
 
     private fun buildSearchUrl(searchName: String, page: Int): String {

@@ -23,7 +23,8 @@ Copy `boat.default.cfg` to `boat.cfg` and modify values accordingly. Run `./runB
 newest version.
 
 Settings are read from `boat.cfg` and can be overridden by environment variables. `boat.default.cfg` only lists them,
-its dummy values are not used:
+its dummy values are not used. In the code they are read through `boat.config.BoatSettings`, typed and injected. A
+changed `boat.cfg` is used within a few seconds without a restart, except `MODE`, which is read once at the start:
 
 | Setting | Default | |
 |---|---|---|

@@ -1,5 +1,6 @@
 package boat.multifileHoster
 
+import boat.config.BoatSettings
 import boat.mapper.TorrentMapper
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
@@ -7,7 +8,6 @@ import boat.torrent.TorrentFile
 import boat.torrent.TorrentHelper
 import boat.utilities.HttpHelper
 import boat.utilities.Parallel
-import boat.utilities.PropertiesHelper
 import boat.utilities.RcloneUploader
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
@@ -23,7 +23,10 @@ import java.util.function.Consumer
 import java.util.regex.Pattern
 import java.util.stream.Collectors
 
-class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster {
+class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) : HttpUser(httpHelper), MultifileHoster {
+    /** Its API wants the key in the query string, it is redacted in the logs. */
+    private val apiKey: String get() = settings.premiumizeApiKey.orEmpty()
+
     private val jsonMapper = JsonMapper.builder().build()
 
     /**
@@ -33,7 +36,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
     @Synchronized
     override fun addTorrentToDownloadQueue(toBeAddedTorrent: Torrent): AddTransferResult {
         val remoteIdsBefore = getRemoteTorrents().map { it.remoteId }.toSet()
-        val addTorrenntUrl = buildAddTransferUrl(PropertiesHelper.getProperty("PREMIUMIZE_APIKEY"), toBeAddedTorrent.magnetUri)
+        val addTorrenntUrl = buildAddTransferUrl(apiKey, toBeAddedTorrent.magnetUri)
         val response = httpHelper.getPage(addTorrenntUrl)
         val createdId = extractCreatedId(response) ?: return AddTransferResult(response)
         var remoteTorrentsAfter = getRemoteTorrents()
@@ -93,7 +96,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
     override fun getRemoteTorrents(): List<Torrent> {
         val remoteTorrentList: List<Torrent>
         val responseTorrents: String =
-            httpHelper.getPage("https://www.premiumize.me/api/transfer/list?apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY"))
+            httpHelper.getPage("https://www.premiumize.me/api/transfer/list?apikey=" + apiKey)
         remoteTorrentList = parseRemoteTorrents(responseTorrents)
         return remoteTorrentList
     }
@@ -103,7 +106,6 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
     }
 
     override fun getRemainingTrafficInMB(): Double {
-        val apiKey = PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
         val (responseAccount, boostAccount) = Parallel.all(
             listOf(
                 "https://www.premiumize.me/api/account/info?apikey=$apiKey",
@@ -155,7 +157,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
         val returnList: MutableList<TorrentFile> = ArrayList()
         val responseFilesPage = httpHelper.getPage(
             "https://www.premiumize.me/api/folder/list?id=" + torrent.folder_id +
-                    "&includebreadcrumbs=false&apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
+                    "&includebreadcrumbs=false&apikey=" + apiKey
         )
         try {
             val rootNode = jsonMapper.readTree(responseFilesPage)
@@ -207,7 +209,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
     private fun listFolder(folderId: String?): List<JsonNode>? {
         val page = httpHelper.getPage(
             "https://www.premiumize.me/api/folder/list?" + (folderId?.let { "id=" + TorrentHelper.urlEncode(it) + "&" } ?: "") +
-                    "includebreadcrumbs=false&apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
+                    "includebreadcrumbs=false&apikey=" + apiKey
         )
         return try {
             val content = jsonMapper.readTree(page).path("content")
@@ -228,7 +230,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
     ) {
         val responseFiles = httpHelper.getPage(
             "https://www.premiumize.me/api/folder/list?id=" + jsonFolder["id"].asString() +
-                    "&apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
+                    "&apikey=" + apiKey
         )
         val folderName = prefix + jsonFolder["name"].asString() + "/"
         // errors propagate to getFilesFromTorrent, which then returns no files at all
@@ -327,7 +329,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
 
     override fun delete(remoteTorrent: Torrent) {
         val removeTorrenntUrl = "https://www.premiumize.me/api/transfer/delete?id=" + remoteTorrent.remoteId +
-                "&apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY")
+                "&apikey=" + apiKey
         val page = httpHelper.getPage(removeTorrenntUrl)
         if (!page.contains("success")) {
             log.error("Deleting failed: {}", HttpHelper.redactSecrets(removeTorrenntUrl))
@@ -346,7 +348,7 @@ class Premiumize(httpHelper: HttpHelper) : HttpUser(httpHelper), MultifileHoster
 
     private fun enrichCacheStatusForGivenTorrents(torrents: List<Torrent>) {
         val requestUrl =
-            "https://www.premiumize.me/api/cache/check?" + "apikey=" + PropertiesHelper.getProperty("PREMIUMIZE_APIKEY") + "%s"
+            "https://www.premiumize.me/api/cache/check?" + "apikey=" + apiKey + "%s"
         val urlEncodedBrackets = TorrentHelper.urlEncode("[]")
         val collected = torrents.stream().map { obj: Torrent -> obj.torrentId }
             .collect(Collectors.joining("&items$urlEncodedBrackets=", "&items$urlEncodedBrackets=", ""))

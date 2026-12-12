@@ -2,7 +2,7 @@ package boat.services
 
 import boat.repositories.UserRepository
 import boat.utilities.LoggerDelegate
-import boat.utilities.PropertiesHelper
+import boat.config.BoatSettings
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
@@ -12,13 +12,11 @@ import java.io.File
 class HtpasswdSyncService internal constructor(private val userRepository: UserRepository, private val htpasswdFile: File) {
 
     @Autowired
-    constructor(userRepository: UserRepository) : this(userRepository, File(PropertiesHelper.getProperty("HTPASSWD_FILE", defaultHtpasswdPath())!!))
+    constructor(userRepository: UserRepository, settings: BoatSettings) : this(userRepository, settings.htpasswdFile)
 
     companion object {
         private val logger by LoggerDelegate()
 
-        /** In the home of the user boat runs as, not in /tmp: other users of the machine can't link or create files there. */
-        fun defaultHtpasswdPath(): String = System.getProperty("user.home") + "/tmp/htpasswd"
         const val BCRYPT_PREFIX = "{bcrypt}"
     }
 

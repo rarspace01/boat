@@ -1,5 +1,6 @@
 package boat.utilities
 
+import boat.config.BoatSettings
 import com.google.gson.JsonParser
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
@@ -32,8 +33,12 @@ class RcloneUploader internal constructor(
     private val statsInterval: String,
     // tests run a stand-in script instead of the real rclone
     private val executable: String = "rclone",
+    private val settings: BoatSettings = BoatSettings(),
 ) {
     @Autowired
+    constructor(settings: BoatSettings) : this(DEFAULT_STATS_INTERVAL, settings = settings)
+
+    /** For [ProcessUtil] and tests, with the settings of boat.cfg. */
     constructor() : this(DEFAULT_STATS_INTERVAL)
 
     /**
@@ -53,7 +58,7 @@ class RcloneUploader internal constructor(
             return true
         }
         log.info("D>[{}]", destinationPath)
-        val command = listOf(executable) + certificateArguments() + listOf(
+        val command = listOf(executable) + certificateArguments(settings.rcloneNoCheckCertificate) + listOf(
             "--retries", "1",
             "--stats", statsInterval,
             "--stats-log-level", "NOTICE",
@@ -108,7 +113,7 @@ class RcloneUploader internal constructor(
 
     /** The size of the file at [path], null if there is no file (or rclone can't tell). */
     internal fun existingFileSize(path: String): Long? {
-        val command = listOf(executable) + certificateArguments() + listOf("lsjson", "--stat", path.replace("'", ""))
+        val command = listOf(executable) + certificateArguments(settings.rcloneNoCheckCertificate) + listOf("lsjson", "--stat", path.replace("'", ""))
         return try {
             val process = ProcessBuilder(command)
                 .directory(File(System.getProperty("user.home")))
@@ -159,8 +164,8 @@ class RcloneUploader internal constructor(
          * rclone verifies certificates unless `RCLONE_NO_CHECK_CERTIFICATE=true` is set, e.g. for a webdav remote
          * with a self-signed certificate.
          */
-        fun certificateArguments(): List<String> =
-            if (PropertiesHelper.getProperty("RCLONE_NO_CHECK_CERTIFICATE") == "true") listOf("--no-check-certificate") else emptyList()
+        fun certificateArguments(noCheckCertificate: Boolean): List<String> =
+            if (noCheckCertificate) listOf("--no-check-certificate") else emptyList()
 
         internal fun isErrorLine(line: String): Boolean = errorLinePattern.containsMatchIn(line)
 

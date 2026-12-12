@@ -1,5 +1,6 @@
 package boat.multifileHoster
 
+import boat.config.BoatSettings
 import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaItem
@@ -21,7 +22,6 @@ import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
 import boat.utilities.RcloneUploader
-import boat.utilities.PropertiesHelper
 import boat.utilities.StringUtil
 import jakarta.annotation.PostConstruct
 import org.apache.logging.log4j.util.Strings
@@ -50,6 +50,7 @@ class MultifileHosterService(
         private val cloudFileService: CloudFileService,
         private val mediaProxyService: MediaProxyService,
         private val rcloneUploader: RcloneUploader = RcloneUploader(),
+        private val settings: BoatSettings = BoatSettings(),
 ) : HttpUser(httpHelper) {
     private val isDownloadInProgress = AtomicBoolean(false)
 
@@ -627,7 +628,7 @@ class MultifileHosterService(
                     return null
                 }
 
-                val basePath = PropertiesHelper.requireProperty(CloudService.RCLONE_DIR)
+                val basePath = settings.requiredRcloneDir
                 val listOfCharactersToIndexUpdate = mutableSetOf<String>()
 
                 if (isSingleFileDownload(filesFromTorrent)) {

@@ -1,9 +1,9 @@
 package boat
 
+import boat.config.BoatSettings
 import boat.info.MediaProxyService
 import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
-import boat.rename.LibraryPaths
 import boat.rename.splitArchiveExtensionPattern
 import boat.utilities.HttpHelper
 import org.junit.jupiter.api.Disabled
@@ -22,25 +22,25 @@ class ContentRenamerIntegrationTest {
     @Disabled
     @Test
     fun manualFullRun() {
-        renameAll("${LibraryPaths.defaultBasePath}/Series-Shows/")
+        renameAll("${BoatSettings().libraryPath}/Series-Shows/")
     }
 
     @Disabled
     @Test
     fun manualFullRunMovies() {
-        renameAll("${LibraryPaths.defaultBasePath}/Movies/")
+        renameAll("${BoatSettings().libraryPath}/Movies/")
     }
 
     @Disabled
     @Test
     fun deleteAll() {
-        processFile(File("${LibraryPaths.defaultBasePath}/Series-Shows/"))
+        processFile(File("${BoatSettings().libraryPath}/Series-Shows/"))
     }
 
     @Disabled
     @Test
     fun deleteAllMovies() {
-        processFile(File("${LibraryPaths.defaultBasePath}/Movies/"))
+        processFile(File("${BoatSettings().libraryPath}/Movies/"))
     }
 
     private fun renameAll(path: String) {
@@ -51,7 +51,7 @@ class ContentRenamerIntegrationTest {
         val logFile = File("extraction.log")
         if (logFile.exists()) logFile.delete()
         if (File(path).exists()) {
-            contentRenamer.processFilesFromDirectory(path, logFile, basePath = LibraryPaths.defaultBasePath)
+            contentRenamer.processFilesFromDirectory(path, logFile, basePath = BoatSettings().libraryPath)
         }
     }
 

@@ -1,9 +1,9 @@
 package boat.info
 
+import boat.config.BoatSettings
 import boat.torrent.TorrentHelper.urlEncode
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
-import boat.utilities.PropertiesHelper
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
@@ -20,10 +20,10 @@ import java.util.Locale
 import java.util.function.Consumer
 
 @Service
-class TheMovieDataBaseService @Autowired constructor(private val httpHelper: HttpHelper) {
+class TheMovieDataBaseService @Autowired constructor(private val httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) {
     private val apiRootUrl = "https://api.themoviedb.org/3"
-    private val apiKey = PropertiesHelper.getProperty("TMDB_APIKEY")
-    private val baseUrl = String.format("%s/search/multi?api_key=%s", apiRootUrl, apiKey)
+    private val apiKey: String get() = settings.tmdbApiKey.orEmpty()
+    private val baseUrl: String get() = String.format("%s/search/multi?api_key=%s", apiRootUrl, apiKey)
     private val logger by LoggerDelegate()
 
     /**

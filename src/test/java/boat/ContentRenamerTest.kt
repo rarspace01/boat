@@ -370,7 +370,7 @@ class ContentRenamerTest {
         )
         val seriesItem = MediaItem(title = "The Mutobitizep", type = boat.info.MediaType.Series, id = "12345")
 
-        val target = LibraryPaths.getTargetFile(File("mkv.mkv"), seriesItem, "The Mutobitizep", 1, 1)
+        val target = LibraryPaths.getTargetFile(File("mkv.mkv"), seriesItem, "The Mutobitizep", 1, 1, ".")
 
         assertThat(target).endsWith("The Mutobitizep.S01E01.mkv")
     }
@@ -384,65 +384,65 @@ class ContentRenamerTest {
         val seriesItem = MediaItem(title = "The Mutobitizep", type = boat.info.MediaType.Series, id = "12345")
 
         // Season 1, Episode 1 -> S01E01
-        val target1 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", 1, 1)
+        val target1 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", 1, 1, ".")
         assertThat(target1).contains("/Season 1/The Mutobitizep.S01E01.mkv")
 
         // Season 1, Episode 101 -> S01E101
-        val target2 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", 1, 101)
+        val target2 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", 1, 101, ".")
         assertThat(target2).contains("/Season 1/The Mutobitizep.S01E101.mkv")
 
         // Season null, Episode 5 -> S01E05
-        val target3 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", null, 5)
+        val target3 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", null, 5, ".")
         assertThat(target3).contains("/The Mutobitizep.S01E05.mkv")
 
         // Season 10, Episode 24 -> S10E24
-        val target4 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", 10, 24)
+        val target4 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", 10, 24, ".")
         assertThat(target4).contains("/Season 10/The Mutobitizep.S10E24.mkv")
 
         // Movie (no season, no episode)
         val movieItem = MediaItem(title = "Ivakisaka", type = boat.info.MediaType.Movie, id = "67890")
-        val targetMovie = LibraryPaths.getTargetFile(File("ivakisaka.mkv"), movieItem, "Ivakisaka", null, null)
+        val targetMovie = LibraryPaths.getTargetFile(File("ivakisaka.mkv"), movieItem, "Ivakisaka", null, null, ".")
         assertThat(targetMovie).endsWith("/Movies/I/Ivakisaka 67890.mkv")
 
         // Movie with year, resolution and codec
         val inceptionItem = MediaItem(title = "Ivakisaka", year = 2010, type = boat.info.MediaType.Movie, id = "{tmdb-27205}")
         val movieFolder = File("Ivakisaka.2010.1080p.BluRay.x264-SPARKS")
-        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "sparks-ivakisaka.mkv"), inceptionItem, "Ivakisaka", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "sparks-ivakisaka.mkv"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.mkv")
 
         // Movie subtitles with language code follow the movie name
-        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "Ivakisaka.2010.1080p.en.srt"), inceptionItem, "Ivakisaka", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "Ivakisaka.2010.1080p.en.srt"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.en.srt")
-        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "Ivakisaka.ger.forced.srt"), inceptionItem, "Ivakisaka", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "Ivakisaka.ger.forced.srt"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.ger.forced.srt")
 
         // Movie subtitles without language code and extras keep their name, so they don't overwrite the movie
-        assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Subs"), "2_English.srt"), inceptionItem, "Ivakisaka", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Subs"), "2_English.srt"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/2_English.srt")
-        assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Sample"), "sparks-ivakisaka-sample.mkv"), inceptionItem, "Ivakisaka", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Sample"), "sparks-ivakisaka-sample.mkv"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/sparks-ivakisaka-sample.mkv")
-        assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Featurettes"), "Dreams.mkv"), inceptionItem, "Ivakisaka", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Featurettes"), "Dreams.mkv"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/Dreams.mkv")
 
         // Multi part movies get a part suffix
-        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "ivakisaka.cd2.mkv"), inceptionItem, "Ivakisaka", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "ivakisaka.cd2.mkv"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264 - pt2.mkv")
 
         // "Part 2" in the title of the movie is no part of the file, the second file of it is
         val sequelItem = MediaItem(title = "Ivakisaka: Dobi - Part 2", year = 2015, type = boat.info.MediaType.Movie, id = "{tmdb-131634}")
         val sequelFolder = File("Ivakisaka.Dobi.Part.2.2015.720p.BluRay.x264-SPARKS")
-        assertThat(LibraryPaths.getTargetFile(File(sequelFolder, "sparks-ivakisaka-dobi-part-2.mkv"), sequelItem, "Ivakisaka Dobi Part 2", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(sequelFolder, "sparks-ivakisaka-dobi-part-2.mkv"), sequelItem, "Ivakisaka Dobi Part 2", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka Dobi - Part 2 (2015) {tmdb-131634}.720p.x264.mkv")
-        assertThat(LibraryPaths.getTargetFile(File(sequelFolder, "ivakisaka.dobi.part.2.cd2.mkv"), sequelItem, "Ivakisaka Dobi Part 2", null, null))
+        assertThat(LibraryPaths.getTargetFile(File(sequelFolder, "ivakisaka.dobi.part.2.cd2.mkv"), sequelItem, "Ivakisaka Dobi Part 2", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka Dobi - Part 2 (2015) {tmdb-131634}.720p.x264 - pt2.mkv")
 
         // Movies ignore season/episode
-        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "sparks-ivakisaka.mkv"), inceptionItem, "Ivakisaka", 1, 5))
+        assertThat(LibraryPaths.getTargetFile(File(movieFolder, "sparks-ivakisaka.mkv"), inceptionItem, "Ivakisaka", 1, 5, "."))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.mkv")
 
         // 9-1-1 Series with resolution and codec
         val nineOneOneItem = MediaItem(title = "9-1-1", type = boat.info.MediaType.Series, id = "{tvdb-334586}")
-        val targetNineOneOne = LibraryPaths.getTargetFile(File("9-1-1.S05E06.1080p.WEB.H264-CAKES[TGx].mkv"), nineOneOneItem, "9-1-1", 5, 6)
+        val targetNineOneOne = LibraryPaths.getTargetFile(File("9-1-1.S05E06.1080p.WEB.H264-CAKES[TGx].mkv"), nineOneOneItem, "9-1-1", 5, 6, ".")
         assertThat(targetNineOneOne).endsWith("/Series-Shows/0-9/9-1-1 {tvdb-334586}/Season 5/9-1-1.S05E06.1080p.h264.mkv")
 
         // Bucin Series with resolution and codec
@@ -453,27 +453,27 @@ class ContentRenamerTest {
             "Bucin The Vampire Satebi",
             8,
             7
-        )
+        , ".")
         assertThat(targetBuffy).endsWith("/Series-Shows/B/Bucin the Vampire Satebi {tvdb-70327}/Season 8/Bucin The Vampire Satebi.S08E07.720p.x264.mkv")
 
         // The Bok Boto Topumu Series (Folder should be B not T)
         val tbbtItem = MediaItem(title = "The Bok Boto Topumu", type = boat.info.MediaType.Series, id = "{tvdb-80379}")
-        val targetTbbt = LibraryPaths.getTargetFile(File("The Bok Boto Topumu S02E08.mkv"), tbbtItem, "The Bok Boto Topumu", 2, 8)
+        val targetTbbt = LibraryPaths.getTargetFile(File("The Bok Boto Topumu S02E08.mkv"), tbbtItem, "The Bok Boto Topumu", 2, 8, ".")
         assertThat(targetTbbt).endsWith("/Series-Shows/B/The Bok Boto Topumu {tvdb-80379}/Season 2/The Bok Boto Topumu.S02E08.mkv")
 
         // .hack//SIGN series, without the leading dot of a hidden folder
         val hackSignItem = MediaItem(title = ".hack//SIGN", type = boat.info.MediaType.Series, id = "{tmdb-333800}")
-        val targetHackSign = LibraryPaths.getTargetFile(File("HS22.avi"), hackSignItem, "SIGN", 1, 22)
+        val targetHackSign = LibraryPaths.getTargetFile(File("HS22.avi"), hackSignItem, "SIGN", 1, 22, ".")
         assertThat(targetHackSign).endsWith("/Series-Shows/H/hack SIGN {tmdb-333800}/Season 1/SIGN.S01E22.avi")
 
         // Extra with season but no episode
         val extraItem = MediaItem(title = "24", type = boat.info.MediaType.Series, id = "{tvdb-1234}")
-        val targetExtra = LibraryPaths.getTargetFile(File("Alternate Ending.mp4"), extraItem, "24", 1, null)
+        val targetExtra = LibraryPaths.getTargetFile(File("Alternate Ending.mp4"), extraItem, "24", 1, null, ".")
         assertThat(targetExtra).endsWith("/Series-Shows/0-9/24 {tvdb-1234}/Season 1/Alternate Ending.mp4")
 
         // Extra with series media type but no season and no episode (keep original file name in series folder)
         val hackSignExtra = File("~/Series-Shows/#/.Hack Sign 1-28+Extras/[V-A]_hack_SIGN_-_Textless_Ending_[934E6984].mkv")
-        val targetHackSignExtra = LibraryPaths.getTargetFile(hackSignExtra, hackSignItem, "Hack Sign", null, null)
+        val targetHackSignExtra = LibraryPaths.getTargetFile(hackSignExtra, hackSignItem, "Hack Sign", null, null, ".")
         assertThat(targetHackSignExtra).endsWith("/Series-Shows/H/hack SIGN {tmdb-333800}/[V-A]_hack_SIGN_-_Textless_Ending_[934E6984].mkv")
     }
 

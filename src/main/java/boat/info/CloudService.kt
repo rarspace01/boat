@@ -1,12 +1,12 @@
 package boat.info
 
+import boat.config.BoatSettings
 import boat.torrent.SeasonRelease
 import boat.torrent.TorrentFile
 import boat.torrent.TorrentHelper.determineTypeOfMedia
 import boat.torrent.TorrentHelper.prepareTorrentName
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
-import boat.utilities.PropertiesHelper
 import boat.utilities.StringUtil
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.event.ApplicationReadyEvent
@@ -27,8 +27,12 @@ import java.util.stream.Collectors
 class CloudService internal constructor(
     private val cloudFileService: CloudFileService,
     private val nanoTime: () -> Long,
+    private val settings: BoatSettings = BoatSettings(),
 ) {
     @Autowired
+    constructor(cloudFileService: CloudFileService, settings: BoatSettings) : this(cloudFileService, System::nanoTime, settings)
+
+    /** For tests, with the settings of boat.cfg. */
     constructor(cloudFileService: CloudFileService) : this(cloudFileService, System::nanoTime)
 
     private class FolderCheck(val nanos: Long, val isReady: Boolean)
@@ -45,7 +49,6 @@ class CloudService internal constructor(
 
     companion object {
         private val logger by LoggerDelegate()
-        const val RCLONE_DIR = "RCLONEDIR"
         private val FOLDER_READY_NANOS = TimeUnit.DAYS.toNanos(1)
         private val FOLDER_RETRY_NANOS = TimeUnit.MINUTES.toNanos(1)
         private val FREE_SPACE_NANOS = TimeUnit.MINUTES.toNanos(10)
@@ -72,8 +75,8 @@ class CloudService internal constructor(
             if (last != null && now - last.nanos < (if (last.isReady) FOLDER_READY_NANOS else FOLDER_RETRY_NANOS)) return last.isReady
             if (!folderCheckLock.tryLock()) return last?.isReady ?: false
             try {
-                val path = PropertiesHelper.getProperty(RCLONE_DIR)
-                val isReady = !path.isNullOrBlank() && cloudFileService.isDirectoryReachable(path)
+                val path = settings.rcloneDir
+                val isReady = path != null && cloudFileService.isDirectoryReachable(path)
                 if (isReady) logger.info("target folder [{}] is ready", path) else logger.error("target folder [{}] can't be listed, nothing is downloaded until it can", path)
                 lastFolderCheck = FolderCheck(nanoTime(), isReady)
                 return isReady
@@ -98,8 +101,8 @@ class CloudService internal constructor(
             if (last != null && now - last.nanos < FREE_SPACE_NANOS) return last.bytes
             if (!freeSpaceCheckLock.tryLock()) return last?.bytes
             try {
-                val path = PropertiesHelper.getProperty(RCLONE_DIR)
-                val bytes = if (path.isNullOrBlank()) null else cloudFileService.getFreeSpaceInBytes(path)
+                val path = settings.rcloneDir
+                val bytes = if (path == null) null else cloudFileService.getFreeSpaceInBytes(path)
                 lastFreeSpaceCheck = FreeSpaceCheck(nanoTime(), bytes)
                 return bytes
             } finally {
@@ -133,7 +136,7 @@ class CloudService internal constructor(
         torrentName: String?,
         typeOfMedia: TorrentType
     ): String {
-        val basePath = PropertiesHelper.getProperty(RCLONE_DIR)
+        val basePath = settings.rcloneDir
         val preparedTorrentName = prepareTorrentName(torrentName)
         val firstTorrentLetter = StringUtil.deductFirstTorrentLetter(preparedTorrentName)
         return letterFolder(basePath, typeOfMedia.type, firstTorrentLetter)
@@ -150,7 +153,7 @@ class CloudService internal constructor(
             .filter { it.isNotEmpty() }
             .map { words -> words to words.map { Regex("(?iu)(?<![\\p{L}\\p{N}])" + Regex.escape(it) + "(?![\\p{L}\\p{N}])") } }
         if (names.isEmpty()) return emptyList()
-        val basePath = PropertiesHelper.getProperty(RCLONE_DIR) ?: ""
+        val basePath = settings.rcloneDir ?: ""
         return foldedListings().flatMap { listing ->
             listing.files.filterIndexed { index, _ ->
                 val fileName = listing.folded[index]
@@ -190,7 +193,7 @@ class CloudService internal constructor(
     /** The letter folders of the [types], their listings are cached (see [CloudFileService.getFilesInPath]). */
     fun letterFolders(types: List<TorrentType>): List<String> =
         // the same for the same library, only built again if RCLONEDIR changes
-        letterFoldersByLibrary.computeIfAbsent(PropertiesHelper.getProperty(RCLONE_DIR) to types.toList()) {
+        letterFoldersByLibrary.computeIfAbsent(settings.rcloneDir to types.toList()) {
             "abcdefghijklmnopqrstuvwxyz+0".map { it.toString() }.flatMap { letter ->
                 types.map { buildDestinationPathWithTypeOfMediaWithoutSubFolders(letter, it) }
             }
@@ -232,7 +235,7 @@ class CloudService internal constructor(
         buildDestinationPathWithTypeOfMedia(name, determineTypeOfMedia(filesFromTorrent))
 
     private fun buildDestinationPathWithTypeOfMedia(name: String?, torrentType: TorrentType): Pair<String, String> {
-        val basePath = PropertiesHelper.getProperty(RCLONE_DIR)
+        val basePath = settings.rcloneDir
         val preparedTorrentName = prepareTorrentName(name)
         val torrentNameFirstLetterDeducted = StringUtil.deductFirstTorrentLetter(preparedTorrentName)
         var optionalSeriesString = ""
