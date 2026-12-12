@@ -20,14 +20,15 @@ internal class DownloadMonitorCleanupTest {
     fun shouldKeepTransfersWithErrorsVisibleForADay() {
         val errorSince = now.minus(23, ChronoUnit.HOURS)
         assertThat(isObsolete(Transfer(transferStatus = TransferStatus.ERROR, errorSince = errorSince))).isFalse
-        assertThat(isObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 0))).isFalse
+        // without a time of the error, the time of its last change counts
+        assertThat(isObsolete(transfer(TransferStatus.ERROR, 0))).isFalse
     }
 
     @Test
     fun shouldDeleteTransfersWithErrorsAfterADay() {
         val errorSince = now.minus(25, ChronoUnit.HOURS)
         assertThat(isObsolete(Transfer(transferStatus = TransferStatus.ERROR, errorSince = errorSince, updated = now))).isTrue
-        assertThat(isObsolete(transfer(TransferStatus.DUPLICATE_ERROR, 2))).isTrue
+        assertThat(isObsolete(transfer(TransferStatus.ERROR, 2))).isTrue
     }
 
     @Test
