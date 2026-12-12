@@ -24,7 +24,7 @@ class MediaProxyServiceRemoteIdTest {
     @Test
     fun `findByRemoteMediaId should use cached search results first`() {
         val cached = MediaItem("Ivakisaka", "Ivakisaka", 2010, MediaType.Movie, "{tmdb-27205}")
-        mediaProxyService.cache["search:Ivakisaka"] = MediaProxyService.CacheEntry(System.currentTimeMillis(), listOf(cached))
+        mediaProxyService.mediaCache.entries["search:Ivakisaka"] = MediaCache.Entry(System.currentTimeMillis(), listOf(cached))
 
         assertThat(mediaProxyService.findByRemoteMediaId("{tmdb-27205}")).isEqualTo(cached)
         verify(exactly = 0) { tmdbService.findById(any(), any()) }
@@ -34,8 +34,8 @@ class MediaProxyServiceRemoteIdTest {
     fun `findByRemoteMediaId should pick the cached item of the same tmdb id the name hint names`() {
         val movie = MediaItem("Some Movie", "Some Movie", 1999, MediaType.Movie, "{tmdb-1396}")
         val series = MediaItem("Bacozami Bap", "Bacozami Bap", 2008, MediaType.Series, "{tmdb-1396}")
-        mediaProxyService.cache["search:Some Movie"] = MediaProxyService.CacheEntry(System.currentTimeMillis(), listOf(movie))
-        mediaProxyService.cache["search:Bacozami Bap"] = MediaProxyService.CacheEntry(System.currentTimeMillis(), listOf(series))
+        mediaProxyService.mediaCache.entries["search:Some Movie"] = MediaCache.Entry(System.currentTimeMillis(), listOf(movie))
+        mediaProxyService.mediaCache.entries["search:Bacozami Bap"] = MediaCache.Entry(System.currentTimeMillis(), listOf(series))
 
         assertThat(mediaProxyService.findByRemoteMediaId("{tmdb-1396}", "Bacozami Bap S01E01 720p")).isEqualTo(series)
         assertThat(mediaProxyService.findByRemoteMediaId("{tmdb-1396}", "Some.Movie.1999.1080p")).isEqualTo(movie)
