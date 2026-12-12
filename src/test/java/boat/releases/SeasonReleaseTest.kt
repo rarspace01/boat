@@ -1,4 +1,4 @@
-package boat.search
+package boat.releases
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test

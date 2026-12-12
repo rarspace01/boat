@@ -78,8 +78,9 @@ As it is after A4 (the layers from the bottom, `PackageDependencyTest.LAYERS`):
 boat
 ├── core          settings (BoatSettings, Caches), HttpHelper, HttpUser, executors (Workers), Expiring, Formatting, TorrentFile
 ├── web.html      the page frame
+├── releases      release names: ReleaseNames, ReleaseTags, TorrentType, SeasonRelease, MagnetUris
 ├── media         MediaProxyService, MediaCache, MediaRanking, TMDB, TVDB, BluRay
-├── search        TorrentSearchEngineService, TorrentRating, TorrentInfoService, SearchHit, ReleaseNames, CacheStateLookup
+├── search        TorrentSearchEngineService, TorrentRating, TorrentInfoService, SearchHit, CacheStateLookup
 ├── security      users, authentication, htpasswd
 ├── search.engines  the search engines
 ├── library       RcloneClient, LibraryIndex (listings + refresh), LibraryLayout (paths), CloudService, RcloneUploader
@@ -94,8 +95,8 @@ boat
 ```
 
 A package only uses the layers below it. The search sees the hosters only through `CacheStateLookup`.
-Left as they are: `library` uses the release names of `search` (`TorrentType`, `ReleaseNames`, `SeasonRelease`), a
-package of their own would take them out of the search; `Premiumize` uploads with `RcloneUploader` of `library`.
+The release names were in `search` at first, the library, the rename, the hosters and the queue used them from
+there; they are in `releases` now. Left as it is: `Premiumize` uploads with `RcloneUploader` of `library`.
 
 ## Suggested order
 

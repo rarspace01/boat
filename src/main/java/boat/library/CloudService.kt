@@ -4,7 +4,7 @@ import boat.core.Caches
 import boat.core.Expiring
 import boat.core.BoatSettings
 import boat.core.TorrentFile
-import boat.search.ReleaseNames.determineTypeOfMedia
+import boat.releases.ReleaseNames.determineTypeOfMedia
 import boat.core.LoggerDelegate
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.event.ApplicationReadyEvent

@@ -3,7 +3,7 @@ package boat.search.engines
 import boat.core.HttpUser
 import boat.search.SearchHit
 import boat.core.Formatting
-import boat.search.ReleaseNames
+import boat.releases.ReleaseNames
 import boat.search.TorrentSearchEngine
 import boat.core.HttpHelper
 import org.springframework.stereotype.Component
@@ -59,7 +59,7 @@ class NyaaSi internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper)
                             }
                             if (element.text().contains("MiB") || element.text().contains("GiB")) {
                                 tempTorrent.size = Formatting.cleanNumberString(element.text().trim { it <= ' ' })
-                                tempTorrent.sizeInMB = ReleaseNames.extractTorrentSizeFromString(tempTorrent)
+                                tempTorrent.sizeInMB = ReleaseNames.extractTorrentSizeFromString(tempTorrent.size)
                             }
                         })
                     }

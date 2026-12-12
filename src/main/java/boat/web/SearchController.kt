@@ -9,8 +9,8 @@ import boat.library.LibraryIndex
 import boat.download.TransferCommands
 import boat.rename.MovieNameParser
 import boat.search.SearchHit
-import boat.search.ReleaseNames
-import boat.search.ReleaseNames.removeSpecialCharacters
+import boat.releases.ReleaseNames
+import boat.releases.ReleaseNames.removeSpecialCharacters
 import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
 import boat.web.TitleQueries.splitSeasonEpisode
@@ -293,7 +293,7 @@ class SearchController(
 
     /** Queues the title of a torrent which can't be added now, the queue looks for it again later. */
     private fun queueInstead(torrent: SearchHit, mediaId: String?, mediaType: boat.media.MediaType?): MediaItem {
-        val name = ReleaseNames.extractTorrentName(torrent)
+        val name = torrent.releaseName
         val mediaItem = mediaId?.let { mediaProxyService.findByRemoteMediaId(it, name, mediaType) }
             ?: MovieNameParser.parseMovieName(name).let { (title, year) -> MediaItem(title = title, year = year, type = mediaType, id = mediaId) }
         logger.info("[{}] can't be downloaded now, queued {}", name, mediaItem)

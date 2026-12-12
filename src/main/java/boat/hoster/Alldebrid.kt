@@ -6,7 +6,7 @@ import boat.core.HttpUser
 import boat.search.SearchHit
 import boat.core.TorrentFile
 import boat.core.Formatting
-import boat.search.ReleaseNames
+import boat.releases.ReleaseNames
 import boat.core.HttpHelper
 import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode

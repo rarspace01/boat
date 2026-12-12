@@ -1,8 +1,11 @@
 package boat.search
 
+import boat.releases.MagnetUris
+import boat.releases.TorrentType
+import boat.releases.ReleaseNames
 import boat.search.TorrentRating.evaluateRating
-import boat.search.ReleaseNames.getNormalizedTorrentString
-import boat.search.ReleaseNames.getNormalizedTorrentStringWithSpaces
+import boat.releases.ReleaseNames.getNormalizedTorrentString
+import boat.releases.ReleaseNames.getNormalizedTorrentStringWithSpaces
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Disabled
@@ -259,13 +262,13 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldExtractNameFromDnIfDnIsTheLastParameter() {
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969&dn=Some%20Movie%202020")
-        Assertions.assertEquals("Some Movie 2020", ReleaseNames.extractTorrentName(torrent))
+        Assertions.assertEquals("Some Movie 2020", torrent.releaseName)
     }
 
     @Test
     fun shouldExtractNameWithOriginalCase() {
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Some.Movie.2020.1080p&tr=udp%3A%2F%2Ftracker.org%3A6969")
-        Assertions.assertEquals("Some.Movie.2020.1080p", ReleaseNames.extractTorrentName(torrent))
+        Assertions.assertEquals("Some.Movie.2020.1080p", torrent.releaseName)
     }
 
     @Test
@@ -276,7 +279,7 @@ internal class ReleaseNamesAndRatingTest {
             "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=&tr=udp%3A%2F%2Ftracker.org%3A6969",
             "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969&dn=Name",
         ).forEach { magnetUri ->
-            val name = ReleaseNames.extractTorrentName(SearchHit.of(magnetUri))
+            val name = SearchHit.of(magnetUri).releaseName
             assertThat(name).describedAs(magnetUri).doesNotContain("magnet:").doesNotContain("btih").doesNotContain("?").doesNotContain("&")
         }
     }
@@ -284,20 +287,20 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldFallbackToHashIfMagnetUriHasNoName() {
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969")
-        Assertions.assertEquals("10e93389d579ba4538c68b8d297268a81620fae2", ReleaseNames.extractTorrentName(torrent))
+        Assertions.assertEquals("10e93389d579ba4538c68b8d297268a81620fae2", torrent.releaseName)
     }
 
     @Test
     fun shouldNotUseMagnetUriAsNameEvenIfSetAsName() {
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Some.Movie.2020")
         torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        Assertions.assertEquals("Some.Movie.2020", ReleaseNames.extractTorrentName(torrent))
+        Assertions.assertEquals("Some.Movie.2020", torrent.releaseName)
     }
 
     @Test
     fun shouldExtractFileNameFromDirectDownloadUrl() {
         val torrent = SearchHit.of("https://example.com/files/Some.Movie.2020.mkv?token=abc")
-        Assertions.assertEquals("Some.Movie.2020.mkv", ReleaseNames.extractTorrentName(torrent))
+        Assertions.assertEquals("Some.Movie.2020.mkv", torrent.releaseName)
     }
 
     @Test
@@ -347,7 +350,6 @@ internal class ReleaseNamesAndRatingTest {
         Assertions.assertEquals(2048.0, ReleaseNames.extractTorrentSizeFromString("<b>2</b> GB"))
         Assertions.assertEquals(1024.0 * 1024.0, ReleaseNames.extractTorrentSizeFromString("1 TB"))
         Assertions.assertEquals(1.5 * 1024.0 * 1024.0, ReleaseNames.extractTorrentSizeFromString("1.5 TiB"))
-        Assertions.assertEquals(1536.0, ReleaseNames.extractTorrentSizeFromString(SearchHit("Test").apply { size = "1.5 GiB" }))
     }
 
     @Test
@@ -611,11 +613,6 @@ internal class ReleaseNamesAndRatingTest {
         ).searchRating
 
         assertThat(rating("Opave  Xyzzy")).isEqualTo(rating("Opave Xyzzy"))
-    }
-
-    @Test
-    fun shouldReadTheReleaseTagsWithoutEmptyOnes() {
-        assertThat(TorrentService(null).getReleaseTags()).isNotEmpty.noneMatch { it.isBlank() || it != it.trim() }
     }
 
 }

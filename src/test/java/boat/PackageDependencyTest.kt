@@ -46,7 +46,7 @@ class PackageDependencyTest {
     fun `search does not depend on the hosters or the web layer`() {
         val fromSearch = packageDependencies().filter { it.startsWith("boat.search") }
 
-        assertThat(fromSearch.map { it.substringAfter(" -> ") }).allMatch { it == "boat.core" || it == "boat.search" }
+        assertThat(fromSearch.map { it.substringAfter(" -> ") }).allMatch { it in setOf("boat.core", "boat.releases", "boat.search") }
     }
 
     @Test
@@ -66,8 +66,8 @@ class PackageDependencyTest {
     }
 
     @Test
-    fun `library does not depend on media`() {
-        assertThat(packageDependencies()).doesNotContain("boat.library -> boat.media")
+    fun `library does not depend on media or the search`() {
+        assertThat(packageDependencies()).doesNotContain("boat.library -> boat.media", "boat.library -> boat.search")
     }
 
     private fun layerOf(pkg: String): Int = LAYERS.indexOfFirst { pkg in it }.also { check(it >= 0) { "$pkg has no layer" } }
@@ -115,6 +115,7 @@ class PackageDependencyTest {
          */
         val LAYERS = listOf(
             setOf("boat.core", "boat.web.html"),
+            setOf("boat.releases"),
             setOf("boat.media", "boat.search", "boat.security"),
             setOf("boat.search.engines", "boat.library", "boat.transfer"),
             setOf("boat.hoster", "boat.rename"),
@@ -136,11 +137,13 @@ class PackageDependencyTest {
             "boat.download -> boat.hoster",
             "boat.download -> boat.library",
             "boat.download -> boat.media",
+            "boat.download -> boat.releases",
             "boat.download -> boat.rename",
             "boat.download -> boat.search",
             "boat.download -> boat.transfer",
             "boat.hoster -> boat.core",
             "boat.hoster -> boat.library",
+            "boat.hoster -> boat.releases",
             "boat.hoster -> boat.search",
             "boat.hoster -> boat.transfer",
             "boat.jobs -> boat.core",
@@ -150,21 +153,25 @@ class PackageDependencyTest {
             "boat.jobs -> boat.search",
             "boat.jobs -> boat.transfer",
             "boat.library -> boat.core",
-            "boat.library -> boat.search",
+            "boat.library -> boat.releases",
             "boat.media -> boat.core",
             "boat.queue -> boat.core",
             "boat.queue -> boat.download",
             "boat.queue -> boat.hoster",
             "boat.queue -> boat.library",
             "boat.queue -> boat.media",
+            "boat.queue -> boat.releases",
             "boat.queue -> boat.search",
             "boat.queue -> boat.transfer",
+            "boat.releases -> boat.core",
             "boat.rename -> boat.core",
             "boat.rename -> boat.library",
             "boat.rename -> boat.media",
-            "boat.rename -> boat.search",
+            "boat.rename -> boat.releases",
             "boat.search -> boat.core",
+            "boat.search -> boat.releases",
             "boat.search.engines -> boat.core",
+            "boat.search.engines -> boat.releases",
             "boat.search.engines -> boat.search",
             "boat.security -> boat.core",
             "boat.transfer -> boat.core",
@@ -176,6 +183,7 @@ class PackageDependencyTest {
             "boat.web -> boat.library",
             "boat.web -> boat.media",
             "boat.web -> boat.queue",
+            "boat.web -> boat.releases",
             "boat.web -> boat.rename",
             "boat.web -> boat.search",
             "boat.web -> boat.transfer",
@@ -185,6 +193,7 @@ class PackageDependencyTest {
             "boat.web.admin -> boat.library",
             "boat.web.admin -> boat.media",
             "boat.web.admin -> boat.queue",
+            "boat.web.admin -> boat.releases",
             "boat.web.admin -> boat.rename",
             "boat.web.admin -> boat.search",
             "boat.web.admin -> boat.security",

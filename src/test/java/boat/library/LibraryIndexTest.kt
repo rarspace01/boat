@@ -1,7 +1,7 @@
 package boat.library
 
 import boat.core.BoatSettings
-import boat.search.TorrentType
+import boat.releases.TorrentType
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify

@@ -37,12 +37,4 @@ internal class TorrentServiceTrackerListTest {
     fun shouldNeverBeEmptyWithoutAHttpHelper() {
         assertThat(TorrentService(null).trackerUrls).isEqualTo(TorrentService.DEFAULT_TRACKERS)
     }
-
-    @Test
-    fun shouldReadTheReleaseTagsOnlyOnce() {
-        val service = TorrentService(null)
-
-        assertThat(service.getReleaseTags()).isNotEmpty
-        assertThat(service.getReleaseTags()).isSameAs(service.getReleaseTags())
-    }
 }

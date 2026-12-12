@@ -9,7 +9,7 @@ import boat.web.html.html
 import boat.media.MediaCache
 
 import boat.library.CloudFileService
-import boat.search.TorrentType
+import boat.releases.TorrentType
 import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.media.MediaType

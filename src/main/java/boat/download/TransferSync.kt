@@ -9,7 +9,7 @@ import boat.transfer.TransferLifecycle.rejectedByHoster
 import boat.transfer.TransferLifecycle.syncedWithHoster
 import boat.transfer.TransferStatus
 import boat.transfer.TransferService
-import boat.search.ReleaseNames
+import boat.releases.ReleaseNames
 import boat.core.LoggerDelegate
 import java.time.Duration
 import java.time.Instant

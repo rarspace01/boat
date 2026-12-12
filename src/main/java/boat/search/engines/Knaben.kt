@@ -4,7 +4,7 @@ import boat.core.BoatSettings
 import boat.core.HttpUser
 import boat.search.SearchHit
 import boat.core.Formatting
-import boat.search.ReleaseNames
+import boat.releases.ReleaseNames
 import boat.search.TorrentSearchEngine
 import boat.core.HttpHelper
 import org.springframework.stereotype.Component

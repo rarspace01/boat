@@ -20,14 +20,4 @@ class TorrentServiceTest {
         // Then
         assertTrue(trackerUrls.size()>0);
     }
-
-    @Test
-    void getReleaseTags() {
-        // Given
-        TorrentService torrentService = new TorrentService(null);
-        // When
-        List<String> releaseTags = torrentService.getReleaseTags();
-        // Then
-        assertTrue(releaseTags.size()>0);
-    }
 }

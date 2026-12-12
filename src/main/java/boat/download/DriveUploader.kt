@@ -21,7 +21,7 @@ import boat.rename.ReleaseMatcher
 import boat.transfer.TransferService
 import boat.core.TorrentFile
 import boat.core.Formatting
-import boat.search.TorrentType
+import boat.releases.TorrentType
 import boat.core.LoggerDelegate
 import boat.core.Parallel
 import boat.library.RcloneUploader

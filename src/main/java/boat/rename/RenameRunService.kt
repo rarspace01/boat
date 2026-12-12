@@ -1,6 +1,6 @@
 package boat.rename
 
-import boat.search.TorrentType
+import boat.releases.TorrentType
 import boat.core.LoggerDelegate
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
