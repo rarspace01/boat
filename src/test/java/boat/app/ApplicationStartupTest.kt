@@ -17,7 +17,8 @@ import boat.queue.QueueService
 import boat.queue.QueueEntry
 import boat.transfer.Transfer
 import boat.transfer.TransferStatus
-import boat.download.MultifileHosterService
+import boat.hoster.HosterGateway
+import boat.download.DriveUploader
 import boat.transfer.TransferService
 import boat.search.TorrentSearchEngineService
 import org.assertj.core.api.Assertions.assertThat
@@ -43,7 +44,10 @@ internal class ApplicationStartupTest : BoatSpringTest() {
     lateinit var queueService: QueueService
 
     @Autowired
-    lateinit var multifileHosterService: MultifileHosterService
+    lateinit var hosters: HosterGateway
+
+    @Autowired
+    lateinit var uploader: DriveUploader
 
     @Test
     fun shouldStartWithAllItsParts() {
@@ -53,13 +57,13 @@ internal class ApplicationStartupTest : BoatSpringTest() {
             .forEach { assertThat(context.getBeansOfType(it.java)).describedAs(it.simpleName).hasSize(1) }
         assertThat(context.getBeansOfType(DownloadMonitor::class.java)).hasSize(1)
         assertThat(context).isInstanceOf(WebServerApplicationContext::class.java)
-        assertThat(multifileHosterService.getActiveMultifileHosters().map { it.getName() }).containsExactly("Premiumize", "Alldebrid")
+        assertThat(hosters.multifileHosterList.map { it.getName() }).containsExactly("Premiumize", "Alldebrid")
         // the engines are components, all of them are found
         val engines = context.getBean(TorrentSearchEngineService::class.java).getActiveSearchEngines().map { it.javaClass.simpleName }
         assertThat(engines).containsExactly("EZTV", "FileMood", "Knaben", "LimeTorrents", "NekoBT", "NyaaSi", "PirateBay", "TorrentsCSV", "YTS")
         assertThat(context.getBean(CloudService::class.java).isTargetFolderReady).isTrue
         // the fake rclone is used for the uploads too
-        assertThat(multifileHosterService.isRcloneInstalled()).isTrue
+        assertThat(uploader.isRcloneInstalled()).isTrue
     }
 
     @Test
@@ -96,7 +100,7 @@ internal class ApplicationStartupTest : BoatSpringTest() {
         transferService.save(Transfer(id = "t1", hosterName = "The Osugol", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.4))
         transferService.save(Transfer(id = "t2", hosterName = "Other", transferStatus = TransferStatus.ADDED))
 
-        multifileHosterService.resumeInterruptedUploads()
+        uploader.resumeInterruptedUploads()
 
         val interrupted = transferService.getById("t1")!!
         assertThat(interrupted.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)

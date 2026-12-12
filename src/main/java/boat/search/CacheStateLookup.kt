@@ -5,7 +5,7 @@ package boat.search
  * so the search doesn't depend on them.
  */
 interface CacheStateLookup {
-    /** Sets [SearchHit.cached] of the [torrents] to the hosters which have them cached, and returns them. */
+    /** The [torrents] in the same order, as copies whose [SearchHit.cached] names the hosters which have them cached. */
     fun getCachedStateOfTorrents(torrents: List<SearchHit>): List<SearchHit>
 
     /** Whether a hoster which has the torrent cached has the traffic for it. */

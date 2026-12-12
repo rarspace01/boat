@@ -31,14 +31,14 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
      */
     @Synchronized
     override fun addToDownloadQueue(uri: String): AddTransferResult {
-        val remoteIdsBefore = getRemoteTorrents().map { it.remoteId }.toSet()
+        val remoteIdsBefore = getTransfers().map { it.remoteId }.toSet()
         val addTorrenntUrl = buildAddTransferUrl(apiKey, uri)
         val response = httpHelper.getPage(addTorrenntUrl)
         val createdId = extractCreatedId(response) ?: return AddTransferResult(response)
-        var remoteTorrentsAfter = getRemoteTorrents()
+        var remoteTorrentsAfter = getTransfers()
         if (remoteTorrentsAfter.none { it.remoteId !in remoteIdsBefore }) {
             Thread.sleep(2000)
-            remoteTorrentsAfter = getRemoteTorrents()
+            remoteTorrentsAfter = getTransfers()
         }
         val remoteId = resolveRemoteId(uri, remoteIdsBefore, remoteTorrentsAfter, createdId)
         return AddTransferResult(response, remoteId)
@@ -89,12 +89,12 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         return magnetUri.replace(" ".toRegex(), "_")
     }
 
-    override fun getRemoteTorrents(): List<HosterTransfer> {
-        val remoteTorrentList: List<HosterTransfer>
+    override fun getTransfers(): List<HosterTransfer> {
+        val hosterTransfers: List<HosterTransfer>
         val responseTorrents: String =
             httpHelper.getPage("https://www.premiumize.me/api/transfer/list?apikey=" + apiKey)
-        remoteTorrentList = parseRemoteTorrents(responseTorrents)
-        return remoteTorrentList
+        hosterTransfers = parseRemoteTorrents(responseTorrents)
+        return hosterTransfers
     }
 
     override fun getPrio(): Int {
@@ -148,7 +148,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         return getName()
     }
 
-    override fun getFilesFromTorrent(torrent: HosterTransfer): List<TorrentFile> {
+    override fun getFiles(torrent: HosterTransfer): List<TorrentFile> {
         if (isSingleFileTorrent(torrent)) return listOfNotNull(findSingleFile(torrent))
         val returnList: MutableList<TorrentFile> = ArrayList()
         val responseFilesPage = httpHelper.getPage(
@@ -229,7 +229,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
                     "&apikey=" + apiKey
         )
         val folderName = prefix + jsonFolder["name"].asString() + "/"
-        // errors propagate to getFilesFromTorrent, which then returns no files at all
+        // errors propagate to getFiles, which then returns no files at all
         val rootNode = jsonMapper.readTree(responseFiles)
         val localNodes = rootNode.path("content")
         val fileList = localNodes.findParents("type")
@@ -266,7 +266,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     }
 
     private fun parseRemoteTorrents(pageContent: String): ArrayList<HosterTransfer> {
-        val remoteTorrentList = ArrayList<HosterTransfer>()
+        val hosterTransfers = ArrayList<HosterTransfer>()
         try {
             val rootNode = jsonMapper.readTree(pageContent)
             val localNodes = rootNode.path("transfers")
@@ -275,14 +275,14 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
                     val status = localNode["status"].asString()
                     val src = localNode["src"].asString()
                     val messages = localNode["message"].asString().split(",").toTypedArray()
-                    remoteTorrentList.add(
+                    hosterTransfers.add(
                         HosterTransfer(
                             source = getName(),
                             name = localNode["name"].asString(),
                             magnetUri = if (src.contains("btih")) src else "",
                             remoteId = localNode["id"].asString(),
                             remoteStatusText = status,
-                            remoteTransferStatus = TorrentMapper.mapRemoteStatus(status),
+                            remoteTransferStatus = HosterStatus.of(status),
                             remoteProgress = localNode["progress"].toString(),
                             remoteProgressInPercent = localNode["progress"].asDouble(),
                             eta = if (messages.size == 3) extractDurationFromString(messages[2]) else Duration.ZERO,
@@ -299,7 +299,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         } catch (e: Exception) {
             log.error("couldn't parse transfers: {}", pageContent, e)
         }
-        return remoteTorrentList
+        return hosterTransfers
     }
 
     /** The speed in a transfer message like "3.5 MB/s from 12 peers", 0 without one. */
@@ -322,12 +322,12 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         }
     }
 
-    override fun delete(remoteTorrent: HosterTransfer) {
-        val removeTorrenntUrl = "https://www.premiumize.me/api/transfer/delete?id=" + remoteTorrent.remoteId +
+    override fun delete(transfer: HosterTransfer) {
+        val deleteUrl = "https://www.premiumize.me/api/transfer/delete?id=" + transfer.remoteId +
                 "&apikey=" + apiKey
-        val page = httpHelper.getPage(removeTorrenntUrl)
+        val page = httpHelper.getPage(deleteUrl)
         if (!page.contains("success")) {
-            log.error("Deleting failed: {}", HttpHelper.redactSecrets(removeTorrenntUrl))
+            log.error("Deleting failed: {}", HttpHelper.redactSecrets(deleteUrl))
         }
     }
 

@@ -61,11 +61,11 @@ object TorrentRating {
      * worse (a remake or an older series of the same title). No year in the name is neither.
      */
     fun evaluateRating(
-        tempTorrent: SearchHit, searchName: String, isCachedUsable: Boolean = tempTorrent.cached.isNotEmpty(), mediaYear: Int? = null
+        torrent: SearchHit, searchName: String, isCachedUsable: Boolean = torrent.cached.isNotEmpty(), mediaYear: Int? = null
     ): SearchHit {
         var debugAdditional = ""
         var isVerified = false
-        var torrentName = tempTorrent.name
+        var torrentName = torrent.name
         var additionalRating = 0.0
         if (torrentName.isBlank()) {
             torrentName = ""
@@ -94,7 +94,7 @@ object TorrentRating {
         }
 
         // calc first range
-        val mathSize = Math.min(tempTorrent.sizeInMB, SIZE_UPPER_LIMIT) / SIZE_UPPER_LIMIT
+        val mathSize = Math.min(torrent.sizeInMB, SIZE_UPPER_LIMIT) / SIZE_UPPER_LIMIT
         val isRemux = torrentName.lowercase().contains("remux")
         if (isRemux) {
             debugAdditional += "♻"
@@ -102,25 +102,25 @@ object TorrentRating {
         val sizeRating = mathSize * (if (isRemux) 0.5 else 1.0)
         // calculate seeder ratio
         val seedRatio: Double
-        seedRatio = if (tempTorrent.leecher > 0) {
-            tempTorrent.seeder.toDouble() / tempTorrent.leecher.toDouble()
+        seedRatio = if (torrent.leecher > 0) {
+            torrent.seeder.toDouble() / torrent.leecher.toDouble()
         } else {
-            tempTorrent.seeder.toDouble()
+            torrent.seeder.toDouble()
         }
         val seedRatioOptimized: Double
-        seedRatioOptimized = if (tempTorrent.seeder >= 1 && tempTorrent.seeder <= 3) {
-            1.0 / Math.max(tempTorrent.leecher, 1)
+        seedRatioOptimized = if (torrent.seeder >= 1 && torrent.seeder <= 3) {
+            1.0 / Math.max(torrent.leecher, 1)
         } else {
             seedRatio
         }
         // if movie or Series patter +1
-        val name = tempTorrent.name
+        val name = torrent.name
         val typeOfMedia = ReleaseNames.determineTypeOfMedia(ReleaseNames.prepareTorrentName(name))
         if (TorrentType.MOVIES == typeOfMedia || TorrentType.SERIES_SHOWS == typeOfMedia) {
             additionalRating += 1.0
             debugAdditional += "🎬"
         }
-        if (tempTorrent.isVerified) {
+        if (torrent.isVerified) {
             additionalRating += 0.25
             debugAdditional += "✅"
         }
@@ -129,22 +129,22 @@ object TorrentRating {
         debugAdditional += "🎞" + (videoCodec?.name ?: "?")
         val speedRating: Double
         var speedMultiplier = 0.5
-        if (tempTorrent.statsVerified) {
+        if (torrent.statsVerified) {
             speedMultiplier = 1.0
             debugAdditional += "☑️"
         }
-        if (tempTorrent.cached.isNotEmpty()) {
+        if (torrent.cached.isNotEmpty()) {
             debugAdditional += String.format(
                 "⚡(%s)",
-                tempTorrent.cached.stream().map { s: String -> s[0] }.collect(Collectors.toList())
+                torrent.cached.stream().map { s: String -> s[0] }.collect(Collectors.toList())
             )
         }
-        if (tempTorrent.cached.isNotEmpty() && isCachedUsable) {
+        if (torrent.cached.isNotEmpty() && isCachedUsable) {
             speedRating = 2.0
             speedMultiplier = 1.0
         } else if (seedRatio > 1.0) {
             speedRating = seedRatioOptimized.coerceAtMost(SEED_RATIO_UPPER_LIMIT) / SEED_RATIO_UPPER_LIMIT
-        } else if (tempTorrent.seeder == 1) {
+        } else if (torrent.seeder == 1) {
             speedRating = seedRatioOptimized / 10.0
             speedMultiplier = speedRating
         } else {
@@ -177,7 +177,7 @@ object TorrentRating {
             additionalRating,
             debugAdditional
         )
-        return tempTorrent.copy(searchRating = searchRating, debugRating = debugRating)
+        return torrent.copy(searchRating = searchRating, debugRating = debugRating)
     }
 
     enum class YearMatch { MATCH, MISMATCH, UNKNOWN }

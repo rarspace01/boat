@@ -21,21 +21,21 @@ class PremiumizeTest {
     }
 
     @Test
-    fun getRemoteTorrents() {
+    fun getTransfers() {
         // Given
         // When
         // Then
-        assertDoesNotThrow { premiumize.getRemoteTorrents() }
+        assertDoesNotThrow { premiumize.getTransfers() }
     }
 
     @Test
     fun filesFromTorrent() {
         // Given
-        val remoteTorrents: List<HosterTransfer?> = premiumize.getRemoteTorrents()
+        val hosterTransfers: List<HosterTransfer?> = premiumize.getTransfers()
         // When
-        val torrent = remoteTorrents.firstOrNull { torrent -> torrent?.remoteTransferStatus?.equals(TransferStatus.READY_TO_BE_DOWNLOADED) ?: false }
+        val torrent = hosterTransfers.firstOrNull { torrent -> torrent?.remoteTransferStatus?.equals(TransferStatus.READY_TO_BE_DOWNLOADED) ?: false }
         if (torrent != null) {
-            val filesFromTorrent = premiumize.getFilesFromTorrent(torrent)
+            val filesFromTorrent = premiumize.getFiles(torrent)
             Assertions.assertNotNull(filesFromTorrent)
         }
         Assertions.assertTrue(true)

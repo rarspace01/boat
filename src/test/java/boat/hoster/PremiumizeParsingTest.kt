@@ -78,7 +78,7 @@ internal class PremiumizeParsingTest {
             transferJson("2", "Downloading, 50% done, 2 days left"),
         )
 
-        assertThat(premiumize.getRemoteTorrents().map { it.speedBytesPerSecond }).containsExactly(3_500_000L, 0L)
+        assertThat(premiumize.getTransfers().map { it.speedBytesPerSecond }).containsExactly(3_500_000L, 0L)
     }
 
     @Test
@@ -86,10 +86,10 @@ internal class PremiumizeParsingTest {
         // Given
         givenTransferList(transferJson("1", "Downloading, 50% done, 2 days left"))
         // When
-        val remoteTorrents = premiumize.getRemoteTorrents()
+        val hosterTransfers = premiumize.getTransfers()
         // Then
-        assertThat(remoteTorrents).hasSize(1)
-        val torrent = remoteTorrents.first()
+        assertThat(hosterTransfers).hasSize(1)
+        val torrent = hosterTransfers.first()
         assertThat(torrent.remoteId).isEqualTo("1")
         assertThat(torrent.name).isEqualTo("Name 1")
         assertThat(torrent.folderId).isEqualTo("folder1")
@@ -109,7 +109,7 @@ internal class PremiumizeParsingTest {
             transferJson("4", "Downloading, 50% done, unknown time left"),
         )
         // When
-        val etas = premiumize.getRemoteTorrents().map { it.eta }
+        val etas = premiumize.getTransfers().map { it.eta }
         // Then
         assertThat(etas).containsExactly(Duration.ofHours(1), Duration.ofMinutes(3), Duration.ofSeconds(1), Duration.ZERO)
     }
@@ -120,11 +120,11 @@ internal class PremiumizeParsingTest {
         val transferWithoutMessage = "{\"id\":\"2\",\"name\":\"Broken\",\"status\":\"running\",\"progress\":0.1}"
         givenTransferList(transferJson("1", "Downloading, 50% done, 1 hour left"), transferWithoutMessage, transferJson("3", ""))
         // When
-        var remoteTorrents = emptyList<HosterTransfer>()
-        val errors = expectedErrors(Premiumize::class.java) { remoteTorrents = premiumize.getRemoteTorrents() }
+        var hosterTransfers = emptyList<HosterTransfer>()
+        val errors = expectedErrors(Premiumize::class.java) { hosterTransfers = premiumize.getTransfers() }
         // Then
         assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse transfer:")
-        assertThat(remoteTorrents.map { it.remoteId }).containsExactly("1", "3")
+        assertThat(hosterTransfers.map { it.remoteId }).containsExactly("1", "3")
     }
 
     @Test
@@ -132,11 +132,11 @@ internal class PremiumizeParsingTest {
         // Given
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns "<html>502 Bad Gateway</html>"
         // When
-        var remoteTorrents = emptyList<HosterTransfer>()
-        val errors = expectedErrors(Premiumize::class.java) { remoteTorrents = premiumize.getRemoteTorrents() }
+        var hosterTransfers = emptyList<HosterTransfer>()
+        val errors = expectedErrors(Premiumize::class.java) { hosterTransfers = premiumize.getTransfers() }
         // Then
         assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse transfers:")
-        assertThat(remoteTorrents).isEmpty()
+        assertThat(hosterTransfers).isEmpty()
     }
 
     @Test
@@ -146,7 +146,7 @@ internal class PremiumizeParsingTest {
         every { httpHelper.getPage(match { it.contains("id=sub") }) } returns
                 """{"content":[{"type":"file","id":"2","name":"b.mkv","size":20,"link":"http://b"}]}"""
 
-        val files = premiumize.getFilesFromTorrent(HosterTransfer("Test", folderId = "root"))
+        val files = premiumize.getFiles(HosterTransfer("Test", folderId = "root"))
 
         assertThat(files.map { it.name }).containsExactlyInAnyOrder("a.mkv", "Sub/b.mkv")
     }
@@ -157,7 +157,7 @@ internal class PremiumizeParsingTest {
                 """{"content":[{"type":"file","id":"1","name":"a.mkv","size":10,"link":"http://a"},{"type":"folder","id":"sub","name":"Sub"}]}"""
         every { httpHelper.getPage(match { it.contains("id=sub") }) } returns "not json"
 
-        val files = premiumize.getFilesFromTorrent(HosterTransfer("Test", folderId = "root"))
+        val files = premiumize.getFiles(HosterTransfer("Test", folderId = "root"))
 
         assertThat(files).isEmpty()
     }
@@ -167,7 +167,7 @@ internal class PremiumizeParsingTest {
         every { httpHelper.getPage(match { it.contains("id=root") }) } returns
                 """{"content":[{"type":"file","id":"1","name":"a.mkv","size":10}]}"""
 
-        val files = premiumize.getFilesFromTorrent(HosterTransfer("Test", folderId = "root"))
+        val files = premiumize.getFiles(HosterTransfer("Test", folderId = "root"))
 
         assertThat(files).isEmpty()
     }
@@ -186,7 +186,7 @@ internal class PremiumizeParsingTest {
         every { httpHelper.getPage(match { it.contains("folder/list") && !it.contains("id=") }) } returns
                 content(folder("other1"), folder("other2"), file("f1", "Ivakisaka.mkv"))
 
-        val files = premiumize.getFilesFromTorrent(singleFileTorrent(folderId = null))
+        val files = premiumize.getFiles(singleFileTorrent(folderId = null))
 
         assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
         verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }) }
@@ -196,7 +196,7 @@ internal class PremiumizeParsingTest {
     fun shouldLookInTheFolderOfASingleFileTransfer() {
         every { httpHelper.getPage(match { it.contains("folder/list?id=folder-1&") }) } returns content(file("f1", "Ivakisaka.mkv"))
 
-        val files = premiumize.getFilesFromTorrent(singleFileTorrent(folderId = "folder-1"))
+        val files = premiumize.getFiles(singleFileTorrent(folderId = "folder-1"))
 
         assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
         verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }) }
@@ -210,7 +210,7 @@ internal class PremiumizeParsingTest {
         every { httpHelper.getPage(match { it.contains("folder/list?id=sub&") }) } returns content(file("f1", "Ivakisaka.mkv"))
 
         var files = emptyList<boat.core.TorrentFile>()
-        val warnings = expectedErrors(Premiumize::class.java) { files = premiumize.getFilesFromTorrent(singleFileTorrent(folderId = null)) }
+        val warnings = expectedErrors(Premiumize::class.java) { files = premiumize.getFiles(singleFileTorrent(folderId = null)) }
 
         assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
         assertThat(warnings.single().formattedMessage).contains("broken")
