@@ -63,6 +63,10 @@ example, the `/boat/download` request and the scheduled sync both call `addTrans
 - The extra pools (`ForkJoinPool` of the search, `newFixedThreadPool` in the services) are replaced as their classes
   are touched in steps 4 to 6 of the review. This is not a separate big change.
 - `Parallel` stays for fan-out of short reads, but not for starting pipeline steps.
+- Rule 4 is applied in the workers PR: `utilities.Workers` has one executor per resource (library listings, media
+  lookups, tracker requests, searches) with its limit, Spring creates it once and passes it to the services. The bounded
+  ones (`utilities.BoundedExecutor`) run each task on a virtual thread, a semaphore limits how many run at a time. The
+  duplicate cleanup keeps a pool per run: its size is a setting of the run (`duplicateProbeThreads`).
 
 ## How this is applied in step 4
 

@@ -1,19 +1,17 @@
 package boat.torrent
 
+import boat.utilities.Workers
 import boat.utilities.HttpHelper
 import org.apache.commons.codec.binary.Hex
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
-import jakarta.annotation.PreDestroy
 import java.io.IOException
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 @Service
-class TorrentInfoService(httpHelper: HttpHelper) :
+class TorrentInfoService(httpHelper: HttpHelper, private val workers: Workers = Workers.SHARED) :
     HttpUser(httpHelper) {
 
     private val torrentService = TorrentService(httpHelper)
@@ -22,14 +20,9 @@ class TorrentInfoService(httpHelper: HttpHelper) :
     private val trackerUrl: String
         get() = torrentService.trackerUrls.first()
 
-    // shared and bounded, a search with many results doesn't open one thread per torrent
-    internal val executor: ExecutorService = Executors.newFixedThreadPool(MAX_PARALLEL_TRACKER_REQUESTS) { runnable ->
-        Thread(runnable, "tracker-stats").apply { isDaemon = true }
-    }
 
     companion object {
         private val log = LoggerFactory.getLogger(this::class.java)
-        const val MAX_PARALLEL_TRACKER_REQUESTS = 8
         private const val REFRESH_TIMEOUT_SECONDS = 30L
         private const val REQUEST_TIMEOUT_MILLIS = 10 * 1000
         /** Request-URI Too Long and Payload Too Large: the tracker refuses that many hashes at once. */
@@ -48,7 +41,8 @@ class TorrentInfoService(httpHelper: HttpHelper) :
     /**
      * Asks the tracker for the seeders and leechers of the torrents, also of the cached ones: a hoster which doesn't
      * have one cached (AllDebrid) needs seeders to download it. Many hashes go into one scrape request, which is
-     * much faster than a request per torrent. The batches are asked in parallel by a few threads shared by all searches.
+     * much faster than a request per torrent. The batches are asked in parallel on [Workers.trackerRequests], shared by
+     * all searches, so a search with many results doesn't send a request per batch at once.
      */
     fun refreshTorrentStats(torrentList: MutableList<Torrent>) {
         val startOfRefresh = System.currentTimeMillis()
@@ -59,7 +53,7 @@ class TorrentInfoService(httpHelper: HttpHelper) :
                 Callable { applyStats(scrape(tracker, hashes), torrentsByHash) }
             }
             // tasks which didn't finish in time are cancelled
-            executor.invokeAll(tasks, REFRESH_TIMEOUT_SECONDS, TimeUnit.SECONDS).forEach { future ->
+            workers.trackerRequests.invokeAll(tasks, REFRESH_TIMEOUT_SECONDS, TimeUnit.SECONDS).forEach { future ->
                 if (future.isCancelled) return@forEach
                 try {
                     future.get()
@@ -74,10 +68,6 @@ class TorrentInfoService(httpHelper: HttpHelper) :
         log.info("Refresh of {} torrents took {}ms", torrentsByHash.size, System.currentTimeMillis() - startOfRefresh)
     }
 
-    @PreDestroy
-    fun shutdown() {
-        executor.shutdownNow()
-    }
 
     private fun List<Torrent>.groupByHash(): Map<String, List<Torrent>> =
         filter { torrent -> torrent.torrentId.matches(HASH_PATTERN) }.groupBy { torrent -> torrent.torrentId.lowercase() }

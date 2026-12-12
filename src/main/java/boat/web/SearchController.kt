@@ -1,5 +1,6 @@
 package boat.web
 
+import boat.utilities.Workers
 import boat.services.DownloadMonitor
 import boat.info.MediaItem
 import boat.info.MediaProxyService
@@ -50,7 +51,6 @@ import kotlinx.html.submitInput
 import kotlinx.html.textInput
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import java.util.concurrent.Executors
 
 /** The search of a single title: the media lookup, the releases and the download of one to a hoster. */
 @RestController
@@ -61,6 +61,7 @@ class SearchController(
     private val transferCommands: TransferCommands,
     private val queueService: QueueService,
     private val jobs: DownloadMonitor,
+    private val workers: Workers = Workers.SHARED,
 ) {
 
     companion object {
@@ -188,10 +189,8 @@ class SearchController(
                 mediaSearchString, mediaItems.size
             )
             // the searches don't tell the number of seasons of a series, its details do
-            // in parallel on threads of their own, not on the common pool (cores - 1 threads, the requests only wait)
-            val seasonCounts = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
-                mediaItems.map { executor.submit<Int?> { mediaProxyService.seasonCountOf(it) } }.map { it.get() }
-            }
+            // in parallel, with the other requests to the media databases
+            val seasonCounts = mediaItems.map { workers.mediaLookups.submit<Int?> { mediaProxyService.seasonCountOf(it) } }.map { it.get() }
             webPage {
                 +(if (mediaItems.isEmpty()) "No media found." else "Select a title:")
                 br()

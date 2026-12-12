@@ -1,16 +1,15 @@
 package boat.torrent
 
+import boat.utilities.Workers
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
-import jakarta.annotation.PreDestroy
 import org.springframework.stereotype.Service
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.ForkJoinPool
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -23,6 +22,7 @@ class TorrentSearchEngineService(
     private val cacheStateLookup: CacheStateLookup,
     val torrentInfoService: TorrentInfoService,
     searchEngines: List<TorrentSearchEngine>,
+    workers: Workers = Workers.SHARED,
 ) {
 
     companion object {
@@ -32,11 +32,10 @@ class TorrentSearchEngineService(
         const val MAX_SEARCH_RESULTS = 100
 
         /** The engines search at once and some fetch the pages of their torrents in parallel (in the same pool). */
-        const val SEARCH_PARALLELISM = 32
     }
 
     // one pool for all searches, the parallel streams of the engines run in it too instead of the small common pool
-    private val searchPool = ForkJoinPool(SEARCH_PARALLELISM)
+    private val searchPool = workers.searches
 
     /** A search waits no longer than this for an engine. */
     internal var engineDeadline: Duration = Duration.ofSeconds(8)
@@ -78,10 +77,6 @@ class TorrentSearchEngineService(
         )
     }
 
-    @PreDestroy
-    fun shutdown() {
-        searchPool.shutdownNow()
-    }
 
     fun getActiveSearchEngines(): List<TorrentSearchEngine> {
         return activeSearchEngines

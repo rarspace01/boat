@@ -102,7 +102,7 @@ internal class LibraryIndexTest {
 
         index.refresh((1..8).map { "remote:Movies/$it/" })
 
-        assertThat(mostAtOnce.get()).isEqualTo(LibraryIndex.LISTING_PARALLELISM)
+        assertThat(mostAtOnce.get()).isEqualTo(boat.utilities.Workers.LIBRARY_LISTINGS)
     }
 
     @Test

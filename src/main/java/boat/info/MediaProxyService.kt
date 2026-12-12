@@ -1,5 +1,6 @@
 package boat.info
 
+import boat.utilities.Workers
 import boat.config.Caches
 import boat.utilities.ExpiringMap
 import boat.config.BoatSettings
@@ -10,7 +11,6 @@ import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -25,19 +25,20 @@ class MediaProxyService(
     private val theTVDBService: TheTVDBService,
     cacheFileName: String = MediaCache.FILE_NAME,
     settings: BoatSettings = BoatSettings(),
+    private val workers: Workers = Workers.SHARED,
 ) {
     @Autowired
     constructor(
         theMovieDataBaseService: TheMovieDataBaseService,
         theTVDBService: TheTVDBService,
         settings: BoatSettings,
-    ) : this(theMovieDataBaseService, theTVDBService, MediaCache.filePath(settings.cacheDir), settings)
+        workers: Workers,
+    ) : this(theMovieDataBaseService, theTVDBService, MediaCache.filePath(settings.cacheDir), settings, workers)
 
     companion object {
         private val REMOTE_MEDIA_ID_PATTERN = "\\{?(tmdb|tvdb)-(\\d+)}?".toRegex(RegexOption.IGNORE_CASE)
         private val TRAILING_YEAR_PATTERN = "^(.*\\S)\\s+\\(?((?:19|20)\\d{2})\\)?$".toRegex()
         private const val SAVE_INTERVAL_MINUTES = 10L
-        const val REFRESH_PARALLELISM = 8
         const val REFRESH_ENTRIES_PER_SECOND = 10
     }
 
@@ -76,36 +77,31 @@ class MediaProxyService(
     /**
      * Searches the services again for every cached search string and remote media id, so the cache keeps its keys but
      * gets current results. An entry keeps its results if the services find nothing for it anymore, so a transient API
-     * failure doesn't wipe the cache. The entries are refreshed by [parallelism] threads, starting at most
+     * failure doesn't wipe the cache. The entries are refreshed on [Workers.mediaLookups], starting at most
      * [entriesPerSecond] entries per second to stay within the API rate limits. Returns the number of updated cache entries.
      * Entries are also refreshed one by one when they are asked for after their ttl, this is for refreshing all of them.
      */
-    fun refreshCache(parallelism: Int = REFRESH_PARALLELISM, entriesPerSecond: Int = REFRESH_ENTRIES_PER_SECOND): Int {
+    fun refreshCache(entriesPerSecond: Int = REFRESH_ENTRIES_PER_SECOND): Int {
         val updatedEntries = AtomicInteger()
         val startIntervalNanos = TimeUnit.SECONDS.toNanos(1) / entriesPerSecond
         val nextStart = AtomicLong(System.nanoTime())
-        val executor = Executors.newFixedThreadPool(parallelism)
-        try {
-            // keys of a later version are kept as they are
-            mediaCache.entries.entries.toList().mapNotNull { (text, cachedEntry) -> MediaCacheKey.parse(text)?.let { it to cachedEntry } }.map { (cacheKey, cachedEntry) ->
-                executor.submit {
-                    val waitNanos = nextStart.getAndAdd(startIntervalNanos) - System.nanoTime()
-                    if (waitNanos > 0) TimeUnit.NANOSECONDS.sleep(waitNanos)
-                    val refreshed = try {
-                        fetchFor(cacheKey, cachedEntry.items)
-                    } catch (e: Exception) {
-                        logger.warn("Failed to refresh media cache entry $cacheKey", e)
-                        null
-                    }
-                    if (refreshed != null && refreshed.complete && refreshed.items.isNotEmpty()) {
-                        if (refreshed.items != cachedEntry.items) updatedEntries.incrementAndGet()
-                        mediaCache.put(cacheKey, refreshed.items)
-                    }
+        // keys of a later version are kept as they are
+        mediaCache.entries.entries.toList().mapNotNull { (text, cachedEntry) -> MediaCacheKey.parse(text)?.let { it to cachedEntry } }.map { (cacheKey, cachedEntry) ->
+            workers.mediaLookups.submit {
+                val waitNanos = nextStart.getAndAdd(startIntervalNanos) - System.nanoTime()
+                if (waitNanos > 0) TimeUnit.NANOSECONDS.sleep(waitNanos)
+                val refreshed = try {
+                    fetchFor(cacheKey, cachedEntry.items)
+                } catch (e: Exception) {
+                    logger.warn("Failed to refresh media cache entry $cacheKey", e)
+                    null
                 }
-            }.forEach { it.get() }
-        } finally {
-            executor.shutdownNow()
-        }
+                if (refreshed != null && refreshed.complete && refreshed.items.isNotEmpty()) {
+                    if (refreshed.items != cachedEntry.items) updatedEntries.incrementAndGet()
+                    mediaCache.put(cacheKey, refreshed.items)
+                }
+            }
+        }.forEach { it.get() }
         return updatedEntries.get()
     }
 

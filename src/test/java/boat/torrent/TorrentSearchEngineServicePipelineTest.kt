@@ -147,8 +147,7 @@ internal class TorrentSearchEngineServicePipelineTest {
         assertThat(pools).hasSize(40)
         assertThat(pools.toSet()).hasSize(1)
         assertThat(pools.first()).isNotSameAs(java.util.concurrent.ForkJoinPool.commonPool())
-        assertThat(pools.first()!!.parallelism).isEqualTo(TorrentSearchEngineService.SEARCH_PARALLELISM)
-        service.shutdown()
+        assertThat(pools.first()!!.parallelism).isEqualTo(boat.utilities.Workers.SEARCHES)
     }
 
     @Test
