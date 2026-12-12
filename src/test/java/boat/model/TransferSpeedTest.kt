@@ -11,13 +11,13 @@ internal class TransferSpeedTest {
 
     @Test
     fun shouldShowTheSpeedAfterTheDuration() {
-        val transfer = Transfer(name = "Daca", eta = Duration.ofSeconds(125), speedBytesPerSecond = 50L * 1024 * 1024)
+        val transfer = Transfer(hosterName = "Daca", eta = Duration.ofSeconds(125), speedBytesPerSecond = 50L * 1024 * 1024)
 
         assertThat(html { transferEntry(transfer) }).contains("D: 0hrs 2min 5sec, 50.00 MiB/s")
     }
 
     @Test
     fun shouldShowNoSpeedIfUnknown() {
-        assertThat(html { transferEntry(Transfer(name = "Daca", eta = Duration.ofSeconds(125))) }).doesNotContain("/s<")
+        assertThat(html { transferEntry(Transfer(hosterName = "Daca", eta = Duration.ofSeconds(125))) }).doesNotContain("/s<")
     }
 }

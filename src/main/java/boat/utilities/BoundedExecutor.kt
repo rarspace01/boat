@@ -24,7 +24,8 @@ class BoundedExecutor(val limit: Int) : AbstractExecutorService() {
                 return@execute
             }
             try {
-                command.run()
+                // a permit freed by the shutdown doesn't let a waiting task start
+                if (threads.isShutdown) (command as? Future<*>)?.cancel(false) else command.run()
             } finally {
                 permits.release()
             }

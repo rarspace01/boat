@@ -121,8 +121,8 @@ internal class MultifileHosterServiceTest {
     fun shouldGoOnWithTheOtherTransfersIfOneChangedMeanwhile() {
         val hash1 = "10e93389d579ba4538c68b8d297268a81620fae2"
         val hash2 = "20e93389d579ba4538c68b8d297268a81620fae2"
-        val changed = Transfer(name = "One", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "r1", uri = "magnet:?xt=urn:btih:$hash1", source = "Premiumize")
-        val other = Transfer(name = "Two", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "r2", uri = "magnet:?xt=urn:btih:$hash2", source = "Premiumize")
+        val changed = Transfer(hosterName = "One", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "r1", uri = "magnet:?xt=urn:btih:$hash1", source = "Premiumize")
+        val other = Transfer(hosterName = "Two", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "r2", uri = "magnet:?xt=urn:btih:$hash2", source = "Premiumize")
         stubTransfers(listOf(changed, other))
         every { transferService.save(changed) } throws OptimisticLockingFailureException("changed meanwhile")
         stubRemoteTransfers(
@@ -138,7 +138,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldNotBringBackATransferWhichWasDeletedDuringItsUpload() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-123", source = "Premiumize",
+            hosterName = "Ivakisaka.2010.1080p.mkv", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-123", source = "Premiumize",
         )
         every { transferService.getAll() } returns listOf(transfer)
         // deleted on the info page while it was uploaded
@@ -155,8 +155,8 @@ internal class MultifileHosterServiceTest {
 
     @Test
     fun shouldUploadAgainWhatARestartInterrupted() {
-        val interrupted = Transfer(name = "Fodudu.El.Ceduk.2026.mkv", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.4)
-        val waiting = Transfer(name = "Other", transferStatus = TransferStatus.ADDED)
+        val interrupted = Transfer(hosterName = "Fodudu.El.Ceduk.2026.mkv", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.4)
+        val waiting = Transfer(hosterName = "Other", transferStatus = TransferStatus.ADDED)
         stubTransfers(listOf(interrupted, waiting))
 
         multifileHosterService.resumeInterruptedUploads()
@@ -224,7 +224,7 @@ internal class MultifileHosterServiceTest {
     fun transferMatchedTorrentByName() {
         // Given
         val transfer = Transfer()
-        transfer.name = "the adventures of buferire bafote across the 8th dimension (1984) (1080p bluray .."
+        transfer.hosterName = "the adventures of buferire bafote across the 8th dimension (1984) (1080p bluray .."
         val torrent = Torrent("Test")
         torrent.name = "The Adventures of Buferire Bafote Across the 8th Dimension (1984) (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole)"
         torrent.remoteId = "remoteId"
@@ -239,7 +239,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldNotMatchNearlyTheSameNameOfAnotherSeasonEpisodeOrYear() {
         fun matches(transferName: String, torrentName: String) =
-            TransferMatching.transferMatchedTorrentByName(Transfer(name = transferName), Torrent("Test").apply { name = torrentName }, 2)
+            TransferMatching.transferMatchedTorrentByName(Transfer(hosterName = transferName), Torrent("Test").apply { name = torrentName }, 2)
 
         assertThat(matches("Dobi.S01.1080p.WEB.x264-GRP", "Dobi.S02.1080p.WEB.x264-GRP")).isFalse
         assertThat(matches("Dobi.S01E04.1080p.WEB.x264-GRP", "Dobi.S01E05.1080p.WEB.x264-GRP")).isFalse
@@ -347,7 +347,8 @@ internal class MultifileHosterServiceTest {
         multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-27205}")
         // Then
         assertThat(savedTransfer.captured.name).isEqualTo("Ivakisaka | Ivakisaka.2010.1080p")
-        assertThat(savedTransfer.captured.hosterName()).isEqualTo("Ivakisaka.2010.1080p")
+        assertThat(savedTransfer.captured.hosterName).isEqualTo("Ivakisaka.2010.1080p")
+        assertThat(savedTransfer.captured.mediaTitle).isEqualTo("Ivakisaka")
         assertThat(savedTransfer.captured.remoteMediaId).isEqualTo("{tmdb-27205}")
         assertThat(savedTransfer.captured.mediaType).isEqualTo(MediaType.Movie)
     }
@@ -394,7 +395,7 @@ internal class MultifileHosterServiceTest {
 
     @Test
     fun shouldMatchTorrentByNameIgnoringMediaTitlePrefix() {
-        val transfer = Transfer(name = "Ivakisaka | Ivakisaka.2010.1080p", remoteMediaId = "{tmdb-27205}")
+        val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", mediaTitle = "Ivakisaka", remoteMediaId = "{tmdb-27205}")
         val torrent = Torrent("Premiumize").apply { name = "Ivakisaka.2010.1080p" }
 
         assertThat(TransferMatching.transferMatchedTorrentByName(transfer, torrent)).isTrue()
@@ -402,28 +403,26 @@ internal class MultifileHosterServiceTest {
 
     @Test
     fun shouldKeepMediaTitlePrefixWhenHosterNameIsUpdated() {
-        val transfer = Transfer(name = "Ivakisaka | Ivakisaka.2010.1080p", remoteMediaId = "{tmdb-27205}")
+        val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", mediaTitle = "Ivakisaka", remoteMediaId = "{tmdb-27205}")
 
-        transfer.updateHosterName("Ivakisaka.2010.1080p.BluRay")
+        transfer.hosterName = "Ivakisaka.2010.1080p.BluRay"
 
         assertThat(transfer.name).isEqualTo("Ivakisaka | Ivakisaka.2010.1080p.BluRay")
-        assertThat(transfer.hosterName()).isEqualTo("Ivakisaka.2010.1080p.BluRay")
     }
 
     @Test
-    fun shouldNotStripSeparatorFromTransferWithoutRemoteMediaId() {
-        val transfer = Transfer(name = "Some | Name")
-
-        assertThat(transfer.hosterName()).isEqualTo("Some | Name")
-        transfer.updateHosterName("Other")
-        assertThat(transfer.name).isEqualTo("Other")
+    fun shouldSplitTheNameOfAnOlderTransferOnlyIfItWasDownloadedForATitle() {
+        assertThat(Transfer.splitName("Ivakisaka | Ivakisaka.2010.1080p", hasRemoteMediaId = true)).isEqualTo("Ivakisaka" to "Ivakisaka.2010.1080p")
+        assertThat(Transfer.splitName("Some | Name", hasRemoteMediaId = false)).isEqualTo(null to "Some | Name")
+        assertThat(Transfer.splitName("Ivakisaka.2010.1080p", hasRemoteMediaId = true)).isEqualTo(null to "Ivakisaka.2010.1080p")
+        assertThat(Transfer(hosterName = "Some | Name").name).isEqualTo("Some | Name")
     }
 
     @Test
     fun shouldGetTransferToBeDownloaded() {
-        val transfer1 = Transfer(name = "T1", transferStatus = TransferStatus.ADDED)
-        val transfer2 = Transfer(name = "T2", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 1000L)
-        val transfer3 = Transfer(name = "T3", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 2000L)
+        val transfer1 = Transfer(hosterName = "T1", transferStatus = TransferStatus.ADDED)
+        val transfer2 = Transfer(hosterName = "T2", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 1000L)
+        val transfer3 = Transfer(hosterName = "T3", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 2000L)
 
         stubTransfers(listOf(transfer1, transfer2, transfer3))
 
@@ -433,8 +432,8 @@ internal class MultifileHosterServiceTest {
 
     @Test
     fun shouldOnlyGetTransfersWhichFitIntoTheFreeSpace() {
-        val big = Transfer(name = "Big", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 3000L, updated = Instant.ofEpochSecond(1))
-        val small = Transfer(name = "Small", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 1000L, updated = Instant.ofEpochSecond(2))
+        val big = Transfer(hosterName = "Big", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 3000L, updated = Instant.ofEpochSecond(1))
+        val small = Transfer(hosterName = "Small", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 1000L, updated = Instant.ofEpochSecond(2))
         stubTransfers(listOf(big, small))
         every { cloudService.freeSpaceInBytes } returns 2000L
 
@@ -447,14 +446,14 @@ internal class MultifileHosterServiceTest {
         every { cloudService.freeSpaceInBytes } returns null
         assertThat(multifileHosterService.getTransferToBeDownloaded()).isEqualTo(big)
         every { cloudService.freeSpaceInBytes } returns 500L
-        val unknownSize = Transfer(name = "Unknown", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, updated = Instant.ofEpochSecond(3))
+        val unknownSize = Transfer(hosterName = "Unknown", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, updated = Instant.ofEpochSecond(3))
         stubTransfers(listOf(big, small, unknownSize))
         assertThat(multifileHosterService.getTransferToBeDownloaded()).isEqualTo(unknownSize)
     }
 
     @Test
     fun shouldNotAskForTheFreeSpaceWithoutTransfersToDownload() {
-        stubTransfers(listOf(Transfer(name = "T1", transferStatus = TransferStatus.ADDED)))
+        stubTransfers(listOf(Transfer(hosterName = "T1", transferStatus = TransferStatus.ADDED)))
 
         assertThat(multifileHosterService.getTransferToBeDownloaded()).isNull()
         verify(exactly = 0) { cloudService.freeSpaceInBytes }
@@ -463,7 +462,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldDownloadSingleFileTransferUsingMediaProxyAndContentRenamer() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             remoteMediaId = "{tmdb-27205}",
@@ -489,7 +488,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldPutEpisodesNumberedFromSeasonOneIntoTheQueuedSeason() {
         val transfer = Transfer(
-            name = "Dobi.S07", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-123",
+            hosterName = "Dobi.S07", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-123",
             remoteMediaId = "{tvdb-1}", source = "Premiumize", season = 7
         )
         val mediaItem = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}")
@@ -510,7 +509,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldNotDownloadTheExtrasOfAMovie() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p",
+            hosterName = "Ivakisaka.2010.1080p",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             remoteMediaId = "{tmdb-27205}",
@@ -538,7 +537,8 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldUseStoredMediaTypeForRemoteMediaIdLookup() {
         val transfer = Transfer(
-            name = "Ivakisaka | Ivakisaka.2010.1080p",
+            hosterName = "Ivakisaka.2010.1080p",
+            mediaTitle = "Ivakisaka",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             remoteMediaId = "{tmdb-27205}",
@@ -564,7 +564,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldUseSeasonAndEpisodeFromContentRenamerForSeries() {
         val transfer = Transfer(
-            name = "Bacozami.Bap.E05",
+            hosterName = "Bacozami.Bap.E05",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-456",
             remoteMediaId = "{tvdb-81189}",
@@ -588,7 +588,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldDownloadMultiFileSeriesTransferUsingMediaProxyAndContentRenamer() {
         val transfer = Transfer(
-            name = "Bacozami.Bap.S01",
+            hosterName = "Bacozami.Bap.S01",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-456",
             remoteMediaId = "{tvdb-81189}",
@@ -616,7 +616,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldNotOverwriteAnEpisodeWithAnotherFileDetectedAsTheSameEpisode() {
         val transfer = Transfer(
-            name = "Bacozami.Bap.S01",
+            hosterName = "Bacozami.Bap.S01",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-456",
             remoteMediaId = "{tvdb-81189}",
@@ -656,7 +656,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldKeepTransferAndRemoteTorrentWhenSingleFileDownloadFails() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize"
@@ -676,7 +676,7 @@ internal class MultifileHosterServiceTest {
 
     @Test
     fun shouldNotWriteOutsideOfTheTargetFolderWithNamesFromTheTorrent() {
-        val transfer = Transfer(name = "../../Evil", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-789", source = "Premiumize")
+        val transfer = Transfer(hosterName = "../../Evil", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-789", source = "Premiumize")
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("E", "/destination/Movies/E/")
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
@@ -703,7 +703,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldKeepTransferAndRemoteTorrentWhenOneFileOfMultiFileDownloadFails() {
         val transfer = Transfer(
-            name = "Bacozami.Bap.S01",
+            hosterName = "Bacozami.Bap.S01",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-456",
             source = "Premiumize"
@@ -726,7 +726,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldDeleteTransferAndRemoteTorrentAfterSuccessfulDownload() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize"
@@ -744,7 +744,7 @@ internal class MultifileHosterServiceTest {
 
     private fun stubUploadableTransfers(vararg names: String): MutableList<Transfer> {
         val transfers = names.map {
-            Transfer(name = it, transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-$it", source = "Premiumize")
+            Transfer(hosterName = it, transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-$it", source = "Premiumize")
         }.toMutableList()
         every { transferService.getAll() } answers { transfers.toList() }
         every { transferService.getById(any()) } answers { transfers.firstOrNull { it.id == firstArg<String>() } }
@@ -780,7 +780,7 @@ internal class MultifileHosterServiceTest {
 
     @Test
     fun shouldTellOnceThatATransferBecameReady() {
-        val transfer = Transfer(name = "Ivakisaka", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "remote-123", source = "Premiumize")
+        val transfer = Transfer(hosterName = "Ivakisaka", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "remote-123", source = "Premiumize")
         stubTransfers(listOf(transfer))
         stubRemoteTransfers(
             "{\"id\":\"remote-123\",\"name\":\"Ivakisaka\",\"status\":\"finished\",\"folder_id\":\"folder-1\",\"file_id\":null," +
@@ -799,7 +799,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldUpdateIndexOfLetterAfterSuccessfulDownload() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize"
@@ -818,13 +818,13 @@ internal class MultifileHosterServiceTest {
     fun shouldOnlyUpdateUploadStatusOfDownloadedTransfer() {
         // a direct download url has no info hash, it must not match other transfers
         val otherTransfer = Transfer(
-            name = "Other",
+            hosterName = "Other",
             uri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2",
             transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER,
             source = "Premiumize"
         )
         val transfer = Transfer(
-            name = "movie.mkv",
+            hosterName = "movie.mkv",
             uri = "https://example.com/movie.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             transferType = boat.model.TransferType.URL,
@@ -853,7 +853,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldGiveUpWhenTheHosterKeepsReturningNoFiles() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize"
@@ -874,7 +874,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldTellTheUploaderTheSizeOfEachFile() {
         val transfer = Transfer(
-            name = "Bacozami.Bap.S01",
+            hosterName = "Bacozami.Bap.S01",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize"
@@ -895,7 +895,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldCountFailedUploadsToDriveAndRetry() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize"
@@ -918,7 +918,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldGiveUpAfterMaximumRetriesAndKeepFilesOnHoster() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize",
@@ -946,7 +946,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldNotResetFailedTransferToReadyFromHosterStatus() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED,
             remoteId = "remote-123",
             uri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2",
@@ -983,7 +983,7 @@ internal class MultifileHosterServiceTest {
     fun shouldOnlySaveATransferWhenTheHosterReportsAChange() {
         val hash = "10e93389d579ba4538c68b8d297268a81620fae2"
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "remote-123",
+            hosterName = "Ivakisaka.2010.1080p.mkv", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER, remoteId = "remote-123",
             uri = "magnet:?xt=urn:btih:$hash", source = "Premiumize",
         )
         stubTransfers(listOf(transfer))
@@ -1006,7 +1006,7 @@ internal class MultifileHosterServiceTest {
     }
 
     private fun waitingTransfer(name: String) =
-        Transfer(name = name, transferStatus = TransferStatus.ADDED, uri = "magnet:?xt=urn:btih:" + "a".repeat(40), source = "Premiumize")
+        Transfer(hosterName = name, transferStatus = TransferStatus.ADDED, uri = "magnet:?xt=urn:btih:" + "a".repeat(40), source = "Premiumize")
 
     @Test
     fun shouldMatchATransferToItsTorrentByNameIfTheHashDiffers() {
@@ -1059,7 +1059,7 @@ internal class MultifileHosterServiceTest {
     fun shouldNotLetANameMatchOverwriteATransferWhichWasMatchedByItsHash() {
         val hash1 = "1".repeat(40)
         val matchedByHash = Transfer(
-            name = "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", transferStatus = TransferStatus.ADDED, source = "Premiumize",
+            hosterName = "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", transferStatus = TransferStatus.ADDED, source = "Premiumize",
             uri = "magnet:?xt=urn:btih:$hash1"
         )
         stubTransfers(listOf(matchedByHash))
@@ -1078,7 +1078,7 @@ internal class MultifileHosterServiceTest {
             "\"folder_id\":\"folder-1\",\"file_id\":null,\"src\":\"magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2\",\"message\":\"\",\"progress\":1}]}"
 
     private fun failedTransfer(remoteId: String? = "remote-123") = Transfer(
-        name = "Ivakisaka.2010.1080p.mkv",
+        hosterName = "Ivakisaka.2010.1080p.mkv",
         transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED,
         remoteId = remoteId,
         uri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2",
@@ -1167,7 +1167,7 @@ internal class MultifileHosterServiceTest {
         val fileSize = 1000L * 1024 * 1024
         val speed = 50L * 1024 * 1024
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize",
@@ -1206,7 +1206,7 @@ internal class MultifileHosterServiceTest {
         val episodeSize = 500L * 1024 * 1024
         val speed = 50L * 1024 * 1024
         val transfer = Transfer(
-            name = "Bacozami.Bap.S01",
+            hosterName = "Bacozami.Bap.S01",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize",
@@ -1247,7 +1247,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldClearLocalUploadStatusWhenDownloadFails() {
         val transfer = Transfer(
-            name = "Ivakisaka.2010.1080p.mkv",
+            hosterName = "Ivakisaka.2010.1080p.mkv",
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             uri = "magnet:?xt=urn:btih:abcdef1234",

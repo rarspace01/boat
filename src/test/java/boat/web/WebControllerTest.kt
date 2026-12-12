@@ -160,7 +160,7 @@ internal class WebControllerTest {
 
     @Test
     fun shouldShowRestartAndDeleteControlsForTransfer() {
-        val transfer = Transfer(id = "id-1", name = "Ivakisaka", transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED)
+        val transfer = Transfer(id = "id-1", hosterName = "Ivakisaka", transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED)
 
         val controls = html { transferControls(transfer) }
 
@@ -169,7 +169,7 @@ internal class WebControllerTest {
 
     @Test
     fun shouldNotShowControlsWhileUploadingToDrive() {
-        val transfer = Transfer(id = "id-1", name = "Ivakisaka", transferStatus = TransferStatus.UPLOADING_TO_DRIVE)
+        val transfer = Transfer(id = "id-1", hosterName = "Ivakisaka", transferStatus = TransferStatus.UPLOADING_TO_DRIVE)
 
         assertThat(html { transferControls(transfer) }).isEmpty()
     }

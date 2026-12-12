@@ -21,7 +21,7 @@ internal class TransferServiceTest {
 
     @Test
     fun shouldFindATransferById() {
-        val transfer = Transfer(id = "abc", name = "Daca")
+        val transfer = Transfer(id = "abc", hosterName = "Daca")
         every { repository.findById("abc") } returns Optional.of(transfer)
         every { repository.findById("missing") } returns Optional.empty()
 
@@ -43,7 +43,7 @@ internal class TransferServiceTest {
 
     @Test
     fun shouldKeepTheVersionOfTheSavedTransfer() {
-        val transfer = Transfer(id = "abc", name = "Daca", version = 3)
+        val transfer = Transfer(id = "abc", hosterName = "Daca", version = 3)
         every { repository.save(transfer) } returns transfer.copy(version = 4)
 
         service.save(transfer)

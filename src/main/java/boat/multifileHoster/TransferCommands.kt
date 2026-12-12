@@ -85,7 +85,8 @@ class TransferCommands(
         val hosterName = ReleaseNames.extractTorrentName(torrent)
         val mediaItem = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, hosterName, mediaType) }
         val transfer = Transfer(
-                name = Transfer.buildName(mediaItem?.title, hosterName),
+                hosterName = hosterName,
+                mediaTitle = mediaItem?.title?.takeIf { it.isNotBlank() },
                 transferType = extractType(torrent.magnetUri),
                 transferStatus = TransferStatus.ADDED,
                 source = selectedMultiFileHosterSource.getName(),

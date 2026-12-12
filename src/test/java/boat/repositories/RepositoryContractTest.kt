@@ -86,7 +86,7 @@ internal abstract class RepositoryContractTest {
     @Test
     fun shouldKeepAllFieldsOfATransfer() {
         val transfer = Transfer(
-            id = "t1", name = "The Osugol | The.Osugol.2020.1080p", remoteId = "remote-1", remoteMediaId = "{tmdb-8}",
+            id = "t1", hosterName = "The.Osugol.2020.1080p", mediaTitle = "The Osugol", remoteId = "remote-1", remoteMediaId = "{tmdb-8}",
             mediaType = MediaType.Movie, source = "Premiumize", uri = "magnet:?xt=urn:btih:abc",
             transferStatus = TransferStatus.UPLOADING_TO_DRIVE, transferType = TransferType.TORRENT, progressInPercentage = 0.42,
             sizeInBytes = 2_147_483_648, feedbackMessage = "uploading", eta = Duration.ofMinutes(3).plusSeconds(5),
@@ -98,12 +98,15 @@ internal abstract class RepositoryContractTest {
         val stored = transferRepository.findById("t1").orElseThrow()
         assertThat(stored).usingRecursiveComparison().ignoringFields("updated").isEqualTo(transfer)
         assertThat(stored.updated).isEqualTo(transfer.updated.truncatedTo(ChronoUnit.MILLIS))
+        // the name is saved too, an older version of boat only reads that
+        assertThat(template.getCollection("transfer").find(Document("_id", "t1")).first()!!.getString("name"))
+            .isEqualTo("The Osugol | The.Osugol.2020.1080p")
     }
 
     @Test
     fun shouldNotOverwriteATransferWhichChangedSinceItWasRead() {
         val service = TransferService(transferRepository, template)
-        service.save(Transfer(id = "t1", name = "The Osugol", transferStatus = TransferStatus.ADDED))
+        service.save(Transfer(id = "t1", hosterName = "The Osugol", transferStatus = TransferStatus.ADDED))
         val first = service.getById("t1")!!
         val second = service.getById("t1")!!
 
@@ -119,7 +122,7 @@ internal abstract class RepositoryContractTest {
     @Test
     fun shouldNotBringBackADeletedTransfer() {
         val service = TransferService(transferRepository, template)
-        service.save(Transfer(id = "t1", name = "The Osugol"))
+        service.save(Transfer(id = "t1", hosterName = "The Osugol"))
         val stale = service.getById("t1")!!
         service.delete(stale)
 
@@ -130,7 +133,7 @@ internal abstract class RepositoryContractTest {
     @Test
     fun shouldKeepWhenATransferWentWrong() {
         val service = TransferService(transferRepository, template)
-        val transfer = Transfer(id = "t1", name = "The Osugol", transferStatus = TransferStatus.ERROR)
+        val transfer = Transfer(id = "t1", hosterName = "The Osugol", transferStatus = TransferStatus.ERROR)
 
         service.save(transfer)
         val errorSince = service.getById("t1")!!.errorSince
@@ -142,10 +145,30 @@ internal abstract class RepositoryContractTest {
     }
 
     @Test
+    fun shouldSplitTheNamesOfTransfersSavedBeforeTheyHadAMediaTitleAndAHosterName() {
+        val transfers = template.getCollection("transfer")
+        transfers.insertOne(Document(mapOf("_id" to "title", "name" to "The Osugol | The.Osugol.2020.1080p", "remoteMediaId" to "{tmdb-8}", "transferStatus" to "ADDED", "version" to 0L)))
+        transfers.insertOne(Document(mapOf("_id" to "plain", "name" to "Some | Release", "transferStatus" to "ADDED", "version" to 0L)))
+        val service = TransferService(transferRepository, template)
+        service.save(Transfer(id = "new", hosterName = "Another.Osugol", mediaTitle = "Another Osugol", remoteMediaId = "{tmdb-9}"))
+
+        service.splitNamesOfOlderTransfers()
+        service.splitNamesOfOlderTransfers()
+
+        assertThat(service.getById("title")!!).extracting({ it.mediaTitle }, { it.hosterName }, { it.name })
+            .containsExactly("The Osugol", "The.Osugol.2020.1080p", "The Osugol | The.Osugol.2020.1080p")
+        // only a transfer downloaded for a title has one in its name
+        assertThat(service.getById("plain")!!).extracting({ it.mediaTitle }, { it.hosterName }).containsExactly(null, "Some | Release")
+        assertThat(service.getById("new")!!).extracting({ it.mediaTitle }, { it.hosterName }).containsExactly("Another Osugol", "Another.Osugol")
+        // the name stays for an older version of boat
+        assertThat(transfers.find(Document("_id", "title")).first()!!.getString("name")).isEqualTo("The Osugol | The.Osugol.2020.1080p")
+    }
+
+    @Test
     fun shouldGiveTransfersWithoutVersionTheirFirstOne() {
         template.getCollection("transfer").insertOne(Document(mapOf("_id" to "old", "name" to "The Osugol", "transferStatus" to "ADDED")))
         val service = TransferService(transferRepository, template)
-        service.save(Transfer(id = "new", name = "Another Osugol"))
+        service.save(Transfer(id = "new", hosterName = "Another Osugol"))
         service.save(service.getById("new")!!)
 
         service.addVersionToOlderTransfers()
