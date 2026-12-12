@@ -2,7 +2,7 @@ package boat.multifileHoster
 
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
-import boat.utilities.RcloneProgress
+import boat.library.RcloneProgress
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.roundToLong

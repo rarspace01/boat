@@ -1,6 +1,5 @@
-package boat.info
+package boat.library
 
-import boat.library.RcloneClient
 import boat.utilities.LoggerDelegate
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser

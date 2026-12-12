@@ -1,4 +1,4 @@
-package boat.info
+package boat.library
 
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile

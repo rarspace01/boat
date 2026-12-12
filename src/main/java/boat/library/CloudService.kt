@@ -1,4 +1,4 @@
-package boat.info
+package boat.library
 
 import boat.config.BoatSettings
 import boat.torrent.TorrentFile

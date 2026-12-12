@@ -2,8 +2,8 @@ package boat.multifileHoster
 
 import java.time.Duration
 import java.time.Instant
-import boat.info.CloudFileService
-import boat.info.CloudService
+import boat.library.CloudFileService
+import boat.library.CloudService
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
@@ -14,8 +14,8 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.TorrentType
 import boat.utilities.HttpHelper
-import boat.utilities.RcloneProgress
-import boat.utilities.RcloneUploader
+import boat.library.RcloneProgress
+import boat.library.RcloneUploader
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just

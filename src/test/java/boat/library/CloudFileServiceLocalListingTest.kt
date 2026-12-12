@@ -1,6 +1,5 @@
-package boat.info
+package boat.library
 
-import boat.library.RcloneClient
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir

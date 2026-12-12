@@ -1,4 +1,4 @@
-package boat.info
+package boat.library
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
