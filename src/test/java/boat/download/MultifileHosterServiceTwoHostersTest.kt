@@ -137,10 +137,10 @@ internal class MultifileHosterServiceTwoHostersTest {
         val saved = slot<Transfer>()
         every { transferService.save(capture(saved)) } returns Unit
 
-        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).apply { sizeInMB = 10.0 * 1024 })
+        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024))
         assertThat(saved.captured.source).isEqualTo("Premiumize")
 
-        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).apply { sizeInMB = 60.0 * 1024 })
+        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 60.0 * 1024))
         assertThat(saved.captured.source).isEqualTo("Alldebrid")
     }
 
@@ -229,9 +229,9 @@ internal class MultifileHosterServiceTwoHostersTest {
     private fun alldebridTrialWithGB(gb: Double) =
         alldebrid("v4/user", """{"status":"success","data":{"user":{"isPremium":true,"isTrial":true,"remainingTrialQuota":${gb * 1024}}}}""")
 
-    private fun cachedAtPremiumize(seeders: Int = 5) = SearchHit.of(magnet).apply { sizeInMB = 10.0 * 1024; cached.add("Premiumize"); seeder = seeders }
+    private fun cachedAtPremiumize(seeders: Int = 5) = SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024, cached = listOf("Premiumize"), seeder = seeders)
 
-    private fun alive(name: String) = SearchHit.of("magnet:?xt=urn:btih:${"1".repeat(40)}&dn=$name").apply { sizeInMB = 10.0 * 1024; seeder = 20 }
+    private fun alive(name: String) = SearchHit.of("magnet:?xt=urn:btih:${"1".repeat(40)}&dn=$name").copy(sizeInMB = 10.0 * 1024, seeder = 20)
 
     @Test
     fun shouldAddAQueuedTorrentToTheHosterWhichHasItCachedWith150GBLeft() {
@@ -270,7 +270,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         every { transferService.save(capture(saved)) } returns Unit
 
         // AllDebrid has more traffic and Premiumize no cache, still Premiumize first
-        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).apply { sizeInMB = 10.0 * 1024 })
+        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024))
 
         assertThat(saved.captured.source).isEqualTo("Premiumize")
     }

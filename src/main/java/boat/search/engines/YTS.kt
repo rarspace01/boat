@@ -48,18 +48,20 @@ class YTS internal constructor(httpHelper: HttpHelper, private val settings: Boa
             val results = data.asJsonObject["movies"] ?: return torrentList
             val jsonArray = results.asJsonArray
             torrentList += SearchHits.parseEach(this, jsonArray) { jsonTorrentElement: JsonElement ->
-                val tempTorrent = SearchHit(toString())
                 val jsonTorrent = jsonTorrentElement.asJsonObject
-                tempTorrent.name = jsonTorrent["title"].asString + " " + jsonTorrent["year"].asInt
+                val name = jsonTorrent["title"].asString + " " + jsonTorrent["year"].asInt
                 val bestTorrentSource = retrieveBestTorrent(jsonTorrent["torrents"].asJsonArray)
-                tempTorrent.isVerified = true
-                tempTorrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(bestTorrentSource!!["hash"].asString.lowercase(Locale.getDefault()), tempTorrent.name)
-                tempTorrent.seeder = bestTorrentSource["seeds"].asInt
-                tempTorrent.leecher = bestTorrentSource["peers"].asInt
-                tempTorrent.size = bestTorrentSource["size"].asString
-                tempTorrent.sizeInMB = (bestTorrentSource["size_bytes"].asLong / 1024.0f / 1024.0f).toDouble()
-                tempTorrent.date = Date(bestTorrentSource["date_uploaded_unix"].asLong * 1000)
-                tempTorrent
+                SearchHit(
+                    source = toString(),
+                    name = name,
+                    isVerified = true,
+                    magnetUri = ReleaseNames.buildMagnetUriFromHash(bestTorrentSource!!["hash"].asString.lowercase(Locale.getDefault()), name),
+                    seeder = bestTorrentSource["seeds"].asInt,
+                    leecher = bestTorrentSource["peers"].asInt,
+                    size = bestTorrentSource["size"].asString,
+                    sizeInMB = (bestTorrentSource["size_bytes"].asLong / 1024.0f / 1024.0f).toDouble(),
+                    date = Date(bestTorrentSource["date_uploaded_unix"].asLong * 1000),
+                )
             }
         } catch (exception: Exception) {
             SearchHits.logUnreadablePage(this, pageContent, exception)

@@ -5,39 +5,39 @@ import boat.releases.ReleaseNames
 import java.util.Date
 
 /**
- * A release a search engine found. The engine fills in what its site lists, then the search adds the seeders of the
- * tracker ([statsVerified]), the hosters which have it [cached] and its rating.
+ * A release a search engine found. The engine fills in what its site lists, then each stage of the search makes a copy
+ * with what it adds: the seeders of the tracker ([statsVerified]), the hosters which have it [cached] and its rating.
  */
 data class SearchHit(
     /** The short name of the search engine which found it. */
-    var source: String = "NONE",
-    var name: String = "",
-    var date: Date? = null,
-    var size: String = "",
-    var sizeInMB: Double = 0.0,
-    var seeder: Int = -1,
-    var leecher: Int = -1,
-    var magnetUri: String = "",
+    val source: String = "NONE",
+    val name: String = "",
+    val date: Date? = null,
+    val size: String = "",
+    val sizeInMB: Double = 0.0,
+    val seeder: Int = -1,
+    val leecher: Int = -1,
+    val magnetUri: String = "",
     /** The engine marks the uploader as trusted. */
-    var isVerified: Boolean = false,
+    val isVerified: Boolean = false,
     /** The [seeder] and [leecher] are from the tracker, not only from the engine. */
-    var statsVerified: Boolean = false,
+    val statsVerified: Boolean = false,
     /** The names of the hosters which have it cached. */
-    var cached: MutableList<String> = mutableListOf(),
-    var searchRating: Double = 0.0,
+    val cached: List<String> = emptyList(),
+    val searchRating: Double = 0.0,
     /** How the rating came about, as plain text, the search results have it in a comment. */
-    var debugRating: String = "",
+    val debugRating: String = "",
 ) {
     /** The btih hash of the magnet uri, null for other uris (e.g. direct download urls). */
     val infoHash: String?
         get() = MagnetUris.infoHash(magnetUri)
 
     /**
-     * Never empty: the info hash, else the uri, else an id of this instance. An empty id would be contained in every
-     * uri and so match any transfer.
+     * Never empty: the info hash, else the uri, else the engine and the name. An empty id would be contained in every
+     * uri and so match any transfer. It is the same for every copy of a hit.
      */
     val torrentId: String
-        get() = infoHash ?: magnetUri.ifEmpty { null } ?: "hit-" + System.identityHashCode(this)
+        get() = infoHash ?: magnetUri.ifEmpty { null } ?: "hit-$source-$name"
 
     val sizeInBytes: Long
         get() = (sizeInMB * 1024 * 1024).toLong()

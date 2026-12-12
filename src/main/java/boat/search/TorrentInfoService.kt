@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.io.IOException
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import boat.core.Formatting
@@ -45,14 +46,17 @@ class TorrentInfoService(httpHelper: HttpHelper, private val workers: Workers = 
      * have one cached (AllDebrid) needs seeders to download it. Many hashes go into one scrape request, which is
      * much faster than a request per torrent. The batches are asked in parallel on [Workers.trackerRequests], shared by
      * all searches, so a search with many results doesn't send a request per batch at once.
+     *
+     * Returns the hits in the same order, those the tracker knows as copies with its stats, the others as they were.
      */
-    fun refreshTorrentStats(torrentList: MutableList<SearchHit>) {
+    fun refreshTorrentStats(torrentList: List<SearchHit>): List<SearchHit> {
         val startOfRefresh = System.currentTimeMillis()
-        val torrentsByHash = torrentList.groupByHash()
+        val hashes = torrentList.map { it.trackerHash() }.filterNotNull().distinct()
+        val statsByHash = ConcurrentHashMap<String, TrackerStats>()
         try {
             val tracker = trackerUrl
-            val tasks = torrentsByHash.keys.chunked(BATCH_SIZE).map { hashes ->
-                Callable { applyStats(scrape(tracker, hashes), torrentsByHash) }
+            val tasks = hashes.chunked(BATCH_SIZE).map { batch ->
+                Callable { statsByHash.putAll(scrape(tracker, batch)) }
             }
             // tasks which didn't finish in time are cancelled
             workers.trackerRequests.invokeAll(tasks, REFRESH_TIMEOUT_SECONDS, TimeUnit.SECONDS).forEach { future ->
@@ -67,22 +71,15 @@ class TorrentInfoService(httpHelper: HttpHelper, private val workers: Workers = 
             Thread.currentThread().interrupt()
             log.error("refreshTorrentStats() interrupted")
         }
-        log.info("Refresh of {} torrents took {}ms", torrentsByHash.size, System.currentTimeMillis() - startOfRefresh)
-    }
-
-
-    private fun List<SearchHit>.groupByHash(): Map<String, List<SearchHit>> =
-        filter { torrent -> torrent.torrentId.matches(HASH_PATTERN) }.groupBy { torrent -> torrent.torrentId.lowercase() }
-
-    private fun applyStats(stats: Map<String, TrackerStats>, torrentsByHash: Map<String, List<SearchHit>>) {
-        stats.forEach { (hash, trackerStats) ->
-            torrentsByHash[hash]?.forEach { torrent ->
-                torrent.seeder = trackerStats.seeders
-                torrent.leecher = trackerStats.leechers
-                torrent.statsVerified = true
-            }
+        log.info("Refresh of {} torrents took {}ms", hashes.size, System.currentTimeMillis() - startOfRefresh)
+        return torrentList.map { torrent ->
+            val stats = torrent.trackerHash()?.let { statsByHash[it] } ?: return@map torrent
+            torrent.copy(seeder = stats.seeders, leecher = stats.leechers, statsVerified = true)
         }
     }
+
+    /** The hash the tracker knows the torrent by (lowercase hex), null if it has none (e.g. a direct download url). */
+    private fun SearchHit.trackerHash(): String? = torrentId.takeIf { it.matches(HASH_PATTERN) }?.lowercase()
 
     /**
      * The stats of the [hashes] (lowercase hex) the tracker knows. The answer lists the hashes sorted and only the

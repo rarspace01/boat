@@ -131,8 +131,7 @@ class TorrentSearchEngineService(
             logger.warn("no search engine answers, [{}] couldn't be searched", searchString)
             return SearchResult(emptyList(), couldSearch = false)
         }
-        val candidates: MutableList<SearchHit> = ArrayList(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))
-        refreshCacheStateAndStats(candidates)
+        val candidates = refreshCacheStateAndStats(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))
 
         // the search engines return as many results as they have, only now the list is cut to what is shown
         return SearchResult(rankResults(candidates, searchString, mediaYear).take(MAX_SEARCH_RESULTS), couldSearch = true)
@@ -192,17 +191,15 @@ class TorrentSearchEngineService(
         torrents
             .filterNot { TorrentRating.isExplicitContent(it, searchString) }
             .filter { TorrentRating.isValidTorrent(it) }
-            .onEach { TorrentRating.evaluateRating(it, searchString, mediaYear = mediaYear) }
+            .map { TorrentRating.evaluateRating(it, searchString, mediaYear = mediaYear) }
 
     /**
      * Asks the trackers for the seeders of the torrents, cached ones too (their real numbers are kept, a hoster without
      * the cache needs them), then drops the dead ones, rates and sorts the rest (cached ones first, each group by rating). A cached torrent stays without
      * seeders, it can come from the hoster which has it (or wait in the queue until that one has traffic again).
      */
-    internal fun rateResults(torrents: MutableList<SearchHit>, searchString: String, mediaYear: Int? = null): List<SearchHit> {
-        torrentInfoService.refreshTorrentStats(torrents)
-        return rankResults(torrents, searchString, mediaYear)
-    }
+    internal fun rateResults(torrents: List<SearchHit>, searchString: String, mediaYear: Int? = null): List<SearchHit> =
+        rankResults(torrentInfoService.refreshTorrentStats(torrents), searchString, mediaYear)
 
     /** Like [rateResults] for torrents which have their seeders and cache state already. */
     private fun rankResults(torrents: List<SearchHit>, searchString: String, mediaYear: Int?): List<SearchHit> =
@@ -218,18 +215,25 @@ class TorrentSearchEngineService(
 
     /**
      * The cache state at the multifilehosters and the seeders from the tracker, both at the same time: they don't
-     * depend on each other (one sets [SearchHit.cached], the other the seeders). A hoster which can't tell its cache
+     * depend on each other (one adds [SearchHit.cached], the other the seeders). A hoster which can't tell its cache
      * (down, an answer which isn't JSON) leaves the torrents as not cached, the search goes on without it.
+     *
+     * Returns copies of the torrents, in the same order, with both.
      */
-    fun refreshCacheStateAndStats(torrents: List<SearchHit>) {
-        Parallel.all(listOf(
+    fun refreshCacheStateAndStats(torrents: List<SearchHit>): List<SearchHit> {
+        val (cachedState, withStats) = Parallel.all(listOf(
             {
                 runCatching { cacheStateLookup.getCachedStateOfTorrents(torrents) }
                     .onFailure { logger.warn("the cache state of {} torrents is unknown: {}", torrents.size, it.toString()) }
-                Unit
+                    .getOrDefault(torrents)
             },
-            { torrentInfoService.refreshTorrentStats(torrents.toMutableList()) },
+            { torrentInfoService.refreshTorrentStats(torrents) },
         ))
+        if (cachedState.size != withStats.size) {
+            logger.warn("the cache state of {} torrents doesn't match them, it is left out", torrents.size)
+            return withStats
+        }
+        return withStats.zip(cachedState) { stats, cache -> stats.copy(cached = cache.cached) }
     }
 
     /** The better rated one of torrents with the same info hash, in the order of the first one. */

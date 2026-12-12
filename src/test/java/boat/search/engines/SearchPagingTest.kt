@@ -12,10 +12,7 @@ internal class SearchPagingTest {
 
     private fun hash(index: Int) = String.format("%040x", index.toLong() + 1)
 
-    private fun torrent(index: Int, seeders: Int = 10) = SearchHit("T$index").apply {
-        magnetUri = "magnet:?xt=urn:btih:" + hash(index)
-        seeder = seeders
-    }
+    private fun torrent(index: Int, seeders: Int = 10) = SearchHit("T$index", magnetUri = "magnet:?xt=urn:btih:" + hash(index), seeder = seeders)
 
     @Test
     fun shouldFetchPagesUntilThereIsNothingNew() {

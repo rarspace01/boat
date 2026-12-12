@@ -60,15 +60,17 @@ class EZTV internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), 
     private fun JsonObject.text(field: String): String? = get(field)?.takeIf { !it.isJsonNull }?.asString
 
     private fun parse(hit: JsonObject): SearchHit {
-        val torrent = SearchHit(toString())
-        torrent.name = hit["title"].asString.replace("(?i)\\s*\\[?eztvx?(\\.to)?]?\\s*$".toRegex(), "").trim()
-        torrent.magnetUri = hit.text("magnet_url") ?: ReleaseNames.buildMagnetUriFromHash(hit["hash"].asString, torrent.name)
+        val name = hit["title"].asString.replace("(?i)\\s*\\[?eztvx?(\\.to)?]?\\s*$".toRegex(), "").trim()
         val sizeInBytes = hit.text("size_bytes")?.toLongOrNull() ?: 0L
-        torrent.size = Formatting.humanReadableByteCountBinary(sizeInBytes)
-        torrent.sizeInMB = sizeInBytes / 1024.0 / 1024.0
-        torrent.seeder = hit.text("seeds")?.toIntOrNull() ?: 0
-        torrent.leecher = hit.text("peers")?.toIntOrNull() ?: 0
-        return torrent
+        return SearchHit(
+            source = toString(),
+            name = name,
+            magnetUri = hit.text("magnet_url") ?: ReleaseNames.buildMagnetUriFromHash(hit["hash"].asString, name),
+            size = Formatting.humanReadableByteCountBinary(sizeInBytes),
+            sizeInMB = sizeInBytes / 1024.0 / 1024.0,
+            seeder = hit.text("seeds")?.toIntOrNull() ?: 0,
+            leecher = hit.text("peers")?.toIntOrNull() ?: 0,
+        )
     }
 
     override fun getBaseUrl(): String {

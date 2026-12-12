@@ -47,17 +47,21 @@ class PirateBay internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelp
             if (jsonRoot.isJsonArray) {
                 val listOfTorrents = jsonRoot.asJsonArray
                 listOfTorrents.forEach(Consumer { jsonElement: JsonElement ->
-                    val tempTorrent = SearchHit(toString())
                     val jsonObject = jsonElement.asJsonObject
-                    tempTorrent.name = jsonObject["name"].asString
-                    tempTorrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(jsonObject["info_hash"].asString, tempTorrent.name)
-                    tempTorrent.seeder = jsonObject["seeders"].asInt
-                    tempTorrent.leecher = jsonObject["leechers"].asInt
-                    tempTorrent.isVerified = "vip" == jsonObject["status"].asString
+                    val name = jsonObject["name"].asString
                     val size = jsonObject["size"].asLong
-                    tempTorrent.sizeInMB = (size / 1024.0f / 1024.0f).toDouble()
-                    tempTorrent.size = String.format("%s", Formatting.humanReadableByteCountBinary(size))
-                    torrentList.add(tempTorrent)
+                    torrentList.add(
+                        SearchHit(
+                            source = toString(),
+                            name = name,
+                            magnetUri = ReleaseNames.buildMagnetUriFromHash(jsonObject["info_hash"].asString, name),
+                            seeder = jsonObject["seeders"].asInt,
+                            leecher = jsonObject["leechers"].asInt,
+                            isVerified = "vip" == jsonObject["status"].asString,
+                            sizeInMB = (size / 1024.0f / 1024.0f).toDouble(),
+                            size = Formatting.humanReadableByteCountBinary(size),
+                        )
+                    )
                 })
             }
         } catch (e: JsonSyntaxException) {

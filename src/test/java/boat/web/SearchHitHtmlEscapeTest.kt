@@ -15,7 +15,7 @@ internal class SearchHitHtmlEscapeTest {
 
     @Test
     fun shouldEscapeTorrentNameInHtml() {
-        val html = html { searchHitEntry(SearchHit(evil).apply { magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40) }) }
+        val html = html { searchHitEntry(SearchHit(evil, magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40))) }
 
         assertThat(html).doesNotContain("<script>", "<img")
         assertThat(html).contains("&lt;script&gt;", "--&gt;")
@@ -25,7 +25,7 @@ internal class SearchHitHtmlEscapeTest {
     @Test
     fun shouldDownloadWithAPostFormCarryingTheMagnetAndTheMedia() {
         val magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40)
-        val html = html { searchHitEntry(SearchHit("name").apply { this.magnetUri = magnetUri }, "{tmdb-1\"><b>}", boat.media.MediaType.Movie) }
+        val html = html { searchHitEntry(SearchHit("name", magnetUri = magnetUri), "{tmdb-1\"><b>}", boat.media.MediaType.Movie) }
 
         val base64 = java.util.Base64.getUrlEncoder().encodeToString(magnetUri.toByteArray())
         assertThat(html).contains("<input type=\"hidden\" name=\"d\" value=\"$base64\">")
@@ -36,7 +36,7 @@ internal class SearchHitHtmlEscapeTest {
 
     @Test
     fun shouldEscapeTheSizeFromTheSearchSites() {
-        val html = html { searchHitEntry(SearchHit("name").apply { size = evil }) }
+        val html = html { searchHitEntry(SearchHit("name", size = evil)) }
 
         assertThat(html).doesNotContain("<script>", "<img")
     }
@@ -59,9 +59,7 @@ internal class SearchHitHtmlEscapeTest {
 
     @Test
     fun shouldLogTorrentsAsPlainText() {
-        val hit = SearchHit(name = evil, source = "Engine", size = "1 GB", seeder = 5, leecher = 2).apply {
-            magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40)
-        }
+        val hit = SearchHit(name = evil, source = "Engine", size = "1 GB", seeder = 5, leecher = 2, magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40))
         val torrent = HosterTransfer(name = "Some.Title", source = "Premiumize", remoteId = "r-1", remoteStatusText = "running", remoteProgress = "0.5")
 
         assertThat(hit.toString()).isEqualTo("SearchHit[$evil, Engine, 1 GB, S/L 5/2]")
@@ -89,9 +87,9 @@ internal class SearchHitHtmlEscapeTest {
     @Test
     fun shouldAskBeforeDownloadingAReleaseOfAnotherYearThanTheSelectedTitle() {
         val magnet = "magnet:?xt=urn:btih:" + "a".repeat(40)
-        val other = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.media.MediaType.Series, 2011) }
-        val same = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.2011.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.media.MediaType.Series, 2011) }
-        val unknown = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.media.MediaType.Series) }
+        val other = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01", magnetUri = magnet), "{tvdb-1}", boat.media.MediaType.Series, 2011) }
+        val same = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.2011.S01", magnetUri = magnet), "{tvdb-1}", boat.media.MediaType.Series, 2011) }
+        val unknown = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01", magnetUri = magnet), "{tvdb-1}", boat.media.MediaType.Series) }
 
         assertThat(other).contains("⚠ 1999 is not 2011", "onsubmit=\"${WebPages.CONFIRM_OTHER_YEAR_SCRIPT}\"")
         assertThat(same).doesNotContain("⚠", "onsubmit")

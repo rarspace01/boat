@@ -21,8 +21,8 @@ internal class TorrentInfoServiceScrapeTest {
     private fun hash(index: Int) = String.format("%040x", index.toLong() * 0x0101010101L + 0xf0f0f0f0f0L)
 
     private fun torrents(count: Int) = (1..count).map { index ->
-        SearchHit("Test $index").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(index) }
-    }.toMutableList()
+        SearchHit("Test $index", magnetUri = "magnet:?xt=urn:btih:" + hash(index))
+    }
 
     /** hashes of the request, the url encoding is the binary hash */
     private fun requestedHashes(url: String): List<String> =
@@ -55,29 +55,30 @@ internal class TorrentInfoServiceScrapeTest {
             HttpHelper.BinaryResponse(200, answer(mapOf(hash(3) to (30 to 3), hash(1) to (10 to 1))))
         }
 
-        service.refreshTorrentStats(torrents)
+        val refreshed = service.refreshTorrentStats(torrents)
 
-        assertThat(torrents[0].seeder).isEqualTo(10)
-        assertThat(torrents[0].leecher).isEqualTo(1)
-        assertThat(torrents[0].statsVerified).isTrue
-        assertThat(torrents[2].seeder).isEqualTo(30)
-        assertThat(torrents[1].seeder).isEqualTo(-1)
-        assertThat(torrents[1].statsVerified).isFalse
+        assertThat(refreshed).containsExactlyElementsOf(torrents)
+        assertThat(refreshed[0].seeder).isEqualTo(10)
+        assertThat(refreshed[0].leecher).isEqualTo(1)
+        assertThat(refreshed[0].statsVerified).isTrue
+        assertThat(refreshed[2].seeder).isEqualTo(30)
+        assertThat(refreshed[1].seeder).isEqualTo(-1)
+        assertThat(refreshed[1].statsVerified).isFalse
+        // the hits themselves stay as the engine found them
+        assertThat(torrents[0].seeder).isEqualTo(-1)
     }
 
     @Test
     fun shouldKeepHashesWithBytesAbove127IntactInTheAnswer() {
         val service = service()
         val highBytes = "ff".repeat(10) + "80".repeat(10)
-        val torrent = SearchHit("High").apply { magnetUri = "magnet:?xt=urn:btih:$highBytes" }
+        val torrent = SearchHit("High", magnetUri = "magnet:?xt=urn:btih:$highBytes")
         every { httpHelper.getBinary(any(), any()) } answers {
             assertThat(requestedHashes(firstArg())).containsExactly(highBytes)
             HttpHelper.BinaryResponse(200, answer(mapOf(highBytes to (7 to 2))))
         }
 
-        service.refreshTorrentStats(mutableListOf(torrent))
-
-        assertThat(torrent.seeder).isEqualTo(7)
+        assertThat(service.refreshTorrentStats(listOf(torrent)).single().seeder).isEqualTo(7)
     }
 
     @Test
@@ -91,11 +92,11 @@ internal class TorrentInfoServiceScrapeTest {
             HttpHelper.BinaryResponse(200, answer(hashes.associateWith { 5 to 1 }))
         }
 
-        service.refreshTorrentStats(torrents)
+        val refreshed = service.refreshTorrentStats(torrents)
 
         verify(exactly = 3) { httpHelper.getBinary(any(), any()) }
         assertThat(requests).containsExactlyInAnyOrder(TorrentInfoService.BATCH_SIZE, 20)
-        assertThat(torrents).allMatch { it.seeder == 5 && it.leecher == 1 && it.statsVerified }
+        assertThat(refreshed).allMatch { it.seeder == 5 && it.leecher == 1 && it.statsVerified }
     }
 
     @Test
@@ -109,9 +110,9 @@ internal class TorrentInfoServiceScrapeTest {
             else HttpHelper.BinaryResponse(200, answer(hashes.associateWith { 4 to 0 }))
         }
 
-        service.refreshTorrentStats(torrents)
+        val refreshed = service.refreshTorrentStats(torrents)
 
-        assertThat(torrents).allMatch { it.seeder == 4 && it.statsVerified }
+        assertThat(refreshed).allMatch { it.seeder == 4 && it.statsVerified }
         // 40 -> 20 + 20 -> 4 x 10: 1 + 2 + 4 requests
         verify(exactly = 7) { httpHelper.getBinary(any(), any()) }
     }
@@ -128,9 +129,9 @@ internal class TorrentInfoServiceScrapeTest {
             val torrents = torrents(40)
             every { httpHelper.getBinary(any(), any()) } returns response
 
-            service.refreshTorrentStats(torrents)
+            val refreshed = service.refreshTorrentStats(torrents)
 
-            assertThat(torrents).noneMatch { it.statsVerified }
+            assertThat(refreshed).noneMatch { it.statsVerified }
             verify(exactly = 1) { httpHelper.getBinary(any(), any()) }
         }
     }
@@ -141,10 +142,10 @@ internal class TorrentInfoServiceScrapeTest {
         val torrents = torrents(40)
         every { httpHelper.getBinary(any(), any()) } throws IOException("connection refused")
 
-        service.refreshTorrentStats(torrents)
+        val refreshed = service.refreshTorrentStats(torrents)
 
         verify(exactly = 1) { httpHelper.getBinary(any(), any()) }
-        assertThat(torrents).allMatch { it.seeder == -1 }
+        assertThat(refreshed).containsExactlyElementsOf(torrents).allMatch { it.seeder == -1 }
     }
 
     @Test
@@ -160,25 +161,27 @@ internal class TorrentInfoServiceScrapeTest {
     @Test
     fun shouldAskForCachedTorrentsTooSkipInvalidHashesAndAskOnceForDuplicates() {
         val service = service()
-        val cached = SearchHit("Cached").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(1); cached.add("Premiumize") }
-        val first = SearchHit("Daca").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(2) }
-        val duplicate = SearchHit("Daca again").apply { magnetUri = "magnet:?xt=urn:btih:" + hash(2) }
-        val noHash = SearchHit("No hnud").apply { magnetUri = "https://example.org/file.torrent" }
+        val cached = SearchHit("Cached", magnetUri = "magnet:?xt=urn:btih:" + hash(1), cached = listOf("Premiumize"))
+        val first = SearchHit("Daca", magnetUri = "magnet:?xt=urn:btih:" + hash(2))
+        val duplicate = SearchHit("Daca again", magnetUri = "magnet:?xt=urn:btih:" + hash(2))
+        val noHash = SearchHit("No hnud", magnetUri = "https://example.org/file.torrent")
         every { httpHelper.getBinary(any(), any()) } answers {
             val hashes = requestedHashes(firstArg())
             assertThat(hashes).containsExactlyInAnyOrder(hash(1), hash(2))
             HttpHelper.BinaryResponse(200, answer(mapOf(hash(1) to (0 to 0), hash(2) to (8 to 1))))
         }
 
-        service.refreshTorrentStats(mutableListOf(cached, first, duplicate, noHash))
+        val refreshed = service.refreshTorrentStats(listOf(cached, first, duplicate, noHash))
 
         verify(exactly = 1) { httpHelper.getBinary(any(), any()) }
-        assertThat(first.seeder).isEqualTo(8)
-        assertThat(duplicate.seeder).isEqualTo(8)
-        // a hoster without the cache needs the real numbers
-        assertThat(cached.seeder).isEqualTo(0)
-        assertThat(cached.statsVerified).isTrue
-        assertThat(noHash.seeder).isEqualTo(-1)
+        assertThat(refreshed.map { it.source }).containsExactly("Cached", "Daca", "Daca again", "No hnud")
+        assertThat(refreshed[1].seeder).isEqualTo(8)
+        assertThat(refreshed[2].seeder).isEqualTo(8)
+        // a hoster without the cache needs the real numbers, the cache stays
+        assertThat(refreshed[0].seeder).isEqualTo(0)
+        assertThat(refreshed[0].statsVerified).isTrue
+        assertThat(refreshed[0].cached).containsExactly("Premiumize")
+        assertThat(refreshed[3]).isSameAs(noHash)
     }
 
     @Test
@@ -195,9 +198,7 @@ internal class TorrentInfoServiceScrapeTest {
         }
 
         val torrents = torrents(1000)
-        repeat(2) { service.refreshTorrentStats(torrents) }
-
-        assertThat(torrents).allMatch { it.seeder == 1 }
+        repeat(2) { assertThat(service.refreshTorrentStats(torrents)).allMatch { it.seeder == 1 } }
         assertThat(maxRunning.get()).isBetween(2, boat.core.Workers.TRACKER_REQUESTS)
     }
 }

@@ -58,26 +58,29 @@ class Knaben internal constructor(httpHelper: HttpHelper, private val settings: 
             }
             val hits = jsonRoot.asJsonObject["hits"] ?: return torrentList
             torrentList += SearchHits.parseEach(this, hits.asJsonArray) { jsonTorrentElement: JsonElement ->
-                val tempTorrent = SearchHit(toString())
                 val jsonTorrent = jsonTorrentElement.asJsonObject
-                tempTorrent.name = jsonTorrent["title"].asString
+                val name = jsonTorrent["title"].asString
                 val magnetUrl = jsonTorrent["magnetUrl"]
-                tempTorrent.magnetUri = if (magnetUrl != null && !magnetUrl.isJsonNull && magnetUrl.asString.isNotBlank()) {
+                val magnetUri = if (magnetUrl != null && !magnetUrl.isJsonNull && magnetUrl.asString.isNotBlank()) {
                     magnetUrl.asString
                 } else if (jsonTorrent["hash"] != null && !jsonTorrent["hash"].isJsonNull) {
                     ReleaseNames.buildMagnetUriFromHash(
                         jsonTorrent["hash"].asString.lowercase(Locale.getDefault()),
-                        tempTorrent.name
+                        name
                     )
                 } else {
                     ""
                 }
-                tempTorrent.seeder = jsonTorrent["seeders"].asInt
-                tempTorrent.leecher = jsonTorrent["peers"].asInt
                 val sizeInBytes = jsonTorrent["bytes"].asLong
-                tempTorrent.size = Formatting.humanReadableByteCountBinary(sizeInBytes)
-                tempTorrent.sizeInMB = (sizeInBytes / 1024.0f / 1024.0f).toDouble()
-                tempTorrent
+                SearchHit(
+                    source = toString(),
+                    name = name,
+                    magnetUri = magnetUri,
+                    seeder = jsonTorrent["seeders"].asInt,
+                    leecher = jsonTorrent["peers"].asInt,
+                    size = Formatting.humanReadableByteCountBinary(sizeInBytes),
+                    sizeInMB = (sizeInBytes / 1024.0f / 1024.0f).toDouble(),
+                )
             }
         } catch (exception: Exception) {
             SearchHits.logUnreadablePage(this, pageContent, exception)

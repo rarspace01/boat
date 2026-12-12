@@ -8,7 +8,6 @@ import boat.core.TorrentFile
 import boat.core.Formatting
 import boat.core.HttpHelper
 import boat.core.Parallel
-import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import org.apache.logging.log4j.util.Strings
 import org.jsoup.Jsoup
@@ -17,8 +16,6 @@ import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.function.Consumer
 import java.util.regex.Pattern
 import java.util.stream.Collectors
 
@@ -335,16 +332,17 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     }
 
     /** The cache of up to [MAXIMUM_QUERY_CACHE_SIZE] torrents is checked per request, the requests run in parallel. */
-    override fun enrichCacheStateOfTorrents(torrents: List<SearchHit>) {
+    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> {
         val batches = torrents.chunked(MAXIMUM_QUERY_CACHE_SIZE)
-        if (batches.size <= 1) {
-            batches.forEach { enrichCacheStatusForGivenTorrents(it) }
+        return if (batches.size <= 1) {
+            batches.flatMap { cachedTorrentIdsOfBatch(it) }.toSet()
         } else {
-            batches.parallelStream().forEach { enrichCacheStatusForGivenTorrents(it) }
+            batches.parallelStream().map { cachedTorrentIdsOfBatch(it) }.toList().flatten().toSet()
         }
     }
 
-    private fun enrichCacheStatusForGivenTorrents(torrents: List<SearchHit>) {
+    /** The hoster answers a boolean per torrent, in the order they were asked for. */
+    private fun cachedTorrentIdsOfBatch(torrents: List<SearchHit>): List<String> {
         val requestUrl =
             "https://www.premiumize.me/api/cache/check?" + "apikey=" + apiKey + "%s"
         val urlEncodedBrackets = Formatting.urlEncode("[]")
@@ -360,26 +358,17 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         if (jsonRoot == null || !jsonRoot.isJsonObject) {
             log.error("couldn't retrieve cache for:${HttpHelper.redactSecrets(checkUrl)}")
             log.error(pageContent)
-        } else {
-            val response = jsonRoot.asJsonObject["response"]
-            if (response != null && !response.isJsonNull) {
-                val responseArray = response.asJsonArray
-                val index = AtomicInteger()
-                if (responseArray.size() == torrents.size) {
-                    responseArray.forEach(
-                        Consumer { jsonElement: JsonElement ->
-                            if (jsonElement.asBoolean) {
-                                torrents[index.get()].cached.add(this.javaClass.simpleName)
-                            }
-                            index.getAndIncrement()
-                        }
-                    )
-                }
-            } else {
-                log.error("couldn't retrieve cache for:${HttpHelper.redactSecrets(checkUrl)}")
-                log.error(pageContent)
-            }
+            return emptyList()
         }
+        val response = jsonRoot.asJsonObject["response"]
+        if (response == null || response.isJsonNull) {
+            log.error("couldn't retrieve cache for:${HttpHelper.redactSecrets(checkUrl)}")
+            log.error(pageContent)
+            return emptyList()
+        }
+        val responseArray = response.asJsonArray
+        if (responseArray.size() != torrents.size) return emptyList()
+        return torrents.zip(responseArray.map { it.asBoolean }).filter { (_, cached) -> cached }.map { (torrent, _) -> torrent.torrentId }
     }
 
     companion object {

@@ -51,12 +51,7 @@ internal class VideoCodecTest {
             "Test.Movie.2020.1080p.x265",
         )
         val torrents = names.map { name ->
-            SearchHit("Test").apply {
-                this.name = name
-                sizeInMB = 4000.0
-                seeder = 50
-                leecher = 10
-            }.let { TorrentRating.evaluateRating(it, "Test Movie") }
+            SearchHit("Test", name = name, sizeInMB = 4000.0, seeder = 50, leecher = 10).let { TorrentRating.evaluateRating(it, "Test Movie") }
         }
 
         assertThat(torrents.sortedWith(TorrentComparator).map { it.name }).containsExactly(

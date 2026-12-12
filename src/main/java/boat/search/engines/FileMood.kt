@@ -25,16 +25,19 @@ class FileMood internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelpe
     private fun parse(row: Element): SearchHit? {
         val link = row.selectFirst("a") ?: return null
         val hash = Regex("[A-Fa-f0-9]{40}").find(link.attr("href"))?.value ?: return null
-        val torrent = SearchHit(toString())
-        torrent.name = link.attr("title").trim()
-        torrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(hash.lowercase(), torrent.name)
-        torrent.size = row.selectFirst("td.dn-size")?.text()?.replace(' ', ' ') ?: ""
-        torrent.sizeInMB = ReleaseNames.extractTorrentSizeFromString(torrent.size)
+        val name = link.attr("title").trim()
+        val size = row.selectFirst("td.dn-size")?.text()?.replace(' ', ' ') ?: ""
         // "seeders/leechers"
         val peers = row.selectFirst("td.dn-status")?.text()?.split("/") ?: emptyList()
-        torrent.seeder = peers.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
-        torrent.leecher = peers.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
-        return torrent
+        return SearchHit(
+            source = toString(),
+            name = name,
+            magnetUri = ReleaseNames.buildMagnetUriFromHash(hash.lowercase(), name),
+            size = size,
+            sizeInMB = ReleaseNames.extractTorrentSizeFromString(size),
+            seeder = peers.getOrNull(0)?.trim()?.toIntOrNull() ?: 0,
+            leecher = peers.getOrNull(1)?.trim()?.toIntOrNull() ?: 0,
+        )
     }
 
     override fun getBaseUrl(): String {

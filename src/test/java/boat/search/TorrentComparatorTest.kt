@@ -6,11 +6,7 @@ import org.junit.jupiter.api.Test
 class TorrentComparatorTest {
 
     private fun torrent(name: String, sizeInMB: Double, rating: Double = 5.0) =
-        SearchHit("Test").apply {
-            this.name = name
-            this.sizeInMB = sizeInMB
-            searchRating = rating
-        }
+        SearchHit("Test", name = name, sizeInMB = sizeInMB, searchRating = rating)
 
     @Test
     fun shouldPutHugeTorrentsBehindOthersOfTheSameRating() {

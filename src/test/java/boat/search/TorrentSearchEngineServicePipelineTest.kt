@@ -4,9 +4,7 @@ import boat.expectedErrors
 import boat.download.MultifileHosterService
 import boat.core.HttpHelper
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockk
-import io.mockk.Runs
 import io.mockk.slot
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -19,14 +17,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     private fun hash(index: Int) = String.format("%040x", index.toLong() + 1)
 
     private fun torrent(index: Int, name: String = "Daca.2021.$index.1080p.BluRay.x264", seeders: Int = 10, sizeInMB: Double = 4000.0) =
-        SearchHit("E").apply {
-            this.name = name
-            magnetUri = "magnet:?xt=urn:btih:" + hash(index)
-            seeder = seeders
-            leecher = 1
-            this.sizeInMB = sizeInMB
-            size = "4 GB"
-        }
+        SearchHit("E", name = name, magnetUri = "magnet:?xt=urn:btih:" + hash(index), seeder = seeders, leecher = 1, sizeInMB = sizeInMB, size = "4 GB")
 
     private fun engine(results: () -> List<SearchHit>) = object : TorrentSearchEngine {
         override fun searchTorrents(searchName: String): List<SearchHit> = results()
@@ -34,7 +25,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     }
 
     private fun service(vararg engines: TorrentSearchEngine): TorrentSearchEngineService {
-        every { torrentInfoService.refreshTorrentStats(any()) } just Runs
+        every { torrentInfoService.refreshTorrentStats(any()) } answers { firstArg() }
         every { multifileHosterService.getCachedStateOfTorrents(any()) } answers { firstArg() }
         every { multifileHosterService.canTakeCached(any()) } returns true
         val service = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, engines.toList())
@@ -66,7 +57,7 @@ internal class TorrentSearchEngineServicePipelineTest {
         assertThat(results.map { it.searchRating }).isSortedAccordingTo(Comparator.reverseOrder())
         val cut = torrents.filter { it !in results }
         assertThat(cut).hasSize(200)
-        assertThat(cut.maxOf { it.searchRating }).isLessThanOrEqualTo(results.last().searchRating)
+        assertThat(cut.maxOf { TorrentRating.evaluateRating(it, "Daca 2021").searchRating }).isLessThanOrEqualTo(results.last().searchRating)
     }
 
     @Test
@@ -85,7 +76,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     fun shouldDropBadQualityExplicitAndEmptyTorrentsBeforeTheLookups() {
         val good = torrent(1)
         val cam = torrent(2, name = "Daca.2021.HDCAM.x264")
-        val noMagnet = torrent(3).apply { magnetUri = "" }
+        val noMagnet = torrent(3).copy(magnetUri = "")
         val noSize = torrent(4, sizeInMB = 0.0)
         val explicit = torrent(5, name = "Daca.2021.porn.1080p")
         val checked = slot<List<SearchHit>>()
@@ -102,7 +93,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     fun shouldDropTorrentsWithoutSeedersAtTheEndButKeepCachedOnes() {
         val dead = torrent(1, seeders = 0)
         val alive = torrent(2, seeders = 5)
-        val cachedWithoutSeeders = torrent(3, seeders = 0).apply { cached.add("Premiumize") }
+        val cachedWithoutSeeders = torrent(3, seeders = 0).copy(cached = listOf("Premiumize"))
         val service = service(engine { listOf(dead, alive, cachedWithoutSeeders) })
         every { multifileHosterService.getCachedStateOfTorrents(any()) } answers { firstArg() }
 
@@ -113,8 +104,8 @@ internal class TorrentSearchEngineServicePipelineTest {
 
     @Test
     fun shouldKeepTheBetterRatedOfDuplicatesFromSeveralEngines() {
-        val weak = torrent(1, name = "Daca.2021.1080p").apply { searchRating = 1.0 }
-        val strong = torrent(1, name = "Daca.2021.1080p.BluRay.x264").apply { searchRating = 9.0 }
+        val weak = torrent(1, name = "Daca.2021.1080p").copy(searchRating = 1.0)
+        val strong = torrent(1, name = "Daca.2021.1080p.BluRay.x264").copy(searchRating = 9.0)
 
         assertThat(TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, emptyList())
             .cleanDuplicates(listOf(weak, strong))).containsExactly(strong)
@@ -216,9 +207,40 @@ internal class TorrentSearchEngineServicePipelineTest {
         every { torrentInfoService.refreshTorrentStats(any()) } answers {
             statsStarted.countDown()
             assertThat(cacheCheckStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue
+            firstArg()
         }
 
         assertThat(service.searchTorrents("Daca 2021")).containsExactly(torrent(1))
+    }
+
+    @Test
+    fun shouldKeepBothTheCacheStateAndTheTrackerStats() {
+        val cachedWithoutSeeders = torrent(1, seeders = 0)
+        val service = service(engine { listOf(cachedWithoutSeeders, torrent(2, seeders = 0)) })
+        every { multifileHosterService.getCachedStateOfTorrents(any()) } answers {
+            firstArg<List<SearchHit>>().map { if (it == cachedWithoutSeeders) it.copy(cached = listOf("Premiumize")) else it }
+        }
+        every { torrentInfoService.refreshTorrentStats(any()) } answers { firstArg<List<SearchHit>>().map { it.copy(seeder = 3, statsVerified = true) } }
+
+        val results = service.searchTorrents("Daca 2021")
+
+        assertThat(results).hasSize(2)
+        assertThat(results).allMatch { it.seeder == 3 && it.statsVerified }
+        assertThat(results.single { it == cachedWithoutSeeders }.cached).containsExactly("Premiumize")
+        // the cached one first
+        assertThat(results.first()).isEqualTo(cachedWithoutSeeders)
+    }
+
+    @Test
+    fun shouldLeaveOutACacheStateWhichDoesNotMatchTheTorrents() {
+        val service = service(engine { listOf(torrent(1), torrent(2)) })
+        every { multifileHosterService.getCachedStateOfTorrents(any()) } answers {
+            listOf(firstArg<List<SearchHit>>().first().copy(cached = listOf("Premiumize")))
+        }
+
+        val results = service.searchTorrents("Daca 2021")
+
+        assertThat(results).containsExactlyInAnyOrder(torrent(1), torrent(2)).allMatch { it.cached.isEmpty() }
     }
 
     @Test

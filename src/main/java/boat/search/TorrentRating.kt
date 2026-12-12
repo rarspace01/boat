@@ -51,10 +51,11 @@ object TorrentRating {
     }
 
     /**
+     * A copy of the hit with its rating.
+     *
      * [isCachedUsable]: a hoster which has the torrent cached can also take it (traffic), only then the cache stands in
      * for the seeders. Otherwise it is rated by its seeders like any other torrent.
-     */
-    /**
+     *
      * [mediaYear] is the year of the selected movie or series: a year in the name of the release which is that one
      * (or the one before or after, the databases and the releases differ by one) rates better, another year rates far
      * worse (a remake or an older series of the same title). No year in the name is neither.
@@ -62,8 +63,6 @@ object TorrentRating {
     fun evaluateRating(
         tempTorrent: SearchHit, searchName: String, isCachedUsable: Boolean = tempTorrent.cached.isNotEmpty(), mediaYear: Int? = null
     ): SearchHit {
-        tempTorrent.debugRating = ""
-        tempTorrent.searchRating = 0.0
         var debugAdditional = ""
         var isVerified = false
         var torrentName = tempTorrent.name
@@ -167,8 +166,7 @@ object TorrentRating {
             searchRating *= YEAR_MISMATCH_RATING_FACTOR
             debugAdditional += "📅❌"
         }
-        tempTorrent.searchRating = searchRating
-        tempTorrent.debugRating = String.format(
+        val debugRating = String.format(
             "🔍%.2f * 📶%.2f * (🔦%.2f + 📦%.2f + 🚄%.2f (%.2f) + 🧮%.2f - %s)",
             matchedScoreOfSearch,
             speedMultiplier,
@@ -179,7 +177,7 @@ object TorrentRating {
             additionalRating,
             debugAdditional
         )
-        return tempTorrent
+        return tempTorrent.copy(searchRating = searchRating, debugRating = debugRating)
     }
 
     enum class YearMatch { MATCH, MISMATCH, UNKNOWN }

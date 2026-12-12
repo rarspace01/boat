@@ -273,9 +273,8 @@ class SearchController(
             // a comma separated list of urls
             directDownloadUri.orEmpty().split(",").map { it.trim() }
         }
-        val torrentsToBeDownloaded = uris.filter { it.isNotBlank() }.map { SearchHit.of(it) }
         // the link only has the magnet: a cached torrent without seeders can only come from the hoster which has it
-        torrentSearchEngineService.refreshCacheStateAndStats(torrentsToBeDownloaded)
+        val torrentsToBeDownloaded = torrentSearchEngineService.refreshCacheStateAndStats(uris.filter { it.isNotBlank() }.map { SearchHit.of(it) })
         val mediaId = remoteMediaId?.ifBlank { null }
         val mediaType = parseMediaType(mediaTypeString)
         val queued = torrentsToBeDownloaded.filterNot { transferCommands.addTorrentToTransfer(it, mediaId, mediaType) }
