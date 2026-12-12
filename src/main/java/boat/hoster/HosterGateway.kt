@@ -5,7 +5,7 @@ import boat.core.Expiring
 import java.time.Duration
 import boat.transfer.Transfer
 import boat.search.SearchHit
-import boat.search.MagnetUris
+import boat.releases.MagnetUris
 import boat.core.TorrentFile
 import boat.core.LoggerDelegate
 import boat.core.Parallel

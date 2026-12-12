@@ -2,7 +2,7 @@ package boat.hoster
 
 import boat.core.BoatSettings
 import boat.core.HttpUser
-import boat.search.MagnetUris
+import boat.releases.MagnetUris
 import boat.search.SearchHit
 import boat.core.TorrentFile
 import boat.core.Formatting

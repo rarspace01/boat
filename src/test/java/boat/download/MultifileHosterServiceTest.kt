@@ -12,7 +12,6 @@ import boat.transfer.TransferStatus
 import boat.transfer.TransferService
 import boat.search.SearchHit
 import boat.core.TorrentFile
-import boat.search.TorrentType
 import boat.core.HttpHelper
 import boat.library.RcloneProgress
 import boat.library.RcloneUploader

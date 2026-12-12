@@ -1,5 +1,7 @@
 package boat.search
 
+import boat.releases.MagnetUris
+import boat.releases.ReleaseNames
 import java.util.Date
 
 /**
@@ -39,6 +41,10 @@ data class SearchHit(
 
     val sizeInBytes: Long
         get() = (sizeInMB * 1024 * 1024).toLong()
+
+    /** The [name], or the one in the uri if the engine listed none (or the uri as name). */
+    val releaseName: String
+        get() = ReleaseNames.extractTorrentName(name, magnetUri)
 
     /** Two hits of the same torrent are the same, whichever engine found them. */
     override fun equals(other: Any?): Boolean = other is SearchHit && torrentId == other.torrentId

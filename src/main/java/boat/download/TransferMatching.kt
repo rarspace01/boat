@@ -1,7 +1,7 @@
 package boat.download
 
 import boat.transfer.Transfer
-import boat.search.ReleaseNames
+import boat.releases.ReleaseNames
 import boat.search.TorrentRating
 import boat.core.LoggerDelegate
 import org.apache.logging.log4j.util.Strings

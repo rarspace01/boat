@@ -4,6 +4,8 @@ import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Consumer
 import java.util.stream.Collectors
+import boat.releases.ReleaseNames
+import boat.releases.TorrentType
 
 /** How well a release fits a search, and the releases which are filtered out or rated down. */
 object TorrentRating {

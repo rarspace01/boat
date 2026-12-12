@@ -15,7 +15,7 @@ import boat.library.CloudFileService
 import boat.library.LibraryIndex
 import boat.rename.DuplicateCleaner
 import boat.rename.DuplicateCleanupService
-import boat.search.TorrentType
+import boat.releases.TorrentType
 import boat.core.LoggerDelegate
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.ResponseEntity

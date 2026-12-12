@@ -3,7 +3,6 @@ package boat.search
 import boat.core.HttpHelper
 import boat.core.LoggerDelegate
 import java.io.IOException
-import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
 class TorrentService(val httpHelper: HttpHelper?) {
@@ -59,15 +58,4 @@ class TorrentService(val httpHelper: HttpHelper?) {
         trackerList = TrackerList(urls, System.nanoTime() + TRACKER_LIST_MAX_AGE_NANOS)
         return urls
     }
-
-    private val cachedReleaseTags: List<String> by lazy {
-        try {
-            val inputStream = this.javaClass.getResourceAsStream("/releasetags.txt")
-            InputStreamReader(inputStream, Charsets.UTF_8).use { it.readText() }.lines().map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        } catch (e: IOException) {
-            emptyList()
-        }
-    }
-
-    fun getReleaseTags(): List<String> = cachedReleaseTags
 }

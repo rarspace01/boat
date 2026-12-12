@@ -9,10 +9,10 @@ import boat.transfer.TransferStatus
 import boat.hoster.HosterGateway
 import boat.download.QueuedTorrentResult
 import boat.download.TransferCommands
-import boat.search.SeasonRelease
+import boat.releases.SeasonRelease
 import boat.hoster.HosterTransfer
-import boat.search.ReleaseNames
-import boat.search.ReleaseNames.removeSpecialCharacters
+import boat.releases.ReleaseNames
+import boat.releases.ReleaseNames.removeSpecialCharacters
 import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
 import org.springframework.stereotype.Component
@@ -137,8 +137,8 @@ class QueueProcessor(
                     val found = search.torrents
                     val torrents = when {
                         season == null -> found
-                        episode != null -> found.filter { SeasonRelease.isEpisode(ReleaseNames.extractTorrentName(it), season, episode) }
-                        else -> found.filter { SeasonRelease.isSeason(ReleaseNames.extractTorrentName(it), season) }
+                        episode != null -> found.filter { SeasonRelease.isEpisode(it.releaseName, season, episode) }
+                        else -> found.filter { SeasonRelease.isSeason(it.releaseName, season) }
                     }
                     when (val result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)) {
                         is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)

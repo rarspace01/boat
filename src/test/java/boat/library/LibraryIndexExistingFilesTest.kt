@@ -1,6 +1,6 @@
 package boat.library
 
-import boat.search.TorrentType
+import boat.releases.TorrentType
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat

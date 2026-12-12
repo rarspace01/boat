@@ -1,4 +1,4 @@
-package boat.search
+package boat.releases
 
 import java.util.Locale
 

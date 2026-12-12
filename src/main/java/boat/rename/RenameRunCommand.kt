@@ -1,6 +1,6 @@
 package boat.rename
 
-import boat.search.TorrentType
+import boat.releases.TorrentType
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.ExitCodeGenerator

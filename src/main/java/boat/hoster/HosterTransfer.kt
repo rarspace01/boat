@@ -3,7 +3,7 @@ package boat.hoster
 import boat.transfer.Transfer
 import boat.transfer.TransferStatus
 import boat.core.Formatting
-import boat.search.MagnetUris
+import boat.releases.MagnetUris
 import java.time.Duration
 
 /**

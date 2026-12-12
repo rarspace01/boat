@@ -1,4 +1,4 @@
-package boat.search;
+package boat.releases;
 
 public enum TorrentType {
     MOVIES("Movies"),

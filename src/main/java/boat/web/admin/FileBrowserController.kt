@@ -17,7 +17,7 @@ import boat.rename.ContentRenamer
 import boat.rename.LibraryFolders
 import boat.rename.remoteMediaIdPattern
 import boat.core.Formatting.humanReadableByteCountBinary
-import boat.search.TorrentType
+import boat.releases.TorrentType
 import boat.core.LoggerDelegate
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.ResponseEntity

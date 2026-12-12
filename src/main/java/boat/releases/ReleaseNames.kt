@@ -1,4 +1,4 @@
-package boat.search
+package boat.releases
 
 import org.apache.logging.log4j.util.Strings
 import java.util.*
@@ -9,7 +9,6 @@ import boat.core.TorrentFile
 /** The names of releases: normalized for matching, without release tags, the media type, the name of a magnet and the size. */
 object ReleaseNames {
     const val REGEX_RELEASE_GROUP = "(-[A-Za-z\\s]+)"
-    private val torrentService = TorrentService(null)
 
     // the extension must be a word of its own, otherwise names like "Cuvi" or "Shorts" count as media files
     val mediaFileRegex = Regex("(?<![a-z0-9])(mp4|mkv|avi|divx|ts|mpeg|divx|xvid|mov|webm|wmv|avchd|flv)\$")
@@ -22,10 +21,10 @@ object ReleaseNames {
     }
 
     private val releaseTagCleaners: List<ReleaseTag> by lazy {
-        torrentService.getReleaseTags().filter { it.isNotBlank() }.map { ReleaseTag(it, "([ .-]+${Regex.escape(it)})([ .-]+|$)".toRegex()) }
+        ReleaseTags.all.filter { it.isNotBlank() }.map { ReleaseTag(it, "([ .-]+${Regex.escape(it)})([ .-]+|$)".toRegex()) }
     }
     private val releaseTagRemovers: List<ReleaseTag> by lazy {
-        torrentService.getReleaseTags().filter { it.isNotBlank() }.map { ReleaseTag(it, "\\s(?i)${Regex.escape(it)}\\s".toRegex()) }
+        ReleaseTags.all.filter { it.isNotBlank() }.map { ReleaseTag(it, "\\s(?i)${Regex.escape(it)}\\s".toRegex()) }
     }
 
     private val releaseGroupRegex = REGEX_RELEASE_GROUP.toRegex()
@@ -37,10 +36,6 @@ object ReleaseNames {
     private val parenthesesRegex = "[()]+".toRegex()
     private val whitespaceRegex = "\\s".toRegex()
     private val dotRegex = "\\.".toRegex()
-
-    fun extractTorrentSizeFromString(tempTorrent: SearchHit): Double {
-        return extractTorrentSizeFromString(tempTorrent.size)
-    }
 
     /**
      * The size in MB of strings like "1.5 GiB" or "700 MB", 0 if the unit or number isn't understood.
@@ -142,11 +137,12 @@ object ReleaseNames {
             .trim()
     }
 
-    fun extractTorrentName(torrent: SearchHit): String {
-        return if (isUsableName(torrent.name)) {
-            torrent.name
+    /** The [name] if it is one, otherwise the name in the [uri], its hash or the uri itself. */
+    fun extractTorrentName(name: String, uri: String): String {
+        return if (isUsableName(name)) {
+            name
         } else {
-            nameFromUri(torrent.magnetUri) ?: hashFromUri(torrent.magnetUri) ?: torrent.magnetUri
+            nameFromUri(uri) ?: hashFromUri(uri) ?: uri
         }
     }
 

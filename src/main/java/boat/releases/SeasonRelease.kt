@@ -1,4 +1,4 @@
-package boat.search
+package boat.releases
 
 /** Tells whether the name of a release says it is one whole season. */
 object SeasonRelease {

@@ -3,8 +3,8 @@ package boat.library
 import boat.core.Workers
 import boat.core.Caches
 import boat.core.BoatSettings
-import boat.search.SeasonRelease
-import boat.search.TorrentType
+import boat.releases.SeasonRelease
+import boat.releases.TorrentType
 import boat.core.LoggerDelegate
 import boat.core.StringUtil
 import com.github.benmanes.caffeine.cache.Cache
