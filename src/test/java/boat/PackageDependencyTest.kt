@@ -43,6 +43,11 @@ class PackageDependencyTest {
     }
 
     @Test
+    fun `the page frame depends on nothing of boat`() {
+        assertThat(packageDependencies().filter { it.startsWith("boat.html ->") }).isEmpty()
+    }
+
+    @Test
     fun `library does not depend on info`() {
         assertThat(packageDependencies()).doesNotContain("boat.library -> boat.info")
     }
@@ -59,8 +64,15 @@ class PackageDependencyTest {
                     .replace(BLOCK_COMMENT, "")
                     .replace(LINE_COMMENT, "")
                     .replace(STRING, "\"\"")
-                REFERENCE.findAll(code)
+                val references = REFERENCE.findAll(code)
                     .map { ref -> ref.value.split('.').filter { it.first().isLowerCase() }.joinToString(".") }
+                // an import of a top-level function or property names no class: its package is all but the last part
+                val imports = IMPORT.findAll(code).map { import ->
+                    val parts = import.groupValues[1].split('.')
+                    val firstClass = parts.indexOfFirst { it.first().isUpperCase() }
+                    parts.take(if (firstClass >= 0) firstClass else parts.size - 1).joinToString(".")
+                }
+                (references + imports)
                     .filter { it != pkg }
                     .map { "$pkg -> $it" }
             }
@@ -73,6 +85,7 @@ class PackageDependencyTest {
         val LINE_COMMENT = Regex("""//[^\n]*""")
         // unrolled ("[^"\\]*" repeats without a group), a group repeated per character overflows the stack on long strings
         val STRING = Regex(""""[^"\\]*(?:\\.[^"\\]*)*"""")
+        val IMPORT = Regex("""^import\s+(boat(?:\.\w+)+)""", RegexOption.MULTILINE)
         val REFERENCE = Regex("""\bboat(?:\.[a-z]\w*)*\.[A-Z]\w*""")
 
         val ALLOWED = setOf(
@@ -83,6 +96,7 @@ class PackageDependencyTest {
             "boat -> boat.utilities",
             "boat -> boat.web",
             "boat.admin -> boat.config",
+            "boat.admin -> boat.html",
             "boat.admin -> boat.info",
             "boat.admin -> boat.library",
             "boat.admin -> boat.model",

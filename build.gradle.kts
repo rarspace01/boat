@@ -37,6 +37,7 @@ dependencies {
     // end::jetty[]
 
     implementation("org.jsoup:jsoup:1.24.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-html-jvm:0.12.0")
     implementation("com.google.code.gson:gson:2.15.0")
 
     implementation("org.springframework.boot:spring-boot-starter-data-mongodb:$springBootVersion")

@@ -2,9 +2,10 @@ package boat.admin
 
 import boat.admin.AdminPages.CONFIRM_DELETE_AND_QUEUE_SCRIPT
 import boat.admin.AdminPages.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT
-import boat.admin.AdminPages.PAGE
-import boat.admin.AdminPages.deleteFileFormHtml
-import boat.admin.AdminPages.filesLink
+import boat.admin.AdminPages.adminPage
+import boat.admin.AdminPages.backToAdmin
+import boat.admin.AdminPages.deleteFileForm
+import boat.admin.AdminPages.folderLink
 import boat.admin.AdminPages.forgetListingOf
 import boat.admin.AdminPages.normalizeLibraryPath
 import boat.admin.AdminPages.parentPath
@@ -30,7 +31,20 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.util.HtmlUtils
+import kotlinx.html.ButtonType
+import kotlinx.html.FlowContent
+import kotlinx.html.FormMethod
+import kotlinx.html.b
+import kotlinx.html.br
+import kotlinx.html.button
+import kotlinx.html.form
+import kotlinx.html.h3
+import kotlinx.html.h4
+import kotlinx.html.hiddenInput
+import kotlinx.html.onSubmit
+import kotlinx.html.p
+import kotlinx.html.style
+import kotlinx.html.title
 
 /** Cleaning up the library: empty folders, subtitles without a video and files above 40 GB (delete, or delete and queue again). */
 @RestController
@@ -76,16 +90,22 @@ class LibraryCleanupController(
 
     /** The empty folders of the library, nothing is deleted before the button is pressed. */
     @GetMapping("/emptyFolders")
-    fun emptyFoldersPage(): String {
-        val header = PAGE + "<a href=\"../admin\">Back to admin</a><h3>Empty folders</h3>"
-        val footer = "</body>\n</html>\n"
-        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return header + "RCLONEDIR is not set" + footer
-        val empty = findEmptyFolders(root) ?: return header + "the library can't be listed" + footer
-        if (empty.isEmpty()) return header + "No empty folders found." + footer
-        return header + """<form method="post" action="./deleteEmptyFolders"><button type="submit">delete ${empty.size} empty folder(s)</button></form>""" +
-                "<p>" + empty.sortedWith(String.CASE_INSENSITIVE_ORDER).joinToString("<br/>") {
-                    HtmlUtils.htmlEscape(it) + " <a href=\"${HtmlUtils.htmlEscape(filesLink(it))}\" target=\"_blank\" title=\"open the folder\">📁</a>"
-                } + "</p>" + footer
+    fun emptyFoldersPage(): String = adminPage {
+        backToAdmin()
+        h3 { +"Empty folders" }
+        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
+        val empty = findEmptyFolders(root) ?: return@adminPage run { +"the library can't be listed" }
+        if (empty.isEmpty()) return@adminPage run { +"No empty folders found." }
+        form(action = "./deleteEmptyFolders", method = FormMethod.post) {
+            button(type = ButtonType.submit) { +"delete ${empty.size} empty folder(s)" }
+        }
+        p {
+            empty.sortedWith(String.CASE_INSENSITIVE_ORDER).forEachIndexed { index, folder ->
+                if (index > 0) br()
+                +"$folder "
+                folderLink(folder)
+            }
+        }
     }
 
     private fun findEmptyFolders(root: String): List<String>? {
@@ -135,31 +155,42 @@ class LibraryCleanupController(
      * known to miss their video, the others (e.g. "3_English.srt") are left to be deleted one by one.
      */
     @GetMapping("/orphanSubtitles")
-    fun orphanSubtitlesPage(): String {
-        val header = PAGE + "<a href=\"../admin\">Back to admin</a><h3>Subtitles without a video</h3>"
-        val footer = "</body>\n</html>\n"
-        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return header + "RCLONEDIR is not set" + footer
+    fun orphanSubtitlesPage(): String = adminPage {
+        backToAdmin()
+        h3 { +"Subtitles without a video" }
+        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
         val (orphans, failed) = findOrphanSubtitles(root)
-        val failedHtml = failed.joinToString("") { "<b>${HtmlUtils.htmlEscape(it)} can't be listed, not checked</b><br/>" }
-        if (orphans.isEmpty()) return header + failedHtml + "No subtitles without a video found." + footer
-        fun rows(list: List<OrphanSubtitles.Orphan>) = list.joinToString("<br/>") {
-            HtmlUtils.htmlEscape(it.path) + " <a href=\"${HtmlUtils.htmlEscape(filesLink(parentPath(it.path)))}\" target=\"_blank\" title=\"open the folder\">📁</a> " +
-                    deleteFileFormHtml(it.path, "_blank")
+        failed.forEach { b { +"$it can't be listed, not checked" }; br() }
+        if (orphans.isEmpty()) return@adminPage run { +"No subtitles without a video found." }
+        fun FlowContent.rows(list: List<OrphanSubtitles.Orphan>) = p {
+            list.forEachIndexed { index, orphan ->
+                if (index > 0) br()
+                +"${orphan.path} "
+                folderLink(parentPath(orphan.path))
+                +" "
+                deleteFileForm(orphan.path, "_blank")
+            }
         }
         val (certain, unclear) = orphans.partition { it.certain }
-        return header + failedHtml +
-                (if (certain.isEmpty()) "" else
-                    "<h4>Their movie or episode is gone [${certain.size}]</h4>" +
-                            """<form method="post" action="./deleteOrphanSubtitles"><button type="submit">delete these ${certain.size} subtitle(s)</button></form><p>""" +
-                            rows(certain) + "</p>") +
-                (if (unclear.isEmpty()) "" else
-                    "<h4>Dead weight, no video of the same name [${unclear.size}]</h4>" +
-                            "Plex and VLC only use a subtitle which is named like its video, these aren't, so they are never shown. " +
-                            "They may still be worth a look before they are deleted.<br/>" +
-                            """<form method="post" action="./deleteOrphanSubtitles" onsubmit="$CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT">""" +
-                            """<input type="hidden" name="includeUnclear" value="true">""" +
-                            """<button type="submit">delete these ${unclear.size} subtitle(s)</button></form><p>""" + rows(unclear) + "</p>") +
-                footer
+        if (certain.isNotEmpty()) {
+            h4 { +"Their movie or episode is gone [${certain.size}]" }
+            form(action = "./deleteOrphanSubtitles", method = FormMethod.post) {
+                button(type = ButtonType.submit) { +"delete these ${certain.size} subtitle(s)" }
+            }
+            rows(certain)
+        }
+        if (unclear.isNotEmpty()) {
+            h4 { +"Dead weight, no video of the same name [${unclear.size}]" }
+            +("Plex and VLC only use a subtitle which is named like its video, these aren't, so they are never shown. " +
+                    "They may still be worth a look before they are deleted.")
+            br()
+            form(action = "./deleteOrphanSubtitles", method = FormMethod.post) {
+                onSubmit = CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT
+                hiddenInput(name = "includeUnclear") { value = "true" }
+                button(type = ButtonType.submit) { +"delete these ${unclear.size} subtitle(s)" }
+            }
+            rows(unclear)
+        }
     }
 
     /**
@@ -192,23 +223,31 @@ class LibraryCleanupController(
 
     /** The files above [TorrentComparator.HUGE_SIZE_IN_MB] (40 GB), largest first, with the buttons to delete them. */
     @GetMapping("/largeFiles")
-    fun largeFilesPage(): String {
-        val header = PAGE + "<a href=\"../admin\">Back to admin</a><h3>Files above $HUGE_SIZE_IN_GB GB</h3>"
-        val footer = "</body>\n</html>\n"
-        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return header + "RCLONEDIR is not set" + footer
-        val files = cloudFileService.listFilesWithSizeRecursively(root) ?: return header + "the library can't be listed" + footer
+    fun largeFilesPage(): String = adminPage {
+        backToAdmin()
+        h3 { +"Files above $HUGE_SIZE_IN_GB GB" }
+        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
+        val files = cloudFileService.listFilesWithSizeRecursively(root) ?: return@adminPage run { +"the library can't be listed" }
         val large = largeFiles(files)
-        if (large.isEmpty()) return header + "No files above $HUGE_SIZE_IN_GB GB found." + footer
-        return header + "Delete and queue deletes the file and queues the title, so the queue looks for another release. " +
-                "The buttons open in a new tab, this list stays.<br/><br/>" +
-                large.joinToString("<br/>") { file ->
-                    val path = HtmlUtils.htmlEscape(file.path)
-                    "%.1f GB ".format(java.util.Locale.ROOT, file.size / BYTES_PER_GB) + path +
-                            " <a href=\"${HtmlUtils.htmlEscape(filesLink(parentPath(file.path)))}\" target=\"_blank\" title=\"open the folder\">📁</a> " +
-                            deleteFileFormHtml(file.path, "_blank") +
-                            """ <form method="post" action="./deleteAndQueue" style="display:inline" target="_blank" onsubmit="$CONFIRM_DELETE_AND_QUEUE_SCRIPT">""" +
-                            """<input type="hidden" name="path" value="$path"><button type="submit" title="delete and queue">🗑 + queue</button></form>"""
-                } + footer
+        if (large.isEmpty()) return@adminPage run { +"No files above $HUGE_SIZE_IN_GB GB found." }
+        +("Delete and queue deletes the file and queues the title, so the queue looks for another release. " +
+                "The buttons open in a new tab, this list stays.")
+        br(); br()
+        large.forEachIndexed { index, file ->
+            if (index > 0) br()
+            +("%.1f GB ".format(java.util.Locale.ROOT, file.size / BYTES_PER_GB) + file.path + " ")
+            folderLink(parentPath(file.path))
+            +" "
+            deleteFileForm(file.path, "_blank")
+            +" "
+            form(action = "./deleteAndQueue", method = FormMethod.post) {
+                target = "_blank"
+                style = "display:inline"
+                onSubmit = CONFIRM_DELETE_AND_QUEUE_SCRIPT
+                hiddenInput(name = "path") { value = file.path }
+                button(type = ButtonType.submit) { title = "delete and queue"; +"🗑 + queue" }
+            }
+        }
     }
 
     /**
