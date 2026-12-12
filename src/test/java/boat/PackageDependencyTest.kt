@@ -70,6 +70,11 @@ class PackageDependencyTest {
         assertThat(packageDependencies()).doesNotContain("boat.library -> boat.media", "boat.library -> boat.search")
     }
 
+    @Test
+    fun `the hosters do not depend on the library`() {
+        assertThat(packageDependencies()).doesNotContain("boat.hoster -> boat.library")
+    }
+
     private fun layerOf(pkg: String): Int = LAYERS.indexOfFirst { pkg in it }.also { check(it >= 0) { "$pkg has no layer" } }
 
     private fun packageDependencies(): Set<String> {
@@ -142,7 +147,6 @@ class PackageDependencyTest {
             "boat.download -> boat.search",
             "boat.download -> boat.transfer",
             "boat.hoster -> boat.core",
-            "boat.hoster -> boat.library",
             "boat.hoster -> boat.releases",
             "boat.hoster -> boat.search",
             "boat.hoster -> boat.transfer",
