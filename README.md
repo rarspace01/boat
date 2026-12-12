@@ -198,6 +198,18 @@ TVDB/TMDB which is named after them ("PART2"): the words of the title which aren
 all in the name of exactly one season. The names of the seasons are only looked up for such titles. To fix a show
 which is already in the library, tick *also check the files which already have an id*.
 
+## Tests
+
+`./gradlew test` runs the offline unit tests, `./gradlew integrationTest` the integration tests (`boat.app`,
+`boat.repositories`), `./gradlew check` both. `./gradlew liveTest` runs those which need the internet (search engines,
+TMDB, TVDB, trackers). `./gradlew jacocoTestReport` writes the coverage of unit and integration tests to
+`build/reports/jacoco/test`. CI runs the integration tests in a job of their own, next to the build.
+
+The tests in `boat.app` start the whole application offline: MongoDB runs in the test JVM, the internet is replaced by
+a fake which answers the urls of the hosters, search engines and TMDB (`FakeWeb`) and rclone by a script working on a
+temporary folder (`FakeRclone`). `boat.repositories` checks the storage against a real MongoDB with Testcontainers,
+which needs Docker (skipped without it), and the same tests against the MongoDB of the test JVM.
+
 ## Versions
 
 Every push to `main` is tagged and released by CI (`mathieudutour/github-tag-action`), the version is the latest tag.

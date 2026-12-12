@@ -21,7 +21,6 @@ import boat.torrent.TorrentType
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
-import boat.utilities.ProcessUtil
 import boat.utilities.RcloneUploader
 import boat.utilities.PropertiesHelper
 import boat.utilities.StringUtil
@@ -61,6 +60,9 @@ class MultifileHosterService(
     private var rcloneCheckedAtNanos = 0L
     private val multifileHosterList: List<MultifileHoster> = createMultifileHosters(httpHelper, PropertiesHelper::getProperty)
     private val multifileHosterListForDownloads: List<MultifileHoster> = multifileHosterList
+
+    /** How long [remoteTorrents] reuses the list of the hosters, shorter in tests. */
+    internal var remoteTorrentsCacheNanos: Long = TimeUnit.SECONDS.toNanos(REMOTE_TORRENTS_CACHE_SECONDS)
 
     /** How often live rclone progress callbacks are saved to the transfer repository. */
     internal var progressUpdateIntervalNanos: Long = TimeUnit.SECONDS.toNanos(5)
@@ -274,7 +276,7 @@ class MultifileHosterService(
         get() {
             val cached = cachedRemoteTorrents
             val now = System.nanoTime()
-            val torrents = if (cached != null && now - cached.first < TimeUnit.SECONDS.toNanos(REMOTE_TORRENTS_CACHE_SECONDS)) {
+            val torrents = if (cached != null && now - cached.first < remoteTorrentsCacheNanos) {
                 cached.second
             } else {
                 Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getRemoteTorrents() } })
@@ -917,7 +919,7 @@ class MultifileHosterService(
         val now = System.nanoTime()
         if (isRcloneInstalled == false && now - rcloneCheckedAtNanos < TimeUnit.MINUTES.toNanos(RCLONE_CHECK_MINUTES)) return false
         rcloneCheckedAtNanos = now
-        isRcloneInstalled = ProcessUtil.isRcloneInstalled
+        isRcloneInstalled = rcloneUploader.isInstalled()
         if (isRcloneInstalled == false) {
             log.error("no rclone found. Downloads not possible")
         }
