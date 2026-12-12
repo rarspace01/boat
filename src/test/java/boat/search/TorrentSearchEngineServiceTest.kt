@@ -1,6 +1,5 @@
 package boat.search
 
-import boat.download.MultifileHosterService
 import boat.core.HttpHelper
 import io.mockk.every
 import io.mockk.mockk
@@ -9,12 +8,12 @@ import org.junit.jupiter.api.Test
 
 internal class TorrentSearchEngineServiceTest {
     private val torrentInfoService: TorrentInfoService = mockk()
-    private val multifileHosterService: MultifileHosterService = mockk()
+    private val cacheStateLookup: CacheStateLookup = mockk()
 
     @Test
     fun cleanDuplicates() {
         // Given
-        val tse = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, emptyList())
+        val tse = TorrentSearchEngineService(HttpHelper(), cacheStateLookup, torrentInfoService, emptyList())
         val s1 = SearchHit("S1", magnetUri = "btih:ABC&", searchRating = 1.0)
         val s2 = SearchHit("S2", magnetUri = "btih:ABC&", searchRating = 2.0)
         // When
@@ -41,8 +40,8 @@ internal class TorrentSearchEngineServiceTest {
     @Test
     fun cachedTorrentsKeepTheirResultAndTheirRealSeeders() {
         trackerWithoutStats()
-        every { multifileHosterService.canTakeCached(any()) } returns true
-        val tse = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, emptyList())
+        every { cacheStateLookup.canTakeCached(any()) } returns true
+        val tse = TorrentSearchEngineService(HttpHelper(), cacheStateLookup, torrentInfoService, emptyList())
         val noStats = torrent("Daca.2021.1080p", -1, -1, "Premiumize")
         val noSeeders = torrent("Daca.2021.2160p", 0, 3, "Premiumize")
         val reported = torrent("Daca.2021.720p", 40, 5, "Premiumize")
@@ -58,14 +57,14 @@ internal class TorrentSearchEngineServiceTest {
     @Test
     fun aCachedTorrentIsOnlyRatedAsInstantIfItsHosterCanTakeIt() {
         trackerWithoutStats()
-        val tse = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, emptyList())
+        val tse = TorrentSearchEngineService(HttpHelper(), cacheStateLookup, torrentInfoService, emptyList())
         val cachedWithoutSeeders = SearchHit(name = "Daca.2021.1080p.BluRay", sizeInMB = 8000.0, seeder = 0, leecher = 0, magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40), cached = listOf("Premiumize"))
         val alive = SearchHit(name = "Daca.2021.1080p.WEB", sizeInMB = 8000.0, seeder = 50, leecher = 2, magnetUri = "magnet:?xt=urn:btih:" + "b".repeat(40))
 
-        every { multifileHosterService.canTakeCached(any()) } returns true
+        every { cacheStateLookup.canTakeCached(any()) } returns true
         Assertions.assertThat(tse.rateResults(listOf(alive, cachedWithoutSeeders), "Daca 2021").first()).isEqualTo(cachedWithoutSeeders)
 
-        every { multifileHosterService.canTakeCached(any()) } returns false
+        every { cacheStateLookup.canTakeCached(any()) } returns false
         val rated = tse.rateResults(listOf(alive, cachedWithoutSeeders), "Daca 2021")
         Assertions.assertThat(rated.last().searchRating).isGreaterThan(rated.first().searchRating)
         // rated lower, but cached torrents stay on top of the list
@@ -75,7 +74,7 @@ internal class TorrentSearchEngineServiceTest {
     @Test
     fun uncachedTorrentsWithoutSeedersAreDropped() {
         trackerWithoutStats()
-        val tse = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, emptyList())
+        val tse = TorrentSearchEngineService(HttpHelper(), cacheStateLookup, torrentInfoService, emptyList())
         val dead = torrent("Daca.2021.1080p", 0, 0)
         val unknown = torrent("Daca.2021.720p", -1, -1)
         val alive = torrent("Daca.2021.2160p", 12, 2)
@@ -85,8 +84,8 @@ internal class TorrentSearchEngineServiceTest {
 
     @Test
     fun cachedTorrentsAreAskedForTheirStatsToo() {
-        every { multifileHosterService.canTakeCached(any()) } returns true
-        val tse = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, emptyList())
+        every { cacheStateLookup.canTakeCached(any()) } returns true
+        val tse = TorrentSearchEngineService(HttpHelper(), cacheStateLookup, torrentInfoService, emptyList())
         every { torrentInfoService.refreshTorrentStats(any()) } answers { firstArg<List<SearchHit>>().map { it.copy(seeder = 7) } }
         val cached = torrent("Daca.2021.1080p", -1, -1, "Premiumize")
         val uncached = torrent("Daca.2021.720p", -1, -1)
@@ -99,8 +98,8 @@ internal class TorrentSearchEngineServiceTest {
     @Test
     fun releasesOfAnotherYearComeLastEvenIfTheyAreCached() {
         trackerWithoutStats()
-        every { multifileHosterService.canTakeCached(any()) } returns true
-        val tse = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, emptyList())
+        every { cacheStateLookup.canTakeCached(any()) } returns true
+        val tse = TorrentSearchEngineService(HttpHelper(), cacheStateLookup, torrentInfoService, emptyList())
         fun named(name: String, seeder: Int, cachedAt: String? = null) = SearchHit(
             name = name, seeder = seeder, leecher = 2, sizeInMB = 2000.0,
             magnetUri = "magnet:?xt=urn:btih:" + String.format("%040x", name.hashCode().toLong() and 0xffffffffL),

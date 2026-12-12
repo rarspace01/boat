@@ -16,7 +16,7 @@ import java.time.Duration
 /**
  * AllDebrid, API v4 and v4.1 (https://docs.alldebrid.com). The api key goes in the `Authorization` header, so it is
  * never part of an url (and a log), the parameters are sent as POST form. Errors come as HTTP 200 with
- * `"status": "error"`. Used by [MultifileHosterService] if `ALLDEBRID_APIKEY` is set.
+ * `"status": "error"`. Used by [HosterGateway] if `ALLDEBRID_APIKEY` is set.
  */
 class Alldebrid(
     httpHelper: HttpHelper,
@@ -40,7 +40,7 @@ class Alldebrid(
         return AddTransferResult(response, remoteId)
     }
 
-    override fun getRemoteTorrents(): List<HosterTransfer> {
+    override fun getTransfers(): List<HosterTransfer> {
         val magnets = data(call("v4.1/magnet/status"))?.path("magnets") ?: return emptyList()
         return magnets.mapNotNull { magnet ->
             try {
@@ -56,7 +56,7 @@ class Alldebrid(
     internal fun parseMagnet(magnet: JsonNode): HosterTransfer {
         val name = requiredText(magnet, "filename")
         val size = magnet.path("size").asLong()
-        val status = TorrentMapper.mapRemoteStatus(magnet.path("statusCode").asInt(-1))
+        val status = HosterStatus.of(magnet.path("statusCode").asInt(-1))
         // finished magnets don't tell what was downloaded
         val downloaded = if (status == TransferStatus.READY_TO_BE_DOWNLOADED) size else magnet.path("downloaded").asLong()
         val progress = if (size > 0) downloaded.toDouble() / size else 0.0
@@ -81,7 +81,7 @@ class Alldebrid(
      * The files of a ready magnet with direct download links. Empty if any of them can't be unlocked: a partial
      * listing would upload some files and then delete the rest from the hoster.
      */
-    override fun getFilesFromTorrent(torrent: HosterTransfer): List<TorrentFile> {
+    override fun getFiles(torrent: HosterTransfer): List<TorrentFile> {
         if (torrent.remoteId.isEmpty()) return emptyList()
         val files = data(call("v4/magnet/files", "id[]" to torrent.remoteId))?.path("magnets")?.path(0)?.path("files")
         if (files == null || !files.isArray) {
@@ -135,9 +135,9 @@ class Alldebrid(
      */
     override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> = emptySet()
 
-    override fun delete(remoteTorrent: HosterTransfer) {
-        if (data(call("v4/magnet/delete", "id" to remoteTorrent.remoteId)) == null) {
-            log.error("Deleting failed: {}", remoteTorrent.remoteId)
+    override fun delete(transfer: HosterTransfer) {
+        if (data(call("v4/magnet/delete", "id" to transfer.remoteId)) == null) {
+            log.error("Deleting failed: {}", transfer.remoteId)
         }
     }
 

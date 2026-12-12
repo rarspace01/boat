@@ -4,6 +4,7 @@ import boat.core.Caches
 import boat.core.Expiring
 import java.time.Duration
 import boat.transfer.Transfer
+import boat.search.CacheStateLookup
 import boat.search.SearchHit
 import boat.releases.MagnetUris
 import boat.core.TorrentFile
@@ -14,31 +15,33 @@ import org.springframework.stereotype.Component
 /**
  * The multifilehosters as boat sees them: their list (by [MultifileHoster.getPrio]), their torrents and their traffic
  * (both reused for a few seconds, each is an API call per hoster), which hoster a torrent goes to, and the files and
- * the deletion of a torrent at its hoster.
+ * the deletion of a torrent at its hoster. The search asks it which hosters have its hits cached.
  */
 @Component
 class HosterGateway(
     /** See [HosterConfiguration], the one with the lowest [MultifileHoster.getPrio] first. */
     multifileHosters: List<MultifileHoster>,
-) {
+) : CacheStateLookup {
     val multifileHosterList: List<MultifileHoster> = multifileHosters.sortedBy { it.getPrio() }
     val multifileHosterListForDownloads: List<MultifileHoster> = multifileHosterList
 
-    /** How long [remoteTorrents] reuses the list of the hosters, shorter in tests. */
-    internal var remoteTorrentsTtl: Duration = Caches.REMOTE_TORRENTS
+    /** How long [hosterTransfers] reuses the list of the hosters, shorter in tests. */
+    internal var transfersTtl: Duration = Caches.HOSTER_TRANSFERS
 
-    private val cachedRemoteTorrents = Expiring<List<HosterTransfer>> { remoteTorrentsTtl }
+    private val cachedTransfers = Expiring<List<HosterTransfer>> { transfersTtl }
 
     private val cachedRemainingTraffic = Expiring<Map<String, Double>>(Caches.HOSTER_TRAFFIC)
 
     /** The hits in the same order, as copies which name the hosters that have them [SearchHit.cached]. */
-    fun getCachedStateOfTorrents(returnResults: List<SearchHit>): List<SearchHit> {
+    override fun getCachedStateOfTorrents(returnResults: List<SearchHit>): List<SearchHit> {
         val cachedIdsByHoster = multifileHosterList.map { it.getName() to it.cachedTorrentIds(returnResults) }
         return returnResults.map { hit ->
             val hostersHavingIt = cachedIdsByHoster.filter { (_, ids) -> hit.torrentId in ids }.map { (name, _) -> name }
             if (hostersHavingIt.isEmpty()) hit else hit.copy(cached = hit.cached + hostersHavingIt)
         }
     }
+
+    override fun canTakeCached(torrent: SearchHit): Boolean = cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) != null
 
     /** The hoster with the most traffic left among those which have the torrent cached and more than it needs. */
     fun cachedHosterWithTrafficFor(torrent: SearchHit, minimumTrafficInMB: Double): MultifileHoster? {
@@ -72,17 +75,17 @@ class HosterGateway(
 
     /**
      * The torrents at the multifilehosters. The status, the queue, the uploads and the cleanup all ask for them, each is
-     * an API call per hoster: the list is reused for [Caches.REMOTE_TORRENTS] and asked for again after boat added
+     * an API call per hoster: the list is reused for [Caches.HOSTER_TRANSFERS] and asked for again after boat added
      * or deleted a torrent.
      */
-    val remoteTorrents: List<HosterTransfer>
-        get() = cachedRemoteTorrents.get {
-            Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getRemoteTorrents() } }).flatten()
+    val hosterTransfers: List<HosterTransfer>
+        get() = cachedTransfers.get {
+            Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getTransfers() } }).flatten()
         }
 
-    /** The torrents at the hosters changed, the next [remoteTorrents] asks them again. */
-    fun forgetRemoteTorrents() {
-        cachedRemoteTorrents.forget()
+    /** The torrents at the hosters changed, the next [hosterTransfers] asks them again. */
+    fun forgetTransfers() {
+        cachedTransfers.forget()
     }
 
     /**
@@ -101,33 +104,34 @@ class HosterGateway(
         cachedRemainingTraffic.forget()
     }
 
-    fun getFilesFromTorrent(torrentToBeDownloaded: HosterTransfer): List<TorrentFile> {
-        val hoster = multifileHosterList.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == torrentToBeDownloaded.source }
+    fun getFiles(transfer: HosterTransfer): List<TorrentFile> {
+        val hoster = multifileHosterList.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == transfer.source }
         return if (hoster != null) {
-            hoster.getFilesFromTorrent(torrentToBeDownloaded)
+            hoster.getFiles(transfer)
         } else {
             log.error("no MFH Files present to be downloaded")
             ArrayList()
         }
     }
 
-    fun delete(torrent: HosterTransfer) {
-        val hoster = multifileHosterList.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == torrent.source }
+    fun delete(transfer: HosterTransfer) {
+        val hoster = multifileHosterList.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == transfer.source }
         if (hoster != null) {
-            log.info("Deleting torrent: {}", torrent)
-            hoster.delete(torrent)
-            forgetRemoteTorrents()
+            log.info("Deleting torrent: {}", transfer)
+            hoster.delete(transfer)
+            forgetTransfers()
         } else {
-            log.error("Deletion of Torrent not possible: {}", torrent.toString())
+            log.error("Deletion of Torrent not possible: {}", transfer.toString())
         }
     }
 
-    fun findRemoteTorrent(transfer: Transfer): HosterTransfer? {
+    /** What the hoster of the [transfer] lists for it, by its remote id or its info hash. */
+    fun findHosterTransfer(transfer: Transfer): HosterTransfer? {
         val hoster = multifileHosterList.firstOrNull { it.getName() == transfer.source } ?: return null
         val infoHash = MagnetUris.infoHash(transfer.uri)
-        return hoster.getRemoteTorrents().firstOrNull { remoteTorrent ->
-            (!transfer.remoteId.isNullOrEmpty() && remoteTorrent.remoteId == transfer.remoteId) ||
-                    (infoHash != null && remoteTorrent.infoHash == infoHash)
+        return hoster.getTransfers().firstOrNull { listed ->
+            (!transfer.remoteId.isNullOrEmpty() && listed.remoteId == transfer.remoteId) ||
+                    (infoHash != null && listed.infoHash == infoHash)
         }
     }
 

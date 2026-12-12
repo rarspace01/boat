@@ -8,7 +8,7 @@ import boat.media.MediaProxyService
 import boat.media.MediaType
 import boat.queue.QueueService
 import boat.transfer.TransferStatus
-import boat.download.MultifileHosterService
+import boat.hoster.HosterGateway
 import boat.transfer.TransferService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -44,7 +44,7 @@ internal class DownloadFlowTest : BoatSpringTest() {
     lateinit var mediaProxyService: MediaProxyService
 
     @Autowired
-    lateinit var multifileHosterService: MultifileHosterService
+    lateinit var hosters: HosterGateway
 
     @Autowired
     lateinit var libraryIndex: LibraryIndex
@@ -60,7 +60,7 @@ internal class DownloadFlowTest : BoatSpringTest() {
     @BeforeEach
     fun setUp() {
         // the hoster is asked every time instead of after 10 s, the context isn't used after this class
-        multifileHosterService.remoteTorrentsTtl = java.time.Duration.ZERO
+        hosters.transfersTtl = java.time.Duration.ZERO
         mediaProxyService.clearCache()
         libraryIndex.letterFolders(TorrentType.entries).forEach(libraryIndex::forget)
         searchEngineFinds(releaseName)

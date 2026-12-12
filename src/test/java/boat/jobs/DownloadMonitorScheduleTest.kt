@@ -203,7 +203,7 @@ internal class DownloadMonitorScheduleTest {
         every { cloudService.isTargetFolderReady } returns true
         every { queueService.getQueue() } returns listOf(mockk(relaxed = true))
         every { transferService.getAll() } returns emptyList()
-        every { hosters.remoteTorrents } returns (1..boat.queue.QueueProcessor.MAX_QUEUE_DOWNLOADS_LIMIT).map {
+        every { hosters.hosterTransfers } returns (1..boat.queue.QueueProcessor.MAX_QUEUE_DOWNLOADS_LIMIT).map {
             HosterTransfer("test", name = "t$it", remoteTransferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
         }
 

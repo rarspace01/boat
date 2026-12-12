@@ -78,9 +78,6 @@ class TransferCommands(
         return if (waitsForCachedHoster) QueuedTorrentResult.WaitsForTrafficOfCachedHoster else QueuedTorrentResult.NothingDownloadable
     }
 
-    /** Whether a hoster which has the torrent cached has the traffic for it. */
-    fun canTakeCached(torrent: SearchHit): Boolean = hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) != null
-
     private fun saveTransfer(torrent: SearchHit, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?, season: Int? = null) {
         val hosterName = torrent.releaseName
         val mediaItem = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, hosterName, mediaType) }
@@ -114,7 +111,7 @@ class TransferCommands(
         if (transfer.transferStatus == TransferStatus.UPLOADING_TO_DRIVE) {
             return "${transfer.name} is uploading to the drive, try again when it's done"
         }
-        hosters.findRemoteTorrent(transfer)?.let { hosters.delete(it) }
+        hosters.findHosterTransfer(transfer)?.let { hosters.delete(it) }
         transferService.delete(transfer)
         return "deleted ${transfer.name}"
     }
@@ -129,7 +126,7 @@ class TransferCommands(
         if (transfer.transferStatus == TransferStatus.UPLOADING_TO_DRIVE) {
             return "${transfer.name} is uploading to the drive, try again when it's done"
         }
-        val remoteTorrent = hosters.findRemoteTorrent(transfer)
+        val remoteTorrent = hosters.findHosterTransfer(transfer)
         val filesAtHoster = remoteTorrent?.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED
         transfer.restart(filesAtHoster)
         val message = if (filesAtHoster) {

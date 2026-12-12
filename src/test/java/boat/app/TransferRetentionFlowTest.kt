@@ -3,7 +3,8 @@ package boat.app
 import boat.jobs.DownloadMonitor
 import boat.transfer.Transfer
 import boat.transfer.TransferStatus
-import boat.download.MultifileHosterService
+import boat.hoster.HosterGateway
+import boat.download.TransferCommands
 import boat.transfer.TransferService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -33,7 +34,10 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
     lateinit var transferService: TransferService
 
     @Autowired
-    lateinit var multifileHosterService: MultifileHosterService
+    lateinit var hosters: HosterGateway
+
+    @Autowired
+    lateinit var commands: TransferCommands
 
     /** The torrents at the hoster by their id, with the status the hoster gives them ("finished", "error"...). */
     private val atHoster = ConcurrentHashMap<String, String>()
@@ -44,7 +48,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
     @BeforeEach
     fun setUp() {
         // the hoster is asked every time instead of after 10 s, the context isn't used after this class
-        multifileHosterService.remoteTorrentsTtl = java.time.Duration.ZERO
+        hosters.transfersTtl = java.time.Duration.ZERO
         atHoster.clear()
         hoster()
     }
@@ -131,7 +135,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
 
         // the drive works again: the files are still finished at the hoster, the restart uploads them again
         rclone.failUploads = false
-        assertThat(multifileHosterService.restartTransfer(transfer.id)).contains("uploading to the drive again")
+        assertThat(commands.restartTransfer(transfer.id)).contains("uploading to the drive again")
         val restarted = transferService.getById(transfer.id)!!
         assertThat(restarted.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
         assertThat(restarted.failedUploadsToDrive).isZero()
@@ -149,7 +153,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
         val transfer = transfer("remote-2", TransferStatus.UPLOAD_TO_DRIVE_FAILED, Duration.ofDays(1))
         web.on("www.premiumize.me/api/cache/check") { """{"status":"success","response":[false]}""" }
 
-        assertThat(multifileHosterService.restartTransfer(transfer.id)).contains("adding to Premiumize again")
+        assertThat(commands.restartTransfer(transfer.id)).contains("adding to Premiumize again")
 
         val restarted = transferService.getById(transfer.id)!!
         assertThat(restarted.transferStatus).isEqualTo(TransferStatus.ADDED)

@@ -11,7 +11,7 @@ object Caches {
     val LIBRARY_LISTINGS: Duration = Duration.ofHours(12)
 
     /** The torrents at the hosters (`HosterGateway`), asked again earlier after boat added or deleted one. */
-    val REMOTE_TORRENTS: Duration = Duration.ofSeconds(10)
+    val HOSTER_TRANSFERS: Duration = Duration.ofSeconds(10)
 
     /** The traffic left at the hosters (`HosterGateway`), asked again earlier after an upload used some. */
     val HOSTER_TRAFFIC: Duration = Duration.ofSeconds(30)
@@ -38,7 +38,7 @@ object Caches {
 
     val ALL: List<Entry> = listOf(
         Entry("library listings", LIBRARY_LISTINGS),
-        Entry("torrents at the hosters", REMOTE_TORRENTS),
+        Entry("torrents at the hosters", HOSTER_TRANSFERS),
         Entry("traffic of the hosters", HOSTER_TRAFFIC),
         Entry("target folder ready", TARGET_FOLDER_READY),
         Entry("target folder not ready", TARGET_FOLDER_NOT_READY),

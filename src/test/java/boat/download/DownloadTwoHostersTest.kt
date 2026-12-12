@@ -22,12 +22,12 @@ import boat.hoster.Alldebrid
 import boat.hoster.Premiumize
 
 /** Premiumize and AllDebrid together: each transfer stays with its own hoster and its traffic. */
-internal class MultifileHosterServiceTwoHostersTest {
+internal class DownloadTwoHostersTest {
 
     private val httpHelper: HttpHelper = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
     private val cloudService: CloudService = mockk(relaxed = true)
-    private lateinit var multifileHosterService: MultifileHosterService
+    private lateinit var download: DownloadParts
 
     private val hash = "10e93389d579ba4538c68b8d297268a81620fae2"
     private val magnet = "magnet:?xt=urn:btih:$hash&dn=Ivakisaka.2010.1080p"
@@ -38,7 +38,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         premiumizeTrafficLeftInGB(500.0)
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
         alldebrid("v4/user", """{"status":"success","data":{"user":{"isPremium":true,"isTrial":false}}}""")
-        multifileHosterService = MultifileHosterService(
+        download = DownloadParts(
             listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
@@ -82,13 +82,13 @@ internal class MultifileHosterServiceTwoHostersTest {
         val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", source = "Alldebrid", uri = magnet, remoteId = "777", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER)
         stubTransfers(transfer)
 
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(transfer.remoteId).isEqualTo("777")
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED_TO_MULTIHOSTER)
 
         alldebridHasTheTorrent(statusCode = 1)
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
         assertThat(transfer.remoteId).isEqualTo("777")
         assertThat(transfer.transferStatus).isNotEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
     }
@@ -100,7 +100,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", source = "Alldebrid", uri = magnet, remoteId = "777", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED)
         stubTransfers(transfer)
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify { httpHelper.getPage("https://api.alldebrid.com/v4/magnet/files", "id%5B%5D=777", any()) }
         verify(exactly = 0) { httpHelper.getPage(match { it.contains("folder/list") || it.contains("item/details") }) }
@@ -114,21 +114,21 @@ internal class MultifileHosterServiceTwoHostersTest {
 
         stubTransfers(atPremiumize)
         // AllDebrid's traffic doesn't help a transfer at Premiumize
-        assertThat(multifileHosterService.getTransferToBeDownloaded()).isNull()
+        assertThat(download.uploader.getTransferToBeDownloaded()).isNull()
         stubTransfers(atPremiumize, atAlldebrid)
-        assertThat(multifileHosterService.getTransferToBeDownloaded()).isEqualTo(atAlldebrid)
+        assertThat(download.uploader.getTransferToBeDownloaded()).isEqualTo(atAlldebrid)
     }
 
     @Test
     fun shouldTellTheTrafficOfEachHoster() {
         premiumizeTrafficLeftInGB(10.0)
 
-        val traffic = multifileHosterService.getRemainingTrafficInMBByHoster()
+        val traffic = download.hosters.getRemainingTrafficInMBByHoster()
 
         assertThat(traffic.keys).containsExactly("Premiumize", "Alldebrid")
         assertThat(traffic["Premiumize"]).isEqualTo(10.0 * 1024)
         assertThat(traffic["Alldebrid"]).isEqualTo(Alldebrid.UNLIMITED_TRAFFIC_MB)
-        assertThat(multifileHosterService.getRemainingTrafficInMB()).isEqualTo(10.0 * 1024 + Alldebrid.UNLIMITED_TRAFFIC_MB)
+        assertThat(download.hosters.getRemainingTrafficInMB()).isEqualTo(10.0 * 1024 + Alldebrid.UNLIMITED_TRAFFIC_MB)
     }
 
     @Test
@@ -137,10 +137,10 @@ internal class MultifileHosterServiceTwoHostersTest {
         val saved = slot<Transfer>()
         every { transferService.save(capture(saved)) } returns Unit
 
-        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024))
+        download.commands.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024))
         assertThat(saved.captured.source).isEqualTo("Premiumize")
 
-        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 60.0 * 1024))
+        download.commands.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 60.0 * 1024))
         assertThat(saved.captured.source).isEqualTo("Alldebrid")
     }
 
@@ -157,7 +157,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns "{\"status\":\"success\",\"transfers\":[]}"
         alldebrid("v4.1/magnet/status", """{"status":"success","data":{"magnets":[]}}""")
         stubTransfers(transfer)
-        return multifileHosterService.restartTransfer(transfer.id)
+        return download.commands.restartTransfer(transfer.id)
     }
 
     @Test
@@ -212,7 +212,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         val transfer = failedAt("Alldebrid").apply { remoteId = "777" }
         stubTransfers(transfer)
 
-        multifileHosterService.restartTransfer(transfer.id)
+        download.commands.restartTransfer(transfer.id)
 
         assertThat(transfer.source).isEqualTo("Alldebrid")
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
@@ -220,7 +220,7 @@ internal class MultifileHosterServiceTwoHostersTest {
 
     private fun addQueued(vararg torrents: SearchHit): QueuedTorrentResult {
         every { transferService.save(any()) } returns Unit
-        return multifileHosterService.addQueuedTorrentToTransfer(torrents.toList())
+        return download.commands.addQueuedTorrentToTransfer(torrents.toList())
     }
 
     private fun addedTo(result: QueuedTorrentResult) =
@@ -256,7 +256,7 @@ internal class MultifileHosterServiceTwoHostersTest {
 
         alldebridTrialWithGB(120.0)
         // the traffic is reused for a short time
-        multifileHosterService = MultifileHosterService(
+        download = DownloadParts(
             listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
@@ -270,7 +270,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         every { transferService.save(capture(saved)) } returns Unit
 
         // AllDebrid has more traffic and Premiumize no cache, still Premiumize first
-        multifileHosterService.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024))
+        download.commands.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024))
 
         assertThat(saved.captured.source).isEqualTo("Premiumize")
     }
@@ -309,16 +309,16 @@ internal class MultifileHosterServiceTwoHostersTest {
         every { transferService.save(capture(saved)) } returns Unit
 
         // less than the 30 GB margin, but enough for it: AllDebrid can't download it without seeders
-        assertThat(multifileHosterService.addTorrentToTransfer(cachedAtPremiumize(seeders = 0))).isTrue
+        assertThat(download.commands.addTorrentToTransfer(cachedAtPremiumize(seeders = 0))).isTrue
         assertThat(saved.captured.source).isEqualTo("Premiumize")
 
         premiumizeTrafficLeftInGB(5.0)
-        multifileHosterService = MultifileHosterService(
+        download = DownloadParts(
             listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
-        assertThat(multifileHosterService.addTorrentToTransfer(cachedAtPremiumize(seeders = 0))).isFalse
+        assertThat(download.commands.addTorrentToTransfer(cachedAtPremiumize(seeders = 0))).isFalse
         verify(exactly = 1) { transferService.save(any()) }
-        assertThat(multifileHosterService.canTakeCached(cachedAtPremiumize(seeders = 0))).isFalse
+        assertThat(download.hosters.canTakeCached(cachedAtPremiumize(seeders = 0))).isFalse
     }
 }

@@ -58,7 +58,7 @@ internal class InfoControllerTest {
         every { torrentSearchEngineService.inActiveSearchEngines } returns listOf(inactive, blocked)
         every { torrentSearchEngineService.blockedSearchEngines } returns listOf(blocked)
         every { configurationService.getServiceMode() } returns Mode.SEARCH
-        every { driveUploader.activeTorrents } returns emptyList()
+        every { driveUploader.transfersWithUploadStatus } returns emptyList()
         every { hosterGateway.getRemainingTrafficInMBByHoster() } returns mapOf("HosterA" to 2048.0)
         every { transferService.getAll() } returns emptyList()
         every { queueService.getQueue() } returns emptyList()
@@ -85,7 +85,7 @@ internal class InfoControllerTest {
             "Transfers [0]: []",
         )
         assertThat(page).doesNotContain("./admin")
-        verify { driveUploader.refreshTorrents() }
+        verify { driveUploader.refreshTransfersWithUploadStatus() }
     }
 
     @Test

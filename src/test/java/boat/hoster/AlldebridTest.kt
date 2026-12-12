@@ -41,7 +41,7 @@ internal class AlldebridTest {
         every { httpHelper.getPage(capture(url), any<String>(), capture(headers)) } returns statusAnswer
 
         // the answer has a broken magnet
-        expectedErrors(Alldebrid::class.java) { alldebrid.getRemoteTorrents() }
+        expectedErrors(Alldebrid::class.java) { alldebrid.getTransfers() }
 
         assertThat(url.captured).isEqualTo("https://api.alldebrid.com/v4.1/magnet/status").doesNotContain("secret-key")
         assertThat(headers.captured).containsEntry("Authorization", "Bearer secret-key")
@@ -53,7 +53,7 @@ internal class AlldebridTest {
         answer("v4.1/magnet/status", statusAnswer)
 
         var torrents = emptyList<HosterTransfer>()
-        val errors = expectedErrors(Alldebrid::class.java) { torrents = alldebrid.getRemoteTorrents() }
+        val errors = expectedErrors(Alldebrid::class.java) { torrents = alldebrid.getTransfers() }
 
         // the broken one is skipped, not all of them
         assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse magnet")
@@ -115,7 +115,7 @@ internal class AlldebridTest {
         answer("v4/link/unlock", "link=https%3A%2F%2Falldebrid.com%2Ff%2Freadme", unlockAnswer("readme"))
         answer("v4/link/unlock", "link=https%3A%2F%2Falldebrid.com%2Ff%2Finstall", unlockAnswer("install"))
 
-        val files = alldebrid.getFilesFromTorrent(HosterTransfer("Alldebrid", remoteId = "56789"))
+        val files = alldebrid.getFiles(HosterTransfer("Alldebrid", remoteId = "56789"))
 
         assertThat(files.map { it.name }).containsExactly("ubuntu-18.04.2-live-server-amd64.iso", "docs/README.txt", "docs/more/INSTALL.txt")
         assertThat(files.map { it.url }).containsExactly(
@@ -131,7 +131,7 @@ internal class AlldebridTest {
         answer("v4/link/unlock", "link=https%3A%2F%2Falldebrid.com%2Ff%2Freadme",
             """{"status":"error","error":{"code":"LINK_DOWN","message":"This link is not available on the file hoster website"}}""")
 
-        assertThat(alldebrid.getFilesFromTorrent(HosterTransfer("Alldebrid", remoteId = "56789"))).isEmpty()
+        assertThat(alldebrid.getFiles(HosterTransfer("Alldebrid", remoteId = "56789"))).isEmpty()
     }
 
     @Test

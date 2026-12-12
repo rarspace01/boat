@@ -69,7 +69,7 @@ class DriveUploader(
     private val localStatusStorage = ConcurrentHashMap<String, String>()
 
     @Volatile
-    var activeTorrents: List<HosterTransfer> = emptyList()
+    var transfersWithUploadStatus: List<HosterTransfer> = emptyList()
 
     /**
      * A new process uploads nothing: a transfer still marked as uploading was interrupted by a restart (e.g. the
@@ -108,8 +108,8 @@ class DriveUploader(
     internal fun checkForDownloadableTorrentsAndDownloadTheFirst(): String? {
         val transferToBeDownloaded = getTransferToBeDownloaded()
         if (transferToBeDownloaded != null) {
-            val remoteTorrentsList = hosters.remoteTorrents
-            val remoteTorrent = remoteTorrentsList.firstOrNull {
+            val hosterTransfers = hosters.hosterTransfers
+            val remoteTorrent = hosterTransfers.firstOrNull {
                 TransferMatching.isAtTheHosterOf(transferToBeDownloaded, it) && (it.remoteId == transferToBeDownloaded.remoteId ||
                         (transferToBeDownloaded.uri.isNotEmpty() && transferToBeDownloaded.uri.lowercase(Locale.ROOT).contains(it.torrentId.lowercase(Locale.ROOT))))
             } ?: HosterTransfer.assumedFor(transferToBeDownloaded)
@@ -123,7 +123,7 @@ class DriveUploader(
                     // without an id only a confident match of name and year, otherwise the download keeps its own name
                     ?: releaseMatcher.match(transferToBeDownloaded.hosterName, transferToBeDownloaded.mediaType))
 
-                val filesFromTorrent = hosters.getFilesFromTorrent(remoteTorrent)
+                val filesFromTorrent = hosters.getFiles(remoteTorrent)
                 if (filesFromTorrent.isEmpty()) {
                     // might be a temporary hoster failure, so it is retried like a failed upload, but not forever
                     log.warn("No files found to download for transfer: {}", transferToBeDownloaded)
@@ -426,9 +426,9 @@ class DriveUploader(
         return isRcloneInstalled == true
     }
 
-    fun refreshTorrents() {
-        val remoteTorrents = hosters.remoteTorrents
-        val withUploadStatus = remoteTorrents.map { torrent ->
+    fun refreshTransfersWithUploadStatus() {
+        val hosterTransfers = hosters.hosterTransfers
+        val withUploadStatus = hosterTransfers.map { torrent ->
             if (isReadyForDownloadStatus(torrent.remoteStatusText)) {
                 localStatusStorage[torrent.torrentId]?.let { torrent.copy(remoteStatusText = it) } ?: torrent
             } else {
@@ -437,8 +437,8 @@ class DriveUploader(
             }
         }
         // the torrents which are gone from the hoster (uploaded and deleted); an empty list might be a failure of the hoster
-        if (remoteTorrents.isNotEmpty()) localStatusStorage.keys.retainAll(remoteTorrents.map { it.torrentId }.toSet())
-        activeTorrents = withUploadStatus
+        if (hosterTransfers.isNotEmpty()) localStatusStorage.keys.retainAll(hosterTransfers.map { it.torrentId }.toSet())
+        transfersWithUploadStatus = withUploadStatus
     }
 
     private fun isReadyForDownloadStatus(status: String?): Boolean {

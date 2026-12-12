@@ -114,12 +114,12 @@ class InfoController(
     @GetMapping("/boat/info")
     fun info(@RequestParam(value = "message", required = false) message: String?, authentication: Authentication? = null): String {
         // the hosters and the drive are asked at the same time
-        val torrentRefresh = Parallel.async { driveUploader.refreshTorrents() }
+        val torrentRefresh = Parallel.async { driveUploader.refreshTransfersWithUploadStatus() }
         val traffic = Parallel.async { hosterGateway.getRemainingTrafficInMBByHoster() }
         val targetFolderReady = Parallel.async { cloudService.isTargetFolderReady }
         val freeSpace = Parallel.async { cloudService.freeSpaceInBytes }
         torrentRefresh.await()
-        val remoteTorrents: List<HosterTransfer> = driveUploader.activeTorrents
+        val hosterTransfers: List<HosterTransfer> = driveUploader.transfersWithUploadStatus
         val startDate = Date(ManagementFactory.getRuntimeMXBean().startTime)
         val transfers = transferService.getAll()
         val blockedSearchEngines = torrentSearchEngineService.blockedSearchEngines
@@ -147,7 +147,7 @@ class InfoController(
             }
             +"]"
             br()
-            sourceComment(" D [${remoteTorrents.size}]: $remoteTorrents ")
+            sourceComment(" D [${hosterTransfers.size}]: $hosterTransfers ")
             queue(queueService.getQueue())
         }
     }

@@ -23,18 +23,18 @@ class TransferCleanup(
 ) {
     fun cleanUp() {
         val transfers = transferService.getAll()
-        val remoteTorrents = hosters.remoteTorrents
-        remoteTorrents
+        val hosterTransfers = hosters.hosterTransfers
+        hosterTransfers
             .filter { torrent: HosterTransfer -> isTorrentStuckOnError(torrent) }
             // the error stays visible at the hoster as long as it does at the transfer
             .filter { torrent: HosterTransfer -> transfers.none { it.remoteId == torrent.remoteId && it.transferStatus.isError() && !isTransferObsolete(it) } }
             .forEach { torrent: HosterTransfer -> hosters.delete(torrent) }
         transfers.forEach { transfer ->
-            val torrent = remoteTorrents.firstOrNull { belongsTo(transfer, it) }
+            val torrent = hosterTransfers.firstOrNull { belongsTo(transfer, it) }
             // no torrent of a hoster at all might be a failure of that hoster, then it isn't known what is still there
             val atHoster = when {
                 torrent != null -> true
-                remoteTorrents.any { it.source == transfer.source } -> false
+                hosterTransfers.any { it.source == transfer.source } -> false
                 else -> null
             }
             if (isTransferObsolete(transfer, atHoster)) {

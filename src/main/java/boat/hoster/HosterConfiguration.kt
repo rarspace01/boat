@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.core.type.AnnotatedTypeMetadata
 
 /**
- * The multifilehosters, [MultifileHosterService] gets all of them: Premiumize, and AllDebrid if `ALLDEBRID_APIKEY` is
+ * The multifilehosters, [HosterGateway] gets all of them: Premiumize, and AllDebrid if `ALLDEBRID_APIKEY` is
  * set. A transfer the user adds goes to the hoster with the lowest [MultifileHoster.getPrio] among those with traffic
  * left, so AllDebrid (prio 2) only gets those when Premiumize runs out; without a subscription it has no traffic and
  * gets none.

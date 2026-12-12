@@ -66,9 +66,9 @@ class QueueProcessor(
             logQueueWaitReason("the queue is empty")
             return
         }
-        val remoteTorrents = hosters.remoteTorrents
-        val numberOfActiveRemoteTorrents = remoteTorrents.count { torrent: HosterTransfer -> torrent.remoteTransferStatus != TransferStatus.READY_TO_BE_DOWNLOADED }
-        val readyTorrents = remoteTorrents.filter { torrent: HosterTransfer -> torrent.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
+        val hosterTransfers = hosters.hosterTransfers
+        val numberOfActiveRemoteTorrents = hosterTransfers.count { torrent: HosterTransfer -> torrent.remoteTransferStatus != TransferStatus.READY_TO_BE_DOWNLOADED }
+        val readyTorrents = hosterTransfers.filter { torrent: HosterTransfer -> torrent.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
         // finished torrents nobody downloads (the upload to the drive failed for good, or there is no transfer) don't block the queue
         val transfers = transferService.getAll()
         val torrentsWaitingForDownload = readyTorrents.filter { torrent -> isWaitingForDownload(torrent, transfers) }

@@ -63,7 +63,7 @@ internal class DownloadMonitorTest {
         )
         every { cloudService.isTargetFolderReady } returns true
         every { configurationService.isSearchMode() } returns true
-        every { hosters.remoteTorrents } returns emptyList()
+        every { hosters.hosterTransfers } returns emptyList()
         every { hosters.getRemainingTrafficInMB() } returns 200_000.0
         every { commands.addQueuedTorrentToTransfer(any(), any(), any()) } returns QueuedTorrentResult.NothingDownloadable
     }
@@ -74,7 +74,7 @@ internal class DownloadMonitorTest {
 
         downloadMonitor.checkForQueueEntries()
 
-        verify(exactly = 0) { hosters.remoteTorrents }
+        verify(exactly = 0) { hosters.hosterTransfers }
         verify(exactly = 0) { hosters.getRemainingTrafficInMB() }
     }
 
@@ -248,7 +248,7 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldWaitWhileAFinishedTorrentIsDownloaded() {
         queueOneMovie()
-        every { hosters.remoteTorrents } returns listOf(finishedTorrent("r1"))
+        every { hosters.hosterTransfers } returns listOf(finishedTorrent("r1"))
         every { transferService.getAll() } returns listOf(Transfer(remoteId = "r1", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED))
 
         downloadMonitor.checkForQueueEntries()
@@ -259,7 +259,7 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldNotWaitForFinishedTorrentsWhichAreNeverDownloaded() {
         val queueItem = queueOneMovie()
-        every { hosters.remoteTorrents } returns listOf(finishedTorrent("failed"), finishedTorrent("orphan"))
+        every { hosters.hosterTransfers } returns listOf(finishedTorrent("failed"), finishedTorrent("orphan"))
         every { transferService.getAll() } returns listOf(Transfer(remoteId = "failed", transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED))
 
         downloadMonitor.checkForQueueEntries()
@@ -370,7 +370,7 @@ internal class DownloadMonitorTest {
         val torrent1 = hosterTorrent("r1", TransferStatus.READY_TO_BE_DOWNLOADED)
         val torrent2 = hosterTorrent("r2", TransferStatus.READY_TO_BE_DOWNLOADED)
         every { transferService.getAll() } returns listOf(failed, recent)
-        every { hosters.remoteTorrents } returns listOf(torrent1, torrent2)
+        every { hosters.hosterTransfers } returns listOf(torrent1, torrent2)
 
         downloadMonitor.clearTransferAndTorrentsWithErrors()
 
@@ -388,7 +388,7 @@ internal class DownloadMonitorTest {
         val stalledTorrent = hosterTorrent("r1", TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
         val finishedTorrent = hosterTorrent("r2", TransferStatus.READY_TO_BE_DOWNLOADED)
         every { transferService.getAll() } returns listOf(stalled, waiting)
-        every { hosters.remoteTorrents } returns listOf(stalledTorrent, finishedTorrent)
+        every { hosters.hosterTransfers } returns listOf(stalledTorrent, finishedTorrent)
 
         downloadMonitor.clearTransferAndTorrentsWithErrors()
 
@@ -403,7 +403,7 @@ internal class DownloadMonitorTest {
         every { configurationService.isDownloadMode() } returns true
         val waiting = Transfer(source = "Premiumize", remoteId = "r1", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, updated = daysAgo(30))
         every { transferService.getAll() } returns listOf(waiting)
-        every { hosters.remoteTorrents } returns emptyList()
+        every { hosters.hosterTransfers } returns emptyList()
 
         downloadMonitor.clearTransferAndTorrentsWithErrors()
 

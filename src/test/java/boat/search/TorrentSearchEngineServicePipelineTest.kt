@@ -1,7 +1,6 @@
 package boat.search
 
 import boat.expectedErrors
-import boat.download.MultifileHosterService
 import boat.core.HttpHelper
 import io.mockk.every
 import io.mockk.mockk
@@ -11,7 +10,7 @@ import org.junit.jupiter.api.Test
 
 internal class TorrentSearchEngineServicePipelineTest {
 
-    private val multifileHosterService: MultifileHosterService = mockk()
+    private val cacheStateLookup: CacheStateLookup = mockk()
     private val torrentInfoService: TorrentInfoService = mockk()
 
     private fun hash(index: Int) = String.format("%040x", index.toLong() + 1)
@@ -26,9 +25,9 @@ internal class TorrentSearchEngineServicePipelineTest {
 
     private fun service(vararg engines: TorrentSearchEngine): TorrentSearchEngineService {
         every { torrentInfoService.refreshTorrentStats(any()) } answers { firstArg() }
-        every { multifileHosterService.getCachedStateOfTorrents(any()) } answers { firstArg() }
-        every { multifileHosterService.canTakeCached(any()) } returns true
-        val service = TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, engines.toList())
+        every { cacheStateLookup.getCachedStateOfTorrents(any()) } answers { firstArg() }
+        every { cacheStateLookup.canTakeCached(any()) } returns true
+        val service = TorrentSearchEngineService(HttpHelper(), cacheStateLookup, torrentInfoService, engines.toList())
         return service
     }
 
@@ -65,7 +64,7 @@ internal class TorrentSearchEngineServicePipelineTest {
         val torrents = (1..250).map { torrent(it) }
         val service = service(engine { torrents })
         val checked = slot<List<SearchHit>>()
-        every { multifileHosterService.getCachedStateOfTorrents(capture(checked)) } answers { firstArg() }
+        every { cacheStateLookup.getCachedStateOfTorrents(capture(checked)) } answers { firstArg() }
 
         service.searchTorrents("Daca 2021")
 
@@ -81,7 +80,7 @@ internal class TorrentSearchEngineServicePipelineTest {
         val explicit = torrent(5, name = "Daca.2021.porn.1080p")
         val checked = slot<List<SearchHit>>()
         val service = service(engine { listOf(good, cam, noMagnet, noSize, explicit) })
-        every { multifileHosterService.getCachedStateOfTorrents(capture(checked)) } answers { firstArg() }
+        every { cacheStateLookup.getCachedStateOfTorrents(capture(checked)) } answers { firstArg() }
 
         val results = service.searchTorrents("Daca 2021")
 
@@ -95,7 +94,7 @@ internal class TorrentSearchEngineServicePipelineTest {
         val alive = torrent(2, seeders = 5)
         val cachedWithoutSeeders = torrent(3, seeders = 0).copy(cached = listOf("Premiumize"))
         val service = service(engine { listOf(dead, alive, cachedWithoutSeeders) })
-        every { multifileHosterService.getCachedStateOfTorrents(any()) } answers { firstArg() }
+        every { cacheStateLookup.getCachedStateOfTorrents(any()) } answers { firstArg() }
 
         val results = service.searchTorrents("Daca 2021")
 
@@ -107,7 +106,7 @@ internal class TorrentSearchEngineServicePipelineTest {
         val weak = torrent(1, name = "Daca.2021.1080p").copy(searchRating = 1.0)
         val strong = torrent(1, name = "Daca.2021.1080p.BluRay.x264").copy(searchRating = 9.0)
 
-        assertThat(TorrentSearchEngineService(HttpHelper(), multifileHosterService, torrentInfoService, emptyList())
+        assertThat(TorrentSearchEngineService(HttpHelper(), cacheStateLookup, torrentInfoService, emptyList())
             .cleanDuplicates(listOf(weak, strong))).containsExactly(strong)
     }
 
@@ -199,7 +198,7 @@ internal class TorrentSearchEngineServicePipelineTest {
         // each waits for the other to have started, one after the other they would wait forever
         val cacheCheckStarted = java.util.concurrent.CountDownLatch(1)
         val statsStarted = java.util.concurrent.CountDownLatch(1)
-        every { multifileHosterService.getCachedStateOfTorrents(any()) } answers {
+        every { cacheStateLookup.getCachedStateOfTorrents(any()) } answers {
             cacheCheckStarted.countDown()
             assertThat(statsStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue
             firstArg()
@@ -217,7 +216,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     fun shouldKeepBothTheCacheStateAndTheTrackerStats() {
         val cachedWithoutSeeders = torrent(1, seeders = 0)
         val service = service(engine { listOf(cachedWithoutSeeders, torrent(2, seeders = 0)) })
-        every { multifileHosterService.getCachedStateOfTorrents(any()) } answers {
+        every { cacheStateLookup.getCachedStateOfTorrents(any()) } answers {
             firstArg<List<SearchHit>>().map { if (it == cachedWithoutSeeders) it.copy(cached = listOf("Premiumize")) else it }
         }
         every { torrentInfoService.refreshTorrentStats(any()) } answers { firstArg<List<SearchHit>>().map { it.copy(seeder = 3, statsVerified = true) } }
@@ -234,7 +233,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     @Test
     fun shouldLeaveOutACacheStateWhichDoesNotMatchTheTorrents() {
         val service = service(engine { listOf(torrent(1), torrent(2)) })
-        every { multifileHosterService.getCachedStateOfTorrents(any()) } answers {
+        every { cacheStateLookup.getCachedStateOfTorrents(any()) } answers {
             listOf(firstArg<List<SearchHit>>().first().copy(cached = listOf("Premiumize")))
         }
 
@@ -247,7 +246,7 @@ internal class TorrentSearchEngineServicePipelineTest {
     fun shouldSearchOnIfAHosterCantTellItsCache() {
         val alive = torrent(1, seeders = 5)
         val service = service(engine { listOf(alive) })
-        every { multifileHosterService.getCachedStateOfTorrents(any()) } throws com.google.gson.JsonSyntaxException("not json")
+        every { cacheStateLookup.getCachedStateOfTorrents(any()) } throws com.google.gson.JsonSyntaxException("not json")
 
         assertThat(service.searchTorrents("Daca 2021")).containsExactly(alive)
     }

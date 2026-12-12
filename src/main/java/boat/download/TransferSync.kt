@@ -43,7 +43,7 @@ class TransferSync(
             val transfersForHoster = transfersToBeDownloaded.filter { transfer -> transfer.source == multifileHoster.getName() }
             transfersForHoster.forEach { transfer ->
                 val addTransferResult = multifileHoster.addToDownloadQueue(transfer.uri)
-                hosters.forgetRemoteTorrents()
+                hosters.forgetTransfers()
                 val addTorrentToQueueMessage = addTransferResult.message
                 if (addTorrentToQueueMessage.contains("error")) {
                     log.error("addTorrentToQueueMessage error: {} for transfer {}", addTorrentToQueueMessage, transfer)
@@ -91,7 +91,7 @@ class TransferSync(
         val readyBefore = transfers.filter { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }.map { it.id }.toSet()
         val matchedTransfers = mutableListOf<Transfer>()
         val matchedTorrents = mutableListOf<HosterTransfer>()
-        val torrentsForDownload = hosters.remoteTorrents
+        val torrentsForDownload = hosters.hosterTransfers
         matchTransfersAndTorrentsByIdAndUpdateStatus(torrentsForDownload, transfers, matchedTransfers, matchedTorrents)
 
         fun unmatchedTransfers(): List<Transfer> {

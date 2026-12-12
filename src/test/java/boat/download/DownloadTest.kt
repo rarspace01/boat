@@ -9,6 +9,7 @@ import boat.media.MediaProxyService
 import boat.media.MediaType
 import boat.transfer.Transfer
 import boat.transfer.TransferStatus
+import boat.transfer.TransferLifecycle
 import boat.transfer.TransferService
 import boat.search.SearchHit
 import boat.core.TorrentFile
@@ -22,7 +23,6 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.slot
-import io.mockk.spyk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -36,7 +36,7 @@ import boat.hoster.Alldebrid
 import boat.hoster.HosterTransfer
 import boat.hoster.Premiumize
 
-internal class MultifileHosterServiceTest {
+internal class DownloadTest {
 
     private val httpHelper: HttpHelper = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
@@ -45,7 +45,7 @@ internal class MultifileHosterServiceTest {
     private val cloudFileService: CloudFileService = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk(relaxed = true)
     private val rcloneUploader: RcloneUploader = mockk()
-    lateinit var multifileHosterService: MultifileHosterService
+    lateinit var download: DownloadParts
 
     // the service reads the list of transfers and single transfers by id
     private fun stubTransfers(transfers: List<Transfer>) {
@@ -64,15 +64,13 @@ internal class MultifileHosterServiceTest {
         mockkObject(LibraryPaths, EpisodeParser)
         every { httpHelper.getPage(match { it.contains("account/info") }) } returns "{\"limit_used\": 0.1}"
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
-        multifileHosterService = spyk(
-            MultifileHosterService(
-                listOf(Premiumize(httpHelper), Alldebrid(httpHelper)),
-                transferService,
-                cloudService,
-                libraryIndex,
-                mediaProxyService,
-                rcloneUploader
-            )
+        download = DownloadParts(
+            listOf(Premiumize(httpHelper), Alldebrid(httpHelper)),
+            transferService,
+            cloudService,
+            libraryIndex,
+            mediaProxyService,
+            rcloneUploader
         )
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns true
         every { cloudService.freeSpaceInBytes } returns null
@@ -84,18 +82,18 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         every { httpHelper.getPage(match { it.contains("transfer/create") }) } returns "{\"status\":\"error\",\"message\":\"server error\"}"
 
-        multifileHosterService.addTransfersToDownloadQueue()
+        download.sync.addTransfersToDownloadQueue()
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.SERVER_ERROR)
         assertThat(transfer.failedAddsToHoster).isEqualTo(1)
 
         // not again right away
         transfer.updated = java.time.Instant.now()
-        multifileHosterService.addTransfersToDownloadQueue()
+        download.sync.addTransfersToDownloadQueue()
         assertThat(transfer.failedAddsToHoster).isEqualTo(1)
 
         repeat(5) {
             transfer.updated = java.time.Instant.now().minus(java.time.Duration.ofDays(1))
-            multifileHosterService.addTransfersToDownloadQueue()
+            download.sync.addTransfersToDownloadQueue()
         }
         assertThat(transfer.failedAddsToHoster).isEqualTo(6)
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ERROR)
@@ -112,7 +110,7 @@ internal class MultifileHosterServiceTest {
         every { transferService.save(stale) } throws OptimisticLockingFailureException("changed meanwhile")
         every { httpHelper.getPage(match { it.contains("transfer/create") }) } returns "{\"status\":\"success\",\"id\":\"remote-9\"}"
 
-        multifileHosterService.addTransfersToDownloadQueue()
+        download.sync.addTransfersToDownloadQueue()
 
         assertThat(current.transferStatus).isEqualTo(TransferStatus.ADDED_TO_MULTIHOSTER)
         assertThat(current.remoteId).isEqualTo("remote-9")
@@ -132,7 +130,7 @@ internal class MultifileHosterServiceTest {
             remoteTransfer("r2", "Two", hash2, status = "finished", progress = 1.0),
         )
 
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         verify(exactly = 1) { transferService.save(other) }
     }
@@ -150,7 +148,7 @@ internal class MultifileHosterServiceTest {
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify(exactly = 0) { transferService.save(any()) }
     }
@@ -161,7 +159,7 @@ internal class MultifileHosterServiceTest {
         val waiting = Transfer(hosterName = "Other", transferStatus = TransferStatus.ADDED)
         stubTransfers(listOf(interrupted, waiting))
 
-        multifileHosterService.resumeInterruptedUploads()
+        download.uploader.resumeInterruptedUploads()
 
         assertThat(interrupted.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
         assertThat(interrupted.progressInPercentage).isZero()
@@ -175,7 +173,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(transfers)
         every { httpHelper.getPage(match { it.contains("transfer/create") }) } returns "{\"status\":\"error\",\"message\":\"server error\"}"
 
-        multifileHosterService.addTransfersToDownloadQueue()
+        download.sync.addTransfersToDownloadQueue()
 
         // the status update asks each hoster for its whole list once (Premiumize lists its transfers for each add as well)
         verify(exactly = 1) { httpHelper.getPage(match { it.contains("alldebrid.com/v4.1/magnet/status") }, any(), any()) }
@@ -187,13 +185,13 @@ internal class MultifileHosterServiceTest {
         fun rejected(times: Int, minutesAgo: Long) = Transfer(
             transferStatus = TransferStatus.SERVER_ERROR, failedAddsToHoster = times, updated = now.minus(java.time.Duration.ofMinutes(minutesAgo))
         )
-        assertThat(MultifileHosterService.isServerErrorRetryDue(rejected(1, 4), now)).isFalse
-        assertThat(MultifileHosterService.isServerErrorRetryDue(rejected(1, 5), now)).isTrue
-        assertThat(MultifileHosterService.isServerErrorRetryDue(rejected(3, 19), now)).isFalse
-        assertThat(MultifileHosterService.isServerErrorRetryDue(rejected(3, 20), now)).isTrue
+        assertThat(TransferSync.isServerErrorRetryDue(rejected(1, 4), now)).isFalse
+        assertThat(TransferSync.isServerErrorRetryDue(rejected(1, 5), now)).isTrue
+        assertThat(TransferSync.isServerErrorRetryDue(rejected(3, 19), now)).isFalse
+        assertThat(TransferSync.isServerErrorRetryDue(rejected(3, 20), now)).isTrue
         // older transfers without the count
-        assertThat(MultifileHosterService.isServerErrorRetryDue(rejected(0, 5), now)).isTrue
-        assertThat(MultifileHosterService.isServerErrorRetryDue(Transfer(transferStatus = TransferStatus.ADDED, updated = now.minusSeconds(86400)), now)).isFalse
+        assertThat(TransferSync.isServerErrorRetryDue(rejected(0, 5), now)).isTrue
+        assertThat(TransferSync.isServerErrorRetryDue(Transfer(transferStatus = TransferStatus.ADDED, updated = now.minusSeconds(86400)), now)).isFalse
     }
 
     @Test
@@ -204,7 +202,7 @@ internal class MultifileHosterServiceTest {
         val transfer = Transfer(feedbackMessage = transferFeedbackMessage)
         // When
         val remoteIdFromMessage =
-            multifileHosterService.extractRemoteIdFromMessage(transfer)
+            download.sync.extractRemoteIdFromMessage(transfer)
         // Then
         assertThat(remoteIdFromMessage).isEqualTo("0jXfg462WZz2EkSpFKjU_g")
     }
@@ -217,7 +215,7 @@ internal class MultifileHosterServiceTest {
         val transfer = Transfer(feedbackMessage = transferFeedbackMessage)
         // When
         val remoteIdFromMessage =
-            multifileHosterService.extractRemoteIdFromMessage(transfer)
+            download.sync.extractRemoteIdFromMessage(transfer)
         // Then
         assertThat(remoteIdFromMessage).isEqualTo("yxGo09Kq-RkayKbAxdDyFQ")
     }
@@ -319,7 +317,7 @@ internal class MultifileHosterServiceTest {
         every { transferService.save(capture(savedTransfer)) } just Runs
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969&dn=Some.Movie.2020")
         // When
-        multifileHosterService.addTorrentToTransfer(torrent)
+        download.commands.addTorrentToTransfer(torrent)
         // Then
         assertThat(savedTransfer.captured.name).isEqualTo("Some.Movie.2020")
         assertThat(savedTransfer.captured.uri).isEqualTo(torrent.magnetUri)
@@ -332,7 +330,7 @@ internal class MultifileHosterServiceTest {
         every { transferService.save(capture(savedTransfer)) } just Runs
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2")
         // When
-        multifileHosterService.addTorrentToTransfer(torrent)
+        download.commands.addTorrentToTransfer(torrent)
         // Then
         assertThat(savedTransfer.captured.name).doesNotContain("magnet:")
     }
@@ -346,7 +344,7 @@ internal class MultifileHosterServiceTest {
                 MediaItem(title = "Ivakisaka", year = 2010, type = MediaType.Movie, id = "{tmdb-27205}")
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Ivakisaka.2010.1080p")
         // When
-        multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-27205}")
+        download.commands.addTorrentToTransfer(torrent, "{tmdb-27205}")
         // Then
         assertThat(savedTransfer.captured.name).isEqualTo("Ivakisaka | Ivakisaka.2010.1080p")
         assertThat(savedTransfer.captured.hosterName).isEqualTo("Ivakisaka.2010.1080p")
@@ -364,7 +362,7 @@ internal class MultifileHosterServiceTest {
                 MediaItem(title = "Bacozami Bap", year = 2008, type = MediaType.Series, id = "{tmdb-1396}")
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Bacozami.Bap.S01")
         // When
-        multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-1396}", MediaType.Series)
+        download.commands.addTorrentToTransfer(torrent, "{tmdb-1396}", MediaType.Series)
         // Then
         assertThat(savedTransfer.captured.name).isEqualTo("Bacozami Bap | Bacozami.Bap.S01")
         assertThat(savedTransfer.captured.mediaType).isEqualTo(MediaType.Series)
@@ -377,7 +375,7 @@ internal class MultifileHosterServiceTest {
         every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns null
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Bacozami.Bap.S01")
 
-        multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-1396}", MediaType.Series)
+        download.commands.addTorrentToTransfer(torrent, "{tmdb-1396}", MediaType.Series)
 
         assertThat(savedTransfer.captured.mediaType).isEqualTo(MediaType.Series)
     }
@@ -390,7 +388,7 @@ internal class MultifileHosterServiceTest {
         every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns null
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Ivakisaka.2010.1080p")
         // When
-        multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-27205}")
+        download.commands.addTorrentToTransfer(torrent, "{tmdb-27205}")
         // Then
         assertThat(savedTransfer.captured.name).isEqualTo("Ivakisaka.2010.1080p")
     }
@@ -428,7 +426,7 @@ internal class MultifileHosterServiceTest {
 
         stubTransfers(listOf(transfer1, transfer2, transfer3))
 
-        val result = multifileHosterService.getTransferToBeDownloaded()
+        val result = download.uploader.getTransferToBeDownloaded()
         assertThat(result).isEqualTo(transfer2)
     }
 
@@ -439,25 +437,25 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(big, small))
         every { cloudService.freeSpaceInBytes } returns 2000L
 
-        assertThat(multifileHosterService.getTransferToBeDownloaded()).isEqualTo(small)
+        assertThat(download.uploader.getTransferToBeDownloaded()).isEqualTo(small)
 
         every { cloudService.freeSpaceInBytes } returns 500L
-        assertThat(multifileHosterService.getTransferToBeDownloaded()).isNull()
+        assertThat(download.uploader.getTransferToBeDownloaded()).isNull()
 
         // unknown free space or an unknown size don't hold a download back
         every { cloudService.freeSpaceInBytes } returns null
-        assertThat(multifileHosterService.getTransferToBeDownloaded()).isEqualTo(big)
+        assertThat(download.uploader.getTransferToBeDownloaded()).isEqualTo(big)
         every { cloudService.freeSpaceInBytes } returns 500L
         val unknownSize = Transfer(hosterName = "Unknown", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, updated = Instant.ofEpochSecond(3))
         stubTransfers(listOf(big, small, unknownSize))
-        assertThat(multifileHosterService.getTransferToBeDownloaded()).isEqualTo(unknownSize)
+        assertThat(download.uploader.getTransferToBeDownloaded()).isEqualTo(unknownSize)
     }
 
     @Test
     fun shouldNotAskForTheFreeSpaceWithoutTransfersToDownload() {
         stubTransfers(listOf(Transfer(hosterName = "T1", transferStatus = TransferStatus.ADDED)))
 
-        assertThat(multifileHosterService.getTransferToBeDownloaded()).isNull()
+        assertThat(download.uploader.getTransferToBeDownloaded()).isNull()
         verify(exactly = 0) { cloudService.freeSpaceInBytes }
     }
 
@@ -482,7 +480,7 @@ internal class MultifileHosterServiceTest {
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         io.mockk.verify { transferService.delete(transfer) }
     }
@@ -503,7 +501,7 @@ internal class MultifileHosterServiceTest {
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Dobi.S01E03.mkv\",\"type\":\"file\",\"size\":800,\"link\":\"http://premiumize.me/dl/e.mkv\"}]}"
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify { rcloneUploader.copyUrl(any(), "/destination/Dobi.S07E03.mkv", any(), any()) }
     }
@@ -529,7 +527,7 @@ internal class MultifileHosterServiceTest {
                 "{\"id\":\"f2\",\"name\":\"Trailer.mkv\",\"type\":\"file\",\"size\":200,\"link\":\"http://premiumize.me/dl/trailer.mkv\"}]}"
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify(exactly = 1) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
         verify { rcloneUploader.copyUrl("http://premiumize.me/dl/movie.mkv", any(), any(), any()) }
@@ -557,7 +555,7 @@ internal class MultifileHosterServiceTest {
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         io.mockk.verify { mediaProxyService.findByRemoteMediaId("{tmdb-27205}", "Ivakisaka.2010.1080p", MediaType.Movie) }
         io.mockk.verify { LibraryPaths.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) }
@@ -582,7 +580,7 @@ internal class MultifileHosterServiceTest {
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Bacozami.Bap.E05.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb05.mkv\"}]}"
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         io.mockk.verify { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, 5, any()) }
     }
@@ -610,7 +608,7 @@ internal class MultifileHosterServiceTest {
                 "]}"
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         io.mockk.verify { transferService.delete(transfer) }
     }
@@ -643,7 +641,7 @@ internal class MultifileHosterServiceTest {
         val targets = mutableMapOf<String, String>()
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } answers { targets[firstArg()] = secondArg(); true }
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         assertThat(targets).containsExactlyInAnyOrderEntriesOf(
             mapOf(
@@ -669,7 +667,7 @@ internal class MultifileHosterServiceTest {
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify(exactly = 0) { transferService.delete(any()) }
         verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }) }
@@ -688,7 +686,7 @@ internal class MultifileHosterServiceTest {
         val targets = mutableListOf<String>()
         every { rcloneUploader.copyUrl(any(), capture(targets), any(), any()) } returns true
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         assertThat(targets).hasSize(2).allMatch { it.startsWith("/destination/Movies/E/") && !it.contains("..") }
         assertThat(targets).contains("/destination/Movies/E/Evil/a.mkv", "/destination/Movies/E/Evil/Sub/b.mkv")
@@ -718,7 +716,7 @@ internal class MultifileHosterServiceTest {
                 "]}"
         every { rcloneUploader.copyUrl("http://premiumize.me/dl/bb02.mkv", any(), any(), any()) } returns false
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify(exactly = 0) { transferService.delete(any()) }
         verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }) }
@@ -738,7 +736,7 @@ internal class MultifileHosterServiceTest {
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify { transferService.delete(transfer) }
         verify { httpHelper.getPage(match { it.contains("transfer/delete") && it.contains("remote-123") }) }
@@ -763,7 +761,7 @@ internal class MultifileHosterServiceTest {
     fun shouldUploadTheWaitingTransfersOneAfterAnother() {
         val transfers = stubUploadableTransfers("Ivakisaka", "Arapef")
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownload()
+        download.uploader.checkForDownloadableTorrentsAndDownload()
 
         assertThat(transfers).isEmpty()
         verify(exactly = 2) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
@@ -774,7 +772,7 @@ internal class MultifileHosterServiceTest {
         val transfers = stubUploadableTransfers("Ivakisaka", "Arapef")
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownload()
+        download.uploader.checkForDownloadableTorrentsAndDownload()
 
         assertThat(transfers).hasSize(2)
         verify(exactly = 1) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
@@ -789,10 +787,10 @@ internal class MultifileHosterServiceTest {
                     "\"src\":\"magnet:?xt=urn:btih:${"a".repeat(40)}\",\"message\":\"\",\"progress\":1}"
         )
         var calls = 0
-        multifileHosterService.onTransferReady = { calls++ }
+        download.sync.onTransferReady = { calls++ }
 
-        multifileHosterService.updateTransferStatus()
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
         assertThat(calls).isEqualTo(1)
@@ -811,7 +809,7 @@ internal class MultifileHosterServiceTest {
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify(timeout = 2000) { libraryIndex.refreshLetters(setOf("I")) }
     }
@@ -837,7 +835,7 @@ internal class MultifileHosterServiceTest {
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"movie.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/movie.mkv\"}]}"
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         assertThat(otherTransfer.transferStatus).isEqualTo(TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
         verify { transferService.delete(transfer) }
@@ -845,9 +843,9 @@ internal class MultifileHosterServiceTest {
 
     @Test
     fun shouldReuseRemainingTrafficForAShortTime() {
-        multifileHosterService.getRemainingTrafficInMB()
-        multifileHosterService.getRemainingTrafficInMB()
-        multifileHosterService.getRemainingTrafficInMB()
+        download.hosters.getRemainingTrafficInMB()
+        download.hosters.getRemainingTrafficInMB()
+        download.hosters.getRemainingTrafficInMB()
 
         verify(exactly = 1) { httpHelper.getPage(match { it.contains("account/info") }) }
     }
@@ -863,8 +861,8 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[]}"
 
-        repeat(MultifileHosterService.MAX_UPLOAD_TO_DRIVE_RETRIES + 1) {
-            multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        repeat(TransferLifecycle.MAX_UPLOAD_TO_DRIVE_RETRIES + 1) {
+            download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
         }
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.UPLOAD_TO_DRIVE_FAILED)
@@ -888,7 +886,7 @@ internal class MultifileHosterServiceTest {
                 "{\"id\":\"f2\",\"name\":\"Bacozami.Bap.S01E02.mkv\",\"type\":\"file\",\"size\":2000,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}" +
                 "]}"
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify(exactly = 1) { rcloneUploader.copyUrl("http://premiumize.me/dl/bb01.mkv", any(), 1000L, any()) }
         verify(exactly = 1) { rcloneUploader.copyUrl("http://premiumize.me/dl/bb02.mkv", any(), 2000L, any()) }
@@ -908,11 +906,11 @@ internal class MultifileHosterServiceTest {
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
         assertThat(transfer.failedUploadsToDrive).isEqualTo(1)
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
         assertThat(transfer.failedUploadsToDrive).isEqualTo(2)
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
     }
@@ -924,7 +922,7 @@ internal class MultifileHosterServiceTest {
             transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
             remoteId = "remote-123",
             source = "Premiumize",
-            failedUploadsToDrive = MultifileHosterService.MAX_UPLOAD_TO_DRIVE_RETRIES
+            failedUploadsToDrive = TransferLifecycle.MAX_UPLOAD_TO_DRIVE_RETRIES
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
@@ -932,7 +930,7 @@ internal class MultifileHosterServiceTest {
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.UPLOAD_TO_DRIVE_FAILED)
         verify(exactly = 0) { transferService.delete(any()) }
@@ -942,7 +940,7 @@ internal class MultifileHosterServiceTest {
         verify { cloudService.forgetFreeSpace() }
 
         // a failed transfer is not picked again
-        assertThat(multifileHosterService.getTransferToBeDownloaded()).isNull()
+        assertThat(download.uploader.getTransferToBeDownloaded()).isNull()
     }
 
     @Test
@@ -959,7 +957,7 @@ internal class MultifileHosterServiceTest {
                 "{\"status\":\"success\",\"transfers\":[{\"id\":\"remote-123\",\"name\":\"Ivakisaka.2010.1080p.mkv\",\"status\":\"finished\"," +
                 "\"folder_id\":\"folder-1\",\"file_id\":null,\"src\":\"magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2\",\"message\":\"\",\"progress\":1}]}"
 
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.UPLOAD_TO_DRIVE_FAILED)
     }
@@ -968,13 +966,13 @@ internal class MultifileHosterServiceTest {
     fun shouldReuseTheTorrentsOfTheHostersUntilBoatChangesThem() {
         stubRemoteTransfers(remoteTransfer("remote-123", "Ivakisaka.2010.1080p.mkv", "10e93389d579ba4538c68b8d297268a81620fae2"))
 
-        multifileHosterService.remoteTorrents
-        val second = multifileHosterService.remoteTorrents
+        download.hosters.hosterTransfers
+        val second = download.hosters.hosterTransfers
 
         verify(exactly = 1) { httpHelper.getPage(match { it.contains("transfer/list") }) }
 
-        multifileHosterService.delete(second.single())
-        multifileHosterService.remoteTorrents
+        download.hosters.delete(second.single())
+        download.hosters.hosterTransfers
         verify(exactly = 2) { httpHelper.getPage(match { it.contains("transfer/list") }) }
     }
 
@@ -988,8 +986,8 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         stubRemoteTransfers(remoteTransfer("remote-123", "Ivakisaka.2010.1080p.mkv", hash, status = "finished", progress = 1.0))
 
-        multifileHosterService.updateTransferStatus()
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
         verify(exactly = 1) { transferService.save(transfer) }
@@ -1013,7 +1011,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "b".repeat(40)))
 
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(transfer.remoteId).isEqualTo("remote-1")
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
@@ -1026,7 +1024,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(similar, same))
         stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "b".repeat(40)))
 
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(same.remoteId).isEqualTo("remote-1")
         assertThat(similar.remoteId).isNull()
@@ -1038,7 +1036,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "b".repeat(40)))
 
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(transfer.remoteId).isEqualTo("remote-1")
     }
@@ -1049,7 +1047,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "b".repeat(40)))
 
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(transfer.remoteId).isNull()
     }
@@ -1068,7 +1066,7 @@ internal class MultifileHosterServiceTest {
             remoteTransfer("remote-2", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "2".repeat(40)),
         )
 
-        multifileHosterService.updateTransferStatus()
+        download.sync.updateTransferStatus()
 
         assertThat(matchedByHash.remoteId).isEqualTo("remote-1")
     }
@@ -1091,7 +1089,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList
 
-        val message = multifileHosterService.deleteTransfer(transfer.id)
+        val message = download.commands.deleteTransfer(transfer.id)
 
         assertThat(message).contains("deleted")
         verify { transferService.delete(transfer) }
@@ -1104,7 +1102,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList
 
-        multifileHosterService.deleteTransfer(transfer.id)
+        download.commands.deleteTransfer(transfer.id)
 
         verify { httpHelper.getPage(match { it.contains("transfer/delete") && it.contains("remote-123") }) }
     }
@@ -1115,8 +1113,8 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList
 
-        assertThat(multifileHosterService.deleteTransfer(transfer.id)).contains("uploading")
-        assertThat(multifileHosterService.restartTransfer(transfer.id)).contains("uploading")
+        assertThat(download.commands.deleteTransfer(transfer.id)).contains("uploading")
+        assertThat(download.commands.restartTransfer(transfer.id)).contains("uploading")
 
         verify(exactly = 0) { transferService.delete(any()) }
         verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }) }
@@ -1127,8 +1125,8 @@ internal class MultifileHosterServiceTest {
     fun shouldReportUnknownTransfer() {
         stubTransfers(emptyList())
 
-        assertThat(multifileHosterService.deleteTransfer("unknown")).isEqualTo("transfer not found")
-        assertThat(multifileHosterService.restartTransfer("unknown")).isEqualTo("transfer not found")
+        assertThat(download.commands.deleteTransfer("unknown")).isEqualTo("transfer not found")
+        assertThat(download.commands.restartTransfer("unknown")).isEqualTo("transfer not found")
     }
 
     @Test
@@ -1137,7 +1135,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList
 
-        multifileHosterService.restartTransfer(transfer.id)
+        download.commands.restartTransfer(transfer.id)
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
         assertThat(transfer.failedUploadsToDrive).isEqualTo(0)
@@ -1152,7 +1150,7 @@ internal class MultifileHosterServiceTest {
         stubTransfers(listOf(transfer))
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList.replace("finished", "error")
 
-        multifileHosterService.restartTransfer(transfer.id)
+        download.commands.restartTransfer(transfer.id)
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED)
         assertThat(transfer.remoteId).isNull()
@@ -1181,7 +1179,7 @@ internal class MultifileHosterServiceTest {
             val saved = firstArg<Transfer>()
             snapshots.add(saved.progressInPercentage to saved.eta)
         }
-        multifileHosterService.progressUpdateIntervalNanos = 0L
+        download.uploader.progressUpdateIntervalNanos = 0L
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } answers {
             val onProgress = arg<(RcloneProgress) -> Unit>(3)
             onProgress(RcloneProgress(transferredBytes = 250L * 1024 * 1024, totalBytes = fileSize, speedBytesPerSecond = speed, eta = Duration.ofSeconds(15)))
@@ -1189,7 +1187,7 @@ internal class MultifileHosterServiceTest {
             true
         }
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         assertThat(snapshots).containsExactly(
             0.0 to Duration.ofSeconds(100),
@@ -1223,14 +1221,14 @@ internal class MultifileHosterServiceTest {
             val saved = firstArg<Transfer>()
             snapshots.add(saved.progressInPercentage to saved.eta)
         }
-        multifileHosterService.progressUpdateIntervalNanos = 0L
+        download.uploader.progressUpdateIntervalNanos = 0L
         every { rcloneUploader.copyUrl("http://premiumize.me/dl/bb01.mkv", any(), any(), any()) } answers {
             val onProgress = arg<(RcloneProgress) -> Unit>(3)
             onProgress(RcloneProgress(transferredBytes = 250L * 1024 * 1024, totalBytes = episodeSize, speedBytesPerSecond = speed, eta = Duration.ofSeconds(5)))
             true
         }
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         // start of srt, start of ep1 (srt did not skew ETA), mid-ep1 (ETA uses total remaining 750 MiB / 50 MiB/s = 15s), start of ep2, done
         assertThat(snapshots).hasSize(5)
@@ -1260,10 +1258,10 @@ internal class MultifileHosterServiceTest {
             "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
-        multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
-        multifileHosterService.refreshTorrents()
+        download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+        download.uploader.refreshTransfersWithUploadStatus()
 
         assertThat(transfer.eta).isEqualTo(Duration.ZERO)
-        assertThat(multifileHosterService.activeTorrents.single().remoteStatusText).isEqualTo("finished")
+        assertThat(download.uploader.transfersWithUploadStatus.single().remoteStatusText).isEqualTo("finished")
     }
 }
