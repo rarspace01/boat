@@ -12,18 +12,16 @@ internal class TorrentInfoServiceTest {
     fun resfreshSeederAndLeechersFromTracker() {
         // Given
         val torrentInfoService = TorrentInfoService(HttpHelper())
-        val torrent = SearchHit("test")
-        val torrent2 = SearchHit("test2")
-        torrent.magnetUri = "btih:4a3f5e08bcef825718eda30637230585e3330599&"
-        torrent2.magnetUri = "btih:41e6cd50ccec55cd5704c5e3d176e7b59317a3fb&"
+        val torrent = SearchHit("test", magnetUri = "btih:4a3f5e08bcef825718eda30637230585e3330599&")
+        val torrent2 = SearchHit("test2", magnetUri = "btih:41e6cd50ccec55cd5704c5e3d176e7b59317a3fb&")
         val torrentList = mutableListOf(
             torrent, torrent2
         )
         // When
-        torrentInfoService.refreshTorrentStats(torrentList)
+        val refreshed = torrentInfoService.refreshTorrentStats(torrentList)
         // Then
-        assertThat(torrentList[1].leecher).isGreaterThan(-1)
-        assertThat(torrentList[1].seeder).isGreaterThan(-1)
+        assertThat(refreshed[1].leecher).isGreaterThan(-1)
+        assertThat(refreshed[1].seeder).isGreaterThan(-1)
     }
 
     @Tag("live")
@@ -31,12 +29,9 @@ internal class TorrentInfoServiceTest {
     fun resfreshAlotOfSeederAndLeechersFromTracker() {
         // Given
         val torrentInfoService = TorrentInfoService(HttpHelper())
-        val torrent = SearchHit("test")
-        val torrent2 = SearchHit("test2")
-        val torrent3 = SearchHit("test3")
-        torrent.magnetUri = "btih:4a3f5e08bcef825718eda30637230585e3330599&"
-        torrent2.magnetUri = "btih:41e6cd50ccec55cd5704c5e3d176e7b59317a3fb&"
-        torrent3.magnetUri = "btih:2e8e44068b254814ea1a7d4969a9af1d78e0f51f&"
+        val torrent = SearchHit("test", magnetUri = "btih:4a3f5e08bcef825718eda30637230585e3330599&")
+        val torrent2 = SearchHit("test2", magnetUri = "btih:41e6cd50ccec55cd5704c5e3d176e7b59317a3fb&")
+        val torrent3 = SearchHit("test3", magnetUri = "btih:2e8e44068b254814ea1a7d4969a9af1d78e0f51f&")
         val torrentList = mutableListOf(
             torrent, torrent2
         )
@@ -46,10 +41,10 @@ internal class TorrentInfoServiceTest {
             torrentList.add(torrent3)
         }
         // When
-        torrentInfoService.refreshTorrentStats(torrentList)
+        val refreshed = torrentInfoService.refreshTorrentStats(torrentList)
         // Then
-        assertThat(torrentList[99].leecher).isGreaterThan(-1)
-        assertThat(torrentList[99].seeder).isGreaterThan(-1)
+        assertThat(refreshed[99].leecher).isGreaterThan(-1)
+        assertThat(refreshed[99].seeder).isGreaterThan(-1)
     }
 
 }

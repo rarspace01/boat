@@ -17,7 +17,7 @@ internal class PremiumizeParsingTest {
     private val premiumize = Premiumize(httpHelper)
 
     private fun torrents(count: Int): List<SearchHit> = (0 until count).map { index ->
-        SearchHit("Test").apply { magnetUri = "magnet:?xt=urn:btih:" + String.format("%040x", index) + "&dn=Torrent$index" }
+        SearchHit("Test", magnetUri = "magnet:?xt=urn:btih:" + String.format("%040x", index) + "&dn=Torrent$index")
     }
 
     private fun answerCacheCheckWithAllCached() {
@@ -33,9 +33,9 @@ internal class PremiumizeParsingTest {
         val torrents = torrents(250)
         answerCacheCheckWithAllCached()
         // When
-        premiumize.enrichCacheStateOfTorrents(torrents)
+        val cached = premiumize.cachedTorrentIds(torrents)
         // Then
-        assertThat(torrents).allMatch { it.cached.contains("Premiumize") }
+        assertThat(cached).containsExactlyInAnyOrderElementsOf(torrents.map { it.torrentId })
         verify(exactly = 3) { httpHelper.getPage(match { it.contains("cache/check") }) }
     }
 
@@ -45,9 +45,9 @@ internal class PremiumizeParsingTest {
         val torrents = torrents(101)
         answerCacheCheckWithAllCached()
         // When
-        premiumize.enrichCacheStateOfTorrents(torrents)
+        val cached = premiumize.cachedTorrentIds(torrents)
         // Then
-        assertThat(torrents.last().cached).containsExactly("Premiumize")
+        assertThat(cached).contains(torrents.last().torrentId)
     }
 
     @Test
@@ -56,9 +56,9 @@ internal class PremiumizeParsingTest {
         val torrents = torrents(100)
         answerCacheCheckWithAllCached()
         // When
-        premiumize.enrichCacheStateOfTorrents(torrents)
+        val cached = premiumize.cachedTorrentIds(torrents)
         // Then
-        assertThat(torrents).allMatch { it.cached.contains("Premiumize") }
+        assertThat(cached).containsExactlyInAnyOrderElementsOf(torrents.map { it.torrentId })
         verify(exactly = 1) { httpHelper.getPage(match { it.contains("cache/check") }) }
     }
 

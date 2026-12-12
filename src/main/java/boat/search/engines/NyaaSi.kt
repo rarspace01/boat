@@ -40,36 +40,34 @@ class NyaaSi internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper)
             val torrentListOnPage = doc.select(".torrent-list > tbody > tr")
             if (torrentListOnPage.isNotEmpty()) {
                 torrentList += SearchHits.parseEach(this, torrentListOnPage) { torrent ->
-                    val tempTorrent = SearchHit(toString())
                     val attributesOnTableRecord = torrent.attributes()
-                    if (torrent.childNodeSize() > 0) {
-                        torrent.children().forEach(Consumer { element: Element ->
-                            if (element.getElementsByTag("a").isNotEmpty()
-                                && getTorrentTitle(element).isNotEmpty()
-                            ) {
-                                //extract name
-                                tempTorrent.name = getTorrentTitle(element)
-                            }
-                            if (attributesOnTableRecord.size() > 0 && "success" == attributesOnTableRecord["class"]) {
-                                tempTorrent.isVerified = true
-                            }
-                            if (elementContainsMagnetUri(element)) {
-                                //extract magneturi
-                                tempTorrent.magnetUri = getMagnetUri(element)
-                            }
-                            if (element.text().contains("MiB") || element.text().contains("GiB")) {
-                                tempTorrent.size = Formatting.cleanNumberString(element.text().trim { it <= ' ' })
-                                tempTorrent.sizeInMB = ReleaseNames.extractTorrentSizeFromString(tempTorrent.size)
-                            }
-                        })
-                    }
+                    // the columns of the row: the title, the magnet link and the size, in any order
+                    var name = ""
+                    var magnetUri = ""
+                    var size = ""
+                    torrent.children().forEach(Consumer { element: Element ->
+                        if (element.getElementsByTag("a").isNotEmpty() && getTorrentTitle(element).isNotEmpty()) {
+                            name = getTorrentTitle(element)
+                        }
+                        if (elementContainsMagnetUri(element)) {
+                            magnetUri = getMagnetUri(element)
+                        }
+                        if (element.text().contains("MiB") || element.text().contains("GiB")) {
+                            size = Formatting.cleanNumberString(element.text().trim { it <= ' ' })
+                        }
+                    })
                     val index = torrent.children().size - 3
-                    if (index > 0) {
-                        tempTorrent.seeder = Formatting.cleanNumberString(torrent.children()[index].text()).toInt()
-                        tempTorrent.leecher = Formatting.cleanNumberString(torrent.children()[index + 1].text()).toInt()
-                    }
-
-                    tempTorrent
+                    SearchHit(
+                        source = toString(),
+                        name = name,
+                        // a trusted uploader, the row is green
+                        isVerified = torrent.children().isNotEmpty() && attributesOnTableRecord.size() > 0 && "success" == attributesOnTableRecord["class"],
+                        magnetUri = magnetUri,
+                        size = size,
+                        sizeInMB = if (size.isEmpty()) 0.0 else ReleaseNames.extractTorrentSizeFromString(size),
+                        seeder = if (index > 0) Formatting.cleanNumberString(torrent.children()[index].text()).toInt() else -1,
+                        leecher = if (index > 0) Formatting.cleanNumberString(torrent.children()[index + 1].text()).toInt() else -1,
+                    )
                 }
             }
         } catch (exception: Exception) {

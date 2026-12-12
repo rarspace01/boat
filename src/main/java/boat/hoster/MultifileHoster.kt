@@ -7,7 +7,8 @@ interface MultifileHoster {
     /** Adds a magnet uri or a direct download url. */
     fun addToDownloadQueue(uri: String): AddTransferResult
     fun getRemoteTorrents(): List<HosterTransfer>
-    fun enrichCacheStateOfTorrents(torrents: List<SearchHit>)
+    /** The [SearchHit.torrentId]s of those of the [torrents] the hoster has cached. */
+    fun cachedTorrentIds(torrents: List<SearchHit>): Set<String>
     fun delete(remoteTorrent: HosterTransfer)
     fun getFilesFromTorrent(torrent: HosterTransfer): List<TorrentFile>
     fun getPrio(): Int

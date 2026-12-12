@@ -159,9 +159,10 @@ class TransferCommands(
      * The cache check is a request to the hosters, if it fails the torrent counts as not cached.
      */
     private fun selectHosterForRestart(transfer: Transfer): MultifileHoster {
-        val torrent = SearchHit(source = transfer.source, name = transfer.hosterName, magnetUri = transfer.uri, sizeInMB = transfer.sizeInBytes / 1024.0 / 1024.0)
-        runCatching { hosters.getCachedStateOfTorrents(listOf(torrent)) }
+        val hit = SearchHit(source = transfer.source, name = transfer.hosterName, magnetUri = transfer.uri, sizeInMB = transfer.sizeInBytes / 1024.0 / 1024.0)
+        val torrent = runCatching { hosters.getCachedStateOfTorrents(listOf(hit)).single() }
                 .onFailure { log.warn("could not check the cache state of {}: {}", transfer.name, it.message) }
+                .getOrDefault(hit)
         return hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0)
                 ?: hosters.selectHosterByPrio(torrent)
     }

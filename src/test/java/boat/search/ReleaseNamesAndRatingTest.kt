@@ -42,19 +42,11 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentName() {
         // Given
-        val torrent1 = SearchHit("Test")
-        val torrent2 = SearchHit("Test")
-        torrent1.name = "Test.Movie.2.2019.HDRip.x264.AC3.mp3.-GROUP.mkvs"
-        torrent1.seeder = 1
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 1000.0
-        torrent2.name = "Test.Movie.2018.HDRip.x264.AC3.mp3.-GROUP.mkvs"
-        torrent2.seeder = 2
-        torrent2.leecher = 1
-        torrent2.sizeInMB = 2000.0
+        var torrent1 = SearchHit("Test", name = "Test.Movie.2.2019.HDRip.x264.AC3.mp3.-GROUP.mkvs", seeder = 1, leecher = 1, sizeInMB = 1000.0)
+        var torrent2 = SearchHit("Test", name = "Test.Movie.2018.HDRip.x264.AC3.mp3.-GROUP.mkvs", seeder = 2, leecher = 1, sizeInMB = 2000.0)
         // When
-        evaluateRating(torrent1, "Test Movie")
-        evaluateRating(torrent2, "Test Movie")
+        torrent1 = evaluateRating(torrent1, "Test Movie")
+        torrent2 = evaluateRating(torrent2, "Test Movie")
         // Then
         Assertions.assertTrue(torrent1.searchRating < torrent2.searchRating)
     }
@@ -62,19 +54,11 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentNameLongVsShort() {
         // Given
-        val torrent1 = SearchHit("Test")
-        val torrent2 = SearchHit("Test")
-        torrent1.name = "Planet Planet S01E01 (2019) [WEBRip] [1080p] [GROUP] [GROUP]"
-        torrent1.seeder = 2
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 2000.0
-        torrent2.name = "Planet Planet (2019) [WEBRip] [1080p] [GROUP] [GROUP]"
-        torrent2.seeder = 2
-        torrent2.leecher = 1
-        torrent2.sizeInMB = 2000.0
+        var torrent1 = SearchHit("Test", name = "Planet Planet S01E01 (2019) [WEBRip] [1080p] [GROUP] [GROUP]", seeder = 2, leecher = 1, sizeInMB = 2000.0)
+        var torrent2 = SearchHit("Test", name = "Planet Planet (2019) [WEBRip] [1080p] [GROUP] [GROUP]", seeder = 2, leecher = 1, sizeInMB = 2000.0)
         // When
-        evaluateRating(torrent1, "Planet Movie")
-        evaluateRating(torrent2, "Planet Movie")
+        torrent1 = evaluateRating(torrent1, "Planet Movie")
+        torrent2 = evaluateRating(torrent2, "Planet Movie")
         // Then
         Assertions.assertTrue(torrent1.searchRating < torrent2.searchRating)
     }
@@ -82,19 +66,11 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentContainsMoreVsLess() {
         // Given
-        val torrent1 = SearchHit("Test")
-        val torrent2 = SearchHit("Test")
-        torrent1.name = "Test Title Planet S01E01 (2019) [WEBRip] [1080p] [GROUP] [GROUP]"
-        torrent1.seeder = 2
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 2000.0
-        torrent2.name = "Test Planet (2019) [WEBRip] [1080p] [GROUP] [GROUP]"
-        torrent2.seeder = 2
-        torrent2.leecher = 1
-        torrent2.sizeInMB = 2000.0
+        var torrent1 = SearchHit("Test", name = "Test Title Planet S01E01 (2019) [WEBRip] [1080p] [GROUP] [GROUP]", seeder = 2, leecher = 1, sizeInMB = 2000.0)
+        var torrent2 = SearchHit("Test", name = "Test Planet (2019) [WEBRip] [1080p] [GROUP] [GROUP]", seeder = 2, leecher = 1, sizeInMB = 2000.0)
         // When
-        evaluateRating(torrent1, "Test Title")
-        evaluateRating(torrent2, "Test Title")
+        torrent1 = evaluateRating(torrent1, "Test Title")
+        torrent2 = evaluateRating(torrent2, "Test Title")
         // Then
         Assertions.assertTrue(torrent1.searchRating > torrent2.searchRating)
     }
@@ -102,19 +78,11 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentContainsMoreThanSearchVsLess() {
         // Given
-        val torrent1 = SearchHit("Test")
-        val torrent2 = SearchHit("Test")
-        torrent1.name = "Test Title Planet (2019) [WEBRip] [1080p] [GROUP] [GROUP]"
-        torrent1.seeder = 2
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 2000.0
-        torrent2.name = "Test Title (2019) [WEBRip] [1080p] [GROUP] [GROUP]"
-        torrent2.seeder = 2
-        torrent2.leecher = 1
-        torrent2.sizeInMB = 2000.0
+        var torrent1 = SearchHit("Test", name = "Test Title Planet (2019) [WEBRip] [1080p] [GROUP] [GROUP]", seeder = 2, leecher = 1, sizeInMB = 2000.0)
+        var torrent2 = SearchHit("Test", name = "Test Title (2019) [WEBRip] [1080p] [GROUP] [GROUP]", seeder = 2, leecher = 1, sizeInMB = 2000.0)
         // When
-        evaluateRating(torrent1, "Test Title")
-        evaluateRating(torrent2, "Test Title")
+        torrent1 = evaluateRating(torrent1, "Test Title")
+        torrent2 = evaluateRating(torrent2, "Test Title")
         // Then
         Assertions.assertTrue(torrent1.searchRating < torrent2.searchRating)
     }
@@ -122,15 +90,11 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentNameShouldNotReportInfinityCloseness() {
         // Given
-        val torrent1 = SearchHit("Test")
-        torrent1.name = "[FileTracker.pl] Poleraf Zudofi - Pipadu Eseve 2006 miniserial [720p.HDDVD.x264.AC3-ESiR][Narrator PL][Alusia]"
-        torrent1.seeder = 1
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 1000.0
+        var torrent1 = SearchHit("Test", name = "[FileTracker.pl] Poleraf Zudofi - Pipadu Eseve 2006 miniserial [720p.HDDVD.x264.AC3-ESiR][Narrator PL][Alusia]", seeder = 1, leecher = 1, sizeInMB = 1000.0)
 
 
         // When
-        evaluateRating(torrent1, "pipadu eseve 2006")
+        torrent1 = evaluateRating(torrent1, "pipadu eseve 2006")
         // Then
         Assertions.assertTrue(torrent1.searchRating > 0)
     }
@@ -139,14 +103,10 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentNameShouldDetectAllWordsIncludingYear() {
         // Given
-        val torrent1 = SearchHit("Test")
-        torrent1.name = "Movie.Title.2020.2160p.AMZN.WEB-DL.x265.10bit.HDR10plus.DDP5.1-SAZOGER"
-        torrent1.seeder = 1
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 1000.0
+        var torrent1 = SearchHit("Test", name = "Movie.Title.2020.2160p.AMZN.WEB-DL.x265.10bit.HDR10plus.DDP5.1-SAZOGER", seeder = 1, leecher = 1, sizeInMB = 1000.0)
 
         // When
-        evaluateRating(torrent1, "movie title")
+        torrent1 = evaluateRating(torrent1, "movie title")
         // Then
         Assertions.assertTrue(torrent1.searchRating > 0)
         Assertions.assertTrue(torrent1.debugRating.contains("📅"))
@@ -155,14 +115,10 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentNameShouldDetectAllWordsIncludingYear2() {
         // Given
-        val torrent1 = SearchHit("Test")
-        torrent1.name = "Movie.Title.2020.2160p.DSNP.WEBRip.x265.10bit.HDR.DDP5.1.Atmos-SEMANTiCS"
-        torrent1.seeder = 1
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 1000.0
+        var torrent1 = SearchHit("Test", name = "Movie.Title.2020.2160p.DSNP.WEBRip.x265.10bit.HDR.DDP5.1.Atmos-SEMANTiCS", seeder = 1, leecher = 1, sizeInMB = 1000.0)
 
         // When
-        evaluateRating(torrent1, "movie title")
+        torrent1 = evaluateRating(torrent1, "movie title")
         // Then
         Assertions.assertTrue(torrent1.searchRating > 0)
         Assertions.assertTrue(torrent1.debugRating.contains("📅"))
@@ -171,14 +127,10 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentNameShouldDetectAllWordsWithoutYear() {
         // Given
-        val torrent1 = SearchHit("Test")
-        torrent1.name = "Movie.Title.2160p.AMZN.WEB-DL.x265.10bit.HDR10plus.DDP5.1-SAZOGER"
-        torrent1.seeder = 1
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 1000.0
+        var torrent1 = SearchHit("Test", name = "Movie.Title.2160p.AMZN.WEB-DL.x265.10bit.HDR10plus.DDP5.1-SAZOGER", seeder = 1, leecher = 1, sizeInMB = 1000.0)
 
         // When
-        evaluateRating(torrent1, "movie title")
+        torrent1 = evaluateRating(torrent1, "movie title")
         // Then
         Assertions.assertTrue(torrent1.searchRating > 0)
         Assertions.assertFalse(torrent1.debugRating.contains("📅"))
@@ -187,14 +139,10 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentNameShouldDetectAllWordsWithExtraGarbage() {
         // Given
-        val torrent1 = SearchHit("Test")
-        torrent1.name = "The.Movie.Of.books.2014.1080p,BluRay.H264.AAC.5.1.BADASSMEDIA"
-        torrent1.seeder = 1
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 1000.0
+        var torrent1 = SearchHit("Test", name = "The.Movie.Of.books.2014.1080p,BluRay.H264.AAC.5.1.BADASSMEDIA", seeder = 1, leecher = 1, sizeInMB = 1000.0)
 
         // When
-        evaluateRating(torrent1, "the movie of books")
+        torrent1 = evaluateRating(torrent1, "the movie of books")
         // Then
         Assertions.assertTrue(torrent1.searchRating > 0)
         Assertions.assertFalse(torrent1.debugRating.contains("\uD83D\uDD0D:2.40"))
@@ -203,20 +151,12 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentNameShouldDetectAllWordsWithSpacingChallenge() {
         // Given
-        val torrent1 = SearchHit("Test")
-        torrent1.name = "The Movie of Books (2014) 3D BrRip x264 - YIFY"
-        torrent1.seeder = 1
-        torrent1.leecher = 1
-        torrent1.sizeInMB = 1000.0
-        val torrent2 = SearchHit("Test")
-        torrent2.name = "The Movie of Books (2014) 3D BrRip x264-YIFY"
-        torrent2.seeder = 1
-        torrent2.leecher = 1
-        torrent2.sizeInMB = 1000.0
+        var torrent1 = SearchHit("Test", name = "The Movie of Books (2014) 3D BrRip x264 - YIFY", seeder = 1, leecher = 1, sizeInMB = 1000.0)
+        var torrent2 = SearchHit("Test", name = "The Movie of Books (2014) 3D BrRip x264-YIFY", seeder = 1, leecher = 1, sizeInMB = 1000.0)
 
         // When
-        evaluateRating(torrent1, "the movie of books")
-        evaluateRating(torrent2, "the movie of books")
+        torrent1 = evaluateRating(torrent1, "the movie of books")
+        torrent2 = evaluateRating(torrent2, "the movie of books")
         // Then
         Assertions.assertTrue(torrent1.searchRating == torrent2.searchRating)
     }
@@ -224,13 +164,11 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTorrentEqually() {
         // Given
-        val torrent1 = SearchHit("Test")
-        val torrent2 = SearchHit("Test")
-        torrent1.name = "Test Title S03E01 720p WEBRip x264-WSUSOPUCOT [eztv]"
-        torrent2.name = "Test Title S03E01 1080p WEBRip x264-WSUSOPUCOT[rarbg]"
+        var torrent1 = SearchHit("Test", name = "Test Title S03E01 720p WEBRip x264-WSUSOPUCOT [eztv]")
+        var torrent2 = SearchHit("Test", name = "Test Title S03E01 1080p WEBRip x264-WSUSOPUCOT[rarbg]")
         // When
-        evaluateRating(torrent1, "Test Title S03E01")
-        evaluateRating(torrent2, "Test Title S03E01")
+        torrent1 = evaluateRating(torrent1, "Test Title S03E01")
+        torrent2 = evaluateRating(torrent2, "Test Title S03E01")
         // Then
         Assertions.assertEquals(torrent1.searchRating, torrent2.searchRating)
     }
@@ -293,7 +231,7 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldNotUseMagnetUriAsNameEvenIfSetAsName() {
         val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Some.Movie.2020")
-        torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
+            .copy(name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2")
         Assertions.assertEquals("Some.Movie.2020", torrent.releaseName)
     }
 
@@ -382,11 +320,7 @@ internal class ReleaseNamesAndRatingTest {
             .isEqualTo("D: 2days 3hrs 4min 5sec")
     }
 
-    private fun withName(name: String) = SearchHit("Test").apply {
-        this.name = name
-        sizeInMB = 1000.0
-        magnetUri = "magnet:?xt=urn:btih:abc"
-    }
+    private fun withName(name: String) = SearchHit("Test", name = name, sizeInMB = 1000.0, magnetUri = "magnet:?xt=urn:btih:abc")
 
     @Test
     fun shouldDropBadQualityAndExplicitTorrents() {
@@ -398,26 +332,26 @@ internal class ReleaseNamesAndRatingTest {
 
     @Test
     fun shouldFilterExplicitContent() {
-        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "Some.Title.XXX.1080p" }, "Some Title"))
-        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "Some Porn title" }, "Some title"))
-        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "Movie.2020.1080p" }, "Movie"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test", name = "Some.Title.XXX.1080p"), "Some Title"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test", name = "Some Porn title"), "Some title"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test", name = "Movie.2020.1080p"), "Movie"))
     }
 
     @Test
     fun shouldKeepTheMovieXxxWhenSearchingForIt() {
-        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "xXx.2002.1080p.BluRay.x264" }, "xxx 2002"))
-        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "XXX (2002) [1080p]" }, "xXx"))
-        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "xXx.State.of.the.Union.2005.720p" }, "xxx state of the union"))
-        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "[ETRG] xXx Return of Xpotuz Cage 2017" }, "xxx return of xpotuz cage"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test", name = "xXx.2002.1080p.BluRay.x264"), "xxx 2002"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test", name = "XXX (2002) [1080p]"), "xXx"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test", name = "xXx.State.of.the.Union.2005.720p"), "xxx state of the union"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test", name = "[ETRG] xXx Return of Xpotuz Cage 2017"), "xxx return of xpotuz cage"))
     }
 
     @Test
     fun shouldFilterAdultReleasesWhenSearchingForTheMovieXxx() {
         // XXX as a tag after another title
-        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "Some.Title.2002.XXX.1080p" }, "xxx 2002"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test", name = "Some.Title.2002.XXX.1080p"), "xxx 2002"))
         // the search only contains xxx inside another word
-        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "XXX.Some.Title" }, "xxxl"))
-        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test").apply { name = "xXx Porn Parody" }, "xxx"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test", name = "XXX.Some.Title"), "xxxl"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(SearchHit("Test", name = "xXx Porn Parody"), "xxx"))
     }
 
     @Test
@@ -435,11 +369,11 @@ internal class ReleaseNamesAndRatingTest {
 
     @Test
     fun shouldRateAiUpscalesBehindRealReleases() {
-        val upscale = SearchHit("Test").apply { name = "Kiru.Fu.Hgamot.2004.4K.Ai.mkv"; seeder = 50; leecher = 1; sizeInMB = 14000.0 }
-        val release = SearchHit("Test").apply { name = "Kiru.Fu.Hgamot.2004.1080p.BluRay.x264-GRP.mkv"; seeder = 10; leecher = 1; sizeInMB = 2000.0 }
+        var upscale = SearchHit("Test", name = "Kiru.Fu.Hgamot.2004.4K.Ai.mkv", seeder = 50, leecher = 1, sizeInMB = 14000.0)
+        var release = SearchHit("Test", name = "Kiru.Fu.Hgamot.2004.1080p.BluRay.x264-GRP.mkv", seeder = 10, leecher = 1, sizeInMB = 2000.0)
 
-        evaluateRating(upscale, "Kiru Fu Hgamot 2004")
-        evaluateRating(release, "Kiru Fu Hgamot 2004")
+        upscale = evaluateRating(upscale, "Kiru Fu Hgamot 2004")
+        release = evaluateRating(release, "Kiru Fu Hgamot 2004")
 
         Assertions.assertTrue(upscale.searchRating < release.searchRating)
         Assertions.assertTrue(upscale.debugRating.contains("🤖"))
@@ -465,11 +399,11 @@ internal class ReleaseNamesAndRatingTest {
 
     @Test
     fun shouldRateFullDiscsBehindReleases() {
-        val disc = SearchHit("Test").apply { name = "Kiru.Fu.Hgamot.2004.COMPLETE.BLURAY-GRP"; seeder = 50; leecher = 1; sizeInMB = 45000.0 }
-        val release = SearchHit("Test").apply { name = "Kiru.Fu.Hgamot.2004.1080p.BluRay.x264-GRP"; seeder = 10; leecher = 1; sizeInMB = 9000.0 }
+        var disc = SearchHit("Test", name = "Kiru.Fu.Hgamot.2004.COMPLETE.BLURAY-GRP", seeder = 50, leecher = 1, sizeInMB = 45000.0)
+        var release = SearchHit("Test", name = "Kiru.Fu.Hgamot.2004.1080p.BluRay.x264-GRP", seeder = 10, leecher = 1, sizeInMB = 9000.0)
 
-        evaluateRating(disc, "Kiru Fu Hgamot 2004")
-        evaluateRating(release, "Kiru Fu Hgamot 2004")
+        disc = evaluateRating(disc, "Kiru Fu Hgamot 2004")
+        release = evaluateRating(release, "Kiru Fu Hgamot 2004")
 
         Assertions.assertTrue(disc.searchRating < release.searchRating)
         Assertions.assertTrue(disc.debugRating.contains("💿"))
@@ -485,11 +419,7 @@ internal class ReleaseNamesAndRatingTest {
 
     @Test
     fun shouldValidateTorrents() {
-        val validTorrent = SearchHit("Test").apply {
-            name = "Movie.2020.1080p.BluRay"
-            sizeInMB = 1000.0
-            magnetUri = "magnet:?xt=urn:btih:abc"
-        }
+        val validTorrent = SearchHit("Test", name = "Movie.2020.1080p.BluRay", sizeInMB = 1000.0, magnetUri = "magnet:?xt=urn:btih:abc")
         Assertions.assertTrue(TorrentRating.isValidTorrent(validTorrent))
         Assertions.assertFalse(TorrentRating.isValidTorrent(validTorrent.copy(sizeInMB = 0.0)))
         Assertions.assertFalse(TorrentRating.isValidTorrent(validTorrent.copy(magnetUri = " ")))
@@ -576,17 +506,15 @@ internal class ReleaseNamesAndRatingTest {
         assertThat(TorrentRating.yearMatchOf("Nuk.2012.2009.1080p", 2009)).isEqualTo(TorrentRating.YearMatch.MATCH)
     }
 
-    private fun release(name: String) = SearchHit("Test").apply {
-        this.name = name; seeder = 10; leecher = 2; sizeInMB = 2000.0
-    }
+    private fun release(name: String) = SearchHit("Test", name = name, seeder = 10, leecher = 2, sizeInMB = 2000.0)
 
     @Test
     fun shouldRateTheReleaseOfTheSelectedYearAboveAnotherOneOfTheSameTitle() {
-        val newer = release("Dobi.x.Dobi.2011.S01.1080p.WEB.x264")
-        val older = release("Dobi.x.Dobi.1999.S01.1080p.WEB.x264")
-        val noYear = release("Dobi.x.Dobi.S01.1080p.WEB.x264")
-
-        listOf(newer, older, noYear).forEach { evaluateRating(it, "Dobi x Dobi S01", mediaYear = 2011) }
+        val (newer, older, noYear) = listOf(
+            release("Dobi.x.Dobi.2011.S01.1080p.WEB.x264"),
+            release("Dobi.x.Dobi.1999.S01.1080p.WEB.x264"),
+            release("Dobi.x.Dobi.S01.1080p.WEB.x264"),
+        ).map { evaluateRating(it, "Dobi x Dobi S01", mediaYear = 2011) }
 
         assertThat(newer.searchRating).isGreaterThan(noYear.searchRating)
         assertThat(noYear.searchRating).isGreaterThan(older.searchRating)
@@ -596,11 +524,11 @@ internal class ReleaseNamesAndRatingTest {
 
     @Test
     fun shouldRateAsBeforeWithoutTheYearOfTheTitle() {
-        val newer = release("Dobi.x.Dobi.2011.S01.1080p.WEB.x264")
-        val older = release("Dobi.x.Dobi.1999.S01.1080p.WEB.x264")
+        var newer = release("Dobi.x.Dobi.2011.S01.1080p.WEB.x264")
+        var older = release("Dobi.x.Dobi.1999.S01.1080p.WEB.x264")
 
-        evaluateRating(newer, "Dobi x Dobi S01")
-        evaluateRating(older, "Dobi x Dobi S01")
+        newer = evaluateRating(newer, "Dobi x Dobi S01")
+        older = evaluateRating(older, "Dobi x Dobi S01")
 
         assertThat(newer.searchRating).isEqualTo(older.searchRating)
         assertThat(older.debugRating).doesNotContain("📅❌")
@@ -609,7 +537,7 @@ internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldRateTheSameWithDoubleSpacesInTheSearch() {
         fun rating(search: String) = TorrentRating.evaluateRating(
-            SearchHit("E").apply { name = "Opave.2010.1080p.BluRay.x264-GRP"; sizeInMB = 4000.0; seeder = 10; leecher = 1 }, search
+            SearchHit("E", name = "Opave.2010.1080p.BluRay.x264-GRP", sizeInMB = 4000.0, seeder = 10, leecher = 1), search
         ).searchRating
 
         assertThat(rating("Opave  Xyzzy")).isEqualTo(rating("Opave Xyzzy"))

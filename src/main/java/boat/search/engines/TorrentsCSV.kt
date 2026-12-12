@@ -59,20 +59,19 @@ class TorrentsCSV internal constructor(httpHelper: HttpHelper, private val setti
             }
             val results = jsonRoot.asJsonObject["torrents"] ?: return torrentList
             torrentList += SearchHits.parseEach(this, results.asJsonArray) { jsonTorrentElement: JsonElement ->
-                val tempTorrent = SearchHit(toString())
                 val jsonTorrent = jsonTorrentElement.asJsonObject
-                tempTorrent.name = jsonTorrent["name"].asString
-                tempTorrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(
-                    jsonTorrent["infohash"].asString.lowercase(Locale.getDefault()),
-                    tempTorrent.name
-                )
-                tempTorrent.seeder = jsonTorrent["seeders"]?.takeIf { !it.isJsonNull }?.asInt ?: 0
-                tempTorrent.leecher = jsonTorrent["leechers"]?.takeIf { !it.isJsonNull }?.asInt ?: 0
+                val name = jsonTorrent["name"].asString
                 val sizeInBytes = jsonTorrent["size_bytes"].asLong
-                tempTorrent.size = Formatting.humanReadableByteCountBinary(sizeInBytes)
-                tempTorrent.sizeInMB = (sizeInBytes / 1024.0f / 1024.0f).toDouble()
-                tempTorrent.date = Date(jsonTorrent["created_unix"].asLong * 1000)
-                tempTorrent
+                SearchHit(
+                    source = toString(),
+                    name = name,
+                    magnetUri = ReleaseNames.buildMagnetUriFromHash(jsonTorrent["infohash"].asString.lowercase(Locale.getDefault()), name),
+                    seeder = jsonTorrent["seeders"]?.takeIf { !it.isJsonNull }?.asInt ?: 0,
+                    leecher = jsonTorrent["leechers"]?.takeIf { !it.isJsonNull }?.asInt ?: 0,
+                    size = Formatting.humanReadableByteCountBinary(sizeInBytes),
+                    sizeInMB = (sizeInBytes / 1024.0f / 1024.0f).toDouble(),
+                    date = Date(jsonTorrent["created_unix"].asLong * 1000),
+                )
             }
         } catch (exception: Exception) {
             SearchHits.logUnreadablePage(this, pageContent, exception)

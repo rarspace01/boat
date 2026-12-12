@@ -105,7 +105,7 @@ internal class WebControllerTest {
     fun shouldTrimTheDirectDownloadUrlsAndSkipBlankOnes() {
         val added = mutableListOf<boat.search.SearchHit>()
         every { transferCommands.addTorrentToTransfer(capture(added), any(), any()) } returns true
-        every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } returns Unit
+        every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } answers { firstArg() }
 
         val response = searchController.downloadTorrentToMultifileHoster(null, " http://a.example/1.mkv , ,http://a.example/2.mkv,", null, null)
 
@@ -118,7 +118,7 @@ internal class WebControllerTest {
     @Test
     fun shouldQueueTheTitleIfTheTorrentCanNotBeAdded() {
         val queued = slot<MediaItem>()
-        every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } returns Unit
+        every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } answers { firstArg() }
         every { transferCommands.addTorrentToTransfer(any(), any(), any()) } returns false
         every { queueService.add(capture(queued)) } returns Unit
         val magnet = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Daca.2021.1080p.WEB-DL"

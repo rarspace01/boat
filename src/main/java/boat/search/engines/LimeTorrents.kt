@@ -44,22 +44,30 @@ class LimeTorrents internal constructor(httpHelper: HttpHelper) : HttpUser(httpH
             return torrentList
         }
         torrentListOnPage.forEach(Consumer { torrentElement: Element ->
-            val tempTorrent = SearchHit(toString())
-            tempTorrent.name = torrentElement.getElementsByClass("tt-name").first()?.text() ?: ""
+            val name = torrentElement.getElementsByClass("tt-name").first()?.text() ?: ""
             // the link to the torrent file holds the hash: http://itorrents.net/torrent/<hash>.torrent?title=...
             val torrentHash = torrentElement.getElementsByClass("tt-name").first()
                 ?.getElementsByAttributeValueContaining("href", "itorrents")?.first()?.attr("href")
                 ?.let { hashInTorrentLinkPattern.find(it)?.groupValues?.get(1) }
-            tempTorrent.magnetUri = if (torrentHash != null) ReleaseNames.buildMagnetUriFromHash(torrentHash.lowercase(), tempTorrent.name) else ""
-            try {
-                tempTorrent.seeder = torrentElement.getElementsByClass("tdseed").first()!!.text().replace("[,.]".toRegex(), "").toInt()
-                tempTorrent.leecher = torrentElement.getElementsByClass("tdleech").first()!!.text().replace("[,.]".toRegex(), "").toInt()
-                tempTorrent.sizeInMB = ReleaseNames.extractTorrentSizeFromString(torrentElement.getElementsByClass("tdnormal")[1].text())
-                tempTorrent.size = Formatting.humanReadableByteCountBinary((tempTorrent.sizeInMB * 1024.0 * 1024.0).toLong())
+            val hit = SearchHit(
+                source = toString(),
+                name = name,
+                magnetUri = if (torrentHash != null) ReleaseNames.buildMagnetUriFromHash(torrentHash.lowercase(), name) else "",
+            )
+            // without its numbers the hit is still listed, the tracker can tell its seeders
+            val withNumbers = try {
+                val sizeInMB = ReleaseNames.extractTorrentSizeFromString(torrentElement.getElementsByClass("tdnormal")[1].text())
+                hit.copy(
+                    seeder = torrentElement.getElementsByClass("tdseed").first()!!.text().replace("[,.]".toRegex(), "").toInt(),
+                    leecher = torrentElement.getElementsByClass("tdleech").first()!!.text().replace("[,.]".toRegex(), "").toInt(),
+                    sizeInMB = sizeInMB,
+                    size = Formatting.humanReadableByteCountBinary((sizeInMB * 1024.0 * 1024.0).toLong()),
+                )
             } catch (exception: Exception) {
                 logger.error("parsing exception", exception)
+                hit
             }
-            torrentList.add(tempTorrent)
+            torrentList.add(withNumbers)
         })
         return torrentList
     }

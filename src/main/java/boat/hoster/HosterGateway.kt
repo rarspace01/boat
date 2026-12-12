@@ -9,7 +9,6 @@ import boat.releases.MagnetUris
 import boat.core.TorrentFile
 import boat.core.LoggerDelegate
 import boat.core.Parallel
-import java.util.function.Consumer
 import org.springframework.stereotype.Component
 
 /**
@@ -32,15 +31,13 @@ class HosterGateway(
 
     private val cachedRemainingTraffic = Expiring<Map<String, Double>>(Caches.HOSTER_TRAFFIC)
 
+    /** The hits in the same order, as copies which name the hosters that have them [SearchHit.cached]. */
     fun getCachedStateOfTorrents(returnResults: List<SearchHit>): List<SearchHit> {
-        multifileHosterList.forEach(
-                Consumer { multifileHoster: MultifileHoster ->
-                    multifileHoster.enrichCacheStateOfTorrents(
-                            returnResults
-                    )
-                }
-        )
-        return returnResults
+        val cachedIdsByHoster = multifileHosterList.map { it.getName() to it.cachedTorrentIds(returnResults) }
+        return returnResults.map { hit ->
+            val hostersHavingIt = cachedIdsByHoster.filter { (_, ids) -> hit.torrentId in ids }.map { (name, _) -> name }
+            if (hostersHavingIt.isEmpty()) hit else hit.copy(cached = hit.cached + hostersHavingIt)
+        }
     }
 
     /** The hoster with the most traffic left among those which have the torrent cached and more than it needs. */

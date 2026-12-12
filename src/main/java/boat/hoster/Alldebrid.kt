@@ -133,8 +133,7 @@ class Alldebrid(
      * There is no cache check anymore (`/v4/magnet/instant` doesn't exist), a magnet AllDebrid has already is `ready`
      * right after the upload.
      */
-    override fun enrichCacheStateOfTorrents(torrents: List<SearchHit>) {
-    }
+    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> = emptySet()
 
     override fun delete(remoteTorrent: HosterTransfer) {
         if (data(call("v4/magnet/delete", "id" to remoteTorrent.remoteId)) == null) {
