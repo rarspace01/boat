@@ -5,6 +5,7 @@ import boat.admin.AdminPages.PAGE
 import boat.admin.AdminPages.TIME_FORMAT
 import boat.admin.AdminPages.durationText
 import boat.admin.AdminPages.redirectToAdmin
+import boat.info.MediaCache
 import boat.info.MediaProxyService
 import boat.library.LibraryIndex
 import boat.model.User
@@ -55,7 +56,7 @@ class AdminController(
         /** What each cache keeps how long, see [Caches]. */
         internal fun cachesHtml(): String = Caches.ALL.joinToString("") { "${it.name}: ${durationText(it.ttl)}<br/>" }
 
-        internal fun cacheStatisticsHtml(stats: MediaProxyService.CacheStatistics): String =
+        internal fun cacheStatisticsHtml(stats: MediaCache.Statistics): String =
             "entries: ${stats.entries} of ${stats.maxEntries} (${stats.expiredEntries} expired)<br/>" +
                     "media items: ${stats.items}<br/>" +
                     "oldest entry: ${stats.oldestCachedAt?.let { TIME_FORMAT.format(Instant.ofEpochMilli(it)) } ?: "none"}<br/>"

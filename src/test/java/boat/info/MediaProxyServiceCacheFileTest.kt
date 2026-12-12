@@ -8,12 +8,12 @@ class MediaProxyServiceCacheFileTest {
 
     @Test
     fun shouldKeepTheCacheFileInTheWorkingDirectoryWithoutACacheDir() {
-        assertThat(MediaProxyService.cacheFilePath(null)).isEqualTo("mediaProxyCache")
-        assertThat(MediaProxyService.cacheFilePath(" ")).isEqualTo("mediaProxyCache")
+        assertThat(MediaCache.filePath(null)).isEqualTo("mediaProxyCache")
+        assertThat(MediaCache.filePath(" ")).isEqualTo("mediaProxyCache")
     }
 
     @Test
     fun shouldPutTheCacheFileIntoTheCacheDir() {
-        assertThat(MediaProxyService.cacheFilePath("data")).isEqualTo(File("data", "mediaProxyCache").path)
+        assertThat(MediaCache.filePath("data")).isEqualTo(File("data", "mediaProxyCache").path)
     }
 }

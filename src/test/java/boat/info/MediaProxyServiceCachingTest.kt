@@ -126,8 +126,8 @@ class MediaProxyServiceCachingTest {
         val acuzuf = MediaItem("Acúzuf", "Le Fazecuta Destin d'Amélie Pefisib", 2001, MediaType.Movie)
         val liebeAmelie = MediaItem("Ledek Acuzuf", "Ledek Acuzuf", 2005, MediaType.Movie)
 
-        assertThat(mediaProxyService.rankResults("Selfless", listOf(selfless))).containsExactly(selfless)
-        assertThat(mediaProxyService.rankResults("Acuzuf", listOf(liebeAmelie, acuzuf))).containsExactly(acuzuf, liebeAmelie)
+        assertThat(MediaRanking.rankResults("Selfless", listOf(selfless))).containsExactly(selfless)
+        assertThat(MediaRanking.rankResults("Acuzuf", listOf(liebeAmelie, acuzuf))).containsExactly(acuzuf, liebeAmelie)
     }
 
     @Test
@@ -199,7 +199,7 @@ class MediaProxyServiceCachingTest {
         val item2010 = MediaItem("Ivakisaka", "Ivakisaka", 2010, MediaType.Movie)
         val item2020 = MediaItem("Ivakisaka", "Ivakisaka", 2020, MediaType.Movie)
 
-        val ranked = mediaProxyService.rankResults(query, listOf(item2020, item2010), 2010)
+        val ranked = MediaRanking.rankResults(query, listOf(item2020, item2010), 2010)
         assertThat(ranked).isEqualTo(listOf(item2010, item2020))
     }
 
@@ -211,7 +211,7 @@ class MediaProxyServiceCachingTest {
         val mash = MediaItem("M*A*S*H", "M*A*S*H", 1972, MediaType.Series)
         val sportsMash = MediaItem("Sports Mash: Taking the Mic", "Sports Mash: Taking the Mic", 2010, MediaType.Series)
 
-        val ranked = mediaProxyService.rankResults(query, listOf(sportsMash, mashReport, mashUp, mash))
+        val ranked = MediaRanking.rankResults(query, listOf(sportsMash, mashReport, mashUp, mash))
         assertThat(ranked).isEqualTo(listOf(mash, mashUp, mashReport, sportsMash))
     }
 
@@ -223,7 +223,7 @@ class MediaProxyServiceCachingTest {
         val moreExtraWords = MediaItem("Dovaga Wko The Movie", "Dovaga Wko The Movie", 1996, MediaType.Movie)
         val partialMatchFewerWords = MediaItem("The Dovaga", "The Dovaga", 2020, MediaType.Series)
 
-        val ranked = mediaProxyService.rankResults(query, listOf(partialMatchFewerWords, moreExtraWords, extraWord, exact))
+        val ranked = MediaRanking.rankResults(query, listOf(partialMatchFewerWords, moreExtraWords, extraWord, exact))
         assertThat(ranked).isEqualTo(listOf(exact, extraWord, moreExtraWords, partialMatchFewerWords))
     }
 
@@ -233,10 +233,10 @@ class MediaProxyServiceCachingTest {
         val hongGilDong = MediaItem("Hfas Gul Dola (1998)", "홍길동", 1998, MediaType.Series)
         val doug = MediaItem("Doso", "Doso", 1991, MediaType.Series)
 
-        val rankedWithYear = mediaProxyService.rankResults(query, listOf(hongGilDong), 1998)
+        val rankedWithYear = MediaRanking.rankResults(query, listOf(hongGilDong), 1998)
         assertThat(rankedWithYear).isEmpty()
 
-        val rankedCombined = mediaProxyService.rankResults(query, listOf(hongGilDong, doug), 1998)
+        val rankedCombined = MediaRanking.rankResults(query, listOf(hongGilDong, doug), 1998)
         assertThat(rankedCombined).isEqualTo(listOf(doug))
     }
 
@@ -327,7 +327,7 @@ class MediaProxyServiceCachingTest {
 
         assertThat(service.clearCache()).isEqualTo(1)
 
-        assertThat(service.cache).isEmpty()
+        assertThat(service.mediaCache.entries).isEmpty()
         assertThat(File(cacheFile)).doesNotExist()
         service.search(name)
         verify(exactly = 2) { tmdbService.search(name) }
@@ -361,7 +361,7 @@ class MediaProxyServiceCachingTest {
         service.findByRemoteMediaId("{tmdb-27205}")
         service.search("Doso", 1991)
         service.saveCache()
-        val cacheKeys = service.cache.keys.toSet()
+        val cacheKeys = service.mediaCache.entries.keys.toSet()
 
         every { tmdbService.search("Pevusizas") } returns listOf(newMovie, documentary)
         every { tmdbService.search("Pevusizas", 2025, MediaType.Movie) } returns listOf(documentary)
@@ -373,7 +373,7 @@ class MediaProxyServiceCachingTest {
         assertThat(service.refreshCache(parallelism = 3, entriesPerSecond = 100)).isEqualTo(4)
         service.saveCache()
 
-        assertThat(service.cache.keys).isEqualTo(cacheKeys)
+        assertThat(service.mediaCache.entries.keys).isEqualTo(cacheKeys)
         val reloaded = MediaProxyService(mockk(), mockk(), cacheFile)
         assertThat(reloaded.search("Pevusizas")).containsExactlyInAnyOrder(newMovie, documentary)
         assertThat(reloaded.search("Pevusizas", 2025, MediaType.Movie)).containsExactly(documentary)
@@ -388,23 +388,23 @@ class MediaProxyServiceCachingTest {
     @Test
     fun `cacheStatistics should count entries, items and the oldest known cache time`() {
         val movie = MediaItem("A", "A", 2000, MediaType.Movie)
-        mediaProxyService.cache["search:A"] = MediaProxyService.CacheEntry(5_000L, listOf(movie, movie))
-        mediaProxyService.cache["search:B"] = MediaProxyService.CacheEntry(9_000L, listOf(movie))
+        mediaProxyService.mediaCache.entries["search:A"] = MediaCache.Entry(5_000L, listOf(movie, movie))
+        mediaProxyService.mediaCache.entries["search:B"] = MediaCache.Entry(9_000L, listOf(movie))
         // legacy empty entry, its cache time is unknown
-        mediaProxyService.cache["search:C"] = MediaProxyService.CacheEntry(0L, emptyList())
+        mediaProxyService.mediaCache.entries["search:C"] = MediaCache.Entry(0L, emptyList())
 
         val stats = mediaProxyService.cacheStatistics()
 
         assertThat(stats.entries).isEqualTo(3)
         assertThat(stats.items).isEqualTo(3)
         assertThat(stats.oldestCachedAt).isEqualTo(5_000L)
-        assertThat(stats.maxEntries).isEqualTo(mediaProxyService.maxCacheEntries)
+        assertThat(stats.maxEntries).isEqualTo(mediaProxyService.mediaCache.maxEntries)
     }
 
     @Test
     fun `refreshCache should refresh entries in parallel within the given limits`() {
         val names = (1..6).map { "Movie $it" }
-        names.forEach { mediaProxyService.cache["search:$it"] = MediaProxyService.CacheEntry(System.currentTimeMillis(), listOf(MediaItem(it, it, 2000, MediaType.Movie))) }
+        names.forEach { mediaProxyService.mediaCache.entries["search:$it"] = MediaCache.Entry(System.currentTimeMillis(), listOf(MediaItem(it, it, 2000, MediaType.Movie))) }
         val runningSearches = AtomicInteger()
         val maxRunningSearches = AtomicInteger()
         every { tmdbService.search(any<String>()) } answers {
@@ -417,7 +417,7 @@ class MediaProxyServiceCachingTest {
 
         assertThat(mediaProxyService.refreshCache(parallelism = 3, entriesPerSecond = 1000)).isEqualTo(6)
         assertThat(maxRunningSearches.get()).isEqualTo(3)
-        names.forEach { assertThat(mediaProxyService.cache["search:$it"]?.items).containsExactly(MediaItem(it, it, 2001, MediaType.Movie)) }
+        names.forEach { assertThat(mediaProxyService.mediaCache.entries["search:$it"]?.items).containsExactly(MediaItem(it, it, 2001, MediaType.Movie)) }
 
         // 6 entries at 20 per second start over at least 250ms, even if the searches return at once
         every { tmdbService.search(any<String>()) } returns emptyList()
@@ -435,7 +435,7 @@ class MediaProxyServiceCachingTest {
     fun refreshLocalMediaProxyCache() {
         val httpHelper = HttpHelper()
         val service = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        println("refreshing ${service.cache.size} cache entries of ${File(service.cacheFileName).absolutePath}")
+        println("refreshing ${service.mediaCache.entries.size} cache entries of ${File(service.cacheFileName).absolutePath}")
         println("updated ${service.refreshCache()} cache entries")
         service.saveCache()
     }
@@ -452,7 +452,7 @@ class MediaProxyServiceCachingTest {
         every { tvdbService.search("Daca") } returns emptyList()
 
         assertThat(mediaProxyService.search("Daca")).isEmpty()
-        assertThat(mediaProxyService.cache).isEmpty()
+        assertThat(mediaProxyService.mediaCache.entries).isEmpty()
         assertThat(mediaProxyService.search("Daca")).containsExactly(movie)
         verify(exactly = 2) { tmdbService.search("Daca") }
     }
@@ -464,7 +464,7 @@ class MediaProxyServiceCachingTest {
         every { tvdbService.search("Daca") } returns null
 
         assertThat(mediaProxyService.search("Daca")).containsExactly(movie)
-        assertThat(mediaProxyService.cache).isEmpty()
+        assertThat(mediaProxyService.mediaCache.entries).isEmpty()
     }
 
     @Test
@@ -479,7 +479,7 @@ class MediaProxyServiceCachingTest {
         service.saveCache()
 
         verify(exactly = 1) { tmdbService.search("Nothing") }
-        assertThat(service(cacheFile).cache["search:Nothing"]?.items).isEmpty()
+        assertThat(service(cacheFile).mediaCache.entries["search:Nothing"]?.items).isEmpty()
     }
 
     @Test
@@ -524,15 +524,15 @@ class MediaProxyServiceCachingTest {
         every { tmdbService.search("Daca") } returns null
 
         assertThat(service.search("Daca")).containsExactly(movie)
-        assertThat(service.cache["search:Daca"]?.items).containsExactly(movie)
+        assertThat(service.mediaCache.entries["search:Daca"]?.items).containsExactly(movie)
     }
 
     @Test
     fun `a ttl of 0 should keep entries forever`() {
         var now = 1_000_000_000_000L
         val service = service("unusedCacheFile") { now }
-        service.foundTtlDays = 0
-        service.notFoundTtlDays = 0
+        service.mediaCache.foundTtlDays = 0
+        service.mediaCache.notFoundTtlDays = 0
         every { tmdbService.search("Nothing") } returns emptyList()
         every { tvdbService.search("Nothing") } returns emptyList()
 
@@ -558,8 +558,8 @@ class MediaProxyServiceCachingTest {
 
         service.saveCache()
 
-        assertThat(service.cache.keys).containsExactlyInAnyOrder("search:Recent", "search:Fresh")
-        assertThat(service(cacheFile) { now }.cache.keys).containsExactlyInAnyOrder("search:Recent", "search:Fresh")
+        assertThat(service.mediaCache.entries.keys).containsExactlyInAnyOrder("search:Recent", "search:Fresh")
+        assertThat(service(cacheFile) { now }.mediaCache.entries.keys).containsExactlyInAnyOrder("search:Recent", "search:Fresh")
     }
 
     @Test
@@ -606,7 +606,7 @@ class MediaProxyServiceCachingTest {
     fun `cache should not grow beyond the maximum and drop the oldest entries`() {
         var now = 1_000_000_000_000L
         val service = service("unusedCacheFile") { now }
-        service.maxCacheEntries = 5
+        service.mediaCache.maxEntries = 5
         (1..20).forEach { index ->
             every { tmdbService.search("Movie $index") } returns listOf(MediaItem("Movie $index", year = 2000, type = MediaType.Movie))
             every { tvdbService.search("Movie $index") } returns emptyList()
@@ -614,14 +614,14 @@ class MediaProxyServiceCachingTest {
             service.search("Movie $index")
         }
 
-        assertThat(service.cache.keys).containsExactlyInAnyOrder("search:Movie 16", "search:Movie 17", "search:Movie 18", "search:Movie 19", "search:Movie 20")
+        assertThat(service.mediaCache.entries.keys).containsExactlyInAnyOrder("search:Movie 16", "search:Movie 17", "search:Movie 18", "search:Movie 19", "search:Movie 20")
     }
 
     @Test
     fun `cache should drop a tenth more than needed once it is full`() {
         var now = 1_000_000_000_000L
         val service = service("unusedCacheFile") { now }
-        service.maxCacheEntries = 20
+        service.mediaCache.maxEntries = 20
         (1..21).forEach { index ->
             every { tmdbService.search("Movie $index") } returns listOf(MediaItem("Movie $index", year = 2000, type = MediaType.Movie))
             every { tvdbService.search("Movie $index") } returns emptyList()
@@ -629,7 +629,7 @@ class MediaProxyServiceCachingTest {
             service.search("Movie $index")
         }
 
-        assertThat(service.cache).hasSize(18)
-        assertThat(service.cache.keys).doesNotContain("search:Movie 1", "search:Movie 2", "search:Movie 3").contains("search:Movie 21")
+        assertThat(service.mediaCache.entries).hasSize(18)
+        assertThat(service.mediaCache.entries.keys).doesNotContain("search:Movie 1", "search:Movie 2", "search:Movie 3").contains("search:Movie 21")
     }
 }

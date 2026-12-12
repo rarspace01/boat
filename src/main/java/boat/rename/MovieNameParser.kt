@@ -1,6 +1,7 @@
 package boat.rename
 
 import boat.info.MediaProxyService
+import boat.info.MediaRanking
 import boat.rename.EpisodeParser.bracketPattern
 import boat.rename.FileAttributes.decodeIfEncoded
 import boat.rename.FileAttributes.movieExtraPattern
@@ -186,7 +187,7 @@ object MovieNameParser {
     private val numberWords = listOf("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
         .withIndex().associate { (index, word) -> word to (index + 2).toString() }
 
-    fun normalizeMovieTitle(title: String) = MediaProxyService.normalizeTitle(title).removePrefix("the ").split(' ')
+    fun normalizeMovieTitle(title: String) = MediaRanking.normalizeTitle(title).removePrefix("the ").split(' ')
         // "Mr And Mrs Smith" is "Mr. & Mrs. Smith"
         .filter { it != "and" }
         .joinToString("") { numberWords[it] ?: it }

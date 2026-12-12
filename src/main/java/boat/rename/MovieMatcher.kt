@@ -2,6 +2,7 @@ package boat.rename
 
 import boat.info.MediaItem
 import boat.info.MediaProxyService
+import boat.info.MediaRanking
 import boat.info.MediaType
 import boat.rename.EpisodeParser.nonAlphanumericPattern
 import boat.rename.MovieNameParser.normalizeMovieTitle
@@ -67,8 +68,8 @@ internal class MovieMatcher(private val mediaProxyService: MediaProxyService) {
     }
 
     private fun sharesWord(item: MediaItem, name: String): Boolean {
-        val titleWords = listOfNotNull(item.title, item.originalTitle).flatMap { MediaProxyService.normalizeTitle(it).split(' ') }.toSet()
-        return MediaProxyService.normalizeTitle(name).split(' ').any { it in titleWords }
+        val titleWords = listOfNotNull(item.title, item.originalTitle).flatMap { MediaRanking.normalizeTitle(it).split(' ') }.toSet()
+        return MediaRanking.normalizeTitle(name).split(' ').any { it in titleWords }
     }
 
     private fun searchMovieExact(name: String, year: Int): MediaItem? {
@@ -189,7 +190,7 @@ internal class MovieMatcher(private val mediaProxyService: MediaProxyService) {
      */
     private fun isSimilarTitle(title: String, name: String): Boolean {
         // "Episode I" is "Episode 1"
-        fun numbers(text: String) = MediaProxyService.normalizeTitle(text).split(' ').filter { it.matches(titleNumberPattern) }
+        fun numbers(text: String) = MediaRanking.normalizeTitle(text).split(' ').filter { it.matches(titleNumberPattern) }
             .map { romanNumerals[it] ?: it }
         val normalizedName = normalizeMovieTitle(name)
         return normalizedName.length >= 8 && numbers(title) == numbers(name) && similarity(normalizeMovieTitle(title), normalizedName) >= minTitleSimilarity
@@ -212,10 +213,10 @@ internal class MovieMatcher(private val mediaProxyService: MediaProxyService) {
         val results = mediaProxyService.search(name, MediaType.Movie).filter { it.type == MediaType.Movie }.sortedBy { it.year == null }
         val normalizedName = normalizeMovieTitle(name)
         fun titles(item: MediaItem) = listOfNotNull(item.title, item.originalTitle)
-        val words = MediaProxyService.normalizeTitle(name).split(' ').filter { it.isNotBlank() }.toSet()
+        val words = MediaRanking.normalizeTitle(name).split(' ').filter { it.isNotBlank() }.toSet()
         return results.firstOrNull { item -> titles(item).any { normalizeMovieTitle(it) == normalizedName } }
             ?: results.firstOrNull { item ->
-                !onlySameTitle && words.size >= 2 && titles(item).any { title -> MediaProxyService.normalizeTitle(title).split(' ').toSet().containsAll(words) }
+                !onlySameTitle && words.size >= 2 && titles(item).any { title -> MediaRanking.normalizeTitle(title).split(' ').toSet().containsAll(words) }
             }
             // "Gutona Posam Bomav" is "Gutona Pocepi Bomav"
             ?: results.firstOrNull { item ->

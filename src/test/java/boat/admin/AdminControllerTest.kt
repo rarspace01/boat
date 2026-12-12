@@ -1,5 +1,7 @@
 package boat.admin
 
+import boat.info.MediaCache
+
 import boat.library.CloudFileService
 import boat.torrent.TorrentType
 import boat.info.MediaItem
@@ -55,7 +57,7 @@ internal class AdminControllerTest {
     private val renameRunController = RenameRunController(libraryIndex, renameRun, settings)
 
     init {
-        every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
+        every { mediaProxyService.cacheStatistics() } returns MediaCache.Statistics(0, 100, 0, 0, null)
         every { passwordEncoder.encode(any()) } answers { "{bcrypt}hash-of-" + firstArg<String>() }
     }
 
@@ -214,7 +216,7 @@ internal class AdminControllerTest {
     fun shouldShowTheMediaCacheStatistics() {
         every { userRepository.findAll() } returns emptyList()
         every { mediaProxyService.cacheStatistics() } returns
-            MediaProxyService.CacheStatistics(5, 100, 2, 17, java.time.Instant.parse("2026-01-02T03:04:05Z").toEpochMilli())
+            MediaCache.Statistics(5, 100, 2, 17, java.time.Instant.parse("2026-01-02T03:04:05Z").toEpochMilli())
 
         val html = controller.admin(null)
 
@@ -224,7 +226,7 @@ internal class AdminControllerTest {
 
     @Test
     fun shouldShowAnEmptyMediaCache() {
-        assertThat(AdminController.cacheStatisticsHtml(MediaProxyService.CacheStatistics(0, 100, 0, 0, null)))
+        assertThat(AdminController.cacheStatisticsHtml(MediaCache.Statistics(0, 100, 0, 0, null)))
             .contains("entries: 0 of 100", "oldest entry: none")
     }
 
