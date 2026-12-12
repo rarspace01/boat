@@ -1,14 +1,14 @@
 package boat.torrent
 
-import boat.torrent.TorrentHelper.evaluateRating
-import boat.torrent.TorrentHelper.getNormalizedTorrentString
-import boat.torrent.TorrentHelper.getNormalizedTorrentStringWithSpaces
+import boat.torrent.TorrentRating.evaluateRating
+import boat.torrent.ReleaseNames.getNormalizedTorrentString
+import boat.torrent.ReleaseNames.getNormalizedTorrentStringWithSpaces
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 
-internal class TorrentHelperTest {
+internal class ReleaseNamesAndRatingTest {
     @Test
     fun shouldCleanTorrentName() {
         val resultString = getNormalizedTorrentString("Test.Movie.2018.HDRip.x264.AC3.mp3-GROUP.mkv")
@@ -242,28 +242,28 @@ internal class TorrentHelperTest {
         // Given
         val filesFromTorrent = listOf(TorrentFile(name = "Test.Movie.mkv"))
         // When
-        val typeOfMedia = TorrentHelper.determineTypeOfMedia(filesFromTorrent)
+        val typeOfMedia = ReleaseNames.determineTypeOfMedia(filesFromTorrent)
         // THen
         assertThat(typeOfMedia).isEqualTo(TorrentType.MOVIES)
     }
 
     @Test
     fun shouldRemoveSpecialCharactersFromTitle() {
-        assertThat(TorrentHelper.removeSpecialCharacters("Mikizac: Ipamiraruk - Fuvavod")).isEqualTo("Mikizac Ipamiraruk Fuvavod")
-        assertThat(TorrentHelper.removeSpecialCharacters("Opave's Etifan")).isEqualTo("Opaves Etifan")
-        assertThat(TorrentHelper.removeSpecialCharacters("Die Ärzte: Live")).isEqualTo("Die Ärzte Live")
+        assertThat(ReleaseNames.removeSpecialCharacters("Mikizac: Ipamiraruk - Fuvavod")).isEqualTo("Mikizac Ipamiraruk Fuvavod")
+        assertThat(ReleaseNames.removeSpecialCharacters("Opave's Etifan")).isEqualTo("Opaves Etifan")
+        assertThat(ReleaseNames.removeSpecialCharacters("Die Ärzte: Live")).isEqualTo("Die Ärzte Live")
     }
 
     @Test
     fun shouldExtractNameFromDnIfDnIsTheLastParameter() {
         val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969&dn=Some%20Movie%202020")
-        Assertions.assertEquals("Some Movie 2020", TorrentHelper.extractTorrentName(torrent))
+        Assertions.assertEquals("Some Movie 2020", ReleaseNames.extractTorrentName(torrent))
     }
 
     @Test
     fun shouldExtractNameWithOriginalCase() {
         val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Some.Movie.2020.1080p&tr=udp%3A%2F%2Ftracker.org%3A6969")
-        Assertions.assertEquals("Some.Movie.2020.1080p", TorrentHelper.extractTorrentName(torrent))
+        Assertions.assertEquals("Some.Movie.2020.1080p", ReleaseNames.extractTorrentName(torrent))
     }
 
     @Test
@@ -274,7 +274,7 @@ internal class TorrentHelperTest {
             "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=&tr=udp%3A%2F%2Ftracker.org%3A6969",
             "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969&dn=Name",
         ).forEach { magnetUri ->
-            val name = TorrentHelper.extractTorrentName(Torrent.of(magnetUri))
+            val name = ReleaseNames.extractTorrentName(Torrent.of(magnetUri))
             assertThat(name).describedAs(magnetUri).doesNotContain("magnet:").doesNotContain("btih").doesNotContain("?").doesNotContain("&")
         }
     }
@@ -282,37 +282,37 @@ internal class TorrentHelperTest {
     @Test
     fun shouldFallbackToHashIfMagnetUriHasNoName() {
         val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969")
-        Assertions.assertEquals("10e93389d579ba4538c68b8d297268a81620fae2", TorrentHelper.extractTorrentName(torrent))
+        Assertions.assertEquals("10e93389d579ba4538c68b8d297268a81620fae2", ReleaseNames.extractTorrentName(torrent))
     }
 
     @Test
     fun shouldNotUseMagnetUriAsNameEvenIfSetAsName() {
         val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Some.Movie.2020")
         torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        Assertions.assertEquals("Some.Movie.2020", TorrentHelper.extractTorrentName(torrent))
+        Assertions.assertEquals("Some.Movie.2020", ReleaseNames.extractTorrentName(torrent))
     }
 
     @Test
     fun shouldExtractFileNameFromDirectDownloadUrl() {
         val torrent = Torrent.of("https://example.com/files/Some.Movie.2020.mkv?token=abc")
-        Assertions.assertEquals("Some.Movie.2020.mkv", TorrentHelper.extractTorrentName(torrent))
+        Assertions.assertEquals("Some.Movie.2020.mkv", ReleaseNames.extractTorrentName(torrent))
     }
 
     @Test
     fun shouldDetectMagnetUriLikeNames() {
-        Assertions.assertTrue(TorrentHelper.isMagnetUriLike("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"))
-        Assertions.assertTrue(TorrentHelper.isMagnetUriLike(" MAGNET:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"))
-        Assertions.assertTrue(TorrentHelper.isMagnetUriLike("xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"))
-        Assertions.assertFalse(TorrentHelper.isMagnetUriLike("Some.Movie.2020.1080p"))
-        Assertions.assertFalse(TorrentHelper.isMagnetUriLike("Munufama.Felife.2020"))
-        Assertions.assertFalse(TorrentHelper.isMagnetUriLike(null))
+        Assertions.assertTrue(ReleaseNames.isMagnetUriLike("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"))
+        Assertions.assertTrue(ReleaseNames.isMagnetUriLike(" MAGNET:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"))
+        Assertions.assertTrue(ReleaseNames.isMagnetUriLike("xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"))
+        Assertions.assertFalse(ReleaseNames.isMagnetUriLike("Some.Movie.2020.1080p"))
+        Assertions.assertFalse(ReleaseNames.isMagnetUriLike("Munufama.Felife.2020"))
+        Assertions.assertFalse(ReleaseNames.isMagnetUriLike(null))
     }
 
     @Test
     fun shouldKeepRemoteNameIfUsable() {
         val torrent = Torrent("Premiumize")
         torrent.name = "Some.Movie.2020.1080p"
-        Assertions.assertEquals("Some.Movie.2020.1080p", TorrentHelper.resolveDownloadName(torrent, "Other Name"))
+        Assertions.assertEquals("Some.Movie.2020.1080p", ReleaseNames.resolveDownloadName(torrent, "Other Name"))
     }
 
     @Test
@@ -320,14 +320,14 @@ internal class TorrentHelperTest {
         val torrent = Torrent("Premiumize")
         torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
         torrent.magnetUri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        Assertions.assertEquals("Some Movie 2020", TorrentHelper.resolveDownloadName(torrent, "Some Movie 2020"))
+        Assertions.assertEquals("Some Movie 2020", ReleaseNames.resolveDownloadName(torrent, "Some Movie 2020"))
     }
 
     @Test
     fun shouldResolveDownloadNameFromTransferUriIfAllNamesAreMagnetUris() {
         val torrent = Torrent("Premiumize")
         torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        val resolvedName = TorrentHelper.resolveDownloadName(
+        val resolvedName = ReleaseNames.resolveDownloadName(
             torrent,
             "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2",
             "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Some.Movie.2020&tr=udp%3A%2F%2Ftracker.org%3A6969"
@@ -340,48 +340,48 @@ internal class TorrentHelperTest {
         val torrent = Torrent("Premiumize")
         torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
         torrent.magnetUri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        Assertions.assertEquals("10e93389d579ba4538c68b8d297268a81620fae2", TorrentHelper.resolveDownloadName(torrent))
+        Assertions.assertEquals("10e93389d579ba4538c68b8d297268a81620fae2", ReleaseNames.resolveDownloadName(torrent))
     }
 
     @Test
     fun shouldExtractTorrentSizeInMB() {
-        Assertions.assertEquals(1536.0, TorrentHelper.extractTorrentSizeFromString("1.5 GB"))
-        Assertions.assertEquals(1536.0, TorrentHelper.extractTorrentSizeFromString("1.5 GiB"))
-        Assertions.assertEquals(700.0, TorrentHelper.extractTorrentSizeFromString("700 MB"))
-        Assertions.assertEquals(700.0, TorrentHelper.extractTorrentSizeFromString("700.9 MiB"))
-        Assertions.assertEquals(2048.0, TorrentHelper.extractTorrentSizeFromString("<b>2</b> GB"))
-        Assertions.assertEquals(1024.0 * 1024.0, TorrentHelper.extractTorrentSizeFromString("1 TB"))
-        Assertions.assertEquals(1.5 * 1024.0 * 1024.0, TorrentHelper.extractTorrentSizeFromString("1.5 TiB"))
-        Assertions.assertEquals(1536.0, TorrentHelper.extractTorrentSizeFromString(Torrent("Test").apply { size = "1.5 GiB" }))
+        Assertions.assertEquals(1536.0, ReleaseNames.extractTorrentSizeFromString("1.5 GB"))
+        Assertions.assertEquals(1536.0, ReleaseNames.extractTorrentSizeFromString("1.5 GiB"))
+        Assertions.assertEquals(700.0, ReleaseNames.extractTorrentSizeFromString("700 MB"))
+        Assertions.assertEquals(700.0, ReleaseNames.extractTorrentSizeFromString("700.9 MiB"))
+        Assertions.assertEquals(2048.0, ReleaseNames.extractTorrentSizeFromString("<b>2</b> GB"))
+        Assertions.assertEquals(1024.0 * 1024.0, ReleaseNames.extractTorrentSizeFromString("1 TB"))
+        Assertions.assertEquals(1.5 * 1024.0 * 1024.0, ReleaseNames.extractTorrentSizeFromString("1.5 TiB"))
+        Assertions.assertEquals(1536.0, ReleaseNames.extractTorrentSizeFromString(Torrent("Test").apply { size = "1.5 GiB" }))
     }
 
     @Test
     fun shouldExtractZeroTorrentSizeFromUnparsableString() {
-        Assertions.assertEquals(0.0, TorrentHelper.extractTorrentSizeFromString(""))
-        Assertions.assertEquals(0.0, TorrentHelper.extractTorrentSizeFromString("unknown"))
-        Assertions.assertEquals(0.0, TorrentHelper.extractTorrentSizeFromString("big GB"))
+        Assertions.assertEquals(0.0, ReleaseNames.extractTorrentSizeFromString(""))
+        Assertions.assertEquals(0.0, ReleaseNames.extractTorrentSizeFromString("unknown"))
+        Assertions.assertEquals(0.0, ReleaseNames.extractTorrentSizeFromString("big GB"))
     }
 
     @Test
     fun shouldFormatByteCountHumanReadable() {
-        assertThat(TorrentHelper.humanReadableByteCountBinary(0)).isEqualTo("0 B")
-        assertThat(TorrentHelper.humanReadableByteCountBinary(1023)).isEqualTo("1023 B")
-        assertThat(TorrentHelper.humanReadableByteCountBinary(-1)).isEqualTo("-1 B")
+        assertThat(Formatting.humanReadableByteCountBinary(0)).isEqualTo("0 B")
+        assertThat(Formatting.humanReadableByteCountBinary(1023)).isEqualTo("1023 B")
+        assertThat(Formatting.humanReadableByteCountBinary(-1)).isEqualTo("-1 B")
         // the decimal separator depends on the default locale
-        assertThat(TorrentHelper.humanReadableByteCountBinary(1024)).matches("1[.,]00 KiB")
-        assertThat(TorrentHelper.humanReadableByteCountBinary(1536)).matches("1[.,]50 KiB")
-        assertThat(TorrentHelper.humanReadableByteCountBinary(-1024)).matches("-1[.,]00 KiB")
-        assertThat(TorrentHelper.humanReadableByteCountBinary(1024L * 1024)).matches("1[.,]00 MiB")
-        assertThat(TorrentHelper.humanReadableByteCountBinary(1024L * 1024 * 1024)).matches("1[.,]00 GiB")
-        assertThat(TorrentHelper.humanReadableByteCountBinary(Long.MAX_VALUE)).matches("8[.,]00 EiB")
-        assertThat(TorrentHelper.humanReadableByteCountBinary(Long.MIN_VALUE)).matches("-8[.,]00 EiB")
+        assertThat(Formatting.humanReadableByteCountBinary(1024)).matches("1[.,]00 KiB")
+        assertThat(Formatting.humanReadableByteCountBinary(1536)).matches("1[.,]50 KiB")
+        assertThat(Formatting.humanReadableByteCountBinary(-1024)).matches("-1[.,]00 KiB")
+        assertThat(Formatting.humanReadableByteCountBinary(1024L * 1024)).matches("1[.,]00 MiB")
+        assertThat(Formatting.humanReadableByteCountBinary(1024L * 1024 * 1024)).matches("1[.,]00 GiB")
+        assertThat(Formatting.humanReadableByteCountBinary(Long.MAX_VALUE)).matches("8[.,]00 EiB")
+        assertThat(Formatting.humanReadableByteCountBinary(Long.MIN_VALUE)).matches("-8[.,]00 EiB")
     }
 
     @Test
     fun shouldFormatDuration() {
-        assertThat(TorrentHelper.formatDuration(java.time.Duration.ZERO)).isEqualTo("D: 0hrs 0min 0sec")
-        assertThat(TorrentHelper.formatDuration(java.time.Duration.ofSeconds(3725))).isEqualTo("D: 1hrs 2min 5sec")
-        assertThat(TorrentHelper.formatDuration(java.time.Duration.ofDays(2).plusHours(3).plusMinutes(4).plusSeconds(5)))
+        assertThat(Formatting.formatDuration(java.time.Duration.ZERO)).isEqualTo("D: 0hrs 0min 0sec")
+        assertThat(Formatting.formatDuration(java.time.Duration.ofSeconds(3725))).isEqualTo("D: 1hrs 2min 5sec")
+        assertThat(Formatting.formatDuration(java.time.Duration.ofDays(2).plusHours(3).plusMinutes(4).plusSeconds(5)))
             .isEqualTo("D: 2days 3hrs 4min 5sec")
     }
 
@@ -393,47 +393,47 @@ internal class TorrentHelperTest {
 
     @Test
     fun shouldDropBadQualityAndExplicitTorrents() {
-        Assertions.assertFalse(TorrentHelper.isValidTorrent(withName("Movie.2020.HDCAM.x264")))
-        Assertions.assertFalse(TorrentHelper.isValidTorrent(withName("Movie.2020.TS.x264")))
-        Assertions.assertFalse(TorrentHelper.isValidTorrent(withName("Movie 2020 TELESYNC")))
-        Assertions.assertTrue(TorrentHelper.isExplicitContent(withName("Some XXX title"), ""))
+        Assertions.assertFalse(TorrentRating.isValidTorrent(withName("Movie.2020.HDCAM.x264")))
+        Assertions.assertFalse(TorrentRating.isValidTorrent(withName("Movie.2020.TS.x264")))
+        Assertions.assertFalse(TorrentRating.isValidTorrent(withName("Movie 2020 TELESYNC")))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(withName("Some XXX title"), ""))
     }
 
     @Test
     fun shouldFilterExplicitContent() {
-        Assertions.assertTrue(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "Some.Title.XXX.1080p" }, "Some Title"))
-        Assertions.assertTrue(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "Some Porn title" }, "Some title"))
-        Assertions.assertFalse(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "Movie.2020.1080p" }, "Movie"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "Some.Title.XXX.1080p" }, "Some Title"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "Some Porn title" }, "Some title"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "Movie.2020.1080p" }, "Movie"))
     }
 
     @Test
     fun shouldKeepTheMovieXxxWhenSearchingForIt() {
-        Assertions.assertFalse(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "xXx.2002.1080p.BluRay.x264" }, "xxx 2002"))
-        Assertions.assertFalse(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "XXX (2002) [1080p]" }, "xXx"))
-        Assertions.assertFalse(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "xXx.State.of.the.Union.2005.720p" }, "xxx state of the union"))
-        Assertions.assertFalse(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "[ETRG] xXx Return of Xpotuz Cage 2017" }, "xxx return of xpotuz cage"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "xXx.2002.1080p.BluRay.x264" }, "xxx 2002"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "XXX (2002) [1080p]" }, "xXx"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "xXx.State.of.the.Union.2005.720p" }, "xxx state of the union"))
+        Assertions.assertFalse(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "[ETRG] xXx Return of Xpotuz Cage 2017" }, "xxx return of xpotuz cage"))
     }
 
     @Test
     fun shouldFilterAdultReleasesWhenSearchingForTheMovieXxx() {
         // XXX as a tag after another title
-        Assertions.assertTrue(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "Some.Title.2002.XXX.1080p" }, "xxx 2002"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "Some.Title.2002.XXX.1080p" }, "xxx 2002"))
         // the search only contains xxx inside another word
-        Assertions.assertTrue(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "XXX.Some.Title" }, "xxxl"))
-        Assertions.assertTrue(TorrentHelper.isExplicitContent(Torrent("Test").apply { name = "xXx Porn Parody" }, "xxx"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "XXX.Some.Title" }, "xxxl"))
+        Assertions.assertTrue(TorrentRating.isExplicitContent(Torrent("Test").apply { name = "xXx Porn Parody" }, "xxx"))
     }
 
     @Test
     fun shouldDetectAiUpscales() {
-        Assertions.assertTrue(TorrentHelper.isAiUpscale("Kiru Fu Hgamot 2004 4K.Ai.mkv", "Kiru Fu Hgamot 2004"))
-        Assertions.assertTrue(TorrentHelper.isAiUpscale("Movie.1995.2160p.AI.Upscaled.x265", "Movie"))
-        Assertions.assertTrue(TorrentHelper.isAiUpscale("Movie.1995.4K.Upscale.HEVC", "Movie"))
-        Assertions.assertTrue(TorrentHelper.isAiUpscale("Movie (1995) [AI] 4K", "Movie"))
-        Assertions.assertFalse(TorrentHelper.isAiUpscale("Kiru Fu Hgamot 2004 1080p BluRay x264", "Kiru Fu Hgamot 2004"))
-        Assertions.assertFalse(TorrentHelper.isAiUpscale("A.I.Artificial.Intelligence.2001.1080p.BluRay", "Artificial Intelligence"))
-        Assertions.assertFalse(TorrentHelper.isAiUpscale("Chain.2020.1080p.WEB", "Chain"))
-        Assertions.assertFalse(TorrentHelper.isAiUpscale("Ai.Weiwei.Never.Sorry.2012.1080p", "Ai Weiwei"))
-        Assertions.assertFalse(TorrentHelper.isAiUpscale("A.I.Artificial.Intelligence.4K.AI", "A.I. Artificial Intelligence"))
+        Assertions.assertTrue(TorrentRating.isAiUpscale("Kiru Fu Hgamot 2004 4K.Ai.mkv", "Kiru Fu Hgamot 2004"))
+        Assertions.assertTrue(TorrentRating.isAiUpscale("Movie.1995.2160p.AI.Upscaled.x265", "Movie"))
+        Assertions.assertTrue(TorrentRating.isAiUpscale("Movie.1995.4K.Upscale.HEVC", "Movie"))
+        Assertions.assertTrue(TorrentRating.isAiUpscale("Movie (1995) [AI] 4K", "Movie"))
+        Assertions.assertFalse(TorrentRating.isAiUpscale("Kiru Fu Hgamot 2004 1080p BluRay x264", "Kiru Fu Hgamot 2004"))
+        Assertions.assertFalse(TorrentRating.isAiUpscale("A.I.Artificial.Intelligence.2001.1080p.BluRay", "Artificial Intelligence"))
+        Assertions.assertFalse(TorrentRating.isAiUpscale("Chain.2020.1080p.WEB", "Chain"))
+        Assertions.assertFalse(TorrentRating.isAiUpscale("Ai.Weiwei.Never.Sorry.2012.1080p", "Ai Weiwei"))
+        Assertions.assertFalse(TorrentRating.isAiUpscale("A.I.Artificial.Intelligence.4K.AI", "A.I. Artificial Intelligence"))
     }
 
     @Test
@@ -457,13 +457,13 @@ internal class TorrentHelperTest {
             "Kiru.Fu.Hgamot.2004.BDMV", "Kiru Fu Hgamot 2004 Full BD", "Kiru.Fu.Hgamot.2004.1080p.BluRay.ISO", "Kiru.Fu.Hgamot.2004.BD-ISO",
             "Kiru.Fu.Hgamot.2004.DVD9-GRP", "Kiru Fu Hgamot 2004 DVD5 PAL", "Kiru.Fu.Hgamot.2004.PAL.DVDR-GRP", "Kiru.Fu.Hgamot.2004.NTSC.DVD-R",
             "Kiru Fu Hgamot 2004 VIDEO_TS", "Kiru Fu Hgamot 2004 Full DVD", "Kiru.Fu.Hgamot.2004.COMPLETE.DVD-GRP", "Kiru.Fu.Hgamot.2004.DVD.ISO",
-        ).forEach { Assertions.assertTrue(TorrentHelper.isFullDisc(it), it) }
+        ).forEach { Assertions.assertTrue(TorrentRating.isFullDisc(it), it) }
         listOf(
             "Kiru.Fu.Hgamot.2004.1080p.BluRay.x264-GRP", "Kiru.Fu.Hgamot.2004.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP",
             "Kiru.Fu.Hgamot.2004.Complete.Series.1080p.WEB", "Isola.2004.1080p.BluRay", "Kiru.Fu.Hgamot.BD25th.Anniversary.1080p",
             "Kiru.Fu.Hgamot.2004.1080p.BDRip", "Kiru.Fu.Hgamot.2004.DVDRip.XviD-GRP", "Kiru.Fu.Hgamot.2004.DVDScr", "Kiru.Fu.Hgamot.2004.DVD.REMUX",
             "Kiru.Fu.Hgamot.2004.Complete.DVDRip", "Kiru.Fu.Hgamot.DVD.1080p.x264", "Kiru.Fu.Hgamot.2004.DVD-Rip",
-        ).forEach { Assertions.assertFalse(TorrentHelper.isFullDisc(it), it) }
+        ).forEach { Assertions.assertFalse(TorrentRating.isFullDisc(it), it) }
     }
 
     @Test
@@ -481,9 +481,9 @@ internal class TorrentHelperTest {
 
     @Test
     fun shouldKeepGoodTorrentsContainingBadQualityLetters() {
-        Assertions.assertTrue(TorrentHelper.isValidTorrent(withName("Movie.2020.1080p.BluRay.x264")))
-        Assertions.assertTrue(TorrentHelper.isValidTorrent(withName("Sika.2020.1080p.WEB")))
-        Assertions.assertTrue(TorrentHelper.isValidTorrent(withName("Cuvi.2019.1080p.WEB")))
+        Assertions.assertTrue(TorrentRating.isValidTorrent(withName("Movie.2020.1080p.BluRay.x264")))
+        Assertions.assertTrue(TorrentRating.isValidTorrent(withName("Sika.2020.1080p.WEB")))
+        Assertions.assertTrue(TorrentRating.isValidTorrent(withName("Cuvi.2019.1080p.WEB")))
     }
 
     @Test
@@ -493,90 +493,90 @@ internal class TorrentHelperTest {
             sizeInMB = 1000.0
             magnetUri = "magnet:?xt=urn:btih:abc"
         }
-        Assertions.assertTrue(TorrentHelper.isValidTorrent(validTorrent))
-        Assertions.assertFalse(TorrentHelper.isValidTorrent(validTorrent.copy(sizeInMB = 0.0)))
-        Assertions.assertFalse(TorrentHelper.isValidTorrent(validTorrent.copy(magnetUri = " ")))
-        Assertions.assertFalse(TorrentHelper.isValidTorrent(validTorrent.copy(name = "Movie.2020.HDCAM")))
+        Assertions.assertTrue(TorrentRating.isValidTorrent(validTorrent))
+        Assertions.assertFalse(TorrentRating.isValidTorrent(validTorrent.copy(sizeInMB = 0.0)))
+        Assertions.assertFalse(TorrentRating.isValidTorrent(validTorrent.copy(magnetUri = " ")))
+        Assertions.assertFalse(TorrentRating.isValidTorrent(validTorrent.copy(name = "Movie.2020.HDCAM")))
         // explicit content is filtered with the search name by the TorrentSearchEngineService
-        Assertions.assertTrue(TorrentHelper.isValidTorrent(validTorrent.copy(name = "xXx.2002.1080p.BluRay")))
+        Assertions.assertTrue(TorrentRating.isValidTorrent(validTorrent.copy(name = "xXx.2002.1080p.BluRay")))
     }
 
     @Test
     fun shouldBuildMagnetUriFromHash() {
         Assertions.assertEquals(
             "magnet:?xt=urn:btih:abc&dn=My+Movie+%281999%29&tr=http://tracker.opentrackr.org:1337/announce",
-            TorrentHelper.buildMagnetUriFromHash("abc", "My Movie (1999)")
+            ReleaseNames.buildMagnetUriFromHash("abc", "My Movie (1999)")
         )
     }
 
     @Test
     fun shouldDetermineTypeOfMediaFromFiles() {
-        Assertions.assertEquals(TorrentType.TRANSFER, TorrentHelper.determineTypeOfMedia(emptyList<TorrentFile>()))
+        Assertions.assertEquals(TorrentType.TRANSFER, ReleaseNames.determineTypeOfMedia(emptyList<TorrentFile>()))
         Assertions.assertEquals(
             TorrentType.SERIES_SHOWS,
-            TorrentHelper.determineTypeOfMedia(listOf(TorrentFile(name = "Show.S01E01.mkv"), TorrentFile(name = "Show.S01E02.mkv"), TorrentFile(name = "info.nfo")))
+            ReleaseNames.determineTypeOfMedia(listOf(TorrentFile(name = "Show.S01E01.mkv"), TorrentFile(name = "Show.S01E02.mkv"), TorrentFile(name = "info.nfo")))
         )
         Assertions.assertEquals(
             TorrentType.MOVIES,
-            TorrentHelper.determineTypeOfMedia(listOf(TorrentFile(name = "Movie.2020.1080p.mkv"), TorrentFile(name = "sample.txt")))
+            ReleaseNames.determineTypeOfMedia(listOf(TorrentFile(name = "Movie.2020.1080p.mkv"), TorrentFile(name = "sample.txt")))
         )
         Assertions.assertEquals(
             TorrentType.TRANSFER,
-            TorrentHelper.determineTypeOfMedia(listOf(TorrentFile(name = "Book.pdf"), TorrentFile(name = "Cover.jpg")))
+            ReleaseNames.determineTypeOfMedia(listOf(TorrentFile(name = "Book.pdf"), TorrentFile(name = "Cover.jpg")))
         )
     }
 
     @Test
     fun shouldDetermineTypeOfMediaFromFileName() {
-        Assertions.assertEquals(TorrentType.MOVIES, TorrentHelper.determineTypeOfMedia("Movie.2020.1080p.mkv"))
-        Assertions.assertEquals(TorrentType.MOVIES, TorrentHelper.determineTypeOfMedia("movie 2020 1080p mp4"))
-        Assertions.assertEquals(TorrentType.MOVIES, TorrentHelper.determineTypeOfMedia("Movie.2020.TS"))
-        Assertions.assertEquals(TorrentType.SERIES_SHOWS, TorrentHelper.determineTypeOfMedia("Show.S01E01.720p.MKV"))
-        Assertions.assertEquals(TorrentType.SERIES_SHOWS, TorrentHelper.determineTypeOfMedia("Show Season 1 Episode 1.avi"))
-        Assertions.assertEquals(TorrentType.TRANSFER, TorrentHelper.determineTypeOfMedia("Book.pdf"))
+        Assertions.assertEquals(TorrentType.MOVIES, ReleaseNames.determineTypeOfMedia("Movie.2020.1080p.mkv"))
+        Assertions.assertEquals(TorrentType.MOVIES, ReleaseNames.determineTypeOfMedia("movie 2020 1080p mp4"))
+        Assertions.assertEquals(TorrentType.MOVIES, ReleaseNames.determineTypeOfMedia("Movie.2020.TS"))
+        Assertions.assertEquals(TorrentType.SERIES_SHOWS, ReleaseNames.determineTypeOfMedia("Show.S01E01.720p.MKV"))
+        Assertions.assertEquals(TorrentType.SERIES_SHOWS, ReleaseNames.determineTypeOfMedia("Show Season 1 Episode 1.avi"))
+        Assertions.assertEquals(TorrentType.TRANSFER, ReleaseNames.determineTypeOfMedia("Book.pdf"))
     }
 
     @Test
     fun shouldNotDetermineNamesEndingLikeAnExtensionAsMedia() {
-        Assertions.assertEquals(TorrentType.TRANSFER, TorrentHelper.determineTypeOfMedia("Cuvi"))
-        Assertions.assertEquals(TorrentType.TRANSFER, TorrentHelper.determineTypeOfMedia("Lofupa Tekod Shorts"))
-        Assertions.assertEquals(TorrentType.TRANSFER, TorrentHelper.determineTypeOfMedia("Remov"))
-        Assertions.assertEquals(TorrentType.TRANSFER, TorrentHelper.determineTypeOfMedia("Notes.txt"))
+        Assertions.assertEquals(TorrentType.TRANSFER, ReleaseNames.determineTypeOfMedia("Cuvi"))
+        Assertions.assertEquals(TorrentType.TRANSFER, ReleaseNames.determineTypeOfMedia("Lofupa Tekod Shorts"))
+        Assertions.assertEquals(TorrentType.TRANSFER, ReleaseNames.determineTypeOfMedia("Remov"))
+        Assertions.assertEquals(TorrentType.TRANSFER, ReleaseNames.determineTypeOfMedia("Notes.txt"))
     }
 
     @Test
     fun shouldPercentEncodeHashBytesWithoutPlusForSpace() {
         val bytes = byteArrayOf(0x41, 0x20, 0x00, 0xff.toByte(), 0x7e, 0x2b, 0x2d, 0x30)
 
-        Assertions.assertEquals("A%20%00%FF~%2B-0", TorrentHelper.urlEncode(bytes))
-        Assertions.assertEquals("", TorrentHelper.urlEncode(ByteArray(0)))
+        Assertions.assertEquals("A%20%00%FF~%2B-0", Formatting.urlEncode(bytes))
+        Assertions.assertEquals("", Formatting.urlEncode(ByteArray(0)))
     }
 
     @Test
     fun shouldReadTheYearsOfTheTitlePartOfAReleaseName() {
-        assertThat(TorrentHelper.releaseYears("Dobi.x.Dobi.2011.S01.1080p.WEB")).containsExactly(2011)
-        assertThat(TorrentHelper.releaseYears("Dobi x Dobi (1999) S01-S03")).containsExactly(1999)
-        assertThat(TorrentHelper.releaseYears("Dobi.1999-2001.Complete")).containsExactly(1999, 2001)
+        assertThat(TorrentRating.releaseYears("Dobi.x.Dobi.2011.S01.1080p.WEB")).containsExactly(2011)
+        assertThat(TorrentRating.releaseYears("Dobi x Dobi (1999) S01-S03")).containsExactly(1999)
+        assertThat(TorrentRating.releaseYears("Dobi.1999-2001.Complete")).containsExactly(1999, 2001)
         // the year behind the season is the one of the season, not of the show
-        assertThat(TorrentHelper.releaseYears("Dobi.S05.2019.1080p")).isEmpty()
-        assertThat(TorrentHelper.releaseYears("Dobi.Season.2.2019")).isEmpty()
+        assertThat(TorrentRating.releaseYears("Dobi.S05.2019.1080p")).isEmpty()
+        assertThat(TorrentRating.releaseYears("Dobi.Season.2.2019")).isEmpty()
         // resolutions, bitrates and years which are none
-        assertThat(TorrentHelper.releaseYears("Dobi.1920x1080.2000kbps.h264")).isEmpty()
-        assertThat(TorrentHelper.releaseYears("Dobi.2160p.x265")).isEmpty()
-        assertThat(TorrentHelper.releaseYears("Dobi 2999")).isEmpty()
+        assertThat(TorrentRating.releaseYears("Dobi.1920x1080.2000kbps.h264")).isEmpty()
+        assertThat(TorrentRating.releaseYears("Dobi.2160p.x265")).isEmpty()
+        assertThat(TorrentRating.releaseYears("Dobi 2999")).isEmpty()
         // a movie with a year in its title
-        assertThat(TorrentHelper.releaseYears("Nuk.2012.2009.1080p")).containsExactly(2012, 2009)
+        assertThat(TorrentRating.releaseYears("Nuk.2012.2009.1080p")).containsExactly(2012, 2009)
     }
 
     @Test
     fun shouldMatchTheYearOfTheSelectedTitle() {
-        assertThat(TorrentHelper.yearMatchOf("Dobi.2011.S01", 2011)).isEqualTo(TorrentHelper.YearMatch.MATCH)
+        assertThat(TorrentRating.yearMatchOf("Dobi.2011.S01", 2011)).isEqualTo(TorrentRating.YearMatch.MATCH)
         // the databases and the releases differ by a year
-        assertThat(TorrentHelper.yearMatchOf("Dobi.2010.1080p", 2011)).isEqualTo(TorrentHelper.YearMatch.MATCH)
-        assertThat(TorrentHelper.yearMatchOf("Dobi.1999.S01", 2011)).isEqualTo(TorrentHelper.YearMatch.MISMATCH)
-        assertThat(TorrentHelper.yearMatchOf("Dobi.S01.1080p", 2011)).isEqualTo(TorrentHelper.YearMatch.UNKNOWN)
-        assertThat(TorrentHelper.yearMatchOf("Dobi.1999.S01", null)).isEqualTo(TorrentHelper.YearMatch.UNKNOWN)
-        assertThat(TorrentHelper.yearMatchOf("Nuk.2012.2009.1080p", 2009)).isEqualTo(TorrentHelper.YearMatch.MATCH)
+        assertThat(TorrentRating.yearMatchOf("Dobi.2010.1080p", 2011)).isEqualTo(TorrentRating.YearMatch.MATCH)
+        assertThat(TorrentRating.yearMatchOf("Dobi.1999.S01", 2011)).isEqualTo(TorrentRating.YearMatch.MISMATCH)
+        assertThat(TorrentRating.yearMatchOf("Dobi.S01.1080p", 2011)).isEqualTo(TorrentRating.YearMatch.UNKNOWN)
+        assertThat(TorrentRating.yearMatchOf("Dobi.1999.S01", null)).isEqualTo(TorrentRating.YearMatch.UNKNOWN)
+        assertThat(TorrentRating.yearMatchOf("Nuk.2012.2009.1080p", 2009)).isEqualTo(TorrentRating.YearMatch.MATCH)
     }
 
     private fun release(name: String) = Torrent("Test").apply {
@@ -611,7 +611,7 @@ internal class TorrentHelperTest {
 
     @Test
     fun shouldRateTheSameWithDoubleSpacesInTheSearch() {
-        fun rating(search: String) = TorrentHelper.evaluateRating(
+        fun rating(search: String) = TorrentRating.evaluateRating(
             Torrent("E").apply { name = "Opave.2010.1080p.BluRay.x264-GRP"; sizeInMB = 4000.0; seeder = 10; leecher = 1 }, search
         ).searchRating
 

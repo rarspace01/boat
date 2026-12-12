@@ -3,7 +3,8 @@ package boat.torrent.searchEngines
 import boat.config.BoatSettings
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
+import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
 import org.springframework.stereotype.Component
@@ -64,7 +65,7 @@ class Knaben internal constructor(httpHelper: HttpHelper, private val settings: 
                 tempTorrent.magnetUri = if (magnetUrl != null && !magnetUrl.isJsonNull && magnetUrl.asString.isNotBlank()) {
                     magnetUrl.asString
                 } else if (jsonTorrent["hash"] != null && !jsonTorrent["hash"].isJsonNull) {
-                    TorrentHelper.buildMagnetUriFromHash(
+                    ReleaseNames.buildMagnetUriFromHash(
                         jsonTorrent["hash"].asString.lowercase(Locale.getDefault()),
                         tempTorrent.name
                     )
@@ -74,7 +75,7 @@ class Knaben internal constructor(httpHelper: HttpHelper, private val settings: 
                 tempTorrent.seeder = jsonTorrent["seeders"].asInt
                 tempTorrent.leecher = jsonTorrent["peers"].asInt
                 val sizeInBytes = jsonTorrent["bytes"].asLong
-                tempTorrent.size = TorrentHelper.humanReadableByteCountBinary(sizeInBytes)
+                tempTorrent.size = Formatting.humanReadableByteCountBinary(sizeInBytes)
                 tempTorrent.sizeInMB = (sizeInBytes / 1024.0f / 1024.0f).toDouble()
                 tempTorrent
             }

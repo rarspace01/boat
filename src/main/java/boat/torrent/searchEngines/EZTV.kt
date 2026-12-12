@@ -2,7 +2,8 @@ package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
+import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
 import org.springframework.stereotype.Component
@@ -61,9 +62,9 @@ class EZTV internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), 
     private fun parse(hit: JsonObject): Torrent {
         val torrent = Torrent(toString())
         torrent.name = hit["title"].asString.replace("(?i)\\s*\\[?eztvx?(\\.to)?]?\\s*$".toRegex(), "").trim()
-        torrent.magnetUri = hit.text("magnet_url") ?: TorrentHelper.buildMagnetUriFromHash(hit["hash"].asString, torrent.name)
+        torrent.magnetUri = hit.text("magnet_url") ?: ReleaseNames.buildMagnetUriFromHash(hit["hash"].asString, torrent.name)
         val sizeInBytes = hit.text("size_bytes")?.toLongOrNull() ?: 0L
-        torrent.size = TorrentHelper.humanReadableByteCountBinary(sizeInBytes)
+        torrent.size = Formatting.humanReadableByteCountBinary(sizeInBytes)
         torrent.sizeInMB = sizeInBytes / 1024.0 / 1024.0
         torrent.seeder = hit.text("seeds")?.toIntOrNull() ?: 0
         torrent.leecher = hit.text("peers")?.toIntOrNull() ?: 0

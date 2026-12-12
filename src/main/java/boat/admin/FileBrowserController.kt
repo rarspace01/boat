@@ -15,7 +15,7 @@ import boat.library.LibraryIndex
 import boat.rename.ContentRenamer
 import boat.rename.LibraryFolders
 import boat.rename.remoteMediaIdPattern
-import boat.torrent.TorrentHelper.humanReadableByteCountBinary
+import boat.torrent.Formatting.humanReadableByteCountBinary
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import jakarta.servlet.http.HttpServletResponse

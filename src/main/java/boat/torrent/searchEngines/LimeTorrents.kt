@@ -2,7 +2,8 @@ package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
+import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
@@ -49,12 +50,12 @@ class LimeTorrents internal constructor(httpHelper: HttpHelper) : HttpUser(httpH
             val torrentHash = torrentElement.getElementsByClass("tt-name").first()
                 ?.getElementsByAttributeValueContaining("href", "itorrents")?.first()?.attr("href")
                 ?.let { hashInTorrentLinkPattern.find(it)?.groupValues?.get(1) }
-            tempTorrent.magnetUri = if (torrentHash != null) TorrentHelper.buildMagnetUriFromHash(torrentHash.lowercase(), tempTorrent.name) else ""
+            tempTorrent.magnetUri = if (torrentHash != null) ReleaseNames.buildMagnetUriFromHash(torrentHash.lowercase(), tempTorrent.name) else ""
             try {
                 tempTorrent.seeder = torrentElement.getElementsByClass("tdseed").first()!!.text().replace("[,.]".toRegex(), "").toInt()
                 tempTorrent.leecher = torrentElement.getElementsByClass("tdleech").first()!!.text().replace("[,.]".toRegex(), "").toInt()
-                tempTorrent.sizeInMB = TorrentHelper.extractTorrentSizeFromString(torrentElement.getElementsByClass("tdnormal")[1].text())
-                tempTorrent.size = TorrentHelper.humanReadableByteCountBinary((tempTorrent.sizeInMB * 1024.0 * 1024.0).toLong())
+                tempTorrent.sizeInMB = ReleaseNames.extractTorrentSizeFromString(torrentElement.getElementsByClass("tdnormal")[1].text())
+                tempTorrent.size = Formatting.humanReadableByteCountBinary((tempTorrent.sizeInMB * 1024.0 * 1024.0).toLong())
             } catch (exception: Exception) {
                 logger.error("parsing exception", exception)
             }

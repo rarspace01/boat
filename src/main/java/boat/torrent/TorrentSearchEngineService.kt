@@ -195,9 +195,9 @@ class TorrentSearchEngineService(
      */
     internal fun prepareCandidates(torrents: List<Torrent>, searchString: String, mediaYear: Int? = null): List<Torrent> =
         torrents
-            .filterNot { TorrentHelper.isExplicitContent(it, searchString) }
-            .filter { TorrentHelper.isValidTorrent(it) }
-            .onEach { TorrentHelper.evaluateRating(it, searchString, mediaYear = mediaYear) }
+            .filterNot { TorrentRating.isExplicitContent(it, searchString) }
+            .filter { TorrentRating.isValidTorrent(it) }
+            .onEach { TorrentRating.evaluateRating(it, searchString, mediaYear = mediaYear) }
 
     /**
      * Asks the trackers for the seeders of the torrents, cached ones too (their real numbers are kept, a hoster without
@@ -213,11 +213,11 @@ class TorrentSearchEngineService(
     private fun rankResults(torrents: List<Torrent>, searchString: String, mediaYear: Int?): List<Torrent> =
         torrents.filter { torrent: Torrent -> torrent.seeder > 0 || torrent.cached.isNotEmpty() }
             .map { torrent: Torrent ->
-                TorrentHelper.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && cacheStateLookup.canTakeCached(torrent), mediaYear)
+                TorrentRating.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && cacheStateLookup.canTakeCached(torrent), mediaYear)
             }
             // releases of another year than the selected title last, even the cached ones
             .sortedWith(
-                compareBy<Torrent> { TorrentHelper.yearMatchOf(it.name, mediaYear) == TorrentHelper.YearMatch.MISMATCH }
+                compareBy<Torrent> { TorrentRating.yearMatchOf(it.name, mediaYear) == TorrentRating.YearMatch.MISMATCH }
                     .thenByDescending { it.cached.isNotEmpty() }.then(TorrentComparator)
             )
 

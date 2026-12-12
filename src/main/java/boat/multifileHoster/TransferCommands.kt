@@ -10,7 +10,7 @@ import boat.model.TransferStatus
 import boat.model.TransferType
 import boat.services.TransferService
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.ReleaseNames
 import boat.utilities.LoggerDelegate
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Component
@@ -82,7 +82,7 @@ class TransferCommands(
     fun canTakeCached(torrent: Torrent): Boolean = hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) != null
 
     private fun saveTransfer(torrent: Torrent, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?, season: Int? = null) {
-        val hosterName = TorrentHelper.extractTorrentName(torrent)
+        val hosterName = ReleaseNames.extractTorrentName(torrent)
         val mediaItem = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, hosterName, mediaType) }
         val transfer = Transfer(
                 name = Transfer.buildName(mediaItem?.title, hosterName),

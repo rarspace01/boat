@@ -3,7 +3,7 @@ package boat.mapper
 import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
 
 class TorrentMapper {
     companion object {
@@ -34,7 +34,7 @@ class TorrentMapper {
             return Torrent(
                 source = transfer.source,
                 name = transfer.hosterName(),
-                size = TorrentHelper.humanReadableByteCountBinary(transfer.sizeInBytes),
+                size = Formatting.humanReadableByteCountBinary(transfer.sizeInBytes),
                 magnetUri = transfer.uri,
                 remoteStatusText = transfer.feedbackMessage ?: "",
                 remoteTransferStatus = transfer.transferStatus,

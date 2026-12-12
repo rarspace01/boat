@@ -56,7 +56,7 @@ internal class VideoCodecTest {
                 sizeInMB = 4000.0
                 seeder = 50
                 leecher = 10
-            }.let { TorrentHelper.evaluateRating(it, "Test Movie") }
+            }.let { TorrentRating.evaluateRating(it, "Test Movie") }
         }
 
         assertThat(torrents.sortedWith(TorrentComparator).map { it.name }).containsExactly(

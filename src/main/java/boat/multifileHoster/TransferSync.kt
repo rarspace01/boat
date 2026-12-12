@@ -10,7 +10,7 @@ import boat.model.TransferLifecycle.syncedWithHoster
 import boat.model.TransferStatus
 import boat.services.TransferService
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.ReleaseNames
 import boat.utilities.LoggerDelegate
 import java.time.Duration
 import java.time.Instant
@@ -140,7 +140,7 @@ class TransferSync(
     private fun updateTransferFromTorrent(transfer: Transfer, torrent: Torrent) {
         val before = transfer.copy()
         transfer.syncedWithHoster(torrent.remoteTransferStatus, torrent.remoteProgressInPercent, torrent.eta, torrent.speedBytesPerSecond, torrent.remoteId)
-        transfer.updateHosterName(TorrentHelper.resolveDownloadName(torrent, transfer.hosterName()))
+        transfer.updateHosterName(ReleaseNames.resolveDownloadName(torrent, transfer.hosterName()))
         if (transfer == before) return
         try {
             transferService.save(transfer)

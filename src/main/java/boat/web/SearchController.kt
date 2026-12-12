@@ -8,8 +8,8 @@ import boat.library.LibraryIndex
 import boat.multifileHoster.TransferCommands
 import boat.rename.MovieNameParser
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
-import boat.torrent.TorrentHelper.removeSpecialCharacters
+import boat.torrent.ReleaseNames
+import boat.torrent.ReleaseNames.removeSpecialCharacters
 import boat.torrent.TorrentSearchEngineService
 import boat.utilities.LoggerDelegate
 import boat.web.TitleQueries.splitSeasonEpisode
@@ -249,7 +249,7 @@ ${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
 
     /** Queues the title of a torrent which can't be added now, the queue looks for it again later. */
     private fun queueInstead(torrent: Torrent, mediaId: String?, mediaType: boat.info.MediaType?): MediaItem {
-        val name = TorrentHelper.extractTorrentName(torrent)
+        val name = ReleaseNames.extractTorrentName(torrent)
         val mediaItem = mediaId?.let { mediaProxyService.findByRemoteMediaId(it, name, mediaType) }
             ?: MovieNameParser.parseMovieName(name).let { (title, year) -> MediaItem(title = title, year = year, type = mediaType, id = mediaId) }
         logger.info("[{}] can't be downloaded now, queued {}", name, mediaItem)

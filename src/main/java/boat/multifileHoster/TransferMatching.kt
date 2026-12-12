@@ -2,7 +2,8 @@ package boat.multifileHoster
 
 import boat.model.Transfer
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.ReleaseNames
+import boat.torrent.TorrentRating
 import boat.utilities.LoggerDelegate
 import org.apache.logging.log4j.util.Strings
 
@@ -24,8 +25,8 @@ object TransferMatching {
     }
 
     fun transferMatchedTorrentByName(transfer: Transfer, torrent: Torrent, maxDiff: Int = 0): Boolean {
-        val transferName = TorrentHelper.getNormalizedTorrentStringWithSpaces(transfer.hosterName()).lowercase()
-        val torrentName = TorrentHelper.getNormalizedTorrentStringWithSpaces(torrent.name).lowercase()
+        val transferName = ReleaseNames.getNormalizedTorrentStringWithSpaces(transfer.hosterName()).lowercase()
+        val torrentName = ReleaseNames.getNormalizedTorrentStringWithSpaces(torrent.name).lowercase()
         val matchedByName = transfer.hosterName().isNotEmpty() && transferName.lowercase() == torrentName.lowercase()
         return if (matchedByName) {
             log.warn("transfer only matched by name: {} <-> {}", transfer, torrent)
@@ -68,8 +69,8 @@ object TransferMatching {
         val seasons = seasonsAndEpisodes(name)
         val otherSeasons = seasonsAndEpisodes(otherName)
         if (seasons.isNotEmpty() && otherSeasons.isNotEmpty() && seasons != otherSeasons) return true
-        val years = TorrentHelper.releaseYears(name).toSet()
-        val otherYears = TorrentHelper.releaseYears(otherName).toSet()
+        val years = TorrentRating.releaseYears(name).toSet()
+        val otherYears = TorrentRating.releaseYears(otherName).toSet()
         return years.isNotEmpty() && otherYears.isNotEmpty() && years != otherYears
     }
 }

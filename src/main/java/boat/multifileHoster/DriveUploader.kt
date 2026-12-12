@@ -20,7 +20,7 @@ import boat.rename.ReleaseMatcher
 import boat.services.TransferService
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
@@ -353,8 +353,8 @@ class DriveUploader(
         } else if (transfersWaitingForSpace.add(transfer.id)) {
             log.warn(
                 "transfer needs {}, only {} left in the target folder, waits for space: {}",
-                TorrentHelper.humanReadableByteCountBinary(transfer.sizeInBytes),
-                TorrentHelper.humanReadableByteCountBinary(freeSpaceInBytes),
+                Formatting.humanReadableByteCountBinary(transfer.sizeInBytes),
+                Formatting.humanReadableByteCountBinary(freeSpaceInBytes),
                 transfer.hosterName()
             )
         }
