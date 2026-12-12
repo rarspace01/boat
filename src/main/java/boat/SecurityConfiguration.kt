@@ -1,5 +1,6 @@
 package boat
 
+import boat.admin.AdminPages
 import boat.security.CachedAuthenticationProvider
 import boat.security.CrossSiteRequestFilter
 import org.springframework.context.annotation.Bean
@@ -58,7 +59,7 @@ class SecurityConfiguration(private val cachedAuthenticationProvider: CachedAuth
          * Images only come from the poster hosts of TMDB and TVDB (the posters of a search with few results).
          */
         internal val CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src ${BoatController.POSTER_HOSTS.joinToString(" ")}; " +
-                "script-src 'unsafe-hashes' ${sha256Source(BoatController.CONFIRM_DELETE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_FILE_SCRIPT)} ${sha256Source(BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_CLEAN_DUPLICATES_SCRIPT)} ${sha256Source(AdminController.CONFIRM_RENAME_SCRIPT)} ${sha256Source(AdminController.CONFIRM_RENAME_ALL_SCRIPT)} ${sha256Source(BoatController.CONFIRM_OTHER_YEAR_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_AND_QUEUE_SCRIPT)} ${sha256Source(AdminController.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT)}; " +
+                "script-src 'unsafe-hashes' ${sha256Source(BoatController.CONFIRM_DELETE_SCRIPT)} ${sha256Source(AdminPages.CONFIRM_DELETE_FILE_SCRIPT)} ${sha256Source(BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT)} ${sha256Source(AdminPages.CONFIRM_CLEAN_DUPLICATES_SCRIPT)} ${sha256Source(AdminPages.CONFIRM_RENAME_SCRIPT)} ${sha256Source(AdminPages.CONFIRM_RENAME_ALL_SCRIPT)} ${sha256Source(BoatController.CONFIRM_OTHER_YEAR_SCRIPT)} ${sha256Source(AdminPages.CONFIRM_DELETE_AND_QUEUE_SCRIPT)} ${sha256Source(AdminPages.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT)}; " +
                 "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
     }
 

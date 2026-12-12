@@ -25,6 +25,17 @@ data class MediaItem(
     /** The url of the poster (cover picture) at TMDB or TVDB, null if the search had none or for an older cache entry. */
     var posterUrl: String? = null
 
+    /** The page of the title at TMDB or TVDB, by its id, e.g. "{tmdb-12}". Null for another or no id. */
+    fun databaseUrl(): String? {
+        val match = DATABASE_ID.find(id ?: return null) ?: return null
+        val (provider, number) = match.destructured
+        val isSeries = type == MediaType.Series
+        return when (provider.lowercase()) {
+            "tmdb" -> "https://www.themoviedb.org/${if (isSeries) "tv" else "movie"}/$number"
+            else -> "https://thetvdb.com/dereferrer/${if (isSeries) "series" else "movie"}/$number"
+        }
+    }
+
     override fun toString(): String {
         return StringBuilder().append("[$title]")
             .append(if (originalTitle != null) "[$originalTitle]" else "")
@@ -36,5 +47,9 @@ data class MediaItem(
             .append(if (id != null) "[ID:$id]" else "")
             .append("\n")
             .toString()
+    }
+
+    private companion object {
+        val DATABASE_ID = Regex("\\{(tmdb|tvdb)-(\\d+)}", RegexOption.IGNORE_CASE)
     }
 }

@@ -1,0 +1,103 @@
+package boat.admin
+
+import boat.library.LibraryIndex
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.web.util.HtmlUtils
+import java.io.File
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.time.Duration
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/** What the admin pages share: the page frame, the scripts, the paths in the library and the redirects. */
+object AdminPages {
+    internal val TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC)
+
+    /** "850 ms", "12.3 s", "4 min 05 s", "1 h 02 min". */
+    internal fun durationText(duration: Duration): String {
+        val millis = duration.toMillis().coerceAtLeast(0)
+        return when {
+            millis < 1_000 -> "$millis ms"
+            millis < 60_000 -> String.format(java.util.Locale.ROOT, "%.1f s", millis / 1000.0)
+            millis < 3_600_000 -> String.format(java.util.Locale.ROOT, "%d min %02d s", millis / 60_000, millis / 1000 % 60)
+            else -> String.format(java.util.Locale.ROOT, "%d h %02d min", millis / 3_600_000, millis / 60_000 % 60)
+        }
+    }
+
+    internal fun urlEncode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
+
+    // the scripts of the admin pages, allowed by their hashes in boat.SecurityConfiguration.CONTENT_SECURITY_POLICY
+    const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
+    const val CONFIRM_DELETE_AND_QUEUE_SCRIPT = "return confirm('Delete this file from the library and queue the title again?')"
+    const val CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT = "return confirm('Delete these subtitles? They have no video of the same name, so Plex and VLC don\\'t use them.')"
+    const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
+    const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
+    const val CONFIRM_RENAME_ALL_SCRIPT = "return confirm('Rename all files of the preview?')"
+
+    /** The library as a local folder, e.g. a mount, null for an rclone remote like "remote:Library". */
+    internal fun localLibrary(root: String): File? = File(root).takeIf { it.isAbsolute && it.isDirectory }
+
+    /**
+     * A path below the library root as the file browser takes it, e.g. "Movies/A", without leading or trailing
+     * slashes. Null if it would leave the root ("..") or has control characters.
+     */
+    internal fun normalizeLibraryPath(path: String?): String? {
+        val segments = path.orEmpty().split('/').filter { it.isNotEmpty() }
+        if (segments.any { it == "." || it == ".." || it.any(Char::isISOControl) }) return null
+        return segments.joinToString("/")
+    }
+
+    /** The rclone path of [relativePath] in the library at [root], "remote:" and "remote:Library" both work. */
+    internal fun remotePath(root: String, relativePath: String): String = when {
+        relativePath.isEmpty() -> root
+        root.endsWith(":") || root.endsWith("/") -> root + relativePath
+        else -> "$root/$relativePath"
+    }
+
+    /** The folder above [relativePath], "" for the root. */
+    internal fun parentPath(relativePath: String): String = relativePath.substringBeforeLast('/', "")
+
+    internal fun filesLink(relativePath: String): String =
+        if (relativePath.isEmpty()) "./files" else "./files?path=" + urlEncode(relativePath)
+
+    /** The button which deletes a file after a confirmation, [target] "_blank" keeps the page it is on. */
+    internal fun deleteFileFormHtml(relativePath: String, target: String? = null): String =
+        """<form method="post" action="./deleteFile" style="display:inline" onsubmit="$CONFIRM_DELETE_FILE_SCRIPT"""" +
+                (target?.let { """ target="$it"""" } ?: "") + ">" +
+                """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(relativePath)}">""" +
+                """<button type="submit" title="delete">🗑</button></form>"""
+
+internal val PAGE = """<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font-size: 1.5em; overflow-wrap: break-word; word-wrap: break-word; }
+input[type="text"], input[type="password"] { font-size: 1em; box-sizing: border-box; }
+@media (min-width: 800px) { body { font-size: 1em; } }
+</style>
+</head>
+<body>
+"""
+
+    internal const val FOOTER = "</body>\n</html>\n"
+
+    // 303, so reloading the page doesn't send the form again
+    internal fun seeOther(location: String): ResponseEntity<Void> =
+        ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, location).build()
+
+    /** Back to the admin page, which shows [message]. */
+    internal fun redirectToAdmin(message: String): ResponseEntity<Void> = seeOther("../admin?message=" + urlEncode(message))
+
+    /** To the file browser at [relativePath], which shows [message]. */
+    internal fun redirectToFiles(relativePath: String, message: String): ResponseEntity<Void> =
+        seeOther("./files?" + (if (relativePath.isEmpty()) "" else "path=" + urlEncode(relativePath) + "&") + "message=" + urlEncode(message))
+
+    /** The search shows the existing files of the library from its index, the changed letter folder is listed again when it is asked for. */
+    internal fun LibraryIndex.forgetListingOf(root: String, relativePath: String) {
+        letterFolderOfPath(root, relativePath)?.let(::forget)
+    }
+}

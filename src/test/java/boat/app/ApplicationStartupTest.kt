@@ -1,6 +1,10 @@
 package boat.app
 
-import boat.AdminController
+import boat.admin.AdminController
+import boat.admin.DuplicateController
+import boat.admin.FileBrowserController
+import boat.admin.LibraryCleanupController
+import boat.admin.RenameRunController
 import boat.Application
 import boat.BoatController
 import boat.DownloadMonitor
@@ -42,7 +46,8 @@ internal class ApplicationStartupTest : BoatSpringTest() {
     @Test
     fun shouldStartWithAllItsParts() {
         assertThat(context.getBeansOfType(BoatController::class.java)).hasSize(1)
-        assertThat(context.getBeansOfType(AdminController::class.java)).hasSize(1)
+        listOf(AdminController::class, FileBrowserController::class, LibraryCleanupController::class, DuplicateController::class, RenameRunController::class)
+            .forEach { assertThat(context.getBeansOfType(it.java)).describedAs(it.simpleName).hasSize(1) }
         assertThat(context.getBeansOfType(DownloadMonitor::class.java)).hasSize(1)
         assertThat(context).isInstanceOf(WebServerApplicationContext::class.java)
         assertThat(multifileHosterService.getActiveMultifileHosters().map { it.getName() }).containsExactly("Premiumize", "Alldebrid")
