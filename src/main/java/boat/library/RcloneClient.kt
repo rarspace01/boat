@@ -1,7 +1,7 @@
 package boat.library
 
-import boat.config.BoatSettings
-import boat.utilities.LoggerDelegate
+import boat.core.BoatSettings
+import boat.core.LoggerDelegate
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import java.io.File

@@ -1,6 +1,6 @@
 package boat.rename
 
-import boat.info.TheTVDBService.EpisodeNumbers
+import boat.media.TheTVDBService.EpisodeNumbers
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir

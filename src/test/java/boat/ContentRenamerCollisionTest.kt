@@ -1,8 +1,8 @@
 package boat
 
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.MediaType
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaType
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat

@@ -1,11 +1,11 @@
 package boat.library
 
-import boat.config.Caches
-import boat.utilities.Expiring
-import boat.config.BoatSettings
-import boat.torrent.TorrentFile
-import boat.torrent.ReleaseNames.determineTypeOfMedia
-import boat.utilities.LoggerDelegate
+import boat.core.Caches
+import boat.core.Expiring
+import boat.core.BoatSettings
+import boat.core.TorrentFile
+import boat.search.ReleaseNames.determineTypeOfMedia
+import boat.core.LoggerDelegate
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener

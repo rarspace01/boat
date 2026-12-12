@@ -1,6 +1,6 @@
 package boat
 
-import boat.config.BoatSettings
+import boat.core.BoatSettings
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 

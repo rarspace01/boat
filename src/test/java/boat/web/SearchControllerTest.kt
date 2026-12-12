@@ -1,22 +1,22 @@
 package boat.web
 
-import boat.services.DownloadMonitor
+import boat.jobs.DownloadMonitor
 
 import boat.library.LibraryIndex
-import boat.config.BoatSettings
+import boat.core.BoatSettings
 import io.mockk.spyk
 import boat.library.CloudFileService
 import boat.library.CloudService
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.MediaType
-import boat.info.QueueService
-import boat.multifileHoster.DriveUploader
-import boat.multifileHoster.HosterGateway
-import boat.multifileHoster.TransferCommands
-import boat.services.ConfigurationService
-import boat.services.TransferService
-import boat.torrent.TorrentSearchEngineService
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaType
+import boat.queue.QueueService
+import boat.download.DriveUploader
+import boat.hoster.HosterGateway
+import boat.download.TransferCommands
+import boat.core.ConfigurationService
+import boat.transfer.TransferService
+import boat.search.TorrentSearchEngineService
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify

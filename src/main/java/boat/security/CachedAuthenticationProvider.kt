@@ -1,8 +1,7 @@
 package boat.security
 
-import boat.config.Caches
-import boat.repositories.UserRepository
-import boat.utilities.LoggerDelegate
+import boat.core.Caches
+import boat.core.LoggerDelegate
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import org.springframework.security.authentication.AuthenticationProvider

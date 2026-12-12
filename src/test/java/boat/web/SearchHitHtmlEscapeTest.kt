@@ -1,11 +1,11 @@
 package boat.web
 
-import boat.html.html
-import boat.html.sourceComment
-import boat.torrent.SearchHit
-import boat.multifileHoster.HosterTransfer
+import boat.web.html.html
+import boat.web.html.sourceComment
+import boat.search.SearchHit
+import boat.hoster.HosterTransfer
 
-import boat.model.Transfer
+import boat.transfer.Transfer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -25,7 +25,7 @@ internal class SearchHitHtmlEscapeTest {
     @Test
     fun shouldDownloadWithAPostFormCarryingTheMagnetAndTheMedia() {
         val magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40)
-        val html = html { searchHitEntry(SearchHit("name").apply { this.magnetUri = magnetUri }, "{tmdb-1\"><b>}", boat.info.MediaType.Movie) }
+        val html = html { searchHitEntry(SearchHit("name").apply { this.magnetUri = magnetUri }, "{tmdb-1\"><b>}", boat.media.MediaType.Movie) }
 
         val base64 = java.util.Base64.getUrlEncoder().encodeToString(magnetUri.toByteArray())
         assertThat(html).contains("<input type=\"hidden\" name=\"d\" value=\"$base64\">")
@@ -89,9 +89,9 @@ internal class SearchHitHtmlEscapeTest {
     @Test
     fun shouldAskBeforeDownloadingAReleaseOfAnotherYearThanTheSelectedTitle() {
         val magnet = "magnet:?xt=urn:btih:" + "a".repeat(40)
-        val other = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series, 2011) }
-        val same = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.2011.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series, 2011) }
-        val unknown = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.info.MediaType.Series) }
+        val other = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.media.MediaType.Series, 2011) }
+        val same = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.2011.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.media.MediaType.Series, 2011) }
+        val unknown = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }, "{tvdb-1}", boat.media.MediaType.Series) }
 
         assertThat(other).contains("⚠ 1999 is not 2011", "onsubmit=\"${WebPages.CONFIRM_OTHER_YEAR_SCRIPT}\"")
         assertThat(same).doesNotContain("⚠", "onsubmit")

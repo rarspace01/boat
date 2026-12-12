@@ -1,12 +1,12 @@
 package boat
 import org.assertj.core.api.Assertions.assertThat
 
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.MediaType
-import boat.info.TheMovieDataBaseService
-import boat.info.TheTVDBService
-import boat.utilities.HttpHelper
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaType
+import boat.media.TheMovieDataBaseService
+import boat.media.TheTVDBService
+import boat.core.HttpHelper
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -346,9 +346,9 @@ class ContentRenamerTest {
         val contentRenamer = ContentRenamer(
             MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
         )
-        val seriesItem = MediaItem(title = "Bacozami Bap", type = boat.info.MediaType.Series, id = "{tvdb-81189}")
+        val seriesItem = MediaItem(title = "Bacozami Bap", type = boat.media.MediaType.Series, id = "{tvdb-81189}")
         seriesItem.seasonCount = 5
-        val movieItem = MediaItem(title = "Ivakisaka", year = 2010, type = boat.info.MediaType.Movie, id = "{tmdb-27205}")
+        val movieItem = MediaItem(title = "Ivakisaka", year = 2010, type = boat.media.MediaType.Movie, id = "{tmdb-27205}")
 
         assertThat(EpisodeParser.extractSeasonAndEpisode(File("Bacozami.Bap.S02E03.mkv"), seriesItem)).isEqualTo(Pair(2, 3))
         // episode without season defaults to season 1
@@ -368,7 +368,7 @@ class ContentRenamerTest {
         val contentRenamer = ContentRenamer(
             MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
         )
-        val seriesItem = MediaItem(title = "The Mutobitizep", type = boat.info.MediaType.Series, id = "12345")
+        val seriesItem = MediaItem(title = "The Mutobitizep", type = boat.media.MediaType.Series, id = "12345")
 
         val target = LibraryPaths.getTargetFile(File("mkv.mkv"), seriesItem, "The Mutobitizep", 1, 1, ".")
 
@@ -381,7 +381,7 @@ class ContentRenamerTest {
         val contentRenamer = ContentRenamer(
             MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
         )
-        val seriesItem = MediaItem(title = "The Mutobitizep", type = boat.info.MediaType.Series, id = "12345")
+        val seriesItem = MediaItem(title = "The Mutobitizep", type = boat.media.MediaType.Series, id = "12345")
 
         // Season 1, Episode 1 -> S01E01
         val target1 = LibraryPaths.getTargetFile(File("mutobitizep.mkv"), seriesItem, "The Mutobitizep", 1, 1, ".")
@@ -400,12 +400,12 @@ class ContentRenamerTest {
         assertThat(target4).contains("/Season 10/The Mutobitizep.S10E24.mkv")
 
         // Movie (no season, no episode)
-        val movieItem = MediaItem(title = "Ivakisaka", type = boat.info.MediaType.Movie, id = "67890")
+        val movieItem = MediaItem(title = "Ivakisaka", type = boat.media.MediaType.Movie, id = "67890")
         val targetMovie = LibraryPaths.getTargetFile(File("ivakisaka.mkv"), movieItem, "Ivakisaka", null, null, ".")
         assertThat(targetMovie).endsWith("/Movies/I/Ivakisaka 67890.mkv")
 
         // Movie with year, resolution and codec
-        val inceptionItem = MediaItem(title = "Ivakisaka", year = 2010, type = boat.info.MediaType.Movie, id = "{tmdb-27205}")
+        val inceptionItem = MediaItem(title = "Ivakisaka", year = 2010, type = boat.media.MediaType.Movie, id = "{tmdb-27205}")
         val movieFolder = File("Ivakisaka.2010.1080p.BluRay.x264-SPARKS")
         assertThat(LibraryPaths.getTargetFile(File(movieFolder, "sparks-ivakisaka.mkv"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.mkv")
@@ -429,7 +429,7 @@ class ContentRenamerTest {
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264 - pt2.mkv")
 
         // "Part 2" in the title of the movie is no part of the file, the second file of it is
-        val sequelItem = MediaItem(title = "Ivakisaka: Dobi - Part 2", year = 2015, type = boat.info.MediaType.Movie, id = "{tmdb-131634}")
+        val sequelItem = MediaItem(title = "Ivakisaka: Dobi - Part 2", year = 2015, type = boat.media.MediaType.Movie, id = "{tmdb-131634}")
         val sequelFolder = File("Ivakisaka.Dobi.Part.2.2015.720p.BluRay.x264-SPARKS")
         assertThat(LibraryPaths.getTargetFile(File(sequelFolder, "sparks-ivakisaka-dobi-part-2.mkv"), sequelItem, "Ivakisaka Dobi Part 2", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka Dobi - Part 2 (2015) {tmdb-131634}.720p.x264.mkv")
@@ -441,12 +441,12 @@ class ContentRenamerTest {
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.mkv")
 
         // 9-1-1 Series with resolution and codec
-        val nineOneOneItem = MediaItem(title = "9-1-1", type = boat.info.MediaType.Series, id = "{tvdb-334586}")
+        val nineOneOneItem = MediaItem(title = "9-1-1", type = boat.media.MediaType.Series, id = "{tvdb-334586}")
         val targetNineOneOne = LibraryPaths.getTargetFile(File("9-1-1.S05E06.1080p.WEB.H264-CAKES[TGx].mkv"), nineOneOneItem, "9-1-1", 5, 6, ".")
         assertThat(targetNineOneOne).endsWith("/Series-Shows/0-9/9-1-1 {tvdb-334586}/Season 5/9-1-1.S05E06.1080p.h264.mkv")
 
         // Bucin Series with resolution and codec
-        val buffyItem = MediaItem(title = "Bucin the Vampire Satebi", type = boat.info.MediaType.Series, id = "{tvdb-70327}")
+        val buffyItem = MediaItem(title = "Bucin the Vampire Satebi", type = boat.media.MediaType.Series, id = "{tvdb-70327}")
         val targetBuffy = LibraryPaths.getTargetFile(
             File("Bucin.The.Vampire.Satebi.S08E07.No.Fipusu.For.Ygu.(2).MOTION.COMIC.720p.WEB-DL.AC3-5.1.x264-DEKEZEL.mkv"),
             buffyItem,
@@ -457,17 +457,17 @@ class ContentRenamerTest {
         assertThat(targetBuffy).endsWith("/Series-Shows/B/Bucin the Vampire Satebi {tvdb-70327}/Season 8/Bucin The Vampire Satebi.S08E07.720p.x264.mkv")
 
         // The Bok Boto Topumu Series (Folder should be B not T)
-        val tbbtItem = MediaItem(title = "The Bok Boto Topumu", type = boat.info.MediaType.Series, id = "{tvdb-80379}")
+        val tbbtItem = MediaItem(title = "The Bok Boto Topumu", type = boat.media.MediaType.Series, id = "{tvdb-80379}")
         val targetTbbt = LibraryPaths.getTargetFile(File("The Bok Boto Topumu S02E08.mkv"), tbbtItem, "The Bok Boto Topumu", 2, 8, ".")
         assertThat(targetTbbt).endsWith("/Series-Shows/B/The Bok Boto Topumu {tvdb-80379}/Season 2/The Bok Boto Topumu.S02E08.mkv")
 
         // .hack//SIGN series, without the leading dot of a hidden folder
-        val hackSignItem = MediaItem(title = ".hack//SIGN", type = boat.info.MediaType.Series, id = "{tmdb-333800}")
+        val hackSignItem = MediaItem(title = ".hack//SIGN", type = boat.media.MediaType.Series, id = "{tmdb-333800}")
         val targetHackSign = LibraryPaths.getTargetFile(File("HS22.avi"), hackSignItem, "SIGN", 1, 22, ".")
         assertThat(targetHackSign).endsWith("/Series-Shows/H/hack SIGN {tmdb-333800}/Season 1/SIGN.S01E22.avi")
 
         // Extra with season but no episode
-        val extraItem = MediaItem(title = "24", type = boat.info.MediaType.Series, id = "{tvdb-1234}")
+        val extraItem = MediaItem(title = "24", type = boat.media.MediaType.Series, id = "{tvdb-1234}")
         val targetExtra = LibraryPaths.getTargetFile(File("Alternate Ending.mp4"), extraItem, "24", 1, null, ".")
         assertThat(targetExtra).endsWith("/Series-Shows/0-9/24 {tvdb-1234}/Season 1/Alternate Ending.mp4")
 
@@ -597,7 +597,7 @@ class ContentRenamerTest {
         assertThat(EpisodeParser.extractEpisode(dbSuper101)).isEqualTo(101)
 
         // Tier 3: Metadata verification with optional seasonCount
-        val seriesWithSeasonCount = MediaItem(title = "Test Show", type = boat.info.MediaType.Series).apply {
+        val seriesWithSeasonCount = MediaItem(title = "Test Show", type = boat.media.MediaType.Series).apply {
             seasonCount = 3
         }
         val standaloneShowFile = File("~/Series-Shows/T/Test Show/Test Show - 105.mkv")

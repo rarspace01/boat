@@ -1,18 +1,18 @@
 package boat.web
 
-import boat.utilities.Workers
-import boat.services.DownloadMonitor
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.QueueService
+import boat.core.Workers
+import boat.jobs.DownloadMonitor
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.queue.QueueService
 import boat.library.LibraryIndex
-import boat.multifileHoster.TransferCommands
+import boat.download.TransferCommands
 import boat.rename.MovieNameParser
-import boat.torrent.SearchHit
-import boat.torrent.ReleaseNames
-import boat.torrent.ReleaseNames.removeSpecialCharacters
-import boat.torrent.TorrentSearchEngineService
-import boat.utilities.LoggerDelegate
+import boat.search.SearchHit
+import boat.search.ReleaseNames
+import boat.search.ReleaseNames.removeSpecialCharacters
+import boat.search.TorrentSearchEngineService
+import boat.core.LoggerDelegate
 import boat.web.TitleQueries.splitSeasonEpisode
 import boat.web.WebPages.POSTER_HOSTS
 import boat.web.WebPages.mediaDatabaseLink
@@ -180,7 +180,7 @@ class SearchController(
             // "Dobi S05E11" is a series with a season and an episode, not a title the databases know
             val seasonEpisode = splitSeasonEpisode(mediaSearchString)
             val seriesOfSeasonSearch = seasonEpisode?.let { (title, _, _) ->
-                mediaProxyService.searchWithTrailingYear(title).filter { it.type == boat.info.MediaType.Series }
+                mediaProxyService.searchWithTrailingYear(title).filter { it.type == boat.media.MediaType.Series }
             }.orEmpty()
             val preselected = seasonEpisode?.takeIf { seriesOfSeasonSearch.isNotEmpty() }?.let { it.second to it.third }
             val mediaItems = if (preselected != null) seriesOfSeasonSearch else mediaProxyService.searchWithTrailingYear(mediaSearchString)
@@ -204,7 +204,7 @@ class SearchController(
     }
 
     /** The torrent search string to change before searching again, the media item (if any) stays with the downloads. */
-    private fun FlowContent.torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.info.MediaType?, mediaYear: Int? = null) {
+    private fun FlowContent.torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int? = null) {
         form(action = "./query", method = FormMethod.get) {
             textInput(name = "q") { value = searchString }
             mediaId?.let { hiddenInput(name = "mid") { value = it } }
@@ -222,10 +222,10 @@ class SearchController(
     private fun FlowContent.mediaItemLine(mediaItem: MediaItem, seasonCount: Int?, preselected: Pair<Int, Int?>? = null, withPoster: Boolean = false) {
         val itemMidParam = (mediaItem.id?.let { "&mid=" + urlEncode(it) } ?: "") + (mediaItem.type?.let { "&mt=${it.name}" } ?: "")
         // the year of a movie is part of the search, the one of a series only rates the releases (most have none in their name)
-        val itemYearParam = mediaItem.year?.let { if (mediaItem.type == boat.info.MediaType.Movie) "&y=$it" else "&my=$it" } ?: ""
+        val itemYearParam = mediaItem.year?.let { if (mediaItem.type == boat.media.MediaType.Movie) "&y=$it" else "&my=$it" } ?: ""
         val searchLink = "?t=" + urlEncode(mediaItem.title) + itemYearParam + itemMidParam
         // a search with a season (and episode) like "Dobi S05E11" searches exactly that
-        val titleLink = if (mediaItem.type == boat.info.MediaType.Series && preselected != null) {
+        val titleLink = if (mediaItem.type == boat.media.MediaType.Series && preselected != null) {
             "$searchLink&s=${preselected.first}" + (preselected.second?.let { "&e=$it" } ?: "")
         } else searchLink
         fun FlowContent.line() {
@@ -234,7 +234,7 @@ class SearchController(
                         (mediaItem.year?.let { " ($it)" } ?: "") +
                         (mediaItem.type?.let { " [$it]" } ?: "") +
                         (mediaItem.id?.let { " $it" } ?: "") +
-                        (preselected?.takeIf { mediaItem.type == boat.info.MediaType.Series }
+                        (preselected?.takeIf { mediaItem.type == boat.media.MediaType.Series }
                             ?.let { " S%02d".format(it.first) + (it.second?.let { e -> "E%02d".format(e) } ?: "") } ?: ""))
             }
             mediaItem.databaseUrl()?.let { +" "; mediaDatabaseLink(it) }
@@ -292,7 +292,7 @@ class SearchController(
     }
 
     /** Queues the title of a torrent which can't be added now, the queue looks for it again later. */
-    private fun queueInstead(torrent: SearchHit, mediaId: String?, mediaType: boat.info.MediaType?): MediaItem {
+    private fun queueInstead(torrent: SearchHit, mediaId: String?, mediaType: boat.media.MediaType?): MediaItem {
         val name = ReleaseNames.extractTorrentName(torrent)
         val mediaItem = mediaId?.let { mediaProxyService.findByRemoteMediaId(it, name, mediaType) }
             ?: MovieNameParser.parseMovieName(name).let { (title, year) -> MediaItem(title = title, year = year, type = mediaType, id = mediaId) }

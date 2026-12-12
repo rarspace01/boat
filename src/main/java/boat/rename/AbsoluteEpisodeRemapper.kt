@@ -1,6 +1,6 @@
 package boat.rename
 
-import boat.info.TheTVDBService
+import boat.media.TheTVDBService
 import java.io.File
 import java.nio.file.Files
 

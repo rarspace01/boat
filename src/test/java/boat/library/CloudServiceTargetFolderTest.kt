@@ -1,6 +1,6 @@
 package boat.library
 
-import boat.config.BoatSettings
+import boat.core.BoatSettings
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject

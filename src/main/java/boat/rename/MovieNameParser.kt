@@ -1,7 +1,7 @@
 package boat.rename
 
-import boat.info.MediaProxyService
-import boat.info.MediaRanking
+import boat.media.MediaProxyService
+import boat.media.MediaRanking
 import boat.rename.EpisodeParser.bracketPattern
 import boat.rename.FileAttributes.decodeIfEncoded
 import boat.rename.FileAttributes.movieExtraPattern

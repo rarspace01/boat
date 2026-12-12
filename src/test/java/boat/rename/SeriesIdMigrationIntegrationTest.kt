@@ -1,9 +1,9 @@
 package boat.rename
 
-import boat.config.BoatSettings
-import boat.info.TheMovieDataBaseService
-import boat.info.TheTVDBService
-import boat.utilities.HttpHelper
+import boat.core.BoatSettings
+import boat.media.TheMovieDataBaseService
+import boat.media.TheTVDBService
+import boat.core.HttpHelper
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import java.io.File

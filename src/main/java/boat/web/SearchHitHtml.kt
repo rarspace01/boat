@@ -1,9 +1,9 @@
 package boat.web
 
-import boat.info.MediaType
-import boat.torrent.SearchHit
-import boat.torrent.TorrentRating
-import boat.html.sourceComment
+import boat.media.MediaType
+import boat.search.SearchHit
+import boat.search.TorrentRating
+import boat.web.html.sourceComment
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod

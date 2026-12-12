@@ -1,15 +1,15 @@
 package boat.app
 
 import boat.library.LibraryIndex
-import boat.torrent.TorrentType
-import boat.services.DownloadMonitor
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.MediaType
-import boat.info.QueueService
-import boat.model.TransferStatus
-import boat.multifileHoster.MultifileHosterService
-import boat.services.TransferService
+import boat.search.TorrentType
+import boat.jobs.DownloadMonitor
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaType
+import boat.queue.QueueService
+import boat.transfer.TransferStatus
+import boat.download.MultifileHosterService
+import boat.transfer.TransferService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

@@ -1,6 +1,6 @@
 package boat.library
 
-import boat.utilities.LoggerDelegate
+import boat.core.LoggerDelegate
 import com.google.gson.JsonParser
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component

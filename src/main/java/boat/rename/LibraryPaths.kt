@@ -1,9 +1,9 @@
 package boat.rename
 
 import boat.library.LibraryLayout
-import boat.torrent.TorrentType
-import boat.info.MediaItem
-import boat.info.MediaType
+import boat.search.TorrentType
+import boat.media.MediaItem
+import boat.media.MediaType
 import boat.rename.EpisodeParser.isOpeningEndingOrOva
 import boat.rename.FileAttributes.decodeIfEncoded
 import boat.rename.FileAttributes.extractCodec

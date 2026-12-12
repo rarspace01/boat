@@ -1,10 +1,10 @@
 package boat.web
 
-import boat.info.MediaItem
+import boat.media.MediaItem
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
-import boat.html.page
+import boat.web.html.page
 import kotlinx.html.BODY
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
@@ -48,10 +48,10 @@ img.poster { display: block; height: 5em; width: auto; }
 }
 """
 
-    /** A page of boat, see [boat.html.page]. */
+    /** A page of boat, see [boat.web.html.page]. */
     internal fun webPage(content: BODY.() -> Unit): String = page(CSS, content)
 
-    /** A page of boat written while it is built, see [boat.html.page]. */
+    /** A page of boat written while it is built, see [boat.web.html.page]. */
     internal fun Appendable.webPage(content: BODY.() -> Unit) = page(CSS, content)
 
 internal fun urlEncode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
@@ -76,11 +76,11 @@ internal fun FlowContent.mediaDatabaseLink(url: String) {
 
     internal fun describe(mediaItem: MediaItem, yearInBrackets: Boolean = false): String =
         mediaItem.title + (mediaItem.year?.let { if (yearInBrackets) " [$it]" else " ($it)" } ?: "") +
-                (mediaItem.type?.takeIf { it != boat.info.MediaType.Other }?.let { " [$it]" } ?: "") +
+                (mediaItem.type?.takeIf { it != boat.media.MediaType.Other }?.let { " [$it]" } ?: "") +
                 (mediaItem.season?.let { " S%02d".format(it) + (mediaItem.episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
 
     /** The page of a title at TMDB or TVDB, from its id like `{tmdb-27205}`. */
-    internal fun parseMediaType(mediaType: String?): boat.info.MediaType? {
-        return boat.info.MediaType.entries.firstOrNull { it.name.equals(mediaType, ignoreCase = true) }
+    internal fun parseMediaType(mediaType: String?): boat.media.MediaType? {
+        return boat.media.MediaType.entries.firstOrNull { it.name.equals(mediaType, ignoreCase = true) }
     }
 }

@@ -3,8 +3,8 @@ package boat.rename
 import boat.rename.FileAttributes.isMovieExtra
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.FileAttributes.videoExtensions
-import boat.utilities.LoggerDelegate
-import boat.config.BoatSettings
+import boat.core.LoggerDelegate
+import boat.core.BoatSettings
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter

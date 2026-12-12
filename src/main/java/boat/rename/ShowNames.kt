@@ -1,8 +1,8 @@
 package boat.rename
 
-import boat.info.MediaType
-import boat.info.TheMovieDataBaseService
-import boat.info.TheTVDBService
+import boat.media.MediaType
+import boat.media.TheMovieDataBaseService
+import boat.media.TheTVDBService
 import java.util.concurrent.ConcurrentHashMap
 
 /** The names a series is officially known under in the database it was named after. */

@@ -1,9 +1,9 @@
 package boat.rename
 
 import boat.library.LibraryLayout
-import boat.info.MediaItem
-import boat.info.TheMovieDataBaseService
-import boat.info.TheTVDBService
+import boat.media.MediaItem
+import boat.media.TheMovieDataBaseService
+import boat.media.TheTVDBService
 import java.io.File
 import java.nio.file.Files
 
@@ -19,7 +19,7 @@ interface SeriesIdLookup {
 
 class OnlineSeriesIdLookup(private val tmdb: TheMovieDataBaseService, private val tvdb: TheTVDBService) : SeriesIdLookup {
     override fun tvdbIdOf(tmdbId: String) = tmdb.tvdbIdOfSeries(tmdbId)
-    override fun tmdbSeries(tmdbId: String) = tmdb.findById(tmdbId, boat.info.MediaType.Series)
+    override fun tmdbSeries(tmdbId: String) = tmdb.findById(tmdbId, boat.media.MediaType.Series)
     override fun tvdbSeries(tvdbId: String) = tvdb.findById(tvdbId)
 }
 
