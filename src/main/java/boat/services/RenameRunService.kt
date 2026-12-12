@@ -1,6 +1,6 @@
 package boat.services
 
-import boat.ContentRenamer
+import boat.rename.ContentRenamer
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import org.springframework.beans.factory.annotation.Autowired

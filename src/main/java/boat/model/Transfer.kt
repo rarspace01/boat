@@ -44,7 +44,14 @@ data class Transfer(
     @Version
     var version: Long? = null,
 ) {
-    override fun toString(): String {
+    /** For the logs, plain text. The info page shows [toHtml]. */
+    override fun toString(): String =
+        "Transfer[$id, $name, ${transferStatus.name}, ${percentageString}, ${source.take(1)}" +
+            (remoteId?.let { ", remote $it" } ?: "") + (remoteMediaId?.let { ", $it" } ?: "") +
+            (feedbackMessage?.let { ", \"$it\"" } ?: "") + "]"
+
+    /** The line of the transfer on the info page, everything from outside is escaped. */
+    fun toHtml(): String {
         return String.format(
             "\n<br/>[<!-- ID:[%s]RID:[%s]MID:[%s]MT:[%s] -->%s%s,\uD83C\uDFE0%s,%s,%s,%s<!-- MSG: %s -->%s<!-- ,%s -->]", esc(id), esc(remoteId), esc(remoteMediaId), mediaType, esc(name), visibleMediaId(),
             esc(source.take(1)), transferStatus.string, type, percentageString, esc(feedbackMessage),

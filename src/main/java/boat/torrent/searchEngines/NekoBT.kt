@@ -5,12 +5,14 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
+import org.springframework.stereotype.Component
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
+@Component
 class NekoBT internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
 
     override fun searchTorrents(searchName: String): List<Torrent> {

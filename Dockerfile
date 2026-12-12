@@ -9,14 +9,16 @@ FROM eclipse-temurin:25-jre
 COPY --from=ffmpeg /ffprobe /usr/local/bin/
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/
 HEALTHCHECK --start-period=30s CMD curl --fail http://localhost:8080 || exit 1
-VOLUME /tmp/boat
 SHELL ["/bin/bash", "-c"]
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl dnsutils tmux \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd -ms /bin/bash boatuser
 USER boatuser
 WORKDIR /home/boatuser
-RUN mkdir -p /home/boatuser/tmp && touch /home/boatuser/tmp/htpasswd
+RUN mkdir -p /home/boatuser/tmp /home/boatuser/data && touch /home/boatuser/tmp/htpasswd
+# the cache of the TMDB/TVDB lookups (up to 20k), kept by a new container if the volume is named (runDockeredBoat.sh)
+ENV CACHE_DIR=/home/boatuser/data
+VOLUME /home/boatuser/data
 # both are plain http (boat logs in with Basic auth, webdav with the users of ~/tmp/htpasswd): publish them behind https
 EXPOSE 8080 8081
 CMD tmux new -d 'rclone serve webdav /PFDB --read-only --addr :8081 --baseurl /PFDB --htpasswd /home/boatuser/tmp/htpasswd' && tmux new -d 'rclone serve webdav /PDB --read-only --addr :8082 --htpasswd /home/boatuser/tmp/htpasswd'  && curl -fL -o boat.jar https://github.com/rarspace01/boat/releases/latest/download/boat.jar && curl -fL -o boat.jar.sha256 https://github.com/rarspace01/boat/releases/latest/download/boat.jar.sha256 && sha256sum -c boat.jar.sha256 && chmod +x boat.jar && java -jar boat.jar

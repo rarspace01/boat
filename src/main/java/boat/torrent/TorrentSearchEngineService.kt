@@ -1,7 +1,6 @@
 package boat.torrent
 
 import boat.multifileHoster.MultifileHosterService
-import boat.torrent.searchEngines.*
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
@@ -23,7 +22,7 @@ class TorrentSearchEngineService(
     final val httpHelper: HttpHelper,
     val multifileHosterService: MultifileHosterService,
     val torrentInfoService: TorrentInfoService,
-    searchEngines: List<TorrentSearchEngine>? = null
+    searchEngines: List<TorrentSearchEngine>,
 ) {
 
     companion object {
@@ -42,17 +41,8 @@ class TorrentSearchEngineService(
     /** A search waits no longer than this for an engine. */
     internal var engineDeadline: Duration = Duration.ofSeconds(8)
 
-    private val allSearchEngines: List<TorrentSearchEngine> = searchEngines ?: listOf<TorrentSearchEngine>(
-        EZTV(httpHelper),
-        FileMood(httpHelper),
-        Knaben(httpHelper),
-        LimeTorrents(httpHelper),
-        NekoBT(httpHelper),
-        NyaaSi(httpHelper),
-        PirateBay(httpHelper),
-        TorrentsCSV(httpHelper),
-        YTS(httpHelper),
-    )
+    /** The engines are components (`boat.torrent.searchEngines`), in the order of their names. */
+    private val allSearchEngines: List<TorrentSearchEngine> = searchEngines.sortedBy { it.javaClass.simpleName }
     // replaced as a whole, so searches running at the same time keep a consistent list
     @Volatile
     private var activeSearchEngines: List<TorrentSearchEngine> = allSearchEngines

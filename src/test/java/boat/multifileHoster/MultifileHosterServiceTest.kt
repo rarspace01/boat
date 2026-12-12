@@ -2,7 +2,6 @@ package boat.multifileHoster
 
 import java.time.Duration
 import java.time.Instant
-import boat.ContentRenamer
 import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaItem
@@ -21,14 +20,19 @@ import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.cache.CacheManager
 import org.springframework.dao.OptimisticLockingFailureException
+import boat.rename.EpisodeParser
+import boat.rename.LibraryPaths
 
 internal class MultifileHosterServiceTest {
 
@@ -38,7 +42,6 @@ internal class MultifileHosterServiceTest {
     private val cacheManager: CacheManager = mockk(relaxed = true)
     private val cloudFileService: CloudFileService = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk(relaxed = true)
-    private val contentRenamer: ContentRenamer = mockk(relaxed = true)
     private val rcloneUploader: RcloneUploader = mockk()
     lateinit var multifileHosterService: MultifileHosterService
 
@@ -48,19 +51,26 @@ internal class MultifileHosterServiceTest {
         every { transferService.getById(any()) } answers { transfers.firstOrNull { it.id == firstArg<String>() } }
     }
 
+    @AfterEach
+    fun afterEach() {
+        unmockkObject(LibraryPaths, EpisodeParser)
+    }
+
     @BeforeEach
     fun beforeEach() {
+        // the target paths are stubbed by some tests, the others get the real ones
+        mockkObject(LibraryPaths, EpisodeParser)
         every { httpHelper.getPage(match { it.contains("account/info") }) } returns "{\"limit_used\": 0.1}"
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
         multifileHosterService = spyk(
             MultifileHosterService(
                 httpHelper,
+                listOf(Premiumize(httpHelper), Alldebrid(httpHelper)),
                 transferService,
                 cloudService,
                 cacheManager,
                 cloudFileService,
                 mediaProxyService,
-                contentRenamer,
                 rcloneUploader
             )
         )
@@ -464,9 +474,9 @@ internal class MultifileHosterServiceTest {
 
         stubTransfers(listOf(transfer))
         every { mediaProxyService.findByRemoteMediaId("{tmdb-27205}", any(), any()) } returns mediaItem
-        every { contentRenamer.getSafeTitle(mediaItem) } returns "Ivakisaka"
-        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(null, null)
-        every { contentRenamer.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) } returns "/destination/Movies/I/Ivakisaka {tmdb-27205}.mkv"
+        every { LibraryPaths.getSafeTitle(mediaItem) } returns "Ivakisaka"
+        every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(null, null)
+        every { LibraryPaths.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) } returns "/destination/Movies/I/Ivakisaka {tmdb-27205}.mkv"
 
         val torrentFile = TorrentFile(name = "Ivakisaka.mkv", url = "http://premiumize.me/dl/ivakisaka.mkv", filesize = 1000L)
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
@@ -487,9 +497,9 @@ internal class MultifileHosterServiceTest {
 
         stubTransfers(listOf(transfer))
         every { mediaProxyService.findByRemoteMediaId("{tvdb-1}", any(), any()) } returns mediaItem
-        every { contentRenamer.getSafeTitle(mediaItem) } returns "Dobi"
-        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 3)
-        every { contentRenamer.getTargetFile(any(), mediaItem, "Dobi", 7, 3, any()) } returns "/destination/Dobi.S07E03.mkv"
+        every { LibraryPaths.getSafeTitle(mediaItem) } returns "Dobi"
+        every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 3)
+        every { LibraryPaths.getTargetFile(any(), mediaItem, "Dobi", 7, 3, any()) } returns "/destination/Dobi.S07E03.mkv"
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Dobi.S01E03.mkv\",\"type\":\"file\",\"size\":800,\"link\":\"http://premiumize.me/dl/e.mkv\"}]}"
 
@@ -511,9 +521,9 @@ internal class MultifileHosterServiceTest {
 
         stubTransfers(listOf(transfer))
         every { mediaProxyService.findByRemoteMediaId("{tmdb-27205}", any(), any()) } returns mediaItem
-        every { contentRenamer.getSafeTitle(mediaItem) } returns "Ivakisaka"
-        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(null, null)
-        every { contentRenamer.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) } returns "/destination/Movies/I/Ivakisaka {tmdb-27205}.mkv"
+        every { LibraryPaths.getSafeTitle(mediaItem) } returns "Ivakisaka"
+        every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(null, null)
+        every { LibraryPaths.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) } returns "/destination/Movies/I/Ivakisaka {tmdb-27205}.mkv"
         val folderResponse = "{\"status\":\"success\",\"content\":[" +
                 "{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":800,\"link\":\"http://premiumize.me/dl/movie.mkv\"}," +
                 "{\"id\":\"f2\",\"name\":\"Trailer.mkv\",\"type\":\"file\",\"size\":200,\"link\":\"http://premiumize.me/dl/trailer.mkv\"}]}"
@@ -540,16 +550,16 @@ internal class MultifileHosterServiceTest {
 
         stubTransfers(listOf(transfer))
         every { mediaProxyService.findByRemoteMediaId("{tmdb-27205}", "Ivakisaka.2010.1080p", MediaType.Movie) } returns mediaItem
-        every { contentRenamer.getSafeTitle(mediaItem) } returns "Ivakisaka"
-        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(null, null)
-        every { contentRenamer.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) } returns "/destination/Movies/I/Ivakisaka {tmdb-27205}.mkv"
+        every { LibraryPaths.getSafeTitle(mediaItem) } returns "Ivakisaka"
+        every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(null, null)
+        every { LibraryPaths.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) } returns "/destination/Movies/I/Ivakisaka {tmdb-27205}.mkv"
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         io.mockk.verify { mediaProxyService.findByRemoteMediaId("{tmdb-27205}", "Ivakisaka.2010.1080p", MediaType.Movie) }
-        io.mockk.verify { contentRenamer.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) }
+        io.mockk.verify { LibraryPaths.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) }
     }
 
     @Test
@@ -565,15 +575,15 @@ internal class MultifileHosterServiceTest {
 
         stubTransfers(listOf(transfer))
         every { mediaProxyService.findByRemoteMediaId("{tvdb-81189}", any(), any()) } returns mediaItem
-        every { contentRenamer.getSafeTitle(mediaItem) } returns "Bacozami Bap"
-        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 5)
-        every { contentRenamer.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, 5, any()) } returns "/destination/Series-Shows/B/Bacozami Bap {tvdb-81189}/Season 1/Bacozami Bap.S01E05.mkv"
+        every { LibraryPaths.getSafeTitle(mediaItem) } returns "Bacozami Bap"
+        every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 5)
+        every { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, 5, any()) } returns "/destination/Series-Shows/B/Bacozami Bap {tvdb-81189}/Season 1/Bacozami Bap.S01E05.mkv"
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Bacozami.Bap.E05.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb05.mkv\"}]}"
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
-        io.mockk.verify { contentRenamer.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, 5, any()) }
+        io.mockk.verify { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, 5, any()) }
     }
 
     @Test
@@ -589,9 +599,9 @@ internal class MultifileHosterServiceTest {
 
         stubTransfers(listOf(transfer))
         every { mediaProxyService.findByRemoteMediaId("{tvdb-81189}", any(), any()) } returns mediaItem
-        every { contentRenamer.getSafeTitle(mediaItem) } returns "Bacozami Bap"
-        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 1)
-        every { contentRenamer.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, 1, any()) } returns "/destination/Series-Shows/B/Bacozami Bap {tvdb-81189}/Season 1/Bacozami Bap.S01E01.mkv"
+        every { LibraryPaths.getSafeTitle(mediaItem) } returns "Bacozami Bap"
+        every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 1)
+        every { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, 1, any()) } returns "/destination/Series-Shows/B/Bacozami Bap {tvdb-81189}/Season 1/Bacozami Bap.S01E01.mkv"
 
         val folderResponse = "{\"status\":\"success\",\"content\":[" +
                 "{\"id\":\"f1\",\"name\":\"Bacozami.Bap.S01E01.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
@@ -618,11 +628,11 @@ internal class MultifileHosterServiceTest {
 
         stubTransfers(listOf(transfer))
         every { mediaProxyService.findByRemoteMediaId("{tvdb-81189}", any(), any()) } returns mediaItem
-        every { contentRenamer.getSafeTitle(mediaItem) } returns "Bacozami Bap"
+        every { LibraryPaths.getSafeTitle(mediaItem) } returns "Bacozami Bap"
         // a numbered preview is detected as episode 1 as well
-        every { contentRenamer.extractSeasonAndEpisode(any(), mediaItem) } answers { Pair(1, if (firstArg<java.io.File>().name.contains("E02")) 2 else 1) }
-        every { contentRenamer.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, any(), any()) } answers { "$showFolder/Season 1/Bacozami Bap.S01E0${arg<Int>(4)}.mkv" }
-        every { contentRenamer.getTargetFile(any(), mediaItem, "Bacozami Bap", null, null, any()) } answers { "$showFolder/${firstArg<java.io.File>().name}" }
+        every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } answers { Pair(1, if (firstArg<java.io.File>().name.contains("E02")) 2 else 1) }
+        every { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, any(), any()) } answers { "$showFolder/Season 1/Bacozami Bap.S01E0${arg<Int>(4)}.mkv" }
+        every { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", null, null, any()) } answers { "$showFolder/${firstArg<java.io.File>().name}" }
         // the preview comes last, it must neither replace the episode nor be the one which keeps the episode's name
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
                 "{\"id\":\"f1\",\"name\":\"Bacozami Bap - S01E01.mkv\",\"type\":\"file\",\"size\":400000000,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +

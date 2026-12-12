@@ -5,6 +5,7 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
+import org.springframework.stereotype.Component
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.net.URLEncoder
@@ -12,6 +13,7 @@ import java.nio.charset.StandardCharsets
 import java.util.function.Consumer
 import java.util.stream.Collectors
 
+@Component
 class NyaaSi internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
 
     override fun searchTorrents(searchName: String): List<Torrent> {

@@ -9,6 +9,10 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import boat.rename.ContentRenamer
+import boat.rename.LibraryFolders
+import boat.rename.LibraryPaths
+import boat.rename.MovieNameParser
 
 class ContentRenamerMovieInSeriesTest {
 
@@ -17,25 +21,25 @@ class ContentRenamerMovieInSeriesTest {
 
     @Test
     fun detectMoviesInSeriesFolders() {
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/N/Nikulo/Nikulo Complete Collection/3.Nikulo Movies/1 - Noget Cakez in the Lufu of Seme.mkv"))).isTrue()
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/A/ASUG FABE (1991-1995) - Complete Animated TV Series and 2005 Movie - 720p x264/Movie (2005)/Asug Fabe - The Movie (2005 - 720p BluRay).mp4"))).isTrue()
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/T/Tatene/Tatene/Tatene Movie Badlands Rumble [B529030E].mkv"))).isTrue()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/N/Nikulo/Nikulo Complete Collection/3.Nikulo Movies/1 - Noget Cakez in the Lufu of Seme.mkv"))).isTrue()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/A/ASUG FABE (1991-1995) - Complete Animated TV Series and 2005 Movie - 720p x264/Movie (2005)/Asug Fabe - The Movie (2005 - 720p BluRay).mp4"))).isTrue()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/T/Tatene/Tatene/Tatene Movie Badlands Rumble [B529030E].mkv"))).isTrue()
 
         // packs of episodes and movies don't make their episodes movies
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/E/Ecuf of the Edaz/Ecuf of the Edaz 1-11+Movie 1-2 Complete (BDRip 1080p AC3 10bit) [HEVC] Dual Audio/Ecuf of the Edaz 10 Who Killed Azilo Takizawa (BDRip 1080p AC3 10bit).mkv"))).isFalse()
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/H/Hbupet.Qdatu.(2019-2020).1.S01.And.Babid.Of.Puvi.Movie.Web264/Season 1 (2019-20)/Hbupet Qdatu - S01 E01 - Tov Dapir Do Us Popo (1080p - DCU Web-DL).mp4"))).isFalse()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/E/Ecuf of the Edaz/Ecuf of the Edaz 1-11+Movie 1-2 Complete (BDRip 1080p AC3 10bit) [HEVC] Dual Audio/Ecuf of the Edaz 10 Who Killed Azilo Takizawa (BDRip 1080p AC3 10bit).mkv"))).isFalse()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/H/Hbupet.Qdatu.(2019-2020).1.S01.And.Babid.Of.Puvi.Movie.Web264/Season 1 (2019-20)/Hbupet Qdatu - S01 E01 - Tov Dapir Do Us Popo (1080p - DCU Web-DL).mp4"))).isFalse()
         // film versions of episodes, seasons, OVAs, extras and shows already in the library
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/A/The Apuziperot of Ybuku Izocifo Jcika/The Apuziperot of Ybuku Izocifo Jcika Film Versions 01 My First Adventure.avi"))).isFalse()
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/W/Wgolicaraba.(2021).Movie/WgoliCaraba.(2021).Movie.Season1.1080p.H264.AAC.2.0-IceJackal.mp4"))).isFalse()
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/R/Ruvem/Ruvem Movies & OVA/Ruvem - OVA 01.mkv"))).isFalse()
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/B/Bigade.Cenu.Sote.(2015)/Featurettes/Season 6/Training Videos/Movie Magic.mkv"))).isFalse()
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/O/The Osugol (US) {tvdb-73244}/Season 7/Tipici Lozuk Macatadu The Movie.mkv"))).isFalse()
-        assertThat(contentRenamer.isMovieInSeriesFolder(File("~/Series-Shows/F/Fotidik/Fotidik Complete Series/00 Fotidik Sazisoba - Pilot Film 2002 Eng Subs 1080p [H264-mp4].mp4"))).isFalse()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/A/The Apuziperot of Ybuku Izocifo Jcika/The Apuziperot of Ybuku Izocifo Jcika Film Versions 01 My First Adventure.avi"))).isFalse()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/W/Wgolicaraba.(2021).Movie/WgoliCaraba.(2021).Movie.Season1.1080p.H264.AAC.2.0-IceJackal.mp4"))).isFalse()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/R/Ruvem/Ruvem Movies & OVA/Ruvem - OVA 01.mkv"))).isFalse()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/B/Bigade.Cenu.Sote.(2015)/Featurettes/Season 6/Training Videos/Movie Magic.mkv"))).isFalse()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/O/The Osugol (US) {tvdb-73244}/Season 7/Tipici Lozuk Macatadu The Movie.mkv"))).isFalse()
+        assertThat(LibraryFolders.isMovieInSeriesFolder(File("~/Series-Shows/F/Fotidik/Fotidik Complete Series/00 Fotidik Sazisoba - Pilot Film 2002 Eng Subs 1080p [H264-mp4].mp4"))).isFalse()
     }
 
     @Test
     fun extractMovieTitlesWithoutTheirNumbering() {
-        fun nameAndYear(path: String) = contentRenamer.extractMovieInSeriesNameAndYear(File(path))
+        fun nameAndYear(path: String) = MovieNameParser.extractMovieInSeriesNameAndYear(File(path))
 
         assertThat(nameAndYear("~/Series-Shows/R/Ruvem/Ruvem Movies & OVA/Ruvem?.[1992].-.Movie.02.-.Nubuc.My.Cebidagen.[1080p.BluRay.x264].[Jd].[DHD].mkv"))
             .isEqualTo(Pair("Ruvem Nubuc My Cebidagen", 1992))
@@ -54,7 +58,7 @@ class ContentRenamerMovieInSeriesTest {
     @Test
     fun titlesDontMakeHiddenFiles() {
         val hack = MediaItem(".hack//G.U. Trilogy", year = 2007, type = MediaType.Movie, id = "{tmdb-26595}")
-        assertThat(contentRenamer.getTargetFile(File("[GAX]dot_hack-G.U._Trilogy_-_Movie(ger.sub)(h264)[525944DF].mkv"), hack, "", null, null, "/Library"))
+        assertThat(LibraryPaths.getTargetFile(File("[GAX]dot_hack-G.U._Trilogy_-_Movie(ger.sub)(h264)[525944DF].mkv"), hack, "", null, null, "/Library"))
             .isEqualTo("/Library/Movies/H/hack G.U. Trilogy (2007) {tmdb-26595}.h264.mkv")
     }
 

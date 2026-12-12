@@ -9,6 +9,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import boat.rename.ContentRenamer
 
 /**
  * Files which overwrote each other in a live run: extras numbered like episodes, date named episodes, parts of a mini

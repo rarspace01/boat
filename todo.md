@@ -15,9 +15,6 @@ Ordered by how much they matter, from the review of 2026-10-23 (on top of #581).
 
 ### Features
 
-- [ ] Alldebrid: up to date with the API (v4/v4.1, checked against docs.alldebrid.com and the live API with its demo
-  key), but only Premiumize is registered in `MultifileHosterService`. Register it there to use it. It can do all
-  Premiumize does except the cache check, AllDebrid has none anymore (a cached magnet is `ready` right after the upload).
 - [ ] A scheduler that periodically checks the newest releases and whether they are already in the library: e.g.
   once a day the releases of the current and the last month from `BluRayComService.getReleasesForMonthAndYear`
   (kept for this, not used yet; a first try, `fillQueueWithMovies` in `DownloadMonitor`, is in the git history), each

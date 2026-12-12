@@ -1,6 +1,5 @@
 package boat.multifileHoster
 
-import boat.ContentRenamer
 import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaItem
@@ -38,16 +37,18 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import java.util.regex.Pattern
+import boat.rename.EpisodeParser
 
 @Service
 class MultifileHosterService(
         httpHelper: HttpHelper,
+        /** See [HosterConfiguration], the one with the lowest [MultifileHoster.getPrio] first. */
+        multifileHosters: List<MultifileHoster>,
         private val transferService: TransferService,
         private val cloudService: CloudService,
         private val cacheManager: CacheManager,
         private val cloudFileService: CloudFileService,
         private val mediaProxyService: MediaProxyService,
-        private val contentRenamer: ContentRenamer = ContentRenamer(mediaProxyService),
         private val rcloneUploader: RcloneUploader = RcloneUploader(),
 ) : HttpUser(httpHelper) {
     private val isDownloadInProgress = AtomicBoolean(false)
@@ -58,7 +59,7 @@ class MultifileHosterService(
     @Volatile
     private var isRcloneInstalled: Boolean? = null
     private var rcloneCheckedAtNanos = 0L
-    private val multifileHosterList: List<MultifileHoster> = createMultifileHosters(httpHelper, PropertiesHelper::getProperty)
+    private val multifileHosterList: List<MultifileHoster> = multifileHosters.sortedBy { it.getPrio() }
     private val multifileHosterListForDownloads: List<MultifileHoster> = multifileHosterList
 
     /** How long [remoteTorrents] reuses the list of the hosters, shorter in tests. */
@@ -796,7 +797,7 @@ class MultifileHosterService(
             val torrentFile = torrentFiles[index]
             val file = File(torrentFile.name?.takeIf { it.isNotBlank() } ?: DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
             val alternatives = listOfNotNull(
-                mediaItem?.let { contentRenamer.getTargetFile(file, it, contentRenamer.getSafeTitle(it), null, null, basePath) },
+                mediaItem?.let { LibraryPaths.getTargetFile(file, it, LibraryPaths.getSafeTitle(it), null, null, basePath) },
                 targets[index].substringBeforeLast('/', "") + "/" + LibraryPaths.getSafeName(file.name)
             )
             val alternative = alternatives.firstOrNull { it.isNotBlank() && assigned.add(it) }
@@ -814,11 +815,11 @@ class MultifileHosterService(
      * from season 1 or name none, their episodes go to the [queuedSeason].
      */
     private fun buildMediaTargetFile(file: File, mediaItem: MediaItem, basePath: String, queuedSeason: Int?): Pair<String, String> {
-        val safeTitle = contentRenamer.getSafeTitle(mediaItem)
-        val (namedSeason, episode) = contentRenamer.extractSeasonAndEpisode(file, mediaItem)
+        val safeTitle = LibraryPaths.getSafeTitle(mediaItem)
+        val (namedSeason, episode) = EpisodeParser.extractSeasonAndEpisode(file, mediaItem)
         val isNumberedFromTheStart = episode != null && (namedSeason == null || namedSeason == 1)
         val season = if (queuedSeason != null && isNumberedFromTheStart) queuedSeason else namedSeason
-        val targetFilePath = contentRenamer.getTargetFile(file, mediaItem, safeTitle, season, episode, basePath)
+        val targetFilePath = LibraryPaths.getTargetFile(file, mediaItem, safeTitle, season, episode, basePath)
         return Pair(targetFilePath, StringUtil.deductFirstTorrentLetter(safeTitle))
     }
 
@@ -987,17 +988,5 @@ class MultifileHosterService(
 
         /** A queued torrent cached at a hoster goes there only with this much traffic left there (150 GB). */
         private const val MIN_TRAFFIC_FOR_CACHED_MB = 150.0 * 1024
-
-        /**
-         * Premiumize, and AllDebrid if `ALLDEBRID_APIKEY` is set. A transfer the user adds goes to the hoster with the
-         * lowest [MultifileHoster.getPrio] among those with traffic left, so AllDebrid (prio 2) only gets those when
-         * Premiumize runs out; without a subscription it has no traffic and gets none. A queued one goes by traffic,
-         * see [addQueuedTorrentToTransfer].
-         */
-        internal fun createMultifileHosters(httpHelper: HttpHelper, lookup: (String) -> String?): List<MultifileHoster> =
-            listOfNotNull(
-                Premiumize(httpHelper),
-                Alldebrid(httpHelper).takeIf { !lookup("ALLDEBRID_APIKEY").isNullOrBlank() },
-            )
     }
 }

@@ -24,7 +24,7 @@ import kotlin.math.pow
  * Two files are the same if they have the same remote media id (`{tmdb-27205}`, `{tvdb-79008}`) and, for episodes, the
  * same season and episode (parts of a movie "- pt1" and of an episode "S01E06b" or "S01E01-E02" are different files).
  * Files without id, extras and everything which is not a video are never touched, so the library has to be renamed
- * first ([boat.ContentRenamer]).
+ * first ([ContentRenamer]).
  *
  * Which version is better is not taken from the file names (they often have no resolution or codec) but from the
  * video itself, read with ffprobe ([FfprobeVideoProbe]): the higher resolution first. At the same resolution the

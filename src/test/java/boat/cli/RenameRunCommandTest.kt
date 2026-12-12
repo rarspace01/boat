@@ -1,7 +1,7 @@
 package boat.cli
 
 import boat.Application
-import boat.ContentRenamer
+import boat.rename.ContentRenamer
 import boat.info.MediaProxyService
 import io.mockk.every
 import io.mockk.mockk

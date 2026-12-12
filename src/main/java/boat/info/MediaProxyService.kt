@@ -33,10 +33,16 @@ class MediaProxyService(
     constructor(
         theMovieDataBaseService: TheMovieDataBaseService,
         theTVDBService: TheTVDBService
-    ) : this(theMovieDataBaseService, theTVDBService, CACHE_FILE_NAME)
+    ) : this(theMovieDataBaseService, theTVDBService, cacheFilePath(PropertiesHelper.getProperty(CACHE_DIR)))
 
     companion object {
         const val CACHE_FILE_NAME = "mediaProxyCache"
+
+        /** The folder of the cache file, the working directory if not set. In the Docker image a volume, so a new container keeps it. */
+        const val CACHE_DIR = "CACHE_DIR"
+
+        internal fun cacheFilePath(cacheDir: String?): String =
+            cacheDir?.takeIf { it.isNotBlank() }?.let { File(it, CACHE_FILE_NAME).path } ?: CACHE_FILE_NAME
         private val DIACRITICS_PATTERN = "\\p{InCombiningDiacriticalMarks}+".toRegex()
         private val REMOTE_MEDIA_ID_PATTERN = "\\{?(tmdb|tvdb)-(\\d+)}?".toRegex(RegexOption.IGNORE_CASE)
         private val ACRONYM_PATTERN = "(?<=(?:^|[^a-zA-Z0-9]))(?:[a-zA-Z][.*]){1,}[a-zA-Z](?:[.*](?=[^a-zA-Z0-9]|$)|(?=[^a-zA-Z0-9]|$))".toRegex()

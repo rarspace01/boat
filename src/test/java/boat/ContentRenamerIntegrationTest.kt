@@ -9,11 +9,15 @@ import boat.utilities.HttpHelper
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import java.io.File
+import boat.rename.ContentRenamer
+import boat.rename.nonMediaExtensions
+import boat.rename.paddingFilePattern
+import boat.rename.remoteMediaIdPattern
 
 class ContentRenamerIntegrationTest {
     // archives and disc images plus the non-media files the renamer skips, qBittorrent's downloads only in the library
     private val deletableExtensions = setOf("vob", "ifo", "bup") +
-            (ContentRenamer.nonMediaExtensions - "!qb")
+            (nonMediaExtensions - "!qb")
 
     @Disabled
     @Test
@@ -63,8 +67,8 @@ class ContentRenamerIntegrationTest {
                 }
             } else {
                 // unfinished downloads moved into a show of the library aren't downloading anymore
-                val isStaleDownload = file.extension.lowercase() == "!qb" && ContentRenamer.remoteMediaIdPattern.containsMatchIn(file.absolutePath)
-                val isPaddingFile = ContentRenamer.paddingFilePattern.containsMatchIn(file.name)
+                val isStaleDownload = file.extension.lowercase() == "!qb" && remoteMediaIdPattern.containsMatchIn(file.absolutePath)
+                val isPaddingFile = paddingFilePattern.containsMatchIn(file.name)
                 if (file.extension.lowercase() in deletableExtensions || splitArchiveExtensionPattern.matches(file.extension) || isStaleDownload || isPaddingFile) {
                     println("DEL: ${file.absolutePath}")
                     file.delete()

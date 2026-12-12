@@ -11,6 +11,13 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Path
+import boat.rename.ContentRenamer
+import boat.rename.EpisodeParser
+import boat.rename.FileAttributes
+import boat.rename.LibraryFolders
+import boat.rename.MediaNameParser
+import boat.rename.MovieNameParser
+import boat.rename.NameCleaner
 
 class ContentRenamerMovieTest {
 
@@ -28,19 +35,19 @@ class ContentRenamerMovieTest {
 
     @Test
     fun `should remove release groups attached with dash`() {
-        assertThat(contentRenamer.removeReleaseGroups("sparks-ivakisaka")).isEqualTo("ivakisaka")
-        assertThat(contentRenamer.removeReleaseGroups("Ivakisaka.2010.1080p.BluRay.x264-SPARKS")).isEqualTo("Ivakisaka.2010.1080p.BluRay.x264")
-        assertThat(contentRenamer.removeReleaseGroups("Memorial.Pages-Grym")).isEqualTo("Memorial.Pages")
-        assertThat(contentRenamer.removeReleaseGroups("Samecu-Muf")).isEqualTo("Samecu-Muf")
-        assertThat(contentRenamer.removeReleaseGroups("RARBG")).isEqualTo("RARBG")
-        assertThat(contentRenamer.extractName(File("~/Movies/I/Ivakisaka.2010.1080p.BluRay.x264-SPARKS/sparks-ivakisaka.mkv"))).isEqualToIgnoringCase("ivakisaka")
+        assertThat(NameCleaner.removeReleaseGroups("sparks-ivakisaka")).isEqualTo("ivakisaka")
+        assertThat(NameCleaner.removeReleaseGroups("Ivakisaka.2010.1080p.BluRay.x264-SPARKS")).isEqualTo("Ivakisaka.2010.1080p.BluRay.x264")
+        assertThat(NameCleaner.removeReleaseGroups("Memorial.Pages-Grym")).isEqualTo("Memorial.Pages")
+        assertThat(NameCleaner.removeReleaseGroups("Samecu-Muf")).isEqualTo("Samecu-Muf")
+        assertThat(NameCleaner.removeReleaseGroups("RARBG")).isEqualTo("RARBG")
+        assertThat(MediaNameParser.extractName(File("~/Movies/I/Ivakisaka.2010.1080p.BluRay.x264-SPARKS/sparks-ivakisaka.mkv"))).isEqualToIgnoringCase("ivakisaka")
         // a file named like a release group falls back to the folder name
-        assertThat(contentRenamer.extractName(File("~/Movies/I/Ivakisaka.2010.1080p.BluRay.x264-SPARKS/RARBG.txt"))).isEqualTo("Ivakisaka")
+        assertThat(MediaNameParser.extractName(File("~/Movies/I/Ivakisaka.2010.1080p.BluRay.x264-SPARKS/RARBG.txt"))).isEqualTo("Ivakisaka")
     }
 
     @Test
     fun `should strip remote media id from extracted name`() {
-        assertThat(contentRenamer.extractName(File("~/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.mkv"))).isEqualTo("Ivakisaka")
+        assertThat(MediaNameParser.extractName(File("~/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.mkv"))).isEqualTo("Ivakisaka")
     }
 
     @Test
@@ -176,79 +183,79 @@ class ContentRenamerMovieTest {
             "rep-hotelartemis.2018.1080p.bluray.x264" to Pair("hotelartemis", 2018),
         )
         expected.forEach { (rawName, titleAndYear) ->
-            assertThat(contentRenamer.parseMovieName(rawName)).describedAs(rawName).isEqualTo(titleAndYear)
+            assertThat(MovieNameParser.parseMovieName(rawName)).describedAs(rawName).isEqualTo(titleAndYear)
         }
     }
 
     @Test
     fun `should not take a leading year for the release year`() {
-        assertThat(contentRenamer.extractYear("~/Movies/0-9/1917.2019.1080p.mkv")).isEqualTo(2019)
-        assertThat(contentRenamer.extractYear("~/Movies/0-9/2001.A.Sebaz.Ocumaze.1968.1080p.mkv")).isEqualTo(1968)
-        assertThat(contentRenamer.extractYear("~/Movies/0-9/2022.mp4")).isEqualTo(2022)
+        assertThat(MediaNameParser.extractYear("~/Movies/0-9/1917.2019.1080p.mkv")).isEqualTo(2019)
+        assertThat(MediaNameParser.extractYear("~/Movies/0-9/2001.A.Sebaz.Ocumaze.1968.1080p.mkv")).isEqualTo(1968)
+        assertThat(MediaNameParser.extractYear("~/Movies/0-9/2022.mp4")).isEqualTo(2022)
     }
 
     @Test
     fun `should not take a decade in an episode title for the release year`() {
         // "1960s" is a decade in the episode title, the year comes from the folder (2016)
         val sewingBee = File("~/Series-Shows/G/The.Great.British.Sewing.Bee04.04--2016-468p/T.G.British.Sewing.Bee-S04E05-1960s.Week.mp4")
-        assertThat(contentRenamer.extractYear(sewingBee.absolutePath)).isEqualTo(2016)
+        assertThat(MediaNameParser.extractYear(sewingBee.absolutePath)).isEqualTo(2016)
 
         // a bare decade is not a year at all
-        assertThat(contentRenamer.extractYear("~/Series-Shows/T/Tg/Tg - 05 - The 1960s.mkv")).isNull()
-        assertThat(contentRenamer.extractYear("~/Series-Shows/T/Tg/Tg - 05 - The 1990's.mkv")).isNull()
+        assertThat(MediaNameParser.extractYear("~/Series-Shows/T/Tg/Tg - 05 - The 1960s.mkv")).isNull()
+        assertThat(MediaNameParser.extractYear("~/Series-Shows/T/Tg/Tg - 05 - The 1990's.mkv")).isNull()
 
         // years next to text or inside a title still work
-        assertThat(contentRenamer.extractYear("~/Series-Shows/S/Space 1999/Season 1/Space 1999 - S01E01.mkv")).isEqualTo(1999)
-        assertThat(contentRenamer.extractYear("~/Movies/0-9/1917.2019.1080p.mkv")).isEqualTo(2019)
+        assertThat(MediaNameParser.extractYear("~/Series-Shows/S/Space 1999/Season 1/Space 1999 - S01E01.mkv")).isEqualTo(1999)
+        assertThat(MediaNameParser.extractYear("~/Movies/0-9/1917.2019.1080p.mkv")).isEqualTo(2019)
     }
 
     @Test
     fun `should name movies in a collection after their file`() {
         val collection = "~/Movies/B/BRUCE Lee (1971-1978) and BRANDON Lee (1986-1994) - The ULTIMATE Movies Collection - 720p x264/a. Bruce (1971-1978)"
-        assertThat(contentRenamer.extractMovieNameAndYear(File("$collection/01. The BIG Boss (1971 DUAL Audio - 720p BluRay).mp4")))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("$collection/01. The BIG Boss (1971 DUAL Audio - 720p BluRay).mp4")))
             .isEqualTo(Pair("The BIG Boss", 1971))
         // files without a title are named after their folder
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/I/Ivakisaka.2010.1080p.BluRay.x264-SPARKS/RARBG.txt")))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/I/Ivakisaka.2010.1080p.BluRay.x264-SPARKS/RARBG.txt")))
             .isEqualTo(Pair("Ivakisaka", 2010))
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/0-9/00000.m2ts"))).isEqualTo(Pair("", null))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/0-9/00000.m2ts"))).isEqualTo(Pair("", null))
         // short titles are fine with a release year
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/I/It (2017) [1080p] [YTS.AG].mp4"))).isEqualTo(Pair("It", 2017))
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/0-9/48.Hne.1982.1080p.BluRay.x264-TENEIGHTY.mkv"))).isEqualTo(Pair("48 Hne", 1982))
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/I/Idicunibi.with.the.Vosutad.1994.1080p.mp4"))).isEqualTo(Pair("Idicunibi with the Vosutad", 1994))
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/H/H264.m4v"))).isEqualTo(Pair("", null))
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/T/The Tanac Cesocike Migasuki Collection (1974-2017)/2017.Lakivamolem.mkv")))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/I/It (2017) [1080p] [YTS.AG].mp4"))).isEqualTo(Pair("It", 2017))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/0-9/48.Hne.1982.1080p.BluRay.x264-TENEIGHTY.mkv"))).isEqualTo(Pair("48 Hne", 1982))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/I/Idicunibi.with.the.Vosutad.1994.1080p.mp4"))).isEqualTo(Pair("Idicunibi with the Vosutad", 1994))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/H/H264.m4v"))).isEqualTo(Pair("", null))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/T/The Tanac Cesocike Migasuki Collection (1974-2017)/2017.Lakivamolem.mkv")))
             .isEqualTo(Pair("Lakivamolem", 2017))
         // extras are named after their movie
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/U/Uveki Goba (2019)/Uveki Goba Trailer 2-trailer.mkv"))).isEqualTo(Pair("Uveki Goba", 2019))
-        assertThat(contentRenamer.extractMovieNameAndYear(File("~/Movies/C/The.Fovufu.Civotogulo.1971.Bluray.1080p.DTS-HD.x264-Gugi/The.Fovufu.Civotogulo.Extras-Gugi/The.Pekonekuraca.Sesapan.2000.SD.NTSC.mkv")))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/U/Uveki Goba (2019)/Uveki Goba Trailer 2-trailer.mkv"))).isEqualTo(Pair("Uveki Goba", 2019))
+        assertThat(MovieNameParser.extractMovieNameAndYear(File("~/Movies/C/The.Fovufu.Civotogulo.1971.Bluray.1080p.DTS-HD.x264-Gugi/The.Fovufu.Civotogulo.Extras-Gugi/The.Pekonekuraca.Sesapan.2000.SD.NTSC.mkv")))
             .isEqualTo(Pair("The Fovufu Civotogulo", 1971))
     }
 
     @Test
     fun `should detect series in the movies folder`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
-        assertThat(contentRenamer.hasSeriesMarkers(createFile(base, "Movies/M/Mr.Inaloloce/Mr.Inaloloce.S02E01.1080p.mkv"))).isTrue()
-        assertThat(contentRenamer.hasSeriesMarkers(createFile(base, "Movies/S/Suzo.Tabe.Danutikep.S01-05.ITA/Suzo.Tabe.Danutikep.5x10.La.Vita.mkv"))).isTrue()
-        assertThat(contentRenamer.hasSeriesMarkers(createFile(base, "Movies/K/Kinola Supamu S01+02+OVA/Bidot Benedido Bosicacagin/Bidot Benedido Bosicacagin - 01.mkv"))).isTrue()
+        assertThat(LibraryFolders.hasSeriesMarkers(createFile(base, "Movies/M/Mr.Inaloloce/Mr.Inaloloce.S02E01.1080p.mkv"))).isTrue()
+        assertThat(LibraryFolders.hasSeriesMarkers(createFile(base, "Movies/S/Suzo.Tabe.Danutikep.S01-05.ITA/Suzo.Tabe.Danutikep.5x10.La.Vita.mkv"))).isTrue()
+        assertThat(LibraryFolders.hasSeriesMarkers(createFile(base, "Movies/K/Kinola Supamu S01+02+OVA/Bidot Benedido Bosicacagin/Bidot Benedido Bosicacagin - 01.mkv"))).isTrue()
         (1..3).forEach { createFile(base, "Movies/L/Linabi Wmape/Tapaz.Of.Linabi.Wmape.EP$it.mkv") }
-        assertThat(contentRenamer.hasSeriesMarkers(File(base, "Movies/L/Linabi Wmape/Tapaz.Of.Linabi.Wmape.EP1.mkv"))).isTrue()
+        assertThat(LibraryFolders.hasSeriesMarkers(File(base, "Movies/L/Linabi Wmape/Tapaz.Of.Linabi.Wmape.EP1.mkv"))).isTrue()
 
         listOf("01", "02v2", "10").forEach { createFile(base, "Movies/G/[ARC] Govopatena Gofe (2003)/[ARC] Govopatena Gofe $it [BD 714p 10-bit x264 FLAC].mkv") }
-        assertThat(contentRenamer.hasSeriesMarkers(File(base, "Movies/G/[ARC] Govopatena Gofe (2003)/[ARC] Govopatena Gofe 10 [BD 714p 10-bit x264 FLAC].mkv"))).isTrue()
+        assertThat(LibraryFolders.hasSeriesMarkers(File(base, "Movies/G/[ARC] Govopatena Gofe (2003)/[ARC] Govopatena Gofe 10 [BD 714p 10-bit x264 FLAC].mkv"))).isTrue()
 
         val gunslingerGirl10 = File(base, "Movies/G/[ARC] Govopatena Gofe (2003)/[ARC] Govopatena Gofe 10 [BD 714p 10-bit x264 FLAC].mkv")
-        assertThat(contentRenamer.removeEpisodeNumber(contentRenamer.extractName(gunslingerGirl10), gunslingerGirl10)).isEqualTo("Govopatena Gofe")
-        assertThat(contentRenamer.extractName(File("~/Movies/M/Mr. Buki - The Complete Collection (1990-2007)/S01 - E01 - Mr. Buki.mkv"))).isEqualTo("Mr Buki")
+        assertThat(LibraryFolders.removeEpisodeNumber(MediaNameParser.extractName(gunslingerGirl10), gunslingerGirl10)).isEqualTo("Govopatena Gofe")
+        assertThat(MediaNameParser.extractName(File("~/Movies/M/Mr. Buki - The Complete Collection (1990-2007)/S01 - E01 - Mr. Buki.mkv"))).isEqualTo("Mr Buki")
 
         // numbers in movie titles aren't episodes
         (11..13).forEach { createFile(base, "Movies/O/Opaves Tefipec/Oceans $it.mkv") }
-        assertThat(contentRenamer.hasSeriesMarkers(File(base, "Movies/O/Opaves Tefipec/Opaves 11.mkv"))).isFalse()
-        assertThat(contentRenamer.hasSeriesMarkers(createFile(base, "Movies/A/Apitig 13 (1995)/Apitig 13 (1995).mkv"))).isFalse()
+        assertThat(LibraryFolders.hasSeriesMarkers(File(base, "Movies/O/Opaves Tefipec/Opaves 11.mkv"))).isFalse()
+        assertThat(LibraryFolders.hasSeriesMarkers(createFile(base, "Movies/A/Apitig 13 (1995)/Apitig 13 (1995).mkv"))).isFalse()
         createFile(base, "Movies/S/Suzo.Wnat.Episode.2.Amamad.of.the.Conevi.2002.mkv")
         createFile(base, "Movies/S/Suzo.Wnat.Episode.3.Rubeled.of.the.Sofi.2005.mkv")
-        assertThat(contentRenamer.hasSeriesMarkers(createFile(base, "Movies/S/Suzo.Wnat.Episode.1.The.Pavidiv.Mulato.1999.mkv"))).isFalse()
-        assertThat(contentRenamer.hasSeriesMarkers(createFile(base, "Movies/O/Okub.Sekuri.2006.1080p/Okub.Sekuri.2006.1080p.mkv"))).isFalse()
-        assertThat(contentRenamer.hasSeriesMarkers(createFile(base, "Movies/A/Arepe.Gocoke.Etovumu.999.(1981).(BDRip.1920x1080p.x265.FLACx2,.TrueHD.2.0x2+5.1).mkv"))).isFalse()
+        assertThat(LibraryFolders.hasSeriesMarkers(createFile(base, "Movies/S/Suzo.Wnat.Episode.1.The.Pavidiv.Mulato.1999.mkv"))).isFalse()
+        assertThat(LibraryFolders.hasSeriesMarkers(createFile(base, "Movies/O/Okub.Sekuri.2006.1080p/Okub.Sekuri.2006.1080p.mkv"))).isFalse()
+        assertThat(LibraryFolders.hasSeriesMarkers(createFile(base, "Movies/A/Arepe.Gocoke.Etovumu.999.(1981).(BDRip.1920x1080p.x265.FLACx2,.TrueHD.2.0x2+5.1).mkv"))).isFalse()
     }
 
     @Test
@@ -349,9 +356,9 @@ class ContentRenamerMovieTest {
     @Test
     fun `should not take audio channels after a resolution for an episode`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
-        assertThat(contentRenamer.extractEpisode(createFile(base, "Movies/A/Azilo.Kozicadu.1988.1080p.5.1.BDrip.mp4"))).isNull()
-        assertThat(contentRenamer.extractEpisode(createFile(base, "Movies/A/Some.Movie.2010.x264.DD+ 7.1.mkv"))).isNull()
-        assertThat(contentRenamer.hasSeriesMarkers(createFile(base, "Movies/A/Azilo.Kozicadu.1988.1080p.5.1.BDrip.mp4"))).isFalse()
+        assertThat(EpisodeParser.extractEpisode(createFile(base, "Movies/A/Azilo.Kozicadu.1988.1080p.5.1.BDrip.mp4"))).isNull()
+        assertThat(EpisodeParser.extractEpisode(createFile(base, "Movies/A/Some.Movie.2010.x264.DD+ 7.1.mkv"))).isNull()
+        assertThat(LibraryFolders.hasSeriesMarkers(createFile(base, "Movies/A/Azilo.Kozicadu.1988.1080p.5.1.BDrip.mp4"))).isFalse()
     }
 
     @Test
@@ -512,8 +519,8 @@ class ContentRenamerMovieTest {
         assertThat(audition).exists()
         contentRenamer.processFilesFromDirectory(File(base, "Movies").absolutePath, null, isTestRun = false, basePath = base.absolutePath)
         assertThat(audition).exists()
-        assertThat(contentRenamer.parseMovieName(contentRenamer.decodeIfEncoded("Bove.Saleme&#039;s.Deseguz.(1992).mkv"))).isEqualTo(Pair("Bove Saleme's Deseguz", 1992))
-        assertThat(contentRenamer.parseMovieName("Raticid.For.A.Diban.HDMux.1080p.x264")).isEqualTo(Pair("Raticid For A Diban", null))
+        assertThat(MovieNameParser.parseMovieName(FileAttributes.decodeIfEncoded("Bove.Saleme&#039;s.Deseguz.(1992).mkv"))).isEqualTo(Pair("Bove Saleme's Deseguz", 1992))
+        assertThat(MovieNameParser.parseMovieName("Raticid.For.A.Diban.HDMux.1080p.x264")).isEqualTo(Pair("Raticid For A Diban", null))
     }
 
     @Test
