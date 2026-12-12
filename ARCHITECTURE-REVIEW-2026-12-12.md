@@ -96,7 +96,7 @@ boat
 
 A package only uses the layers below it. The search sees the hosters only through `CacheStateLookup`.
 The release names were in `search` at first, the library, the rename, the hosters and the queue used them from
-there; they are in `releases` now. Left as it is: `Premiumize` uploads with `RcloneUploader` of `library`.
+there; they are in `releases` now. `Premiumize` used `RcloneUploader.parseByteSize` of `library` for the speed of a transfer, the parser is `Formatting.parseByteSize` in `core` now, so the hosters don't depend on the library.
 
 ## Suggested order
 

@@ -8,7 +8,6 @@ import boat.core.TorrentFile
 import boat.core.Formatting
 import boat.core.HttpHelper
 import boat.core.Parallel
-import boat.library.RcloneUploader
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import org.apache.logging.log4j.util.Strings
@@ -309,7 +308,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     /** The speed in a transfer message like "3.5 MB/s from 12 peers", 0 without one. */
     private fun extractSpeedFromString(message: String): Long {
         val match = SPEED_PATTERN.find(message) ?: return 0
-        return RcloneUploader.parseByteSize(match.groupValues[1], match.groupValues[2]) ?: 0
+        return Formatting.parseByteSize(match.groupValues[1], match.groupValues[2]) ?: 0
     }
 
     /**

@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets
 import java.text.CharacterIterator
 import java.text.StringCharacterIterator
 import java.time.Duration
+import kotlin.math.roundToLong
 
 /** Sizes, durations and url encoding as boat shows and sends them. */
 object Formatting {
@@ -42,6 +43,27 @@ object Formatting {
             }
         }
         return encoded.toString()
+    }
+
+    private val byteUnitMultipliers = mapOf(
+        "b" to 1.0,
+        "kb" to 1_000.0,
+        "mb" to 1_000_000.0,
+        "gb" to 1_000_000_000.0,
+        "tb" to 1_000_000_000_000.0,
+        "pb" to 1_000_000_000_000_000.0,
+        "kib" to 1024.0,
+        "mib" to 1024.0 * 1024.0,
+        "gib" to 1024.0 * 1024.0 * 1024.0,
+        "tib" to 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        "pib" to 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0,
+    )
+
+    /** The bytes of a size like "1.5" "MiB" (or "MB", "GB"...), null if the number or the unit isn't understood. */
+    fun parseByteSize(number: String, unit: String): Long? {
+        val value = number.toDoubleOrNull() ?: return null
+        val multiplier = byteUnitMultipliers[unit.lowercase()] ?: return null
+        return (value * multiplier).roundToLong()
     }
 
     fun humanReadableByteCountBinary(bytes: Long): String {

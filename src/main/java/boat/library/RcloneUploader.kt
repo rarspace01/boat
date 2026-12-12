@@ -1,5 +1,6 @@
 package boat.library
 
+import boat.core.Formatting
 import boat.core.LoggerDelegate
 import com.google.gson.JsonParser
 import org.springframework.beans.factory.annotation.Autowired
@@ -122,28 +123,15 @@ class RcloneUploader internal constructor(
             RegexOption.IGNORE_CASE,
         )
         private val durationTokenPattern = Regex("(\\d+(?:\\.\\d+)?)(w|d|h|m(?!s)|s|ms)", RegexOption.IGNORE_CASE)
-        private val unitMultipliers = mapOf(
-            "b" to 1.0,
-            "kb" to 1_000.0,
-            "mb" to 1_000_000.0,
-            "gb" to 1_000_000_000.0,
-            "tb" to 1_000_000_000_000.0,
-            "pb" to 1_000_000_000_000_000.0,
-            "kib" to 1024.0,
-            "mib" to 1024.0 * 1024.0,
-            "gib" to 1024.0 * 1024.0 * 1024.0,
-            "tib" to 1024.0 * 1024.0 * 1024.0 * 1024.0,
-            "pib" to 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0,
-        )
 
         internal fun isErrorLine(line: String): Boolean = errorLinePattern.containsMatchIn(line)
 
         /** Parses an rclone `--stats-one-line` (or `Transferred:`) line, or returns null for other log lines. */
         internal fun parseProgress(line: String): RcloneProgress? {
             val match = progressLinePattern.find(line) ?: return null
-            val transferred = parseByteSize(match.groupValues[1], match.groupValues[2]) ?: return null
-            val total = parseByteSize(match.groupValues[3], match.groupValues[4]) ?: return null
-            val speed = parseByteSize(match.groupValues[5], match.groupValues[6]) ?: return null
+            val transferred = Formatting.parseByteSize(match.groupValues[1], match.groupValues[2]) ?: return null
+            val total = Formatting.parseByteSize(match.groupValues[3], match.groupValues[4]) ?: return null
+            val speed = Formatting.parseByteSize(match.groupValues[5], match.groupValues[6]) ?: return null
             val eta = parseDuration(match.groupValues[7])
             return RcloneProgress(
                 transferredBytes = transferred,
@@ -151,12 +139,6 @@ class RcloneUploader internal constructor(
                 speedBytesPerSecond = speed,
                 eta = eta,
             )
-        }
-
-        internal fun parseByteSize(number: String, unit: String): Long? {
-            val value = number.toDoubleOrNull() ?: return null
-            val multiplier = unitMultipliers[unit.lowercase()] ?: return null
-            return (value * multiplier).roundToLong()
         }
 
         private fun parseDuration(text: String): Duration? {
