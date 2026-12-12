@@ -1,5 +1,7 @@
 package boat.rename
 
+import boat.library.LibraryLayout
+import boat.torrent.TorrentType
 import boat.info.MediaItem
 import boat.info.MediaType
 import boat.rename.EpisodeParser.isOpeningEndingOrOva
@@ -11,7 +13,6 @@ import boat.rename.FileAttributes.extractSubtitleLanguage
 import boat.rename.FileAttributes.isMovieExtra
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.LibraryFolders.extraNameInFeaturettes
-import boat.utilities.StringUtil
 import java.io.File
 
 /**
@@ -59,8 +60,8 @@ object LibraryPaths {
         if (mediaResult.type == MediaType.Movie) {
             return getMovieTargetFile(file, mediaResult, base, idPart)
         }
-        val firstPart = base + "/" + getMediaTypeFolderString(mediaResult) +
-                "/" + StringUtil.deductFirstTorrentLetter(getSafeTitle(mediaResult)) + "/${getSafeTitle(mediaResult)}$idPart"
+        val firstPart = base + "/" + typeOf(mediaResult).type +
+                "/" + LibraryLayout.letterOf(getSafeTitle(mediaResult)) + "/${getSafeTitle(mediaResult)}$idPart"
         if (isOpeningEndingOrOva(file)) {
             return "$firstPart/$otherExtrasFolder/${file.name}"
         }
@@ -102,7 +103,7 @@ object LibraryPaths {
      */
     private fun getMovieTargetFile(file: File, mediaResult: MediaItem, base: String, idPart: String): String {
         val safeTitle = getSafeTitle(mediaResult)
-        val folder = base + "/" + getMediaTypeFolderString(mediaResult) + "/" + StringUtil.deductFirstTorrentLetter(safeTitle)
+        val folder = base + "/" + typeOf(mediaResult).type + "/" + LibraryLayout.letterOf(safeTitle)
         val extension = file.extension.lowercase()
         val isSubtitle = extension in subtitleExtensions
         val subtitleLanguage = if (isSubtitle) extractSubtitleLanguage(file) else null
@@ -139,9 +140,10 @@ object LibraryPaths {
         path.split('/', '\\').filter { it.isNotBlank() && it != "." && it != ".." }.map { getSafeName(it, fallback) }
             .joinToString("/").ifEmpty { fallback }
 
-    private fun getMediaTypeFolderString(mediaResult: MediaItem): String = when (mediaResult.type) {
-        MediaType.Movie -> "Movies"
-        MediaType.Series -> "Series-Shows"
-        else -> "transfer"
+    /** The type folder of a matched title, "transfer" for anything but a movie or series. */
+    private fun typeOf(mediaResult: MediaItem): TorrentType = when (mediaResult.type) {
+        MediaType.Movie -> TorrentType.MOVIES
+        MediaType.Series -> TorrentType.SERIES_SHOWS
+        else -> TorrentType.TRANSFER
     }
 }

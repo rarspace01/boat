@@ -5,17 +5,12 @@ import boat.utilities.Expiring
 import boat.config.BoatSettings
 import boat.torrent.TorrentFile
 import boat.torrent.ReleaseNames.determineTypeOfMedia
-import boat.torrent.ReleaseNames.prepareTorrentName
-import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
-import boat.utilities.StringUtil
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Service
-import org.springframework.util.StringUtils
 import java.util.*
-import java.util.stream.Collectors
 
 @Service
 class CloudService internal constructor(
@@ -69,41 +64,7 @@ class CloudService internal constructor(
         freeSpace.forget()
     }
 
-    private fun deductSeriesNameFrom(preparedTorrentName: String): String {
-        return Arrays.stream(
-            preparedTorrentName
-                .lowercase(Locale.getDefault())
-                .trim { it <= ' ' }
-                .replace("s[0-9]+e[0-9]+.*".toRegex(), "")
-                .replace("season[.\\s]?[0-9-]+.*".toRegex(), "")
-                .trim { it <= ' ' }
-                .replace("\\s+".toRegex(), ".")
-                .split("\\.".toRegex())
-                .dropLastWhile { it.isEmpty() }
-                .toTypedArray()
-        )
-            .map { str: String -> StringUtils.capitalize(str) }
-            .collect(Collectors.joining("."))
-    }
-
     /** The folder of a download without a matched title, by the kind of files in it. */
     fun buildDestinationPath(name: String?, filesFromTorrent: List<TorrentFile>): Pair<String, String> =
-        buildDestinationPathWithTypeOfMedia(name, determineTypeOfMedia(filesFromTorrent))
-
-    private fun buildDestinationPathWithTypeOfMedia(name: String?, torrentType: TorrentType): Pair<String, String> {
-        val basePath = settings.rcloneDir
-        val preparedTorrentName = prepareTorrentName(name)
-        val torrentNameFirstLetterDeducted = StringUtil.deductFirstTorrentLetter(preparedTorrentName)
-        var optionalSeriesString = ""
-        if (TorrentType.SERIES_SHOWS == torrentType) {
-            optionalSeriesString = deductSeriesNameFrom(preparedTorrentName) + "/"
-        }
-        return Pair(
-            torrentNameFirstLetterDeducted,
-            (basePath + "/" + torrentType.type + "/" + torrentNameFirstLetterDeducted + "/"
-                    + optionalSeriesString)
-        )
-    }
-
+        LibraryLayout.unmatchedDestination(settings.rcloneDir, name, determineTypeOfMedia(filesFromTorrent))
 }
-

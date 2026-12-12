@@ -1,5 +1,6 @@
 package boat.multifileHoster
 
+import boat.library.LibraryLayout
 import boat.config.BoatSettings
 import boat.library.CloudService
 import boat.info.MediaItem
@@ -25,7 +26,6 @@ import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
 import boat.library.RcloneUploader
-import boat.utilities.StringUtil
 import jakarta.annotation.PostConstruct
 import java.io.File
 import java.util.Locale
@@ -329,7 +329,7 @@ class DriveUploader(
         val isNumberedFromTheStart = episode != null && (namedSeason == null || namedSeason == 1)
         val season = if (queuedSeason != null && isNumberedFromTheStart) queuedSeason else namedSeason
         val targetFilePath = LibraryPaths.getTargetFile(file, mediaItem, safeTitle, season, episode, basePath)
-        return Pair(targetFilePath, StringUtil.deductFirstTorrentLetter(safeTitle))
+        return Pair(targetFilePath, LibraryLayout.letterOf(safeTitle))
     }
 
     fun getTransferToBeDownloaded(): Transfer? {

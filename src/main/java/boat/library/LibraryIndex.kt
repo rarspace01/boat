@@ -3,7 +3,6 @@ package boat.library
 import boat.config.Caches
 import boat.config.BoatSettings
 import boat.torrent.SeasonRelease
-import boat.torrent.ReleaseNames.prepareTorrentName
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import boat.utilities.StringUtil
@@ -61,15 +60,13 @@ class LibraryIndex internal constructor(
         /** How many folders [refresh] lists at a time, more mostly wait for the remote. */
         const val LISTING_PARALLELISM = 4
 
-        /** A listing which wasn't refreshed for this long is listed again when it is asked for. */
-
         private const val LETTERS = "abcdefghijklmnopqrstuvwxyz+0"
 
         private fun newListingCache(): Cache<String, List<String>> =
             Caffeine.newBuilder().expireAfterWrite(Caches.LIBRARY_LISTINGS).build()
 
-        /** A letter folder of the library ([basePath] is `RCLONEDIR`), e.g. "remote:Library/Movies/A/", the key of its listing. */
-        fun letterFolder(basePath: String?, typeFolder: String, letter: String): String = "$basePath/$typeFolder/$letter/"
+        /** See [LibraryLayout.letterFolder]. */
+        fun letterFolder(basePath: String?, typeFolder: String, letter: String): String = LibraryLayout.letterFolder(basePath, typeFolder, letter)
     }
 
     /**
@@ -79,9 +76,8 @@ class LibraryIndex internal constructor(
     fun listing(folder: String): List<String>? =
         listings.getIfPresent(folder) ?: cloudFileService.getFilesInPath(folder)?.also { listings.put(folder, it) }
 
-    /** The letter folder of a [name] (its first letter, see [StringUtil.deductFirstTorrentLetter]) for the [type]. */
-    fun letterFolderOf(name: String?, type: TorrentType): String =
-        letterFolder(settings.rcloneDir, type.type, StringUtil.deductFirstTorrentLetter(prepareTorrentName(name)))
+    /** The letter folder of a [name] (its first letter, see [LibraryLayout.letterOf]) for the [type]. */
+    fun letterFolderOf(name: String?, type: TorrentType): String = LibraryLayout.letterFolderOf(settings.rcloneDir, name, type)
 
     /** The letter folders of the [types]. */
     fun letterFolders(types: List<TorrentType>): List<String> =
@@ -118,7 +114,7 @@ class LibraryIndex internal constructor(
         }
     }
 
-    /** Lists the letter folders of the index letters again, e.g. "A" or "0" as [StringUtil.deductFirstTorrentLetter] gives them. */
+    /** Lists the letter folders of the index letters again, e.g. "A" or "0" as [LibraryLayout.letterOf] gives them. */
     fun refreshLetters(letters: Collection<String>): Int {
         logger.info("refreshing the library index for the letters {}", letters)
         val folders = letters.filter { it.isNotBlank() }.distinct().flatMap { letter -> TorrentType.entries.map { letterFolderOf(letter, it) } }

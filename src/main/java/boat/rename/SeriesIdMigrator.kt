@@ -1,9 +1,9 @@
 package boat.rename
 
+import boat.library.LibraryLayout
 import boat.info.MediaItem
 import boat.info.TheMovieDataBaseService
 import boat.info.TheTVDBService
-import boat.utilities.StringUtil
 import java.io.File
 import java.nio.file.Files
 
@@ -76,7 +76,7 @@ class SeriesIdMigrator(private val lookup: SeriesIdLookup) {
                 continue
             }
             val title = LibraryPaths.getSafeTitle(tvdbSeries)
-            val target = File(File(seriesFolder, StringUtil.deductFirstTorrentLetter(title)), "$title {tvdb-$tvdbId}")
+            val target = File(File(seriesFolder, LibraryLayout.letterOf(title)), "$title {tvdb-$tvdbId}")
             log.append("${if (target.exists()) "MERGE" else "MOVE"}: ${folder.path} → ${target.path}\n")
             moves += Move(folder, target)
             if (!isTestRun) {
