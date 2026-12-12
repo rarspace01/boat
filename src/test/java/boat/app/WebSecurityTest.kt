@@ -1,6 +1,6 @@
 package boat.app
 
-import boat.AdminController
+import boat.admin.AdminController
 import boat.BoatController
 import boat.SecurityConfiguration
 import boat.info.MediaItem

@@ -33,6 +33,11 @@ class PackageDependencyTest {
     }
 
     @Test
+    fun `admin pages do not depend on the other web pages`() {
+        assertThat(packageDependencies()).doesNotContain("boat.admin -> boat")
+    }
+
+    @Test
     fun `library does not depend on info`() {
         assertThat(packageDependencies()).doesNotContain("boat.library -> boat.info")
     }
@@ -65,6 +70,7 @@ class PackageDependencyTest {
         val REFERENCE = Regex("""\bboat(?:\.[a-z]\w*)*\.[A-Z]\w*""")
 
         val ALLOWED = setOf(
+            "boat -> boat.admin",
             "boat -> boat.cli",
             "boat -> boat.config",
             "boat -> boat.info",
@@ -72,11 +78,20 @@ class PackageDependencyTest {
             "boat -> boat.model",
             "boat -> boat.multifileHoster",
             "boat -> boat.rename",
-            "boat -> boat.repositories",
             "boat -> boat.security",
             "boat -> boat.services",
             "boat -> boat.torrent",
             "boat -> boat.utilities",
+            "boat.admin -> boat.config",
+            "boat.admin -> boat.info",
+            "boat.admin -> boat.library",
+            "boat.admin -> boat.model",
+            "boat.admin -> boat.rename",
+            "boat.admin -> boat.repositories",
+            "boat.admin -> boat.security",
+            "boat.admin -> boat.services",
+            "boat.admin -> boat.torrent",
+            "boat.admin -> boat.utilities",
             "boat.cli -> boat.rename",
             "boat.cli -> boat.services",
             "boat.cli -> boat.torrent",

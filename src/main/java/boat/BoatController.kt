@@ -1,5 +1,6 @@
 package boat
 
+import boat.admin.AdminController
 import boat.info.MediaProxyService
 import boat.library.CloudService
 import boat.library.LibraryIndex
@@ -78,7 +79,7 @@ class BoatController @Autowired constructor(
         private fun mediaIdHtml(mediaItem: MediaItem): String {
             val id = mediaItem.id?.takeIf { it.isNotBlank() } ?: return ""
             val escapedId = HtmlUtils.htmlEscape(id)
-            return " " + (mediaDatabaseUrl(mediaItem)?.let {
+            return " " + (mediaItem.databaseUrl()?.let {
                 "<a href=\"${HtmlUtils.htmlEscape(it)}\" target=\"_blank\" rel=\"noopener noreferrer\">$escapedId</a>"
             } ?: escapedId)
         }
@@ -179,16 +180,6 @@ class BoatController @Autowired constructor(
         }
 
         /** The page of a title at TMDB or TVDB, from its id like `{tmdb-27205}`. */
-        internal fun mediaDatabaseUrl(mediaItem: MediaItem): String? {
-            val match = Regex("\\{(tmdb|tvdb)-(\\d+)}", RegexOption.IGNORE_CASE).find(mediaItem.id ?: return null) ?: return null
-            val (provider, id) = match.destructured
-            val isSeries = mediaItem.type == boat.info.MediaType.Series
-            return when (provider.lowercase()) {
-                "tmdb" -> "https://www.themoviedb.org/${if (isSeries) "tv" else "movie"}/$id"
-                else -> "https://thetvdb.com/dereferrer/${if (isSeries) "series" else "movie"}/$id"
-            }
-        }
-
         private fun parseMediaType(mediaType: String?): boat.info.MediaType? {
             return boat.info.MediaType.entries.firstOrNull { it.name.equals(mediaType, ignoreCase = true) }
         }
@@ -352,7 +343,7 @@ $switchToSearch${switchToProgress}""" + htmlFooter
                     found++
                     page.write("<label><input type=\"checkbox\" name=\"item\" value=\"${encodeSelection(item)}\" checked> " +
                             HtmlUtils.htmlEscape(describe(item)) + "</label>" +
-                            (mediaDatabaseUrl(item)?.let { " " + mediaDatabaseLink(it) } ?: "") + "<br/>\n")
+                            (item.databaseUrl()?.let { " " + mediaDatabaseLink(it) } ?: "") + "<br/>\n")
                 }
                 // true if the browser is gone, the rest doesn't have to be looked up then
                 if (page.checkError()) return
@@ -429,7 +420,7 @@ $switchToSearch${switchToProgress}""" + htmlFooter
                 (mediaItem.type?.let { " [$it]" } ?: "") +
                 (mediaItem.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") +
                 (preselected?.takeIf { mediaItem.type == boat.info.MediaType.Series }?.let { " S%02d".format(it.first) + (it.second?.let { e -> "E%02d".format(e) } ?: "") } ?: "") + "</a>")
-        mediaDatabaseUrl(mediaItem)?.let { line.append(" ").append(mediaDatabaseLink(it)) }
+        mediaItem.databaseUrl()?.let { line.append(" ").append(mediaDatabaseLink(it)) }
         if (seasonCount != null && seasonCount > 0) {
             line.append(" ")
             line.append((1..seasonCount).joinToString(" ") { season -> "<a href=\"$searchLink&s=$season\">S$season</a>" })

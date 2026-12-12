@@ -1,7 +1,6 @@
-package boat
+package boat.admin
 
 import boat.library.CloudFileService
-import boat.library.CloudService
 import boat.torrent.TorrentType
 import boat.info.MediaItem
 import boat.info.MediaProxyService
@@ -40,7 +39,6 @@ internal class AdminControllerTest {
     private val libraryIndex: LibraryIndex = spyk(LibraryIndex(cloudFileService, BoatSettings { null }))
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
     private val contentRenamer: ContentRenamer = mockk()
-    private val cloudService: CloudService = mockk()
     private val duplicateCleanup: DuplicateCleanupService = mockk(relaxed = true) {
         every { state } returns DuplicateCleanupService.State.Idle
     }
@@ -49,7 +47,12 @@ internal class AdminControllerTest {
     }
     private val queueService: boat.info.QueueService = mockk(relaxed = true)
     private var libraryRoot: String? = "remote:Library"
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, libraryIndex, torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun, queueService) { libraryRoot }
+    private val settings = BoatSettings { key -> libraryRoot.takeIf { key == BoatSettings.RCLONE_DIR } }
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, libraryIndex, torrentSearchEngineService)
+    private val fileBrowser = FileBrowserController(cloudFileService, libraryIndex, contentRenamer, settings)
+    private val libraryCleanup = LibraryCleanupController(cloudFileService, libraryIndex, mediaProxyService, queueService, settings)
+    private val duplicateController = DuplicateController(cloudFileService, libraryIndex, duplicateCleanup, settings)
+    private val renameRunController = RenameRunController(libraryIndex, renameRun, settings)
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -233,10 +236,10 @@ internal class AdminControllerTest {
 
     @Test
     fun shouldWriteDurationsReadably() {
-        assertThat(AdminController.durationText(java.time.Duration.ofMillis(850))).isEqualTo("850 ms")
-        assertThat(AdminController.durationText(java.time.Duration.ofMillis(12_340))).isEqualTo("12.3 s")
-        assertThat(AdminController.durationText(java.time.Duration.ofSeconds(245))).isEqualTo("4 min 05 s")
-        assertThat(AdminController.durationText(java.time.Duration.ofMinutes(62))).isEqualTo("1 h 02 min")
+        assertThat(AdminPages.durationText(java.time.Duration.ofMillis(850))).isEqualTo("850 ms")
+        assertThat(AdminPages.durationText(java.time.Duration.ofMillis(12_340))).isEqualTo("12.3 s")
+        assertThat(AdminPages.durationText(java.time.Duration.ofSeconds(245))).isEqualTo("4 min 05 s")
+        assertThat(AdminPages.durationText(java.time.Duration.ofMinutes(62))).isEqualTo("1 h 02 min")
     }
 
     @Test
@@ -271,14 +274,14 @@ internal class AdminControllerTest {
             CloudFileService.RemoteEntry("Some Movie (2001).mkv", false, 2048, "2026-01-02T03:04:05Z"),
         )
 
-        val html = controller.files("/Movies/A/", null)
+        val html = fileBrowser.files("/Movies/A/", null)
 
         assertThat(html).contains(
             "<a href=\"./files?path=Movies\">Movies</a> / <b>A</b>",
             "<a href=\"./files?path=Movies%2FA%2FSome+Folder\">Some Folder/</a>",
             "Some Movie (2001).mkv",
             "<input type=\"hidden\" name=\"path\" value=\"Movies/A/Some Movie (2001).mkv\">",
-            "onsubmit=\"${AdminController.CONFIRM_DELETE_FILE_SCRIPT}\"",
+            "onsubmit=\"${AdminPages.CONFIRM_DELETE_FILE_SCRIPT}\"",
             "2026-01-02 03:04",
         )
     }
@@ -287,13 +290,13 @@ internal class AdminControllerTest {
     fun shouldEscapeFileNamesInTheBrowser() {
         every { cloudFileService.listDirectory("remote:Library") } returns listOf(CloudFileService.RemoteEntry("<b>\"x\".mkv", false, 1, null))
 
-        assertThat(controller.files(null, null)).contains("&lt;b&gt;&quot;x&quot;.mkv").doesNotContain("<b>\"x\"")
+        assertThat(fileBrowser.files(null, null)).contains("&lt;b&gt;&quot;x&quot;.mkv").doesNotContain("<b>\"x\"")
     }
 
     @Test
     fun shouldNotLeaveTheLibrary() {
-        assertThat(controller.files("Movies/../..", null)).contains("invalid path")
-        assertThat(location(controller.deleteFile("../secret", null))).contains("message=invalid+path")
+        assertThat(fileBrowser.files("Movies/../..", null)).contains("invalid path")
+        assertThat(location(fileBrowser.deleteFile("../secret", null))).contains("message=invalid+path")
         verify(exactly = 0) { cloudFileService.listDirectory(any()) }
         verify(exactly = 0) { cloudFileService.deleteFile(any()) }
     }
@@ -302,22 +305,22 @@ internal class AdminControllerTest {
     fun shouldTellIfTheLibraryIsNotSet() {
         libraryRoot = null
 
-        assertThat(controller.files("Movies", null)).contains("RCLONEDIR is not set")
-        assertThat(location(controller.deleteFile("Movies/A/a.mkv", null))).contains("RCLONEDIR")
+        assertThat(fileBrowser.files("Movies", null)).contains("RCLONEDIR is not set")
+        assertThat(location(fileBrowser.deleteFile("Movies/A/a.mkv", null))).contains("RCLONEDIR")
     }
 
     @Test
     fun shouldTellIfAFolderCantBeListed() {
         every { cloudFileService.listDirectory(any()) } returns null
 
-        assertThat(controller.files("Movies", null)).contains("can't be listed")
+        assertThat(fileBrowser.files("Movies", null)).contains("can't be listed")
     }
 
     @Test
     fun shouldDeleteAFileAndForgetTheCachedListingOfItsLetterFolder() {
         every { cloudFileService.deleteFile("remote:Library/Movies/A/Some Movie/a.mkv") } returns null
 
-        val response = controller.deleteFile("Movies/A/Some Movie/a.mkv", auth("root"))
+        val response = fileBrowser.deleteFile("Movies/A/Some Movie/a.mkv", auth("root"))
 
         assertThat(location(response)).isEqualTo("./files?path=Movies%2FA%2FSome+Movie&message=deleted+%5BMovies%2FA%2FSome+Movie%2Fa.mkv%5D")
         verify { libraryIndex.forget("remote:Library/Movies/A/") }
@@ -329,7 +332,7 @@ internal class AdminControllerTest {
         libraryRoot = "remote:"
         every { cloudFileService.deleteFile("remote:Movies/A/Some Movie/a.mkv") } returns null
 
-        controller.deleteFile("Movies/A/Some Movie/a.mkv", auth("root"))
+        fileBrowser.deleteFile("Movies/A/Some Movie/a.mkv", auth("root"))
 
         verify { libraryIndex.forget(LibraryIndex.letterFolder("remote:", "Movies", "A")) }
         verify { libraryIndex.forget("remote:/Movies/A/") }
@@ -339,7 +342,7 @@ internal class AdminControllerTest {
     fun shouldTellWhyAFileCouldNotBeDeleted() {
         every { cloudFileService.deleteFile(any()) } returns "is a directory"
 
-        assertThat(location(controller.deleteFile("Movies/A", auth("root")))).contains("could+not+delete", "is+a+directory")
+        assertThat(location(fileBrowser.deleteFile("Movies/A", auth("root")))).contains("could+not+delete", "is+a+directory")
         verify(exactly = 0) { libraryIndex.forget(any()) }
     }
 
@@ -356,7 +359,7 @@ internal class AdminControllerTest {
             "Movies/S/Some \"Title\" (2001) {tmdb-1}.mkv", MediaItem("Some \"Title\"", year = 2001, type = MediaType.Movie, id = "{tmdb-1}"), isUnsure = true
         )
 
-        val html = controller.reidentify("Movies/A/a.mkv")
+        val html = fileBrowser.reidentify("Movies/A/a.mkv")
 
         assertThat(html).contains(
             "https://www.themoviedb.org/movie/1",
@@ -371,13 +374,13 @@ internal class AdminControllerTest {
     fun shouldOfferNoRenameWithoutASuggestionOrForTheSameName() {
         givenFileInLetterFolder()
         every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion(null, problem = "nothing found for [a]")
-        assertThat(controller.reidentify("Movies/A/a.mkv")).contains("nothing found for [a]").doesNotContain("renameFile")
+        assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("nothing found for [a]").doesNotContain("renameFile")
 
         every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv")
-        assertThat(controller.reidentify("Movies/A/a.mkv")).contains("already has the suggested name").doesNotContain("renameFile")
+        assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("already has the suggested name").doesNotContain("renameFile")
 
-        assertThat(controller.reidentify("Movies/A/gone.mkv")).contains("the file doesn't exist")
-        assertThat(controller.reidentify("../a.mkv")).contains("invalid path")
+        assertThat(fileBrowser.reidentify("Movies/A/gone.mkv")).contains("the file doesn't exist")
+        assertThat(fileBrowser.reidentify("../a.mkv")).contains("invalid path")
     }
 
     @Test
@@ -385,7 +388,7 @@ internal class AdminControllerTest {
         every { cloudFileService.exists("remote:Library/Movies/S/b.mkv") } returns false
         every { cloudFileService.moveFile("remote:Library/Movies/A/a.mkv", "remote:Library/Movies/S/b.mkv") } returns null
 
-        val response = controller.renameFile("Movies/A/a.mkv", "Movies/S/b.mkv", auth("root"))
+        val response = fileBrowser.renameFile("Movies/A/a.mkv", "Movies/S/b.mkv", auth("root"))
 
         assertThat(location(response)).startsWith("./files?path=Movies%2FS&message=renamed")
         verify { libraryIndex.forget("remote:Library/Movies/A/") }
@@ -395,32 +398,32 @@ internal class AdminControllerTest {
     @Test
     fun shouldNeverOverwriteOnRename() {
         every { cloudFileService.exists(any()) } returns true
-        assertThat(location(controller.renameFile("Movies/A/a.mkv", "Movies/A/b.mkv", null))).contains("already+exists")
+        assertThat(location(fileBrowser.renameFile("Movies/A/a.mkv", "Movies/A/b.mkv", null))).contains("already+exists")
 
         every { cloudFileService.exists(any()) } returns null
-        assertThat(location(controller.renameFile("Movies/A/a.mkv", "Movies/A/b.mkv", null))).contains("can%27t+check")
+        assertThat(location(fileBrowser.renameFile("Movies/A/a.mkv", "Movies/A/b.mkv", null))).contains("can%27t+check")
 
-        assertThat(location(controller.renameFile("Movies/A/a.mkv", "../b.mkv", null))).contains("invalid+path")
+        assertThat(location(fileBrowser.renameFile("Movies/A/a.mkv", "../b.mkv", null))).contains("invalid+path")
         verify(exactly = 0) { cloudFileService.moveFile(any(), any()) }
     }
 
     @Test
     fun shouldBuildTheRemotePathsOfTheLibrary() {
-        assertThat(AdminController.remotePath("remote:Library", "")).isEqualTo("remote:Library")
-        assertThat(AdminController.remotePath("remote:Library", "Movies/A")).isEqualTo("remote:Library/Movies/A")
-        assertThat(AdminController.remotePath("remote:", "Movies")).isEqualTo("remote:Movies")
-        assertThat(AdminController.normalizeLibraryPath("//Movies//A/")).isEqualTo("Movies/A")
-        assertThat(AdminController.normalizeLibraryPath("Movies/./A")).isNull()
-        assertThat(AdminController.normalizeLibraryPath("Movies/\u0000")).isNull()
-        assertThat(AdminController.parentPath("Movies/A")).isEqualTo("Movies")
-        assertThat(AdminController.parentPath("Movies")).isEqualTo("")
+        assertThat(AdminPages.remotePath("remote:Library", "")).isEqualTo("remote:Library")
+        assertThat(AdminPages.remotePath("remote:Library", "Movies/A")).isEqualTo("remote:Library/Movies/A")
+        assertThat(AdminPages.remotePath("remote:", "Movies")).isEqualTo("remote:Movies")
+        assertThat(AdminPages.normalizeLibraryPath("//Movies//A/")).isEqualTo("Movies/A")
+        assertThat(AdminPages.normalizeLibraryPath("Movies/./A")).isNull()
+        assertThat(AdminPages.normalizeLibraryPath("Movies/\u0000")).isNull()
+        assertThat(AdminPages.parentPath("Movies/A")).isEqualTo("Movies")
+        assertThat(AdminPages.parentPath("Movies")).isEqualTo("")
     }
 
     private fun folder(name: String) = CloudFileService.RemoteEntry(name, true, -1, null)
 
     private fun missingIdsPage(): String {
         val response = org.springframework.mock.web.MockHttpServletResponse()
-        controller.missingIds(response)
+        fileBrowser.missingIds(response)
         return response.contentAsString
     }
 
@@ -479,11 +482,11 @@ internal class AdminControllerTest {
         every { cloudFileService.getFilesInPath(broken) } returns null
         val response = org.springframework.mock.web.MockHttpServletResponse()
 
-        controller.duplicates(response)
+        duplicateController.duplicates(response)
 
         // the library is a remote here, so it can't be cleaned up
         assertThat(response.contentAsString).contains("<button type=\"submit\" disabled>Analyse for cleanup</button>")
-        controller.analyseDuplicates()
+        duplicateController.analyseDuplicates()
         verify(exactly = 0) { duplicateCleanup.analyse(any()) }
 
         assertThat(response.contentAsString).contains(
@@ -504,7 +507,7 @@ internal class AdminControllerTest {
         val group = DuplicateCleaner.UnsureGroup("series {tvdb-1} S04E14", files, "the episode numbering is probably shifted", versions, officialSeconds = 2520.0)
         every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group))
 
-        val page = controller.duplicateCleanupPage()
+        val page = duplicateController.duplicateCleanupPage()
 
         assertThat(page).contains("Series-Shows/S/Show {tvdb-1}/Season 4/Show.S04E14.mp4 (1080p, h264, 1.0 Mbit/s, 0:41:55")
         assertThat(page).contains("official runtime: 0:42:00")
@@ -522,7 +525,7 @@ internal class AdminControllerTest {
     fun shouldNotStartARenameRunOnARemoteLibrary() {
         assertThat(renameRunPage()).contains("<button type=\"submit\" disabled>Preview</button>", "needs RCLONEDIR to be a local folder")
 
-        assertThat(location(controller.previewRename(true))).isEqualTo("./renameRun")
+        assertThat(location(renameRunController.previewRename(true))).isEqualTo("./renameRun")
         verify(exactly = 0) { renameRun.preview(any(), any(), any()) }
     }
 
@@ -546,26 +549,26 @@ internal class AdminControllerTest {
             "<form id=\"renameAll\" method=\"post\" action=\"./renameAllFiles\"", "<button type=\"submit\" form=\"renameAll\">Rename all 1 files</button>"
         )
 
-        assertThat(location(controller.previewRename(null))).isEqualTo("./renameRun")
+        assertThat(location(renameRunController.previewRename(null))).isEqualTo("./renameRun")
         verify { renameRun.preview(library, false, false) }
-        assertThat(location(controller.previewRename(true, true))).isEqualTo("./renameRun")
+        assertThat(location(renameRunController.previewRename(true, true))).isEqualTo("./renameRun")
         verify { renameRun.preview(library, true, true) }
-        assertThat(location(controller.renameFiles("run-1", listOf(0), null))).isEqualTo("./renameRun")
+        assertThat(location(renameRunController.renameFiles("run-1", listOf(0), null))).isEqualTo("./renameRun")
         verify { renameRun.rename("run-1", setOf(0), any()) }
-        assertThat(location(controller.renameAllFiles("run-1", null))).isEqualTo("./renameRun")
+        assertThat(location(renameRunController.renameAllFiles("run-1", null))).isEqualTo("./renameRun")
         verify { renameRun.renameAll("run-1", any()) }
     }
 
     private fun renameRunPage(): String {
         val response = org.springframework.mock.web.MockHttpServletResponse()
-        controller.renameRunPage(response)
+        renameRunController.renameRunPage(response)
         return response.contentAsString
     }
 
     @Test
     fun shouldWriteTheFilesOfARunningPreviewAsTheyAreFound(@org.junit.jupiter.api.io.TempDir library: java.io.File) {
         libraryRoot = library.path
-        controller.renameProgressPollMillis = 0
+        renameRunController.renameProgressPollMillis = 0
         val result = ContentRenamer.RunResult()
         val preview = RenameRunService.State.Previewed("run-2", library, result, true)
         val running = RenameRunService.State.Running("identifying the files", java.time.Instant.parse("2026-02-01T12:00:00Z"), preview)
@@ -595,7 +598,7 @@ internal class AdminControllerTest {
         val folders = listOf("Movies", "Movies/A", "Movies/B", "Series-Shows/S/Mock Show", "Series-Shows/S/Mock Show/Season 1", "Series-Shows/S/Full", "Series-Shows/S/Full/Season 1")
         val files = listOf("Movies/A/a.mkv", "Series-Shows/S/Full/Season 1/e.mkv")
 
-        assertThat(AdminController.emptyFolders(folders, files))
+        assertThat(LibraryCleanupController.emptyFolders(folders, files))
             .containsExactly("Series-Shows/S/Mock Show/Season 1", "Series-Shows/S/Mock Show")
     }
 
@@ -604,7 +607,7 @@ internal class AdminControllerTest {
         every { cloudFileService.listDirectoriesRecursively("remote:Library") } returns listOf("Series-Shows/S/Mock Show")
         every { cloudFileService.listFilesRecursively("remote:Library") } returns emptyList()
 
-        val html = controller.emptyFoldersPage()
+        val html = libraryCleanup.emptyFoldersPage()
 
         assertThat(html).contains("Series-Shows/S/Mock Show", "delete 1 empty folder(s)", "action=\"./deleteEmptyFolders\"")
         verify(exactly = 0) { cloudFileService.deleteEmptyDirectory(any()) }
@@ -619,7 +622,7 @@ internal class AdminControllerTest {
         every { cloudFileService.deleteEmptyDirectory("remote:Library/Series-Shows/S/Other") } returns "directory not empty"
         every { cloudFileService.deleteEmptyDirectory(neq("remote:Library/Series-Shows/S/Other")) } returns null
 
-        val target = location(controller.deleteEmptyFolders(null))
+        val target = location(libraryCleanup.deleteEmptyFolders(null))
 
         assertThat(java.net.URLDecoder.decode(target, "UTF-8")).contains("deleted 2 empty folder(s)", "1 failed", "[Series-Shows/S/Other]")
         io.mockk.verifyOrder {
@@ -633,7 +636,7 @@ internal class AdminControllerTest {
         every { cloudFileService.listDirectoriesRecursively("remote:Library") } returns listOf("Series-Shows/S/Mock Show")
         every { cloudFileService.listFilesRecursively("remote:Library") } returns null
 
-        assertThat(java.net.URLDecoder.decode(location(controller.deleteEmptyFolders(null)), "UTF-8")).contains("nothing deleted")
+        assertThat(java.net.URLDecoder.decode(location(libraryCleanup.deleteEmptyFolders(null)), "UTF-8")).contains("nothing deleted")
         verify(exactly = 0) { cloudFileService.deleteEmptyDirectory(any()) }
     }
 
@@ -647,7 +650,7 @@ internal class AdminControllerTest {
             CloudFileService.RemoteFile("Movies/C/c.mkv", 60 * gb),
         )
 
-        val html = controller.largeFilesPage()
+        val html = libraryCleanup.largeFilesPage()
 
         assertThat(html).contains("60.0 GB Movies/C/c.mkv", "41.0 GB Movies/A/a.mkv", "action=\"./deleteAndQueue\"", "action=\"./deleteFile\"")
         assertThat(html).doesNotContain("b.mkv")
@@ -660,7 +663,7 @@ internal class AdminControllerTest {
         every { mediaProxyService.findByRemoteMediaId("{tmdb-1}", any(), null) } returns movie
         every { cloudFileService.deleteFile("remote:Library/Movies/S/Some Movie (2001) {tmdb-1}.mkv") } returns null
 
-        val target = location(controller.deleteAndQueue("Movies/S/Some Movie (2001) {tmdb-1}.mkv", null))
+        val target = location(libraryCleanup.deleteAndQueue("Movies/S/Some Movie (2001) {tmdb-1}.mkv", null))
 
         assertThat(java.net.URLDecoder.decode(target, "UTF-8")).contains("deleted [Movies/S/Some Movie (2001) {tmdb-1}.mkv] and queued [Some Movie (2001)]")
         io.mockk.verifyOrder {
@@ -673,7 +676,7 @@ internal class AdminControllerTest {
     fun shouldQueueAMovieWithoutIdByItsNameAndYear() {
         every { cloudFileService.deleteFile(any()) } returns null
 
-        controller.deleteAndQueue("Movies/S/Some.Movie.2001.2160p.REMUX.mkv", null)
+        libraryCleanup.deleteAndQueue("Movies/S/Some.Movie.2001.2160p.REMUX.mkv", null)
 
         verify { queueService.add(match { it.title == "Some Movie" && it.year == 2001 && it.type == MediaType.Movie }) }
     }
@@ -683,8 +686,8 @@ internal class AdminControllerTest {
         every { mediaProxyService.findByRemoteMediaId("{tvdb-2}", any(), null) } returns MediaItem("Some Show", type = MediaType.Series, id = "{tvdb-2}")
         every { cloudFileService.deleteFile(any()) } returns "rclone failed"
 
-        val series = java.net.URLDecoder.decode(location(controller.deleteAndQueue("Series-Shows/S/Some Show {tvdb-2}/Season 1/e.mkv", null)), "UTF-8")
-        val failed = java.net.URLDecoder.decode(location(controller.deleteAndQueue("Movies/S/Some.Movie.2001.mkv", null)), "UTF-8")
+        val series = java.net.URLDecoder.decode(location(libraryCleanup.deleteAndQueue("Series-Shows/S/Some Show {tvdb-2}/Season 1/e.mkv", null)), "UTF-8")
+        val failed = java.net.URLDecoder.decode(location(libraryCleanup.deleteAndQueue("Movies/S/Some.Movie.2001.mkv", null)), "UTF-8")
 
         assertThat(series).contains("only movies can be queued, nothing deleted")
         assertThat(failed).contains("rclone failed", "not queued")
@@ -703,7 +706,7 @@ internal class AdminControllerTest {
             movies = listOf("A/Gone (2001) {tmdb-1}.1080p.en.srt", "A/Kept (2002) {tmdb-2}.1080p.mkv", "A/Kept (2002) {tmdb-2}.1080p.en.srt", "A/Leftover Pack English.srt"),
         )
 
-        val html = controller.orphanSubtitlesPage()
+        val html = libraryCleanup.orphanSubtitlesPage()
 
         assertThat(html).contains("Movies/A/Gone (2001) {tmdb-1}.1080p.en.srt", "delete these 1 subtitle(s)", "Movies/A/Leftover Pack English.srt", "Dead weight", "name=\"includeUnclear\" value=\"true\"")
         assertThat(html).doesNotContain("Kept (2002)")
@@ -714,7 +717,7 @@ internal class AdminControllerTest {
         givenLibraryFiles(movies = listOf("A/Gone (2001) {tmdb-1}.en.srt", "A/Leftover Pack English.srt"))
         every { cloudFileService.deleteFile(any()) } returns null
 
-        val target = java.net.URLDecoder.decode(location(controller.deleteOrphanSubtitles(null)), "UTF-8")
+        val target = java.net.URLDecoder.decode(location(libraryCleanup.deleteOrphanSubtitles(null)), "UTF-8")
 
         assertThat(target).contains("deleted 1 subtitle(s) without a video")
         verify(exactly = 1) { cloudFileService.deleteFile("remote:Library/Movies/A/Gone (2001) {tmdb-1}.en.srt") }
@@ -725,7 +728,7 @@ internal class AdminControllerTest {
     fun shouldNotCheckAFolderWhichCantBeListed() {
         givenLibraryFiles(movies = null)
 
-        assertThat(controller.orphanSubtitlesPage()).contains("Movies can't be listed, not checked")
+        assertThat(libraryCleanup.orphanSubtitlesPage()).contains("Movies can't be listed, not checked")
     }
 
     @Test
@@ -733,7 +736,7 @@ internal class AdminControllerTest {
         givenLibraryFiles(movies = listOf("A/Gone (2001) {tmdb-1}.en.srt", "A/Leftover Pack English.srt"))
         every { cloudFileService.deleteFile(any()) } returns null
 
-        val target = java.net.URLDecoder.decode(location(controller.deleteOrphanSubtitles(null, includeUnclear = true)), "UTF-8")
+        val target = java.net.URLDecoder.decode(location(libraryCleanup.deleteOrphanSubtitles(null, includeUnclear = true)), "UTF-8")
 
         assertThat(target).contains("deleted 1 subtitle(s) without a video")
         verify(exactly = 1) { cloudFileService.deleteFile("remote:Library/Movies/A/Leftover Pack English.srt") }

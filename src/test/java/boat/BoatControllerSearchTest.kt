@@ -191,11 +191,11 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldBuildTheDatabasePageOfATitle() {
-        assertThat(BoatController.mediaDatabaseUrl(MediaItem("A", type = MediaType.Movie, id = "{TMDB-12}"))).isEqualTo("https://www.themoviedb.org/movie/12")
-        assertThat(BoatController.mediaDatabaseUrl(MediaItem("A", type = MediaType.Series, id = "{tmdb-12}"))).isEqualTo("https://www.themoviedb.org/tv/12")
-        assertThat(BoatController.mediaDatabaseUrl(MediaItem("A", type = MediaType.Series, id = "{tvdb-34}"))).isEqualTo("https://thetvdb.com/dereferrer/series/34")
-        assertThat(BoatController.mediaDatabaseUrl(MediaItem("A", type = MediaType.Series, id = "custom"))).isNull()
-        assertThat(BoatController.mediaDatabaseUrl(MediaItem("A", type = MediaType.Series))).isNull()
+        assertThat(MediaItem("A", type = MediaType.Movie, id = "{TMDB-12}").databaseUrl()).isEqualTo("https://www.themoviedb.org/movie/12")
+        assertThat(MediaItem("A", type = MediaType.Series, id = "{tmdb-12}").databaseUrl()).isEqualTo("https://www.themoviedb.org/tv/12")
+        assertThat(MediaItem("A", type = MediaType.Series, id = "{tvdb-34}").databaseUrl()).isEqualTo("https://thetvdb.com/dereferrer/series/34")
+        assertThat(MediaItem("A", type = MediaType.Series, id = "custom").databaseUrl()).isNull()
+        assertThat(MediaItem("A", type = MediaType.Series).databaseUrl()).isNull()
     }
 
     @Test

@@ -1,5 +1,6 @@
 package boat
 
+import boat.admin.AdminController
 import boat.library.LibraryIndex
 import boat.library.CloudFileService
 import boat.library.CloudService
