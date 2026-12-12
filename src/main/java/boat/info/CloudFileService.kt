@@ -1,11 +1,9 @@
 package boat.info
 
-import boat.config.BoatSettings
+import boat.library.RcloneClient
 import boat.utilities.LoggerDelegate
-import boat.utilities.RcloneUploader
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
-import org.springframework.cache.annotation.Cacheable
 import org.springframework.stereotype.Service
 import java.io.File
 import java.io.IOException
@@ -17,40 +15,23 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
 
 @Service
 class CloudFileService(
-    /** The rclone program, another one in tests. */
-    private val rclone: String = "rclone",
+    /** A stand-in for rclone in tests. */
+    private val rclone: RcloneClient = RcloneClient(),
     private val listingTimeoutSeconds: Long = LISTING_TIMEOUT_SECONDS,
-    private val settings: BoatSettings = BoatSettings(),
 ) {
-    private val certificateArguments: List<String> get() = RcloneUploader.certificateArguments(settings.rcloneNoCheckCertificate)
-
-    @Volatile
-    var isCacheFilled = false
-
-    /** A build of the search cache (the listings of all letter folders): when it ended, how long it took and how many folders it listed. */
-    data class CacheBuild(val finishedAt: java.time.Instant, val duration: java.time.Duration, val folders: Int)
-
-    /** The last build of the search cache which finished, null before the first one. */
-    @Volatile
-    var lastCacheBuild: CacheBuild? = null
-
-    /** When the build of the search cache which is running started, null if none is running. */
-    @Volatile
-    var cacheBuildStartedAt: java.time.Instant? = null
-
-    private class RcloneResult(val output: String, val error: String, val exitCode: Int)
-
     /** A file or folder directly in a folder of the remote, [size] is -1 for folders and unknown sizes. */
     data class RemoteEntry(val name: String, val isDirectory: Boolean, val size: Long, val modTime: String?)
 
     companion object {
         private val logger by LoggerDelegate()
+
+        /** Walks the local folders, so a hanging network mount can be given up on. */
+        private val localWalkers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()
 
         /** A recursive listing of a whole letter folder of the library takes a while on the remote. */
         const val LISTING_TIMEOUT_SECONDS = 300L
@@ -64,12 +45,9 @@ class CloudFileService(
         // the exit codes of rclone for "directory not found" and "file not found"
         private val NOT_FOUND_EXIT_CODES = setOf(3, 4)
 
-        /** Reading the output blocks until rclone ends, so not on the common pool, where it would hold threads others need. */
-        private val outputReaders = Executors.newVirtualThreadPerTaskExecutor()
-
         /** The arguments are passed to rclone directly instead of through a shell, so paths can't break out of the command. */
-        internal fun buildLsjsonCommand(destinationPath: String, certificateArguments: List<String> = emptyList()): List<String> =
-            listOf("rclone") + certificateArguments + "lsjson" +
+        internal fun buildLsjsonArguments(destinationPath: String): List<String> =
+            listOf("lsjson") +
                     (if (destinationPath.contains("/transfer/")) emptyList() else listOf("--recursive")) +
                     destinationPath
 
@@ -130,7 +108,7 @@ class CloudFileService(
                 }
             })
             entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
-        }, outputReaders)
+        }, localWalkers)
         return try {
             walk.get(listingTimeoutSeconds, TimeUnit.SECONDS)
         } catch (e: java.util.concurrent.TimeoutException) {
@@ -153,9 +131,9 @@ class CloudFileService(
 
     /** Whether rclone can list the folder (an empty one is fine), false if it or its remote doesn't exist or can't be reached. */
     fun isDirectoryReachable(path: String): Boolean {
-        val command = listOf("rclone") + certificateArguments + listOf("lsjson", "--max-depth", "1", path)
+        val command = listOf("lsjson", "--max-depth", "1", path)
         return try {
-            val result = run(command, DIRECTORY_CHECK_TIMEOUT_SECONDS)
+            val result = rclone.run(command, DIRECTORY_CHECK_TIMEOUT_SECONDS)
             if (result != null && result.exitCode != 0) logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
             result != null && result.exitCode == 0
         } catch (e: Exception) {
@@ -166,10 +144,10 @@ class CloudFileService(
 
     /** The free space on the remote of [path] in bytes, from `rclone about`, null if rclone fails or the remote doesn't tell. */
     fun getFreeSpaceInBytes(path: String): Long? {
-        val command = listOf("rclone") + certificateArguments + listOf("about", "--json", path)
+        val command = listOf("about", "--json", path)
         var output = ""
         return try {
-            val result = run(command, ABOUT_TIMEOUT_SECONDS) ?: return null
+            val result = rclone.run(command, ABOUT_TIMEOUT_SECONDS) ?: return null
             output = result.output
             if (result.exitCode != 0) {
                 logger.warn("rclone can't tell the free space of [{}]: {}", path, result.error.trim())
@@ -188,9 +166,9 @@ class CloudFileService(
      * The files and folders directly in [path] (not recursive), folders first, null if rclone can't list it.
      */
     fun listDirectory(path: String): List<RemoteEntry>? {
-        val command = listOf("rclone") + certificateArguments + listOf("lsjson", "--max-depth", "1", path)
+        val command = listOf("lsjson", "--max-depth", "1", path)
         return try {
-            val result = run(command, BROWSE_TIMEOUT_SECONDS) ?: return null
+            val result = rclone.run(command, BROWSE_TIMEOUT_SECONDS) ?: return null
             if (result.exitCode != 0) {
                 logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
                 return null
@@ -214,10 +192,9 @@ class CloudFileService(
     /** The files in [path] and its folders, relative to it, null if rclone can't list it. */
     fun listFilesRecursively(path: String): List<String>? {
         if (isLocalPath(path)) return listLocalExisting(path)?.filterNot { it.isDirectory }?.map { it.path }
-        val command = listOf("rclone") + certificateArguments +
-                listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
+        val command = listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
         return try {
-            val result = run(command, listingTimeoutSeconds) ?: return null
+            val result = rclone.run(command, listingTimeoutSeconds) ?: return null
             if (result.exitCode != 0) {
                 logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
                 return null
@@ -237,10 +214,9 @@ class CloudFileService(
     /** The files in [path] and its folders with their size in bytes, null if rclone can't list it. */
     fun listFilesWithSizeRecursively(path: String): List<RemoteFile>? {
         if (isLocalPath(path)) return listLocalExisting(path)?.filterNot { it.isDirectory }?.map { RemoteFile(it.path, it.size) }
-        val command = listOf("rclone") + certificateArguments +
-                listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
+        val command = listOf("lsjson", "--recursive", "--files-only", "--no-modtime", "--no-mimetype", path)
         return try {
-            val result = run(command, listingTimeoutSeconds) ?: return null
+            val result = rclone.run(command, listingTimeoutSeconds) ?: return null
             if (result.exitCode != 0) {
                 logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
                 return null
@@ -258,10 +234,9 @@ class CloudFileService(
     /** The folders in [path] and below it, relative to it, null if rclone can't list it. */
     fun listDirectoriesRecursively(path: String): List<String>? {
         if (isLocalPath(path)) return listLocalExisting(path)?.filter { it.isDirectory }?.map { it.path }
-        val command = listOf("rclone") + certificateArguments +
-                listOf("lsjson", "--recursive", "--dirs-only", "--no-modtime", "--no-mimetype", path)
+        val command = listOf("lsjson", "--recursive", "--dirs-only", "--no-modtime", "--no-mimetype", path)
         return try {
-            val result = run(command, listingTimeoutSeconds) ?: return null
+            val result = rclone.run(command, listingTimeoutSeconds) ?: return null
             if (result.exitCode != 0) {
                 logger.warn("rclone can't list [{}]: {}", path, result.error.trim())
                 return null
@@ -280,9 +255,9 @@ class CloudFileService(
      * success, otherwise why it failed.
      */
     fun deleteEmptyDirectory(path: String): String? {
-        val command = listOf("rclone") + certificateArguments + listOf("rmdir", path)
+        val command = listOf("rmdir", path)
         return try {
-            val result = run(command, DELETE_TIMEOUT_SECONDS) ?: return "rclone took too long"
+            val result = rclone.run(command, DELETE_TIMEOUT_SECONDS) ?: return "rclone took too long"
             if (result.exitCode == 0) null
             else result.error.trim().lines().lastOrNull { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
         } catch (e: Exception) {
@@ -296,9 +271,9 @@ class CloudFileService(
      * why it failed.
      */
     fun deleteFile(path: String): String? {
-        val command = listOf("rclone") + certificateArguments + listOf("deletefile", path)
+        val command = listOf("deletefile", path)
         return try {
-            val result = run(command, DELETE_TIMEOUT_SECONDS) ?: return "rclone took too long"
+            val result = rclone.run(command, DELETE_TIMEOUT_SECONDS) ?: return "rclone took too long"
             if (result.exitCode == 0) null
             else result.error.trim().lines().lastOrNull { it.isNotBlank() }?.takeIf { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
         } catch (e: Exception) {
@@ -309,9 +284,9 @@ class CloudFileService(
 
     /** Whether there is a file or folder at [path], null if rclone can't tell. */
     fun exists(path: String): Boolean? {
-        val command = listOf("rclone") + certificateArguments + listOf("lsjson", "--stat", path)
+        val command = listOf("lsjson", "--stat", path)
         return try {
-            val result = run(command, STAT_TIMEOUT_SECONDS) ?: return null
+            val result = rclone.run(command, STAT_TIMEOUT_SECONDS) ?: return null
             when (result.exitCode) {
                 0 -> true
                 in NOT_FOUND_EXIT_CODES -> false
@@ -328,9 +303,9 @@ class CloudFileService(
      * success, otherwise why it failed.
      */
     fun moveFile(source: String, target: String): String? {
-        val command = listOf("rclone") + certificateArguments + listOf("moveto", source, target)
+        val command = listOf("moveto", source, target)
         return try {
-            val result = run(command, MOVE_TIMEOUT_SECONDS) ?: return "rclone took too long"
+            val result = rclone.run(command, MOVE_TIMEOUT_SECONDS) ?: return "rclone took too long"
             if (result.exitCode == 0) null
             else result.error.trim().lines().lastOrNull { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
         } catch (e: Exception) {
@@ -340,17 +315,10 @@ class CloudFileService(
     }
 
     /**
-     * The files in the folder, null if rclone can't list it. An empty or missing folder is cached like any other, only a
-     * failed listing is tried again the next time.
+     * The files in the folder, always listed, null if it can't be listed. A listing of the same folder which is running
+     * already is waited for instead of starting another one. [boat.library.LibraryIndex] keeps the listings of the library.
      */
-    @Cacheable("filesCache", unless = "#result == null")
     fun getFilesInPath(destinationPath: String): List<String>? = listFilesShared(destinationPath)
-
-    /**
-     * Like [getFilesInPath], but always listed and not from the cache, null if it can't be listed. A listing of
-     * the same folder which is running already is waited for instead of starting another one.
-     */
-    fun getFilesInPathUncached(destinationPath: String): List<String>? = listFilesShared(destinationPath)
 
     /** The listings which are running by their folder, so a folder is listed only once at a time. */
     private val runningListings = ConcurrentHashMap<String, CompletableFuture<List<String>?>>()
@@ -384,12 +352,12 @@ class CloudFileService(
         val fileList: MutableList<String> = ArrayList()
         val startCounter = System.currentTimeMillis()
         logger.debug("Search in [$destinationPath]")
-        val command = buildLsjsonCommand(destinationPath, certificateArguments)
-        logger.debug(command.joinToString(" "))
+        val command = buildLsjsonArguments(destinationPath)
+        logger.debug(rclone.commandLine(command).joinToString(" "))
         var output = ""
         var error = ""
         try {
-            val result = run(command, listingTimeoutSeconds) ?: return null
+            val result = rclone.run(command, listingTimeoutSeconds) ?: return null
             output = result.output
             error = result.error
             if (error.contains("limit") && output.isEmpty() && retriesLeft > 0) {
@@ -429,25 +397,5 @@ class CloudFileService(
         val fileList = entries.map { destinationPath + it.path }
         logger.info("Took {}ms with local [$destinationPath] for ${fileList.size} files", System.currentTimeMillis() - startCounter)
         return fileList
-    }
-
-    /**
-     * Runs rclone and reads its output and errors while it runs: a listing is several MB, with nobody reading, rclone
-     * would wait on the full pipe. Null if rclone didn't finish within [timeoutSeconds].
-     */
-    private fun run(command: List<String>, timeoutSeconds: Long): RcloneResult? {
-        val process = ProcessBuilder(listOf(rclone) + command.drop(1))
-            .directory(File(System.getProperty("user.home")))
-            .start()
-        val output = CompletableFuture.supplyAsync({ process.inputStream.readAllBytes().toString(Charsets.UTF_8) }, outputReaders)
-        val error = CompletableFuture.supplyAsync({ process.errorStream.readAllBytes().toString(Charsets.UTF_8) }, outputReaders)
-        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-            // with its children, they would keep the output open
-            process.descendants().forEach { it.destroyForcibly() }
-            process.destroyForcibly()
-            logger.warn("rclone took more than {}s, stopped it: {}", timeoutSeconds, command.joinToString(" "))
-            return null
-        }
-        return RcloneResult(output.get(5, TimeUnit.SECONDS), error.get(5, TimeUnit.SECONDS), process.exitValue())
     }
 }

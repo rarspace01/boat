@@ -9,13 +9,13 @@ internal class CloudFileServiceCommandTest {
     fun shouldPassPathWithShellCharactersAsOneArgument() {
         val path = "remote:Movies/A/'; rm -rf ~; echo '/"
 
-        assertThat(CloudFileService.buildLsjsonCommand(path))
-            .containsExactly("rclone", "lsjson", "--recursive", path)
+        assertThat(CloudFileService.buildLsjsonArguments(path))
+            .containsExactly("lsjson", "--recursive", path)
     }
 
     @Test
     fun shouldListTransferFolderNonRecursive() {
-        assertThat(CloudFileService.buildLsjsonCommand("remote:/transfer/"))
-            .containsExactly("rclone", "lsjson", "remote:/transfer/")
+        assertThat(CloudFileService.buildLsjsonArguments("remote:/transfer/"))
+            .containsExactly("lsjson", "remote:/transfer/")
     }
 }

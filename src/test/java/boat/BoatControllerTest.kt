@@ -36,7 +36,7 @@ internal class BoatControllerTest {
     }
     private val multifileHosterService: MultifileHosterService = mockk()
     private val queueService: QueueService = mockk()
-    private val cloudFileService: CloudFileService = mockk()
+    private val libraryIndex: boat.library.LibraryIndex = mockk()
     private val transferService: TransferService = mockk()
     private val configurationService: ConfigurationService = mockk()
     private val shutdownService: boat.services.ShutdownService = mockk()
@@ -47,7 +47,7 @@ internal class BoatControllerTest {
         mediaProxyService,
         multifileHosterService,
         queueService,
-        cloudFileService,
+        libraryIndex,
         transferService,
         configurationService,
         shutdownService,

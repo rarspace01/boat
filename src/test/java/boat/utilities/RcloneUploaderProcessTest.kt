@@ -1,5 +1,6 @@
 package boat.utilities
 
+import boat.library.RcloneClient
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -31,7 +32,7 @@ internal class RcloneUploaderProcessTest {
             |""".trimMargin()
         )
         script.setExecutable(true)
-        return RcloneUploader("1s", script.path)
+        return RcloneUploader("1s", RcloneClient(script.path))
     }
 
     private fun calls() = File(dir, "args.txt").takeIf { it.exists() }?.readLines() ?: emptyList()
@@ -74,7 +75,7 @@ internal class RcloneUploaderProcessTest {
 
     @Test
     fun shouldFailWhenRcloneCanNotBeStarted() {
-        val uploader = RcloneUploader("1s", File(dir, "missing-rclone").path)
+        val uploader = RcloneUploader("1s", RcloneClient(File(dir, "missing-rclone").path))
 
         assertThat(uploader.copyUrl(url, "remote:Movies/a.mkv", 10)).isFalse
         assertThat(uploader.existingFileSize("remote:Movies/a.mkv")).isNull()

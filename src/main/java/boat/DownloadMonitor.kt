@@ -1,8 +1,7 @@
 package boat
 
-import boat.info.CloudFileService
 import boat.info.CloudService
-import boat.info.findExistingFilesOf
+import boat.library.LibraryIndex
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
@@ -20,14 +19,12 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
 import boat.torrent.TorrentHelper.removeSpecialCharacters
 import boat.torrent.TorrentSearchEngineService
-import boat.torrent.TorrentType
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
 import boat.utilities.PropertiesHelper
 import com.google.gson.JsonParser
 import org.apache.logging.log4j.util.Strings
-import org.springframework.cache.CacheManager
 import org.springframework.scheduling.annotation.Async
 import org.springframework.scheduling.annotation.EnableAsync
 import org.springframework.scheduling.annotation.Scheduled
@@ -43,8 +40,7 @@ class DownloadMonitor(
     private val torrentSearchEngineService: TorrentSearchEngineService,
     private val cloudService: CloudService,
     private val multifileHosterService: MultifileHosterService,
-    private val cloudFileService: CloudFileService,
-    private val cacheManager: CacheManager,
+    private val libraryIndex: LibraryIndex,
     private val queueService: QueueService,
     private val transferService: TransferService,
     private val configurationService: ConfigurationService,
@@ -94,20 +90,8 @@ class DownloadMonitor(
     fun refreshCloudFileServiceCache() {
         if (configurationService.isSearchMode()) runExclusively("refreshCloudFileServiceCache") {
             logger.info("refreshCloudFileServiceCache()")
-            val startOfCache = System.currentTimeMillis()
             if (multifileHosterService.isRcloneInstalled()) {
-                val started = Instant.now()
-                cloudFileService.cacheBuildStartedAt = started
-                try {
-                    val folders = cloudService.letterFolders(TorrentType.entries)
-                    val listed = cloudService.refreshListings(folders, cacheManager.getCache("filesCache"))
-                    val finished = Instant.now()
-                    logger.info("Cache refresh done in: {}ms, {} of {} folders listed", System.currentTimeMillis() - startOfCache, listed, folders.size)
-                    cloudFileService.lastCacheBuild = CloudFileService.CacheBuild(finished, Duration.between(started, finished), listed)
-                    cloudFileService.isCacheFilled = true
-                } finally {
-                    cloudFileService.cacheBuildStartedAt = null
-                }
+                libraryIndex.refreshAll()
             } else {
                 logger.error("rclone not installed")
             }
@@ -246,7 +230,7 @@ class DownloadMonitor(
                 val episode = mediaItem.episode?.takeIf { season != null }
                 val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") +
                         (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
-                val existingFiles = cloudService.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode)
+                val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode)
                 if (existingFiles.isEmpty()) {
                     val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
                     val search = torrentSearchEngineService.search(torrentSearchString, imdbId)
