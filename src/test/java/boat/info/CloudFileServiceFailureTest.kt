@@ -1,5 +1,6 @@
 package boat.info
 
+import boat.library.RcloneClient
 import boat.expectedErrors
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -15,14 +16,14 @@ internal class CloudFileServiceFailureTest {
 
     private val dir: File get() = tempDir.toFile()
 
-    private fun service(script: String) = CloudFileService(
+    private fun service(script: String) = CloudFileService(RcloneClient(
         File(dir, "rclone-${script.hashCode()}").apply {
             writeText("#!/bin/sh\n$script\n")
             setExecutable(true)
         }.path
-    )
+    ))
 
-    private val noRclone get() = CloudFileService(File(dir, "no-rclone").path)
+    private val noRclone get() = CloudFileService(RcloneClient(File(dir, "no-rclone").path))
 
     private val failing = """echo "ERROR : couldn't connect" >&2; exit 1"""
 

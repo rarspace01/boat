@@ -1,5 +1,6 @@
 package boat.utilities
 
+import boat.library.RcloneClient
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Duration
@@ -22,8 +23,8 @@ class RcloneUploaderTest {
 
     @Test
     fun shouldVerifyCertificatesByDefault() {
-        assertThat(RcloneUploader.certificateArguments(false)).isEmpty()
-        assertThat(RcloneUploader.certificateArguments(true)).containsExactly("--no-check-certificate")
+        assertThat(RcloneClient.certificateArguments(false)).isEmpty()
+        assertThat(RcloneClient.certificateArguments(true)).containsExactly("--no-check-certificate")
     }
 
     @Test

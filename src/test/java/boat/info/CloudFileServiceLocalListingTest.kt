@@ -1,5 +1,6 @@
 package boat.info
 
+import boat.library.RcloneClient
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -11,7 +12,7 @@ import java.nio.file.Path
 internal class CloudFileServiceLocalListingTest {
 
     /** rclone must not be called for a local folder. */
-    private val service = CloudFileService(rclone = "rclone-which-does-not-exist")
+    private val service = CloudFileService(RcloneClient("rclone-which-does-not-exist"))
 
     private fun library(tempDir: Path): File {
         val root = File(tempDir.toFile(), "library")
@@ -114,6 +115,6 @@ internal class CloudFileServiceLocalListingTest {
             setExecutable(true)
         }.path
 
-        assertThat(CloudFileService(rclone).getFilesInPathUncached("remote:Movies/a/")).containsExactly("remote:Movies/a/a.mkv")
+        assertThat(CloudFileService(RcloneClient(rclone)).getFilesInPathUncached("remote:Movies/a/")).containsExactly("remote:Movies/a/a.mkv")
     }
 }
