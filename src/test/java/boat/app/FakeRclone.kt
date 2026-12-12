@@ -6,11 +6,13 @@ import java.io.File
  * A shell script standing in for rclone: the remote is the folder [drive], every path is taken relative to it (the
  * tests use `RCLONEDIR = .`). It knows the commands boat runs: `version`, `about`, `lsjson` (`--stat`, listings with
  * `--max-depth 1`, `--recursive`, `--files-only`, `--dirs-only`), `copyurl` (writes the url into the file instead of
- * downloading it), `moveto`, `deletefile` and `rmdir`. The arguments of every call are added to [calls].
+ * downloading it), `moveto`, `deletefile` and `rmdir`. The arguments of every call are added to [calls]. With
+ * [failUploads] every `copyurl` fails.
  */
 class FakeRclone(val drive: File, dir: File) {
 
     private val log = File(dir, "rclone-calls.txt")
+    private val failUploadsMarker = File(dir, "fail-copyurl")
 
     val path: String = File(dir, "rclone").apply {
         writeText(script())
@@ -19,7 +21,15 @@ class FakeRclone(val drive: File, dir: File) {
 
     val calls: List<String> get() = if (log.exists()) log.readLines() else emptyList()
 
+    /** Whether `copyurl` fails, like a drive which is full or a link of the hoster which expired. */
+    var failUploads: Boolean
+        get() = failUploadsMarker.exists()
+        set(fail) {
+            if (fail) failUploadsMarker.writeText("") else failUploadsMarker.delete()
+        }
+
     fun clear() {
+        failUploads = false
         log.delete()
         drive.listFiles()?.forEach { it.deleteRecursively() }
     }
@@ -60,7 +70,9 @@ class FakeRclone(val drive: File, dir: File) {
         |      printf '%s' "${'$'}separator"; entry "${'$'}file" "${'$'}{file#${'$'}base/}" | tr -d '\n'; separator=","
         |    done
         |    echo ']' ;;
-        |  copyurl) mkdir -p "${'$'}(dirname "${'$'}last")" && printf '%s' "${'$'}previous" > "${'$'}last" ;;
+        |  copyurl)
+        |    [ -e '${failUploadsMarker.path}' ] && { echo "ERROR : failed to copy url" >&2; exit 1; }
+        |    mkdir -p "${'$'}(dirname "${'$'}last")" && printf '%s' "${'$'}previous" > "${'$'}last" ;;
         |  moveto) mkdir -p "${'$'}(dirname "${'$'}last")" && mv "${'$'}previous" "${'$'}last" ;;
         |  deletefile) rm "${'$'}last" ;;
         |  rmdir) rmdir "${'$'}last" ;;
