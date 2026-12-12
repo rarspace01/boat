@@ -13,6 +13,7 @@ import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.multifileHoster.MultifileHosterService
 import boat.services.TransferService
+import boat.torrent.TorrentSearchEngineService
 import org.assertj.core.api.Assertions.assertThat
 import org.bson.Document
 import org.junit.jupiter.api.Test
@@ -45,6 +46,9 @@ internal class ApplicationStartupTest : BoatSpringTest() {
         assertThat(context.getBeansOfType(DownloadMonitor::class.java)).hasSize(1)
         assertThat(context).isInstanceOf(WebServerApplicationContext::class.java)
         assertThat(multifileHosterService.getActiveMultifileHosters().map { it.getName() }).containsExactly("Premiumize", "Alldebrid")
+        // the engines are components, all of them are found
+        val engines = context.getBean(TorrentSearchEngineService::class.java).getActiveSearchEngines().map { it.javaClass.simpleName }
+        assertThat(engines).containsExactly("EZTV", "FileMood", "Knaben", "LimeTorrents", "NekoBT", "NyaaSi", "PirateBay", "TorrentsCSV", "YTS")
         assertThat(context.getBean(CloudService::class.java).isTargetFolderReady).isTrue
         // the fake rclone is used for the uploads too
         assertThat(multifileHosterService.isRcloneInstalled()).isTrue

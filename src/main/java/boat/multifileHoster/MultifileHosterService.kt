@@ -42,6 +42,8 @@ import java.util.regex.Pattern
 @Service
 class MultifileHosterService(
         httpHelper: HttpHelper,
+        /** See [HosterConfiguration], the one with the lowest [MultifileHoster.getPrio] first. */
+        multifileHosters: List<MultifileHoster>,
         private val transferService: TransferService,
         private val cloudService: CloudService,
         private val cacheManager: CacheManager,
@@ -58,7 +60,7 @@ class MultifileHosterService(
     @Volatile
     private var isRcloneInstalled: Boolean? = null
     private var rcloneCheckedAtNanos = 0L
-    private val multifileHosterList: List<MultifileHoster> = createMultifileHosters(httpHelper, PropertiesHelper::getProperty)
+    private val multifileHosterList: List<MultifileHoster> = multifileHosters.sortedBy { it.getPrio() }
     private val multifileHosterListForDownloads: List<MultifileHoster> = multifileHosterList
 
     /** How long [remoteTorrents] reuses the list of the hosters, shorter in tests. */
@@ -987,17 +989,5 @@ class MultifileHosterService(
 
         /** A queued torrent cached at a hoster goes there only with this much traffic left there (150 GB). */
         private const val MIN_TRAFFIC_FOR_CACHED_MB = 150.0 * 1024
-
-        /**
-         * Premiumize, and AllDebrid if `ALLDEBRID_APIKEY` is set. A transfer the user adds goes to the hoster with the
-         * lowest [MultifileHoster.getPrio] among those with traffic left, so AllDebrid (prio 2) only gets those when
-         * Premiumize runs out; without a subscription it has no traffic and gets none. A queued one goes by traffic,
-         * see [addQueuedTorrentToTransfer].
-         */
-        internal fun createMultifileHosters(httpHelper: HttpHelper, lookup: (String) -> String?): List<MultifileHoster> =
-            listOfNotNull(
-                Premiumize(httpHelper),
-                Alldebrid(httpHelper).takeIf { !lookup("ALLDEBRID_APIKEY").isNullOrBlank() },
-            )
     }
 }

@@ -5,10 +5,12 @@ import boat.torrent.Torrent
 import boat.torrent.TorrentHelper
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
+import org.springframework.stereotype.Component
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 /** Uses the API of the site, which only lists the torrents of an IMDb id, there is no search by name. */
+@Component
 class EZTV internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
 
     companion object {

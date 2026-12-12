@@ -55,6 +55,7 @@ internal class MultifileHosterServiceTest {
         multifileHosterService = spyk(
             MultifileHosterService(
                 httpHelper,
+                listOf(Premiumize(httpHelper), Alldebrid(httpHelper)),
                 transferService,
                 cloudService,
                 cacheManager,
