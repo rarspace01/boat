@@ -1,4 +1,6 @@
-package boat.torrent
+package boat.web
+
+import boat.torrent.Torrent
 
 import boat.model.Transfer
 import org.assertj.core.api.Assertions.assertThat
@@ -68,6 +70,16 @@ internal class TorrentHtmlEscapeTest {
     }
 
     @Test
+    fun shouldLogTorrentsAsPlainText() {
+        val torrent = Torrent(name = evil, source = "Engine", size = "1 GB", seeder = 5, leecher = 2).apply {
+            magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40)
+        }
+
+        assertThat(torrent.toString()).isEqualTo("Torrent[$evil, Engine, 1 GB, S/L 5/2]")
+        assertThat(torrent.toString()).doesNotContain("<form", "<!--", "</br>")
+    }
+
+    @Test
     fun shouldLogTransfersAsPlainText() {
         val text = Transfer(id = "t-1", name = "Some Title", remoteId = "r-1", remoteMediaId = "tmdb-27205", feedbackMessage = "ok").toString()
 
@@ -91,7 +103,7 @@ internal class TorrentHtmlEscapeTest {
         val same = Torrent(name = "Dobi.x.Dobi.2011.S01").apply { magnetUri = magnet }.toHtml("{tvdb-1}", boat.info.MediaType.Series, 2011)
         val unknown = Torrent(name = "Dobi.x.Dobi.1999.S01").apply { magnetUri = magnet }.toHtml("{tvdb-1}", boat.info.MediaType.Series)
 
-        assertThat(other).contains("⚠ 1999 is not 2011", "onsubmit=\"${boat.BoatController.CONFIRM_OTHER_YEAR_SCRIPT}\"")
+        assertThat(other).contains("⚠ 1999 is not 2011", "onsubmit=\"${WebPages.CONFIRM_OTHER_YEAR_SCRIPT}\"")
         assertThat(same).doesNotContain("⚠", "onsubmit")
         assertThat(unknown).doesNotContain("⚠", "onsubmit")
     }

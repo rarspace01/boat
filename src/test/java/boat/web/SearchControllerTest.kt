@@ -1,4 +1,6 @@
-package boat
+package boat.web
+
+import boat.services.DownloadMonitor
 
 import boat.library.LibraryIndex
 import boat.config.BoatSettings
@@ -9,7 +11,9 @@ import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
 import boat.info.QueueService
-import boat.multifileHoster.MultifileHosterService
+import boat.multifileHoster.DriveUploader
+import boat.multifileHoster.HosterGateway
+import boat.multifileHoster.TransferCommands
 import boat.services.ConfigurationService
 import boat.services.TransferService
 import boat.torrent.TorrentSearchEngineService
@@ -19,7 +23,7 @@ import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
-internal class BoatControllerSearchTest {
+internal class SearchControllerTest {
 
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk()
     private val cloudService: CloudService = mockk()
@@ -28,9 +32,8 @@ internal class BoatControllerSearchTest {
         every { seriesImdbIdOf(any(), any()) } returns null
     }
 
-    private val controller = BoatController(
-        torrentSearchEngineService, cloudService, mediaProxyService, mockk<MultifileHosterService>(),
-        mockk<QueueService>(), libraryIndex, mockk<TransferService>(), mockk<ConfigurationService>(), mockk<boat.services.ShutdownService>(), mockk<DownloadMonitor>()
+    private val searchController = SearchController(
+        torrentSearchEngineService, mediaProxyService, libraryIndex, mockk<TransferCommands>(), mockk<QueueService>(), mockk<DownloadMonitor>()
     )
 
     private val daca = MediaItem("Daca", "Daca", 2021, MediaType.Movie, "{tmdb-438631}")
@@ -40,7 +43,7 @@ internal class BoatControllerSearchTest {
     private fun search(items: List<MediaItem>, seasons: Map<MediaItem, Int?> = emptyMap()): String {
         every { mediaProxyService.searchWithTrailingYear("x") } returns items
         every { mediaProxyService.seasonCountOf(any()) } answers { seasons[firstArg()] }
-        return controller.searchTorrents("x", null, null, null, null, null, null)
+        return searchController.searchTorrents("x", null, null, null, null, null, null)
     }
 
     @Test
@@ -106,7 +109,7 @@ internal class BoatControllerSearchTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S11") } returns emptyList()
 
-        controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 11)
+        searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 11)
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S11") }
     }
@@ -133,7 +136,7 @@ internal class BoatControllerSearchTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S02") } returns emptyList()
 
-        controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
+        searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
 
         // the search engines search for the season, what they find is not filtered by season afterwards
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S02") }
@@ -144,7 +147,7 @@ internal class BoatControllerSearchTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi") } returns emptyList()
 
-        controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)
+        searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi") }
     }
@@ -153,7 +156,7 @@ internal class BoatControllerSearchTest {
     fun shouldSearchForTheSeasonWhenSearchingAgainDespiteExistingFiles() {
         every { libraryIndex.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 3/Dobi.S03E01.mkv")
 
-        val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
+        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
 
         assertThat(html).contains("?q=Dobi+S03&mid=%7Btvdb-334824%7D&mt=Series\"")
     }
@@ -167,26 +170,26 @@ internal class BoatControllerSearchTest {
         )
         every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
 
-        assertThat(controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)).doesNotContain("We already found some files")
+        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)).doesNotContain("We already found some files")
         verify { torrentSearchEngineService.searchTorrents("Dobi S02", any(), any()) }
-        assertThat(controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 2)).doesNotContain("We already found some files")
+        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 2)).doesNotContain("We already found some files")
         verify { torrentSearchEngineService.searchTorrents("Dobi S03E02", any(), any()) }
-        assertThat(controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)).contains("We already found some files", "Season 3/Dobi.S03E01.mkv")
-        assertThat(controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 1)).contains("We already found some files")
+        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)).contains("We already found some files", "Season 3/Dobi.S03E01.mkv")
+        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 1)).contains("We already found some files")
     }
 
     @Test
     fun shouldOfferTheSearchStringToChangeWithTheResults() {
         every { torrentSearchEngineService.searchTorrents("Dobi \"S03\"") } returns emptyList()
 
-        val html = controller.searchTorrents(null, null, null, "Dobi \"S03\"", "{tvdb-334824}", "Series", null)
+        val html = searchController.searchTorrents(null, null, null, "Dobi \"S03\"", "{tvdb-334824}", "Series", null)
 
         assertThat(html).contains("<form action=\"./query\" method=\"GET\">", "name=\"q\" value=\"Dobi &quot;S03&quot;\"", "name=\"mid\" value=\"{tvdb-334824}\"", "name=\"mt\" value=\"Series\"")
     }
 
     @Test
     fun shouldServeTheDirectDownloadFormOnItsOwnPage() {
-        assertThat(controller.direct()).contains("action=\"./download\"", "name=\"dd\"")
+        assertThat(searchController.direct()).contains("action=\"./download\"", "name=\"dd\"")
     }
 
     @Test
@@ -212,7 +215,7 @@ internal class BoatControllerSearchTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S03", null, 2017) } returns emptyList()
 
-        val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, 2017)
+        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, 2017)
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S03", null, 2017) }
         assertThat(html).contains("name=\"my\" value=\"2017\"")
@@ -222,7 +225,7 @@ internal class BoatControllerSearchTest {
     fun shouldKeepTheYearWhenSearchingAgainDespiteExistingFiles() {
         every { libraryIndex.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 1/Dobi.S01E01.mkv")
 
-        val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null, 2017)
+        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null, 2017)
 
         assertThat(html).contains("?q=Dobi&mid=%7Btvdb-334824%7D&mt=Series&my=2017\"")
     }
@@ -232,7 +235,7 @@ internal class BoatControllerSearchTest {
         every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(daca, dark)
         every { mediaProxyService.seasonCountOf(any()) } returns 6
 
-        val html = controller.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
+        val html = searchController.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
 
         assertThat(html).contains("<a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=5&e=11\">Dobi (2017) [Series] {tvdb-334824} S05E11</a>")
         // movies have no season
@@ -244,7 +247,7 @@ internal class BoatControllerSearchTest {
         every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(dark)
         every { mediaProxyService.seasonCountOf(any()) } returns 6
 
-        val html = controller.searchTorrents("Dobi S05", null, null, null, null, null, null)
+        val html = searchController.searchTorrents("Dobi S05", null, null, null, null, null, null)
 
         assertThat(html).contains("?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=5\">Dobi (2017) [Series] {tvdb-334824} S05</a>")
     }
@@ -255,7 +258,7 @@ internal class BoatControllerSearchTest {
         every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(daca)
         every { mediaProxyService.seasonCountOf(any()) } returns null
 
-        val html = controller.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
+        val html = searchController.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
 
         assertThat(html).contains("Daca")
         assertThat(html).doesNotContain("&s=5")
@@ -266,7 +269,7 @@ internal class BoatControllerSearchTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S05E11", null, 2017) } returns emptyList()
 
-        controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 5, 2017, 11)
+        searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 5, 2017, 11)
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S05E11", null, 2017) }
     }

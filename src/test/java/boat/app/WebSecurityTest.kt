@@ -1,7 +1,7 @@
 package boat.app
 
 import boat.admin.AdminController
-import boat.BoatController
+import boat.web.QueueController
 import boat.SecurityConfiguration
 import boat.info.MediaItem
 import boat.info.MediaType
@@ -159,7 +159,7 @@ internal class WebSecurityTest : BoatSpringTest() {
     fun shouldQueueRemoveAndClearOverTheForms() {
         val item = MediaItem("The Osugol", year = 2020, type = MediaType.Movie, id = "{tmdb-8}")
 
-        val queued = post("/boat/queueConfirm", mapOf("item" to BoatController.encodeSelection(item)))
+        val queued = post("/boat/queueConfirm", mapOf("item" to QueueController.encodeSelection(item)))
         assertThat(queued.statusCode()).isEqualTo(303)
         assertThat(queued.location()).isEqualTo("./info?message=queued+1+title%28s%29")
         assertThat(queueService.getQueue().map { it.title }).containsExactly("The Osugol")

@@ -2,9 +2,6 @@ package boat.torrent
 
 import boat.info.MediaType
 import boat.model.TransferStatus
-import org.apache.logging.log4j.util.Strings
-import org.springframework.web.util.HtmlUtils
-import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.*
 import java.util.regex.Pattern
@@ -43,91 +40,22 @@ data class Torrent(
 
     private val magnetPattern = Pattern.compile("(btih:)([a-zA-Z0-9]*)&*")
     private val magnetNamePattern = Pattern.compile("[?&]dn=([^&]*)", Pattern.CASE_INSENSITIVE)
-    override fun toString(): String {
-        return toHtml()
-    }
+    /** For the logs, plain text. The search results and the info page show it as html (`boat.web.toHtml`). */
+    override fun toString(): String =
+        "Torrent[$name, $source" + (if (size.isNotEmpty()) ", $size" else "") + (if (seeder >= 0) ", S/L $seeder/$leecher" else "") +
+            (if (cached.isNotEmpty()) ", cached at $cached" else "") +
+            (if (remoteId.isNotEmpty()) ", remote $remoteId" else "") +
+            (if (remoteStatusText.isNotEmpty()) ", \"$remoteStatusText\"" + (remoteProgress?.let { " $it" } ?: "") else "") + "]"
 
-    fun toHtml(remoteMediaId: String? = null, mediaType: MediaType? = null, mediaYear: Int? = null): String {
-        val stringBuilder = StringBuilder()
-        val seedRatio: Double
-        seedRatio = if (leecher > 0) {
-            seeder.toDouble() / leecher.toDouble()
-        } else {
-            seeder.toDouble()
-        }
-        var magnetUriBase64 = ""
-        if (magnetUri.isNotEmpty()) {
-            magnetUriBase64 = Base64.getUrlEncoder().encodeToString(magnetUri.toByteArray(StandardCharsets.UTF_8))
-        }
-        stringBuilder.append(String.format("[%s][%s]", HtmlUtils.htmlEscape(name), HtmlUtils.htmlEscape(retrieveSourceName())))
-        if (!isRemoteTorrent) {
-            stringBuilder.append(String.format("[%s@<!-- ][%s/%s][ -->%.2f]", HtmlUtils.htmlEscape(size), leecher, seeder, seedRatio))
-            stringBuilder.append(String.format("<!-- R: %.2f -->", searchRating))
-        }
-        if (cached.isNotEmpty()) {
-            stringBuilder.append("⚡")
-        }
-        if (isVerified) {
-            stringBuilder.append("✅")
-        }
-        if (isNotARemoteTorrent(magnetUriBase64)) {
-            // a form, downloads only take POST (see CrossSiteRequestFilter)
-            val otherYear = TorrentHelper.yearMatchOf(name, mediaYear) == TorrentHelper.YearMatch.MISMATCH
-            if (otherYear) {
-                stringBuilder.append("<b>⚠ ").append(TorrentHelper.releaseYears(name).joinToString("/")).append(" is not ").append(mediaYear).append("</b>")
-            }
-            stringBuilder.append("<form method=\"post\" action=\"./download\" class=\"download\"")
-                .append(if (otherYear) " onsubmit=\"${CONFIRM_OTHER_YEAR_SCRIPT}\">" else ">")
-                .append("<input type=\"hidden\" name=\"d\" value=\"").append(magnetUriBase64).append("\">")
-            if (!remoteMediaId.isNullOrEmpty()) {
-                stringBuilder.append("<input type=\"hidden\" name=\"mid\" value=\"").append(HtmlUtils.htmlEscape(remoteMediaId)).append("\">")
-            }
-            if (mediaType != null) {
-                stringBuilder.append("<input type=\"hidden\" name=\"mt\" value=\"").append(mediaType.name).append("\">")
-            }
-            stringBuilder.append("<button type=\"submit\">Download</button></form>")
-        }
-        if (Strings.isNotEmpty(debugRating)) {
-            stringBuilder.append(debugRating)
-        }
-
-
-        if (remoteStatusText.isNotEmpty() && remoteProgress != null) {
-            // from the hoster, like everything here it goes into html
-            var progress = "/" + HtmlUtils.htmlEscape(remoteProgress.orEmpty())
-            if (remoteStatusText.contains("Uploading")) {
-                progress = ""
-            }
-            stringBuilder.append(" ").append(HtmlUtils.htmlEscape(remoteStatusText.replace("finished".toRegex(), "Waiting for Upload")))
-                .append(progress)
-        }
-        if (eta != Duration.ZERO) {
-            stringBuilder.append(" ETA:").append(eta)
-        }
-        if (!isNotARemoteTorrent(magnetUriBase64)) {
-            stringBuilder.append(
-                String.format(
-                    "%s - %s - folder_id: %s file_id: %s",
-                    HtmlUtils.htmlEscape(torrentId),
-                    HtmlUtils.htmlEscape(remoteId),
-                    HtmlUtils.htmlEscape(folder_id.toString()),
-                    HtmlUtils.htmlEscape(file_id)
-                )
-            )
-        }
-        stringBuilder.append("</br>")
-        return stringBuilder.toString()
-    }
-
-    private fun isNotARemoteTorrent(magnetUriBase64: String): Boolean {
+    internal fun isNotARemoteTorrent(magnetUriBase64: String): Boolean {
         return magnetUriBase64.isNotEmpty() && remoteStatusText.isEmpty()
     }
 
-    private fun retrieveSourceName(): String {
+    internal fun retrieveSourceName(): String {
         return if (isRemoteTorrent && source.isNotEmpty()) source[0].toString() else source
     }
 
-    private val isRemoteTorrent: Boolean
+    internal val isRemoteTorrent: Boolean
         get() = remoteId.isNotEmpty()
 
     override fun equals(other: Any?): Boolean {
@@ -179,9 +107,6 @@ data class Torrent(
     }
 
     companion object {
-        /** Asked before a release of another year than the selected title is downloaded (the page allows its hash). */
-        const val CONFIRM_OTHER_YEAR_SCRIPT = "return confirm('The year in the name of this release is not the one of the selected title, it is probably another title. Download anyway?')"
-
         fun of(magnetUri: String): Torrent {
             return Torrent(
                 source = "\uD83D\uDDA5",

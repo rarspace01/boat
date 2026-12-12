@@ -1,6 +1,6 @@
 package boat.app
 
-import boat.DownloadMonitor
+import boat.services.DownloadMonitor
 import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.multifileHoster.MultifileHosterService

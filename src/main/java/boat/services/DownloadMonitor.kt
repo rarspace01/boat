@@ -1,13 +1,10 @@
-package boat
+package boat.services
 
 import boat.library.CloudService
 import boat.library.LibraryIndex
 import boat.multifileHoster.DriveUploader
 import boat.multifileHoster.TransferSync
-import boat.services.ConfigurationService
-import boat.services.QueueProcessor
-import boat.services.ShutdownService
-import boat.services.TransferCleanup
+
 import boat.torrent.TorrentSearchEngineService
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate

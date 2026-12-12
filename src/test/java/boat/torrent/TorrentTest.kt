@@ -1,5 +1,6 @@
 package boat.torrent
 
+import boat.web.toHtml
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 

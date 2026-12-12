@@ -6,8 +6,10 @@ import boat.admin.FileBrowserController
 import boat.admin.LibraryCleanupController
 import boat.admin.RenameRunController
 import boat.Application
-import boat.BoatController
-import boat.DownloadMonitor
+import boat.web.InfoController
+import boat.web.QueueController
+import boat.web.SearchController
+import boat.services.DownloadMonitor
 import boat.cli.RenameRunCommand
 import boat.library.CloudService
 import boat.info.MediaItem
@@ -45,8 +47,9 @@ internal class ApplicationStartupTest : BoatSpringTest() {
 
     @Test
     fun shouldStartWithAllItsParts() {
-        assertThat(context.getBeansOfType(BoatController::class.java)).hasSize(1)
-        listOf(AdminController::class, FileBrowserController::class, LibraryCleanupController::class, DuplicateController::class, RenameRunController::class)
+        listOf(
+            SearchController::class, QueueController::class, InfoController::class,
+            AdminController::class, FileBrowserController::class, LibraryCleanupController::class, DuplicateController::class, RenameRunController::class)
             .forEach { assertThat(context.getBeansOfType(it.java)).describedAs(it.simpleName).hasSize(1) }
         assertThat(context.getBeansOfType(DownloadMonitor::class.java)).hasSize(1)
         assertThat(context).isInstanceOf(WebServerApplicationContext::class.java)

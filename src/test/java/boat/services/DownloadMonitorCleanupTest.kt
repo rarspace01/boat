@@ -1,4 +1,4 @@
-package boat
+package boat.services
 
 import boat.model.Transfer
 import boat.model.TransferStatus
