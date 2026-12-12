@@ -48,26 +48,26 @@ internal class CloudFileServiceLocalListingTest {
             folder + "empty",
         )
         assertThat(service.getFilesInPath(folder)).hasSize(5)
-        assertThat(service.getFilesInPathUncached(folder)).hasSize(5)
+        assertThat(service.getFilesInPath(folder)).hasSize(5)
     }
 
     @Test
     fun `should list a local transfer folder only one level deep`(@TempDir tempDir: Path) {
         val folder = library(tempDir).path + "/transfer/0/"
 
-        assertThat(service.getFilesInPathUncached(folder)).containsExactly(folder + "single.mkv", folder + "Some Download")
+        assertThat(service.getFilesInPath(folder)).containsExactly(folder + "single.mkv", folder + "Some Download")
     }
 
     @Test
     fun `should give an empty listing for a missing local folder`(@TempDir tempDir: Path) {
-        assertThat(service.getFilesInPathUncached(library(tempDir).path + "/Movies/q/")).isEmpty()
+        assertThat(service.getFilesInPath(library(tempDir).path + "/Movies/q/")).isEmpty()
     }
 
     @Test
     fun `should give no listing if the local path is not a folder`(@TempDir tempDir: Path) {
         val file = File(tempDir.toFile(), "file").apply { writeText("1") }
 
-        assertThat(service.getFilesInPathUncached(file.path + "/")).isNull()
+        assertThat(service.getFilesInPath(file.path + "/")).isNull()
     }
 
     @Test
@@ -76,7 +76,7 @@ internal class CloudFileServiceLocalListingTest {
         Files.createSymbolicLink(File(root, "Movies/a/link.mkv").toPath(), File(root, "transfer/0/single.mkv").toPath())
         Files.createSymbolicLink(File(root, "Movies/a/linked folder").toPath(), File(root, "transfer").toPath())
 
-        assertThat(service.getFilesInPathUncached(root.path + "/Movies/a/")).noneMatch { it.contains("link") }
+        assertThat(service.getFilesInPath(root.path + "/Movies/a/")).noneMatch { it.contains("link") }
     }
 
     @Test
@@ -115,6 +115,6 @@ internal class CloudFileServiceLocalListingTest {
             setExecutable(true)
         }.path
 
-        assertThat(CloudFileService(RcloneClient(rclone)).getFilesInPathUncached("remote:Movies/a/")).containsExactly("remote:Movies/a/a.mkv")
+        assertThat(CloudFileService(RcloneClient(rclone)).getFilesInPath("remote:Movies/a/")).containsExactly("remote:Movies/a/a.mkv")
     }
 }

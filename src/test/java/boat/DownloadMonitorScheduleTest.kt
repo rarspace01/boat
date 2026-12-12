@@ -1,6 +1,6 @@
 package boat
 
-import boat.info.CloudFileService
+import boat.library.LibraryIndex
 import boat.info.CloudService
 import boat.info.MediaProxyService
 import boat.info.QueueService
@@ -22,15 +22,13 @@ import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.springframework.cache.CacheManager
 
 /** The scheduled jobs of the [DownloadMonitor]: which run in which mode, the cache build and the version check. */
 internal class DownloadMonitorScheduleTest {
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk(relaxed = true)
     private val cloudService: CloudService = mockk(relaxed = true)
     private val multifileHosterService: MultifileHosterService = mockk(relaxed = true)
-    private val cloudFileService: CloudFileService = mockk(relaxed = true)
-    private val cacheManager: CacheManager = mockk(relaxed = true)
+    private val libraryIndex: LibraryIndex = mockk(relaxed = true)
     private val queueService: QueueService = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
     private val configurationService: ConfigurationService = mockk(relaxed = true)
@@ -45,7 +43,7 @@ internal class DownloadMonitorScheduleTest {
     fun setUp() {
         every { multifileHosterService.onTransferReady = capture(onTransferReady) } just runs
         downloadMonitor = DownloadMonitor(
-            torrentSearchEngineService, cloudService, multifileHosterService, cloudFileService, cacheManager, queueService,
+            torrentSearchEngineService, cloudService, multifileHosterService, libraryIndex, queueService,
             transferService, configurationService, httpHelper, mediaProxyService, shutdownService,
         )
     }
@@ -90,31 +88,13 @@ internal class DownloadMonitorScheduleTest {
     }
 
     @Test
-    fun shouldBuildTheFileCacheAndRememberTheBuild() {
+    fun shouldRefreshTheLibraryIndexInSearchMode() {
         mode(search = true, download = false)
         every { multifileHosterService.isRcloneInstalled() } returns true
-        every { cloudService.letterFolders(any()) } returns listOf("remote:Movies/A/", "remote:Movies/B/")
-        every { cloudService.refreshListings(any(), any()) } returns 2
 
         downloadMonitor.refreshCloudFileServiceCache()
 
-        verify { cloudFileService.cacheBuildStartedAt = match { it != null } }
-        verify { cloudFileService.lastCacheBuild = match<CloudFileService.CacheBuild> { it.folders == 2 } }
-        verify { cloudFileService.isCacheFilled = true }
-        verify { cloudFileService.cacheBuildStartedAt = null }
-        verify { cacheManager.getCache("filesCache") }
-    }
-
-    @Test
-    fun shouldEndTheCacheBuildEvenIfTheListingFails() {
-        mode(search = true, download = false)
-        every { multifileHosterService.isRcloneInstalled() } returns true
-        every { cloudService.letterFolders(any()) } throws IllegalStateException("broken")
-
-        runCatching { downloadMonitor.refreshCloudFileServiceCache() }
-
-        verify { cloudFileService.cacheBuildStartedAt = null }
-        verify(exactly = 0) { cloudFileService.isCacheFilled = true }
+        verify(exactly = 1) { libraryIndex.refreshAll() }
     }
 
     @Test
@@ -127,7 +107,7 @@ internal class DownloadMonitorScheduleTest {
 
         assertThat(errors.map { it.formattedMessage }).containsExactly("rclone not installed")
         verify(exactly = 1) { multifileHosterService.isRcloneInstalled() }
-        verify(exactly = 0) { cloudService.refreshListings(any(), any()) }
+        verify(exactly = 0) { libraryIndex.refreshAll() }
     }
 
     @Test

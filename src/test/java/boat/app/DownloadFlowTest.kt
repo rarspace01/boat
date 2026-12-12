@@ -1,5 +1,7 @@
 package boat.app
 
+import boat.library.LibraryIndex
+import boat.torrent.TorrentType
 import boat.DownloadMonitor
 import boat.info.MediaItem
 import boat.info.MediaProxyService
@@ -48,6 +50,9 @@ internal class DownloadFlowTest : BoatSpringTest() {
     @Autowired
     lateinit var multifileHosterService: MultifileHosterService
 
+    @Autowired
+    lateinit var libraryIndex: LibraryIndex
+
     private val hash = "0123456789abcdef0123456789abcdef01234567"
     private val releaseName = "The.Osugol.2020.1080p.BluRay.x264-GRP"
     private val fileLink = "https://dl.hoster.example/files/$releaseName.mkv"
@@ -62,6 +67,7 @@ internal class DownloadFlowTest : BoatSpringTest() {
         multifileHosterService.remoteTorrentsCacheNanos = 0
         mediaProxyService.clearCache()
         cacheManager.cacheNames.forEach { cacheManager.getCache(it)?.clear() }
+        libraryIndex.letterFolders(TorrentType.entries).forEach(libraryIndex::forget)
         searchEngineFinds(releaseName)
         hoster()
         // the movie of the queue entry

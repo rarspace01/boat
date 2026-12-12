@@ -29,7 +29,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.springframework.cache.CacheManager
+import boat.library.LibraryIndex
 import org.springframework.dao.OptimisticLockingFailureException
 import boat.rename.EpisodeParser
 import boat.rename.LibraryPaths
@@ -39,7 +39,7 @@ internal class MultifileHosterServiceTest {
     private val httpHelper: HttpHelper = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
     private val cloudService: CloudService = mockk(relaxed = true)
-    private val cacheManager: CacheManager = mockk(relaxed = true)
+    private val libraryIndex: LibraryIndex = mockk(relaxed = true)
     private val cloudFileService: CloudFileService = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk(relaxed = true)
     private val rcloneUploader: RcloneUploader = mockk()
@@ -68,7 +68,7 @@ internal class MultifileHosterServiceTest {
                 listOf(Premiumize(httpHelper), Alldebrid(httpHelper)),
                 transferService,
                 cloudService,
-                cacheManager,
+                libraryIndex,
                 cloudFileService,
                 mediaProxyService,
                 rcloneUploader
@@ -743,17 +743,6 @@ internal class MultifileHosterServiceTest {
         verify { httpHelper.getPage(match { it.contains("transfer/delete") && it.contains("remote-123") }) }
     }
 
-    @Test
-    fun shouldUpdateIndexOfEachGivenLetter() {
-        // When
-        multifileHosterService.updateIndexForLetters(setOf("A", "0-9", "?", ""))
-        // Then
-        val refreshedLetters = mutableListOf<String>()
-        verify { cloudService.buildDestinationPathWithTypeOfMediaWithoutSubFolders(capture(refreshedLetters), any()) }
-        assertThat(refreshedLetters.distinct()).containsExactlyInAnyOrder("A", "0-9", "?")
-        verify(exactly = 1) { cloudService.refreshListings(match { it.size == 3 * TorrentType.entries.size }, any()) }
-    }
-
     private fun stubUploadableTransfers(vararg names: String): MutableList<Transfer> {
         val transfers = names.map {
             Transfer(name = it, transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-$it", source = "Premiumize")
@@ -823,7 +812,7 @@ internal class MultifileHosterServiceTest {
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
 
-        verify(timeout = 2000) { multifileHosterService.updateIndexForLetters(setOf("I")) }
+        verify(timeout = 2000) { libraryIndex.refreshLetters(setOf("I")) }
     }
 
     @Test

@@ -1,6 +1,8 @@
 package boat
 
-import boat.info.CloudFileService
+import boat.config.BoatSettings
+import boat.library.LibraryIndex
+import io.mockk.spyk
 import boat.info.CloudService
 import boat.info.MediaItem
 import boat.info.MediaProxyService
@@ -22,14 +24,12 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.springframework.cache.CacheManager
 
 internal class DownloadMonitorTest {
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk(relaxed = true)
     private val cloudService: CloudService = mockk(relaxed = true)
     private val multifileHosterService: MultifileHosterService = mockk(relaxed = true)
-    private val cloudFileService: CloudFileService = mockk(relaxed = true)
-    private val cacheManager: CacheManager = mockk(relaxed = true)
+    private val libraryIndex: LibraryIndex = spyk(LibraryIndex(mockk(relaxed = true), BoatSettings { null }))
     private val queueService: QueueService = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
     private val configurationService: ConfigurationService = mockk(relaxed = true)
@@ -50,8 +50,7 @@ internal class DownloadMonitorTest {
             torrentSearchEngineService,
             cloudService,
             multifileHosterService,
-            cloudFileService,
-            cacheManager,
+            libraryIndex,
             queueService,
             transferService,
             configurationService,
@@ -82,7 +81,7 @@ internal class DownloadMonitorTest {
         val searching = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.search("Arapef 2009") } answers {
             searching.countDown()
             release.await()
@@ -107,7 +106,7 @@ internal class DownloadMonitorTest {
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.lookUpExactMatch("Arapef", 2009) } returns ExactMatch(resolvedMedia)
-        every { cloudService.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns emptyList()
+        every { libraryIndex.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns emptyList()
         every { torrentSearchEngineService.search("Arapef 2009") } returns found(listOf(torrent))
 
         downloadMonitor.checkForQueueEntries()
@@ -125,7 +124,7 @@ internal class DownloadMonitorTest {
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.lookUpExactMatch("Bacozami Bap: Season 1", 2008) } returns ExactMatch(resolvedMedia)
-        every { cloudService.findExistingFiles(listOf("Bacozami Bap Season 1", "{tvdb-81189}")) } returns emptyList()
+        every { libraryIndex.findExistingFiles(listOf("Bacozami Bap Season 1", "{tvdb-81189}")) } returns emptyList()
         every { torrentSearchEngineService.search("Bacozami Bap Season 1") } returns found(listOf(torrent))
 
         downloadMonitor.checkForQueueEntries()
@@ -142,7 +141,7 @@ internal class DownloadMonitorTest {
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.lookUpExactMatch("Arapef", 2009) } returns ExactMatch(resolvedMedia)
-        every { cloudService.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns listOf("Arapef (2009) {tmdb-19995}.mkv")
+        every { libraryIndex.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns listOf("Arapef (2009) {tmdb-19995}.mkv")
 
         downloadMonitor.checkForQueueEntries()
 
@@ -157,7 +156,7 @@ internal class DownloadMonitorTest {
         val torrent = Torrent("Arapef 2009 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { cloudService.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns emptyList()
+        every { libraryIndex.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns emptyList()
         every { torrentSearchEngineService.search("Arapef 2009") } returns found(listOf(torrent))
 
         downloadMonitor.checkForQueueEntries()
@@ -173,7 +172,7 @@ internal class DownloadMonitorTest {
         val season = Torrent(name = "Dobi S02 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { cloudService.findExistingFiles(listOf("{tvdb-1}")) } returns
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns
                 listOf("/Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv")
         every { torrentSearchEngineService.search("Dobi S02", any()) } returns
                 found(listOf(Torrent(name = "Dobi S01-S02"), Torrent(name = "Dobi S02E01"), season))
@@ -190,7 +189,7 @@ internal class DownloadMonitorTest {
         val episode = Torrent(name = "Dobi S02E03 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { cloudService.findExistingFiles(listOf("{tvdb-1}")) } returns
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns
                 listOf("/Series-Shows/D/Dobi {tvdb-1}/Season 2/Dobi.S02E01.mkv")
         every { torrentSearchEngineService.search("Dobi S02E03", any()) } returns
                 found(listOf(Torrent(name = "Dobi S02 1080p"), Torrent(name = "Dobi S02E04"), episode))
@@ -208,7 +207,7 @@ internal class DownloadMonitorTest {
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.lookUpExactMatch("Custom Show!", 2021) } returns ExactMatch(null)
-        every { cloudService.findExistingFiles(listOf("Custom Show", "{custom-id}")) } returns emptyList()
+        every { libraryIndex.findExistingFiles(listOf("Custom Show", "{custom-id}")) } returns emptyList()
         every { torrentSearchEngineService.search("Custom Show 2021") } returns found(listOf(torrent))
 
         downloadMonitor.checkForQueueEntries()
@@ -242,7 +241,7 @@ internal class DownloadMonitorTest {
     private fun queueOneMovie(): MediaItem {
         val queueItem = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
         every { queueService.getQueue() } returns listOf(queueItem)
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         return queueItem
     }
 
@@ -284,7 +283,7 @@ internal class DownloadMonitorTest {
         val waiting = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
         val next = MediaItem(title = "Daca", year = 2021, type = MediaType.Movie, id = "{tmdb-1}")
         every { queueService.getQueue() } returns listOf(waiting, next)
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { multifileHosterService.addQueuedTorrentToTransfer(any(), "{tmdb-19995}", any()) } returns QueuedTorrentResult.WaitsForTrafficOfCachedHoster
 
         downloadMonitor.checkForQueueEntries()
@@ -317,7 +316,7 @@ internal class DownloadMonitorTest {
         val first = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
         val next = MediaItem(title = "Daca", year = 2021, type = MediaType.Movie, id = "{tmdb-1}")
         every { queueService.getQueue() } returns listOf(first, next)
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.search("Arapef 2009") } returns SearchResult(emptyList(), couldSearch = false)
 
         downloadMonitor.checkForQueueEntries()

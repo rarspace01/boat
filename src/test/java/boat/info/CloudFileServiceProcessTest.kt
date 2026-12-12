@@ -147,7 +147,7 @@ internal class CloudFileServiceProcessTest {
         val service = CloudFileService(RcloneClient(rclone))
 
         val results = java.util.concurrent.Executors.newFixedThreadPool(3).use { executor ->
-            (1..3).map { executor.submit<List<String>?> { service.getFilesInPathUncached("remote:Movies/A/") } }.map { it.get() }
+            (1..3).map { executor.submit<List<String>?> { service.getFilesInPath("remote:Movies/A/") } }.map { it.get() }
         }
 
         assertThat(results).allMatch { it == listOf("remote:Movies/A/a.mkv") }
@@ -160,8 +160,8 @@ internal class CloudFileServiceProcessTest {
         val rclone = fakeRclone(tempDir.toFile(), """echo x >> '${calls.path}'; echo '[{"Path":"a.mkv"}]'""")
         val service = CloudFileService(RcloneClient(rclone))
 
-        service.getFilesInPathUncached("remote:Movies/A/")
-        service.getFilesInPathUncached("remote:Movies/A/")
+        service.getFilesInPath("remote:Movies/A/")
+        service.getFilesInPath("remote:Movies/A/")
 
         assertThat(calls.readLines()).hasSize(2)
     }

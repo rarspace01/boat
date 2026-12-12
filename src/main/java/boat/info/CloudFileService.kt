@@ -4,7 +4,6 @@ import boat.library.RcloneClient
 import boat.utilities.LoggerDelegate
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
-import org.springframework.cache.annotation.Cacheable
 import org.springframework.stereotype.Service
 import java.io.File
 import java.io.IOException
@@ -25,20 +24,6 @@ class CloudFileService(
     private val rclone: RcloneClient = RcloneClient(),
     private val listingTimeoutSeconds: Long = LISTING_TIMEOUT_SECONDS,
 ) {
-    @Volatile
-    var isCacheFilled = false
-
-    /** A build of the search cache (the listings of all letter folders): when it ended, how long it took and how many folders it listed. */
-    data class CacheBuild(val finishedAt: java.time.Instant, val duration: java.time.Duration, val folders: Int)
-
-    /** The last build of the search cache which finished, null before the first one. */
-    @Volatile
-    var lastCacheBuild: CacheBuild? = null
-
-    /** When the build of the search cache which is running started, null if none is running. */
-    @Volatile
-    var cacheBuildStartedAt: java.time.Instant? = null
-
     /** A file or folder directly in a folder of the remote, [size] is -1 for folders and unknown sizes. */
     data class RemoteEntry(val name: String, val isDirectory: Boolean, val size: Long, val modTime: String?)
 
@@ -330,17 +315,10 @@ class CloudFileService(
     }
 
     /**
-     * The files in the folder, null if rclone can't list it. An empty or missing folder is cached like any other, only a
-     * failed listing is tried again the next time.
+     * The files in the folder, always listed, null if it can't be listed. A listing of the same folder which is running
+     * already is waited for instead of starting another one. [boat.library.LibraryIndex] keeps the listings of the library.
      */
-    @Cacheable("filesCache", unless = "#result == null")
     fun getFilesInPath(destinationPath: String): List<String>? = listFilesShared(destinationPath)
-
-    /**
-     * Like [getFilesInPath], but always listed and not from the cache, null if it can't be listed. A listing of
-     * the same folder which is running already is waited for instead of starting another one.
-     */
-    fun getFilesInPathUncached(destinationPath: String): List<String>? = listFilesShared(destinationPath)
 
     /** The listings which are running by their folder, so a folder is listed only once at a time. */
     private val runningListings = ConcurrentHashMap<String, CompletableFuture<List<String>?>>()

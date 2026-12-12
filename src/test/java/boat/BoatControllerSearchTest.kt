@@ -1,5 +1,8 @@
 package boat
 
+import boat.library.LibraryIndex
+import boat.config.BoatSettings
+import io.mockk.spyk
 import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaItem
@@ -20,13 +23,14 @@ internal class BoatControllerSearchTest {
 
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk()
     private val cloudService: CloudService = mockk()
+    private val libraryIndex: LibraryIndex = spyk(LibraryIndex(mockk(), BoatSettings { null }))
     private val mediaProxyService: MediaProxyService = mockk {
         every { seriesImdbIdOf(any(), any()) } returns null
     }
 
     private val controller = BoatController(
         torrentSearchEngineService, cloudService, mediaProxyService, mockk<MultifileHosterService>(),
-        mockk<QueueService>(), mockk<CloudFileService>(), mockk<TransferService>(), mockk<ConfigurationService>(), mockk<boat.services.ShutdownService>()
+        mockk<QueueService>(), libraryIndex, mockk<TransferService>(), mockk<ConfigurationService>(), mockk<boat.services.ShutdownService>()
     )
 
     private val daca = MediaItem("Daca", "Daca", 2021, MediaType.Movie, "{tmdb-438631}")
@@ -99,7 +103,7 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldSearchTheTorrentsOfASeasonHigherThanTen() {
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S11") } returns emptyList()
 
         controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 11)
@@ -126,7 +130,7 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldSearchTheTorrentsOfASeasonWithTheSeasonInTheSearchString() {
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S02") } returns emptyList()
 
         controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
@@ -137,7 +141,7 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldSearchTheWholeSeriesWithoutASeason() {
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi") } returns emptyList()
 
         controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)
@@ -147,7 +151,7 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldSearchForTheSeasonWhenSearchingAgainDespiteExistingFiles() {
-        every { cloudService.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 3/Dobi.S03E01.mkv")
+        every { libraryIndex.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 3/Dobi.S03E01.mkv")
 
         val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
 
@@ -157,7 +161,7 @@ internal class BoatControllerSearchTest {
     @Test
     fun shouldOnlyCountTheFilesOfTheSelectedSeasonAndEpisode() {
         // other seasons of the show are no reason to ask, like in the queue; only the id is looked for
-        every { cloudService.findExistingFiles(listOf("{tvdb-334824}")) } returns listOf(
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-334824}")) } returns listOf(
             "remote:Series-Shows/D/Dobi {tvdb-334824}/Season 1/Dobi.S01E01.mkv",
             "remote:Series-Shows/D/Dobi {tvdb-334824}/Season 3/Dobi.S03E01.mkv",
         )
@@ -205,7 +209,7 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldRateByTheYearOfTheSelectedSeriesWithoutSearchingForIt() {
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S03", null, 2017) } returns emptyList()
 
         val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, 2017)
@@ -216,7 +220,7 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldKeepTheYearWhenSearchingAgainDespiteExistingFiles() {
-        every { cloudService.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 1/Dobi.S01E01.mkv")
+        every { libraryIndex.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 1/Dobi.S01E01.mkv")
 
         val html = controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null, 2017)
 
@@ -259,7 +263,7 @@ internal class BoatControllerSearchTest {
 
     @Test
     fun shouldSearchTheTorrentsOfAnEpisode() {
-        every { cloudService.findExistingFiles(any()) } returns emptyList()
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S05E11", null, 2017) } returns emptyList()
 
         controller.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 5, 2017, 11)
