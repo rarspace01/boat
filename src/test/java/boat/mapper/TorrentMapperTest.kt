@@ -50,7 +50,8 @@ internal class TorrentMapperTest {
     fun shouldMapTransferToTorrent() {
         // Given
         val transfer = Transfer(
-            name = "Ivakisaka | Ivakisaka.2010.1080p",
+            hosterName = "Ivakisaka.2010.1080p",
+            mediaTitle = "Ivakisaka",
             remoteId = "remote-1",
             remoteMediaId = "{tmdb-27205}",
             source = "Premiumize",
@@ -74,7 +75,7 @@ internal class TorrentMapperTest {
 
     @Test
     fun shouldMapTransferWithoutRemoteIdAndMessage() {
-        val torrent = TorrentMapper.mapTransferToTorrent(Transfer(name = "Name"))
+        val torrent = TorrentMapper.mapTransferToTorrent(Transfer(hosterName = "Name"))
         assertThat(torrent.remoteId).isEmpty()
         assertThat(torrent.remoteStatusText).isEmpty()
     }

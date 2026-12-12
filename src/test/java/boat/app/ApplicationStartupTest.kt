@@ -93,8 +93,8 @@ internal class ApplicationStartupTest : BoatSpringTest() {
 
     @Test
     fun shouldUploadAgainWhatARestartInterrupted() {
-        transferService.save(Transfer(id = "t1", name = "The Osugol", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.4))
-        transferService.save(Transfer(id = "t2", name = "Other", transferStatus = TransferStatus.ADDED))
+        transferService.save(Transfer(id = "t1", hosterName = "The Osugol", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.4))
+        transferService.save(Transfer(id = "t2", hosterName = "Other", transferStatus = TransferStatus.ADDED))
 
         multifileHosterService.resumeInterruptedUploads()
 
