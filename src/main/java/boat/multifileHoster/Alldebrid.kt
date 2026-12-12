@@ -5,7 +5,6 @@ import boat.mapper.TorrentMapper
 import boat.model.TransferStatus
 import boat.torrent.HttpUser
 import boat.torrent.SearchHit
-import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.Formatting
 import boat.torrent.ReleaseNames
@@ -29,8 +28,8 @@ class Alldebrid(
 ) : HttpUser(httpHelper), MultifileHoster {
     private val jsonMapper = JsonMapper.builder().build()
 
-    override fun addTorrentToDownloadQueue(toBeAddedTorrent: Torrent): AddTransferResult {
-        val response = call("v4/magnet/upload", "magnets[]" to toBeAddedTorrent.magnetUri)
+    override fun addToDownloadQueue(uri: String): AddTransferResult {
+        val response = call("v4/magnet/upload", "magnets[]" to uri)
         // the service treats a message with "error" in it as failed
         if (response.isEmpty()) return AddTransferResult("error: no answer from AllDebrid")
         val magnet = data(response)?.path("magnets")?.path(0)
@@ -42,7 +41,7 @@ class Alldebrid(
         return AddTransferResult(response, remoteId)
     }
 
-    override fun getRemoteTorrents(): List<Torrent> {
+    override fun getRemoteTorrents(): List<HosterTransfer> {
         val magnets = data(call("v4.1/magnet/status"))?.path("magnets") ?: return emptyList()
         return magnets.mapNotNull { magnet ->
             try {
@@ -55,36 +54,35 @@ class Alldebrid(
         }
     }
 
-    internal fun parseMagnet(magnet: JsonNode): Torrent {
-        val torrent = Torrent(getName())
-        torrent.remoteId = requiredText(magnet, "id")
-        torrent.name = requiredText(magnet, "filename")
+    internal fun parseMagnet(magnet: JsonNode): HosterTransfer {
+        val name = requiredText(magnet, "filename")
         val size = magnet.path("size").asLong()
-        torrent.size = Formatting.humanReadableByteCountBinary(size)
-        torrent.sizeInMB = size / 1024.0 / 1024.0
-        torrent.remoteStatusText = magnet.path("status").asString()
-        torrent.remoteStatusCode = magnet.path("statusCode").asInt(-1)
-        torrent.remoteTransferStatus = TorrentMapper.mapRemoteStatus(torrent.remoteStatusCode)
+        val status = TorrentMapper.mapRemoteStatus(magnet.path("statusCode").asInt(-1))
         // finished magnets don't tell what was downloaded
-        val downloaded = if (torrent.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED) size
-        else magnet.path("downloaded").asLong()
-        torrent.remoteProgressInPercent = if (size > 0) downloaded.toDouble() / size else 0.0
-        torrent.remoteProgress = String.format("%f", torrent.remoteProgressInPercent)
+        val downloaded = if (status == TransferStatus.READY_TO_BE_DOWNLOADED) size else magnet.path("downloaded").asLong()
+        val progress = if (size > 0) downloaded.toDouble() / size else 0.0
         val downloadSpeed = magnet.path("downloadSpeed").asLong()
-        torrent.speedBytesPerSecond = downloadSpeed
-        torrent.eta = if (downloadSpeed > 0 && size > downloaded) Duration.ofSeconds((size - downloaded) / downloadSpeed) else Duration.ZERO
-        // documented without, but the status has it
-        magnet.path("hash").asString().takeIf { it.isNotBlank() }?.let {
-            torrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(it, torrent.name)
-        }
-        return torrent
+        return HosterTransfer(
+            source = getName(),
+            name = name,
+            size = Formatting.humanReadableByteCountBinary(size),
+            // documented without, but the status has it
+            magnetUri = magnet.path("hash").asString().takeIf { it.isNotBlank() }?.let { ReleaseNames.buildMagnetUriFromHash(it, name) } ?: "",
+            remoteId = requiredText(magnet, "id"),
+            remoteStatusText = magnet.path("status").asString(),
+            remoteTransferStatus = status,
+            remoteProgress = String.format("%f", progress),
+            remoteProgressInPercent = progress,
+            eta = if (downloadSpeed > 0 && size > downloaded) Duration.ofSeconds((size - downloaded) / downloadSpeed) else Duration.ZERO,
+            speedBytesPerSecond = downloadSpeed,
+        )
     }
 
     /**
      * The files of a ready magnet with direct download links. Empty if any of them can't be unlocked: a partial
      * listing would upload some files and then delete the rest from the hoster.
      */
-    override fun getFilesFromTorrent(torrent: Torrent): List<TorrentFile> {
+    override fun getFilesFromTorrent(torrent: HosterTransfer): List<TorrentFile> {
         if (torrent.remoteId.isEmpty()) return emptyList()
         val files = data(call("v4/magnet/files", "id[]" to torrent.remoteId))?.path("magnets")?.path(0)?.path("files")
         if (files == null || !files.isArray) {
@@ -139,7 +137,7 @@ class Alldebrid(
     override fun enrichCacheStateOfTorrents(torrents: List<SearchHit>) {
     }
 
-    override fun delete(remoteTorrent: Torrent) {
+    override fun delete(remoteTorrent: HosterTransfer) {
         if (data(call("v4/magnet/delete", "id" to remoteTorrent.remoteId)) == null) {
             log.error("Deleting failed: {}", remoteTorrent.remoteId)
         }

@@ -1,6 +1,5 @@
 package boat.library
 
-import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.utilities.PropertiesHelper
 import org.assertj.core.api.Assertions.assertThat
@@ -39,7 +38,6 @@ internal class CloudServiceTest {
     @Test
     fun buildDestinationPathForSingleFileTorrentNoMatch() {
         // Given
-        val torrentToBeDownloaded = Torrent("test")
         // When
         val destinationPath = cloudService!!.buildDestinationPath("Movie", listOf(TorrentFile(name = "movie.pdf"))).second
         // Then
@@ -49,7 +47,6 @@ internal class CloudServiceTest {
     @Test
     fun buildDestinationPathForSingleFileTorrent() {
         // Given
-        val torrentToBeDownloaded = Torrent("test")
         // When
         val destinationPath = cloudService!!.buildDestinationPath("Movie Title Xvid", listOf(TorrentFile(name = "xvid.xvid"))).second
         // Then
@@ -59,7 +56,6 @@ internal class CloudServiceTest {
     @Test
     fun buildDestinationPathForSingleFileTorrentWithNumber() {
         // Given
-        val torrentToBeDownloaded = Torrent("test")
         // When
         val destinationPath = cloudService!!.buildDestinationPath("A 12 Number Title Xvid", listOf(TorrentFile(name = "xvid.xvid"))).second
         // Then
@@ -69,7 +65,6 @@ internal class CloudServiceTest {
     @Test
     fun buildDestinationPathForSingleFileTorrentExtended() {
         // Given
-        val torrentToBeDownloaded = Torrent("test")
         // When
         val destinationPath = cloudService!!.buildDestinationPath("Movie Title 2008 2160p US BluRay REMUX HEVC DTS HD MA TrueHD 7 1 Atmos FGT", listOf(TorrentFile(name = "xvid.xvid"))).second
         // Then
@@ -146,10 +141,8 @@ internal class CloudServiceTest {
         tf1.name = "Series Name S01E01.mkv"
         val tf2 = TorrentFile()
         tf2.name = "Series Name S01E02.mkv"
-        val torrent = Torrent("Test")
-        torrent.name = "Could be a movie but is a series"
         // When
-        val destinationPath = cloudService!!.buildDestinationPath(torrent.name, listOf(tf1, tf2)).second
+        val destinationPath = cloudService!!.buildDestinationPath("Could be a movie but is a series", listOf(tf1, tf2)).second
         // Then
         assertThat(destinationPath).isEqualTo(
             PropertiesHelper.getProperty("RCLONEDIR") + "/Series-Shows/C/Could.Be.A.Movie.But.Is.A.Series/"

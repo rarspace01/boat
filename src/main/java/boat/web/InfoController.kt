@@ -14,7 +14,7 @@ import boat.multifileHoster.TransferCommands
 import boat.services.ConfigurationService
 import boat.services.ShutdownService
 import boat.services.TransferService
-import boat.torrent.Torrent
+import boat.multifileHoster.HosterTransfer
 import boat.torrent.Formatting.humanReadableByteCountBinary
 import boat.torrent.TorrentSearchEngineService
 import boat.utilities.LoggerDelegate
@@ -119,7 +119,7 @@ class InfoController(
         val targetFolderReady = Parallel.async { cloudService.isTargetFolderReady }
         val freeSpace = Parallel.async { cloudService.freeSpaceInBytes }
         torrentRefresh.await()
-        val remoteTorrents: List<Torrent> = driveUploader.activeTorrents
+        val remoteTorrents: List<HosterTransfer> = driveUploader.activeTorrents
         val startDate = Date(ManagementFactory.getRuntimeMXBean().startTime)
         val transfers = transferService.getAll()
         val blockedSearchEngines = torrentSearchEngineService.blockedSearchEngines

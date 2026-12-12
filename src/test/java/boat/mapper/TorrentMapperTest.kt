@@ -1,6 +1,5 @@
 package boat.mapper
 
-import boat.model.Transfer
 import boat.model.TransferStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -44,39 +43,5 @@ internal class TorrentMapperTest {
         assertThat(TorrentMapper.mapRemoteStatus("something new")).isEqualTo(TransferStatus.UNKNOWN)
         assertThat(TorrentMapper.mapRemoteStatus("")).isEqualTo(TransferStatus.UNKNOWN)
         assertThat(TorrentMapper.mapRemoteStatus(null as String?)).isEqualTo(TransferStatus.UNKNOWN)
-    }
-
-    @Test
-    fun shouldMapTransferToTorrent() {
-        // Given
-        val transfer = Transfer(
-            hosterName = "Ivakisaka.2010.1080p",
-            mediaTitle = "Ivakisaka",
-            remoteId = "remote-1",
-            remoteMediaId = "{tmdb-27205}",
-            source = "Premiumize",
-            uri = "magnet:?xt=urn:btih:abc",
-            transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
-            sizeInBytes = 2048,
-            feedbackMessage = "done",
-        )
-        // When
-        val torrent = TorrentMapper.mapTransferToTorrent(transfer)
-        // Then
-        assertThat(torrent.name).isEqualTo("Ivakisaka.2010.1080p")
-        assertThat(torrent.source).isEqualTo("Premiumize")
-        assertThat(torrent.magnetUri).isEqualTo("magnet:?xt=urn:btih:abc")
-        assertThat(torrent.remoteId).isEqualTo("remote-1")
-        assertThat(torrent.remoteStatusText).isEqualTo("done")
-        assertThat(torrent.size).isEqualTo("2.00 KiB")
-        assertThat(torrent.remoteTransferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
-        assertThat(torrent.localTransferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
-    }
-
-    @Test
-    fun shouldMapTransferWithoutRemoteIdAndMessage() {
-        val torrent = TorrentMapper.mapTransferToTorrent(Transfer(hosterName = "Name"))
-        assertThat(torrent.remoteId).isEmpty()
-        assertThat(torrent.remoteStatusText).isEmpty()
     }
 }

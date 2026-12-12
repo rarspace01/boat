@@ -16,7 +16,7 @@ import boat.services.TransferCleanup
 import boat.services.ConfigurationService
 import boat.services.ShutdownService
 import boat.services.TransferService
-import boat.torrent.Torrent
+import boat.multifileHoster.HosterTransfer
 import boat.torrent.TorrentSearchEngineService
 import boat.utilities.HttpHelper
 import boat.utilities.PropertiesHelper
@@ -204,7 +204,7 @@ internal class DownloadMonitorScheduleTest {
         every { queueService.getQueue() } returns listOf(mockk(relaxed = true))
         every { transferService.getAll() } returns emptyList()
         every { hosters.remoteTorrents } returns (1..boat.services.QueueProcessor.MAX_QUEUE_DOWNLOADS_LIMIT).map {
-            Torrent("test").apply { name = "t$it"; remoteTransferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER }
+            HosterTransfer("test", name = "t$it", remoteTransferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
         }
 
         downloadMonitor.checkForQueueEntries()

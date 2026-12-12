@@ -1,6 +1,5 @@
 package boat.multifileHoster
 
-import boat.mapper.TorrentMapper
 import boat.model.Transfer
 import boat.model.TransferLifecycle
 import boat.model.TransferLifecycle.acceptedByHoster
@@ -9,7 +8,6 @@ import boat.model.TransferLifecycle.rejectedByHoster
 import boat.model.TransferLifecycle.syncedWithHoster
 import boat.model.TransferStatus
 import boat.services.TransferService
-import boat.torrent.Torrent
 import boat.torrent.ReleaseNames
 import boat.utilities.LoggerDelegate
 import java.time.Duration
@@ -41,7 +39,7 @@ class TransferSync(
         hosters.multifileHosterListForDownloads.forEach { multifileHoster ->
             val transfersForHoster = transfersToBeDownloaded.filter { transfer -> transfer.source == multifileHoster.getName() }
             transfersForHoster.forEach { transfer ->
-                val addTransferResult = multifileHoster.addTorrentToDownloadQueue(TorrentMapper.mapTransferToTorrent(transfer))
+                val addTransferResult = multifileHoster.addToDownloadQueue(transfer.uri)
                 hosters.forgetRemoteTorrents()
                 val addTorrentToQueueMessage = addTransferResult.message
                 if (addTorrentToQueueMessage.contains("error")) {
@@ -89,7 +87,7 @@ class TransferSync(
                 .filter { transfer -> transfer.transferStatus !in listOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.UPLOAD_TO_DRIVE_FAILED) }
         val readyBefore = transfers.filter { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }.map { it.id }.toSet()
         val matchedTransfers = mutableListOf<Transfer>()
-        val matchedTorrents = mutableListOf<Torrent>()
+        val matchedTorrents = mutableListOf<HosterTransfer>()
         val torrentsForDownload = hosters.remoteTorrents
         matchTransfersAndTorrentsByIdAndUpdateStatus(torrentsForDownload, transfers, matchedTransfers, matchedTorrents)
 
@@ -97,7 +95,7 @@ class TransferSync(
             val matchedIds = matchedTransfers.mapTo(HashSet()) { it.id }
             return transfers.filter { it.id !in matchedIds }
         }
-        fun unmatchedTorrents(): List<Torrent> {
+        fun unmatchedTorrents(): List<HosterTransfer> {
             val matchedIds = matchedTorrents.mapTo(HashSet()) { it.torrentId }
             return torrentsForDownload.filter { it.torrentId !in matchedIds }
         }
@@ -137,10 +135,10 @@ class TransferSync(
      * Only saved if something changed: [Transfer.updated] then tells the last change, which orders the waiting uploads
      * (a failed one goes after the others) and tells a stalled download at the hoster ([boat.services.TransferCleanup.isTransferObsolete]).
      */
-    private fun updateTransferFromTorrent(transfer: Transfer, torrent: Torrent) {
+    private fun updateTransferFromTorrent(transfer: Transfer, torrent: HosterTransfer) {
         val before = transfer.copy()
         transfer.syncedWithHoster(torrent.remoteTransferStatus, torrent.remoteProgressInPercent, torrent.eta, torrent.speedBytesPerSecond, torrent.remoteId)
-        transfer.hosterName = ReleaseNames.resolveDownloadName(torrent, transfer.hosterName)
+        transfer.hosterName = ReleaseNames.resolveDownloadName(torrent.name, torrent.magnetUri, transfer.hosterName)
         if (transfer == before) return
         try {
             transferService.save(transfer)
@@ -151,10 +149,10 @@ class TransferSync(
     }
 
     private fun matchTransfersAndTorrentsByIdAndUpdateStatus(
-            torrentsForDownload: List<Torrent>,
+            torrentsForDownload: List<HosterTransfer>,
             transfers: List<Transfer>,
             matchedTransfers: MutableList<Transfer>,
-            matchedTorrents: MutableList<Torrent>
+            matchedTorrents: MutableList<HosterTransfer>
     ) {
         torrentsForDownload.forEach { torrent ->
             transfers.find { transfer ->

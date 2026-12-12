@@ -11,7 +11,6 @@ import boat.model.TransferLifecycle
 import boat.services.TransferService
 import boat.torrent.CacheStateLookup
 import boat.torrent.SearchHit
-import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.library.RcloneUploader
 import org.springframework.beans.factory.annotation.Autowired
@@ -68,7 +67,7 @@ class MultifileHosterService @Autowired constructor(
             hosters.remoteTorrentsTtl = value
         }
 
-    val remoteTorrents: List<Torrent> get() = hosters.remoteTorrents
+    val remoteTorrents: List<HosterTransfer> get() = hosters.remoteTorrents
 
     override fun getCachedStateOfTorrents(torrents: List<SearchHit>): List<SearchHit> = hosters.getCachedStateOfTorrents(torrents)
 
@@ -76,7 +75,7 @@ class MultifileHosterService @Autowired constructor(
 
     fun getRemainingTrafficInMBByHoster(): Map<String, Double> = hosters.getRemainingTrafficInMBByHoster()
 
-    fun delete(torrent: Torrent) = hosters.delete(torrent)
+    fun delete(torrent: HosterTransfer) = hosters.delete(torrent)
 
     fun getActiveMultifileHosters(): List<MultifileHoster> = hosters.multifileHosterList
 
@@ -122,7 +121,7 @@ class MultifileHosterService @Autowired constructor(
         }
 
     /** The torrents at the hosters with the progress of their upload, as [refreshTorrents] found them. */
-    val activeTorrents: List<Torrent> get() = uploader.activeTorrents
+    val activeTorrents: List<HosterTransfer> get() = uploader.activeTorrents
 
     fun refreshTorrents() = uploader.refreshTorrents()
 

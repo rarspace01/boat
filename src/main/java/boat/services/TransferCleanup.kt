@@ -3,7 +3,7 @@ package boat.services
 import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.multifileHoster.HosterGateway
-import boat.torrent.Torrent
+import boat.multifileHoster.HosterTransfer
 import boat.utilities.LoggerDelegate
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -24,10 +24,10 @@ class TransferCleanup(
         val transfers = transferService.getAll()
         val remoteTorrents = hosters.remoteTorrents
         remoteTorrents
-            .filter { torrent: Torrent -> isTorrentStuckOnError(torrent) }
+            .filter { torrent: HosterTransfer -> isTorrentStuckOnError(torrent) }
             // the error stays visible at the hoster as long as it does at the transfer
-            .filter { torrent: Torrent -> transfers.none { it.remoteId == torrent.remoteId && it.transferStatus.isError() && !isTransferObsolete(it) } }
-            .forEach { torrent: Torrent -> hosters.delete(torrent) }
+            .filter { torrent: HosterTransfer -> transfers.none { it.remoteId == torrent.remoteId && it.transferStatus.isError() && !isTransferObsolete(it) } }
+            .forEach { torrent: HosterTransfer -> hosters.delete(torrent) }
         transfers.forEach { transfer ->
             val torrent = remoteTorrents.firstOrNull { belongsTo(transfer, it) }
             // no torrent of a hoster at all might be a failure of that hoster, then it isn't known what is still there
@@ -44,7 +44,7 @@ class TransferCleanup(
         }
     }
 
-    private fun isTorrentStuckOnError(torrent: Torrent): Boolean {
+    private fun isTorrentStuckOnError(torrent: HosterTransfer): Boolean {
         return torrent.remoteTransferStatus == TransferStatus.ERROR
     }
 
@@ -88,7 +88,7 @@ class TransferCleanup(
         }
 
         /** Whether the [torrent] at a hoster is the one of the [transfer]: at its hoster, by the remote id or the info hash. */
-        internal fun belongsTo(transfer: Transfer, torrent: Torrent): Boolean =
+        internal fun belongsTo(transfer: Transfer, torrent: HosterTransfer): Boolean =
             transfer.source == torrent.source &&
                     ((transfer.remoteId != null && transfer.remoteId == torrent.remoteId) ||
                             (torrent.torrentId.isNotEmpty() && transfer.uri.lowercase().contains(torrent.torrentId.lowercase())))
