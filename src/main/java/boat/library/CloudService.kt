@@ -1,5 +1,7 @@
 package boat.library
 
+import boat.config.Caches
+import boat.utilities.Expiring
 import boat.config.BoatSettings
 import boat.torrent.TorrentFile
 import boat.torrent.ReleaseNames.determineTypeOfMedia
@@ -13,8 +15,6 @@ import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Service
 import org.springframework.util.StringUtils
 import java.util.*
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.locks.ReentrantLock
 import java.util.stream.Collectors
 
 @Service
@@ -29,23 +29,12 @@ class CloudService internal constructor(
     /** For tests, with the settings of boat.cfg. */
     constructor(cloudFileService: CloudFileService) : this(cloudFileService, System::nanoTime)
 
-    private class FolderCheck(val nanos: Long, val isReady: Boolean)
+    private val folderCheck = Expiring<Boolean>(nanoTime) { isReady -> if (isReady) Caches.TARGET_FOLDER_READY else Caches.TARGET_FOLDER_NOT_READY }
 
-    @Volatile
-    private var lastFolderCheck: FolderCheck? = null
-    private val folderCheckLock = ReentrantLock()
-
-    private class FreeSpaceCheck(val nanos: Long, val bytes: Long?)
-
-    @Volatile
-    private var lastFreeSpaceCheck: FreeSpaceCheck? = null
-    private val freeSpaceCheckLock = ReentrantLock()
+    private val freeSpace = Expiring<Long?>(Caches.FREE_SPACE, nanoTime)
 
     companion object {
         private val logger by LoggerDelegate()
-        private val FOLDER_READY_NANOS = TimeUnit.DAYS.toNanos(1)
-        private val FOLDER_RETRY_NANOS = TimeUnit.MINUTES.toNanos(1)
-        private val FREE_SPACE_NANOS = TimeUnit.MINUTES.toNanos(10)
     }
 
     /**
@@ -54,20 +43,11 @@ class CloudService internal constructor(
      * doesn't need a restart. Only one check runs at a time, while it waits for a hanging remote the others get the last answer.
      */
     val isTargetFolderReady: Boolean
-        get() {
-            val last = lastFolderCheck
-            val now = nanoTime()
-            if (last != null && now - last.nanos < (if (last.isReady) FOLDER_READY_NANOS else FOLDER_RETRY_NANOS)) return last.isReady
-            if (!folderCheckLock.tryLock()) return last?.isReady ?: false
-            try {
-                val path = settings.rcloneDir
-                val isReady = path != null && cloudFileService.isDirectoryReachable(path)
-                if (isReady) logger.info("target folder [{}] is ready", path) else logger.error("target folder [{}] can't be listed, nothing is downloaded until it can", path)
-                lastFolderCheck = FolderCheck(nanoTime(), isReady)
-                return isReady
-            } finally {
-                folderCheckLock.unlock()
-            }
+        get() = folderCheck.getOrLast(whileLoading = false) {
+            val path = settings.rcloneDir
+            val isReady = path != null && cloudFileService.isDirectoryReachable(path)
+            if (isReady) logger.info("target folder [{}] is ready", path) else logger.error("target folder [{}] can't be listed, nothing is downloaded until it can", path)
+            isReady
         }
 
     @EventListener(ApplicationReadyEvent::class)
@@ -80,24 +60,13 @@ class CloudService internal constructor(
      * runs, the others get the last answer instead of waiting for rclone.
      */
     val freeSpaceInBytes: Long?
-        get() {
-            val last = lastFreeSpaceCheck
-            val now = nanoTime()
-            if (last != null && now - last.nanos < FREE_SPACE_NANOS) return last.bytes
-            if (!freeSpaceCheckLock.tryLock()) return last?.bytes
-            try {
-                val path = settings.rcloneDir
-                val bytes = if (path == null) null else cloudFileService.getFreeSpaceInBytes(path)
-                lastFreeSpaceCheck = FreeSpaceCheck(nanoTime(), bytes)
-                return bytes
-            } finally {
-                freeSpaceCheckLock.unlock()
-            }
+        get() = freeSpace.getOrLast(whileLoading = null) {
+            settings.rcloneDir?.let { cloudFileService.getFreeSpaceInBytes(it) }
         }
 
     /** The next [freeSpaceInBytes] asks rclone again, e.g. after a download filled some of the space. */
     fun forgetFreeSpace() {
-        lastFreeSpaceCheck = null
+        freeSpace.forget()
     }
 
     private fun deductSeriesNameFrom(preparedTorrentName: String): String {

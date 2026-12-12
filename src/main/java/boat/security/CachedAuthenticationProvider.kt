@@ -1,5 +1,6 @@
 package boat.security
 
+import boat.config.Caches
 import boat.repositories.UserRepository
 import boat.utilities.LoggerDelegate
 import com.github.benmanes.caffeine.cache.Cache
@@ -35,7 +36,7 @@ class CachedAuthenticationProvider(
     // password is still accepted for up to 10 minutes, in exchange for no database lookup and no BCrypt check per request.
     private val authCache: Cache<String, List<String>> = Caffeine.newBuilder()
         .maximumSize(500)
-        .expireAfterWrite(10, TimeUnit.MINUTES)
+        .expireAfterWrite(Caches.LOGINS)
         .build()
 
     // random per start, so the cached keys are useless outside of this process

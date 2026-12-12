@@ -1,5 +1,6 @@
 package boat.admin
 
+import boat.config.Caches
 import boat.admin.AdminPages.PAGE
 import boat.admin.AdminPages.TIME_FORMAT
 import boat.admin.AdminPages.durationText
@@ -50,6 +51,9 @@ class AdminController(
 
         /** Null until the user logged in the first time after the last login was introduced. */
         internal fun lastLoginText(lastLogin: Instant?): String = lastLogin?.let { TIME_FORMAT.format(it) } ?: "unknown"
+
+        /** What each cache keeps how long, see [Caches]. */
+        internal fun cachesHtml(): String = Caches.ALL.joinToString("") { "${it.name}: ${durationText(it.ttl)}<br/>" }
 
         internal fun cacheStatisticsHtml(stats: MediaProxyService.CacheStatistics): String =
             "entries: ${stats.entries} of ${stats.maxEntries} (${stats.expiredEntries} expired)<br/>" +
@@ -106,6 +110,7 @@ class AdminController(
                 "<h3>Active search engines</h3>" + searchEngineTimesHtml(torrentSearchEngineService.responseTimes) +
                 "<h3>Search cache</h3>" + searchCacheHtml(libraryIndex.lastRefresh, libraryIndex.refreshStartedAt, Instant.now()) +
                 "<h3>Media cache</h3>" + cacheStatisticsHtml(mediaProxyService.cacheStatistics()) +
+                "<h3>Caches</h3>" + cachesHtml() +
                 """<form method="post" action="./admin/clearMediaCache"><button type="submit">clear media cache</button></form>""" +
                 "<h3>Users [${users.size}]</h3>" + userStatisticsHtml(users, Instant.now()) +
                 users.joinToString("<br/>") {

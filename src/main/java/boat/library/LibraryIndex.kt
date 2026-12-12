@@ -1,5 +1,6 @@
 package boat.library
 
+import boat.config.Caches
 import boat.config.BoatSettings
 import boat.torrent.SeasonRelease
 import boat.torrent.ReleaseNames.prepareTorrentName
@@ -14,7 +15,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -62,12 +62,11 @@ class LibraryIndex internal constructor(
         const val LISTING_PARALLELISM = 4
 
         /** A listing which wasn't refreshed for this long is listed again when it is asked for. */
-        private const val LISTING_TTL_HOURS = 12L
 
         private const val LETTERS = "abcdefghijklmnopqrstuvwxyz+0"
 
         private fun newListingCache(): Cache<String, List<String>> =
-            Caffeine.newBuilder().expireAfterWrite(LISTING_TTL_HOURS, TimeUnit.HOURS).build()
+            Caffeine.newBuilder().expireAfterWrite(Caches.LIBRARY_LISTINGS).build()
 
         /** A letter folder of the library ([basePath] is `RCLONEDIR`), e.g. "remote:Library/Movies/A/", the key of its listing. */
         fun letterFolder(basePath: String?, typeFolder: String, letter: String): String = "$basePath/$typeFolder/$letter/"

@@ -39,7 +39,6 @@ dependencies {
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("com.google.code.gson:gson:2.15.0")
 
-    implementation("org.springframework.boot:spring-boot-starter-cache:$springBootVersion")
     implementation("org.springframework.boot:spring-boot-starter-data-mongodb:$springBootVersion")
     implementation("org.springframework.boot:spring-boot-starter-security:$springBootVersion")
     implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")

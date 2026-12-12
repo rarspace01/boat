@@ -71,7 +71,8 @@ class PackageDependencyTest {
         val PACKAGE = Regex("""^package\s+([\w.]+)""", RegexOption.MULTILINE)
         val BLOCK_COMMENT = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)
         val LINE_COMMENT = Regex("""//[^\n]*""")
-        val STRING = Regex(""""(?:\\.|[^"\\])*"""")
+        // unrolled ("[^"\\]*" repeats without a group), a group repeated per character overflows the stack on long strings
+        val STRING = Regex(""""[^"\\]*(?:\\.[^"\\]*)*"""")
         val REFERENCE = Regex("""\bboat(?:\.[a-z]\w*)*\.[A-Z]\w*""")
 
         val ALLOWED = setOf(
@@ -121,6 +122,7 @@ class PackageDependencyTest {
             "boat.rename -> boat.info",
             "boat.rename -> boat.utilities",
             "boat.repositories -> boat.model",
+            "boat.security -> boat.config",
             "boat.security -> boat.repositories",
             "boat.security -> boat.utilities",
             "boat.services -> boat.config",

@@ -44,7 +44,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
     @BeforeEach
     fun setUp() {
         // the hoster is asked every time instead of after 10 s, the context isn't used after this class
-        multifileHosterService.remoteTorrentsCacheNanos = 0
+        multifileHosterService.remoteTorrentsTtl = java.time.Duration.ZERO
         atHoster.clear()
         hoster()
     }
