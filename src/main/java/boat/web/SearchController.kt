@@ -8,7 +8,7 @@ import boat.info.QueueService
 import boat.library.LibraryIndex
 import boat.multifileHoster.TransferCommands
 import boat.rename.MovieNameParser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.ReleaseNames
 import boat.torrent.ReleaseNames.removeSpecialCharacters
 import boat.torrent.TorrentSearchEngineService
@@ -157,7 +157,7 @@ class SearchController(
             )
             webPage {
                 torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
-                torrentList.forEach { torrentEntry(it, mediaId, mediaType, mediaYear) }
+                torrentList.forEach { searchHitEntry(it, mediaId, mediaType, mediaYear) }
             }
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
@@ -273,7 +273,7 @@ class SearchController(
             // a comma separated list of urls
             directDownloadUri.orEmpty().split(",").map { it.trim() }
         }
-        val torrentsToBeDownloaded = uris.filter { it.isNotBlank() }.map { Torrent.of(magnetUri = it) }
+        val torrentsToBeDownloaded = uris.filter { it.isNotBlank() }.map { SearchHit.of(it) }
         // the link only has the magnet: a cached torrent without seeders can only come from the hoster which has it
         torrentSearchEngineService.refreshCacheStateAndStats(torrentsToBeDownloaded)
         val mediaId = remoteMediaId?.ifBlank { null }
@@ -292,7 +292,7 @@ class SearchController(
     }
 
     /** Queues the title of a torrent which can't be added now, the queue looks for it again later. */
-    private fun queueInstead(torrent: Torrent, mediaId: String?, mediaType: boat.info.MediaType?): MediaItem {
+    private fun queueInstead(torrent: SearchHit, mediaId: String?, mediaType: boat.info.MediaType?): MediaItem {
         val name = ReleaseNames.extractTorrentName(torrent)
         val mediaItem = mediaId?.let { mediaProxyService.findByRemoteMediaId(it, name, mediaType) }
             ?: MovieNameParser.parseMovieName(name).let { (title, year) -> MediaItem(title = title, year = year, type = mediaType, id = mediaId) }

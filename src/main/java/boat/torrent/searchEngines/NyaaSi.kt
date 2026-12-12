@@ -1,7 +1,7 @@
 package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.Formatting
 import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
@@ -17,7 +17,7 @@ import java.util.stream.Collectors
 @Component
 class NyaaSi internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper), TorrentSearchEngine {
 
-    override fun searchTorrents(searchName: String): List<Torrent> {
+    override fun searchTorrents(searchName: String): List<SearchHit> {
         // only the first page (the best seeded torrents), every further one takes as long again
         return parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(searchName)), searchName)
     }
@@ -33,14 +33,14 @@ class NyaaSi internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper)
         return "https://nyaa.si"
     }
 
-    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<Torrent> {
-        val torrentList = ArrayList<Torrent>()
+    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<SearchHit> {
+        val torrentList = ArrayList<SearchHit>()
         try {
             val doc = Jsoup.parse(pageContent)
             val torrentListOnPage = doc.select(".torrent-list > tbody > tr")
             if (torrentListOnPage.isNotEmpty()) {
                 torrentList += SearchHits.parseEach(this, torrentListOnPage) { torrent ->
-                    val tempTorrent = Torrent(toString())
+                    val tempTorrent = SearchHit(toString())
                     val attributesOnTableRecord = torrent.attributes()
                     if (torrent.childNodeSize() > 0) {
                         torrent.children().forEach(Consumer { element: Element ->

@@ -51,7 +51,7 @@ internal class VideoCodecTest {
             "Test.Movie.2020.1080p.x265",
         )
         val torrents = names.map { name ->
-            Torrent("Test").apply {
+            SearchHit("Test").apply {
                 this.name = name
                 sizeInMB = 4000.0
                 seeder = 50

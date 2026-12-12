@@ -3,6 +3,7 @@ package boat.multifileHoster
 import boat.config.BoatSettings
 import boat.mapper.TorrentMapper
 import boat.torrent.HttpUser
+import boat.torrent.SearchHit
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.Formatting
@@ -337,7 +338,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     }
 
     /** The cache of up to [MAXIMUM_QUERY_CACHE_SIZE] torrents is checked per request, the requests run in parallel. */
-    override fun enrichCacheStateOfTorrents(torrents: List<Torrent>) {
+    override fun enrichCacheStateOfTorrents(torrents: List<SearchHit>) {
         val batches = torrents.chunked(MAXIMUM_QUERY_CACHE_SIZE)
         if (batches.size <= 1) {
             batches.forEach { enrichCacheStatusForGivenTorrents(it) }
@@ -346,11 +347,11 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         }
     }
 
-    private fun enrichCacheStatusForGivenTorrents(torrents: List<Torrent>) {
+    private fun enrichCacheStatusForGivenTorrents(torrents: List<SearchHit>) {
         val requestUrl =
             "https://www.premiumize.me/api/cache/check?" + "apikey=" + apiKey + "%s"
         val urlEncodedBrackets = Formatting.urlEncode("[]")
-        val collected = torrents.stream().map { obj: Torrent -> obj.torrentId }
+        val collected = torrents.stream().map { obj: SearchHit -> obj.torrentId }
             .collect(Collectors.joining("&items$urlEncodedBrackets=", "&items$urlEncodedBrackets=", ""))
         val checkUrl = String.format(requestUrl, collected)
         var pageContent = httpHelper.getPage(checkUrl)

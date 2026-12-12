@@ -20,6 +20,7 @@ import boat.services.TransferCleanup
 import boat.multifileHoster.QueuedTorrentResult
 import boat.services.ConfigurationService
 import boat.services.TransferService
+import boat.torrent.SearchHit
 import boat.torrent.Torrent
 import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentSearchEngineService.SearchResult
@@ -47,7 +48,7 @@ internal class DownloadMonitorTest {
 
     private lateinit var downloadMonitor: DownloadMonitor
 
-    private fun found(torrents: List<Torrent>) = SearchResult(torrents, couldSearch = true)
+    private fun found(torrents: List<SearchHit>) = SearchResult(torrents, couldSearch = true)
 
     @BeforeEach
     fun setUp() {
@@ -103,7 +104,7 @@ internal class DownloadMonitorTest {
     fun shouldSearchMovieAndIncludeYearAndRemoteMediaId() {
         val queueItem = MediaItem(title = "Arapef", year = 2009)
         val resolvedMedia = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
-        val torrent = Torrent("Arapef 2009 1080p")
+        val torrent = SearchHit("Arapef 2009 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.lookUpExactMatch("Arapef", 2009) } returns ExactMatch(resolvedMedia)
@@ -121,7 +122,7 @@ internal class DownloadMonitorTest {
     fun shouldSearchSeriesWithoutYearAndIncludeRemoteMediaId() {
         val queueItem = MediaItem(title = "Bacozami Bap: Season 1", year = 2008)
         val resolvedMedia = MediaItem(title = "Bacozami Bap: Season 1", year = 2008, type = MediaType.Series, id = "{tvdb-81189}")
-        val torrent = Torrent("Bacozami Bap S01 1080p")
+        val torrent = SearchHit("Bacozami Bap S01 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.lookUpExactMatch("Bacozami Bap: Season 1", 2008) } returns ExactMatch(resolvedMedia)
@@ -154,7 +155,7 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldUseAlreadyMatchedQueueItemWithoutSearchingTheMediaProxy() {
         val queueItem = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
-        val torrent = Torrent("Arapef 2009 1080p")
+        val torrent = SearchHit("Arapef 2009 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { libraryIndex.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns emptyList()
@@ -170,13 +171,13 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldTakeOnlyTheQueuedSeasonEvenIfOtherSeasonsExist() {
         val queueItem = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2)
-        val season = Torrent(name = "Dobi S02 1080p")
+        val season = SearchHit(name = "Dobi S02 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns
                 listOf("/Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv")
         every { torrentSearchEngineService.search("Dobi S02", any()) } returns
-                found(listOf(Torrent(name = "Dobi S01-S02"), Torrent(name = "Dobi S02E01"), season))
+                found(listOf(SearchHit(name = "Dobi S01-S02"), SearchHit(name = "Dobi S02E01"), season))
 
         downloadMonitor.checkForQueueEntries()
 
@@ -187,13 +188,13 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldTakeOnlyTheQueuedEpisode() {
         val queueItem = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2, episode = 3)
-        val episode = Torrent(name = "Dobi S02E03 1080p")
+        val episode = SearchHit(name = "Dobi S02E03 1080p")
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns
                 listOf("/Series-Shows/D/Dobi {tvdb-1}/Season 2/Dobi.S02E01.mkv")
         every { torrentSearchEngineService.search("Dobi S02E03", any()) } returns
-                found(listOf(Torrent(name = "Dobi S02 1080p"), Torrent(name = "Dobi S02E04"), episode))
+                found(listOf(SearchHit(name = "Dobi S02 1080p"), SearchHit(name = "Dobi S02E04"), episode))
 
         downloadMonitor.checkForQueueEntries()
 
@@ -204,7 +205,7 @@ internal class DownloadMonitorTest {
     @Test
     fun shouldFallbackWhenMediaProxyReturnsNoResults() {
         val queueItem = MediaItem(title = "Custom Show!", year = 2021, id = "{custom-id}")
-        val torrent = Torrent("Custom Show 2021")
+        val torrent = SearchHit("Custom Show 2021")
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.lookUpExactMatch("Custom Show!", 2021) } returns ExactMatch(null)
@@ -222,7 +223,7 @@ internal class DownloadMonitorTest {
     fun shouldFallbackToFullNameWhenYearIsPartOfTheTitle() {
         val queueItem = MediaItem(title = "Space", year = 1999)
         val resolvedMedia = MediaItem(title = "Space: 1999", year = 1975, type = MediaType.Series, id = "{tvdb-77853}")
-        val torrent = Torrent("Space 1999 S01")
+        val torrent = SearchHit("Space 1999 S01")
 
         every { queueService.getQueue() } returns listOf(queueItem)
         every { mediaProxyService.lookUpExactMatch("Space", 1999) } returns ExactMatch(resolvedMedia)

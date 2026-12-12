@@ -10,6 +10,7 @@ import boat.model.Transfer
 import boat.model.TransferLifecycle
 import boat.services.TransferService
 import boat.torrent.CacheStateLookup
+import boat.torrent.SearchHit
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.library.RcloneUploader
@@ -69,7 +70,7 @@ class MultifileHosterService @Autowired constructor(
 
     val remoteTorrents: List<Torrent> get() = hosters.remoteTorrents
 
-    override fun getCachedStateOfTorrents(torrents: List<Torrent>): List<Torrent> = hosters.getCachedStateOfTorrents(torrents)
+    override fun getCachedStateOfTorrents(torrents: List<SearchHit>): List<SearchHit> = hosters.getCachedStateOfTorrents(torrents)
 
     fun getRemainingTrafficInMB(): Double = hosters.getRemainingTrafficInMB()
 
@@ -83,14 +84,14 @@ class MultifileHosterService @Autowired constructor(
 
     // the commands
 
-    fun addTorrentToTransfer(torrent: Torrent, remoteMediaId: String? = null, mediaType: MediaType? = null): Boolean =
+    fun addTorrentToTransfer(torrent: SearchHit, remoteMediaId: String? = null, mediaType: MediaType? = null): Boolean =
         commands.addTorrentToTransfer(torrent, remoteMediaId, mediaType)
 
     fun addQueuedTorrentToTransfer(
-        torrents: List<Torrent>, remoteMediaId: String? = null, mediaType: MediaType? = null, season: Int? = null,
+        torrents: List<SearchHit>, remoteMediaId: String? = null, mediaType: MediaType? = null, season: Int? = null,
     ): QueuedTorrentResult = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)
 
-    override fun canTakeCached(torrent: Torrent): Boolean = commands.canTakeCached(torrent)
+    override fun canTakeCached(torrent: SearchHit): Boolean = commands.canTakeCached(torrent)
 
     fun deleteTransfer(transferId: String): String = commands.deleteTransfer(transferId)
 

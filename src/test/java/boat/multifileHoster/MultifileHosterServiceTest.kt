@@ -10,6 +10,7 @@ import boat.info.MediaType
 import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.services.TransferService
+import boat.torrent.SearchHit
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.TorrentType
@@ -315,7 +316,7 @@ internal class MultifileHosterServiceTest {
         // Given
         val savedTransfer = slot<Transfer>()
         every { transferService.save(capture(savedTransfer)) } just Runs
-        val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969&dn=Some.Movie.2020")
+        val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&tr=udp%3A%2F%2Ftracker.org%3A6969&dn=Some.Movie.2020")
         // When
         multifileHosterService.addTorrentToTransfer(torrent)
         // Then
@@ -328,7 +329,7 @@ internal class MultifileHosterServiceTest {
         // Given
         val savedTransfer = slot<Transfer>()
         every { transferService.save(capture(savedTransfer)) } just Runs
-        val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2")
+        val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2")
         // When
         multifileHosterService.addTorrentToTransfer(torrent)
         // Then
@@ -342,7 +343,7 @@ internal class MultifileHosterServiceTest {
         every { transferService.save(capture(savedTransfer)) } just Runs
         every { mediaProxyService.findByRemoteMediaId("{tmdb-27205}", "Ivakisaka.2010.1080p", null) } returns
                 MediaItem(title = "Ivakisaka", year = 2010, type = MediaType.Movie, id = "{tmdb-27205}")
-        val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Ivakisaka.2010.1080p")
+        val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Ivakisaka.2010.1080p")
         // When
         multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-27205}")
         // Then
@@ -360,7 +361,7 @@ internal class MultifileHosterServiceTest {
         every { transferService.save(capture(savedTransfer)) } just Runs
         every { mediaProxyService.findByRemoteMediaId("{tmdb-1396}", any(), MediaType.Series) } returns
                 MediaItem(title = "Bacozami Bap", year = 2008, type = MediaType.Series, id = "{tmdb-1396}")
-        val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Bacozami.Bap.S01")
+        val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Bacozami.Bap.S01")
         // When
         multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-1396}", MediaType.Series)
         // Then
@@ -373,7 +374,7 @@ internal class MultifileHosterServiceTest {
         val savedTransfer = slot<Transfer>()
         every { transferService.save(capture(savedTransfer)) } just Runs
         every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns null
-        val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Bacozami.Bap.S01")
+        val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Bacozami.Bap.S01")
 
         multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-1396}", MediaType.Series)
 
@@ -386,7 +387,7 @@ internal class MultifileHosterServiceTest {
         val savedTransfer = slot<Transfer>()
         every { transferService.save(capture(savedTransfer)) } just Runs
         every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns null
-        val torrent = Torrent.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Ivakisaka.2010.1080p")
+        val torrent = SearchHit.of("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Ivakisaka.2010.1080p")
         // When
         multifileHosterService.addTorrentToTransfer(torrent, "{tmdb-27205}")
         // Then

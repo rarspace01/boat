@@ -44,7 +44,7 @@ class TorrentInfoService(httpHelper: HttpHelper, private val workers: Workers = 
      * much faster than a request per torrent. The batches are asked in parallel on [Workers.trackerRequests], shared by
      * all searches, so a search with many results doesn't send a request per batch at once.
      */
-    fun refreshTorrentStats(torrentList: MutableList<Torrent>) {
+    fun refreshTorrentStats(torrentList: MutableList<SearchHit>) {
         val startOfRefresh = System.currentTimeMillis()
         val torrentsByHash = torrentList.groupByHash()
         try {
@@ -69,10 +69,10 @@ class TorrentInfoService(httpHelper: HttpHelper, private val workers: Workers = 
     }
 
 
-    private fun List<Torrent>.groupByHash(): Map<String, List<Torrent>> =
+    private fun List<SearchHit>.groupByHash(): Map<String, List<SearchHit>> =
         filter { torrent -> torrent.torrentId.matches(HASH_PATTERN) }.groupBy { torrent -> torrent.torrentId.lowercase() }
 
-    private fun applyStats(stats: Map<String, TrackerStats>, torrentsByHash: Map<String, List<Torrent>>) {
+    private fun applyStats(stats: Map<String, TrackerStats>, torrentsByHash: Map<String, List<SearchHit>>) {
         stats.forEach { (hash, trackerStats) ->
             torrentsByHash[hash]?.forEach { torrent ->
                 torrent.seeder = trackerStats.seeders

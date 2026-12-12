@@ -2,7 +2,7 @@ package boat.torrent.searchEngines
 
 import boat.config.BoatSettings
 import boat.torrent.HttpUser
-import boat.torrent.Torrent
+import boat.torrent.SearchHit
 import boat.torrent.Formatting
 import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
@@ -20,7 +20,7 @@ class Knaben internal constructor(httpHelper: HttpHelper, private val settings: 
         private const val PAGE_SIZE = 300
     }
 
-    override fun searchTorrents(searchName: String): List<Torrent> {
+    override fun searchTorrents(searchName: String): List<SearchHit> {
         // the API gives at most PAGE_SIZE hits per request and sorts them by seeders
         return SearchPaging.collect(settings.searchMaxResultsPerEngine) { page ->
             parseTorrentsOnResultPage(httpHelper.getPage(buildSearchUrl(), body = buildSearchBody(searchName, (page - 1) * PAGE_SIZE)), searchName)
@@ -49,8 +49,8 @@ class Knaben internal constructor(httpHelper: HttpHelper, private val settings: 
         return "https://api.knaben.org"
     }
 
-    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<Torrent> {
-        val torrentList = ArrayList<Torrent>()
+    private fun parseTorrentsOnResultPage(pageContent: String, searchName: String): List<SearchHit> {
+        val torrentList = ArrayList<SearchHit>()
         try {
             val jsonRoot = JsonParser.parseString(pageContent)
             if (jsonRoot == null || !jsonRoot.isJsonObject) {
@@ -58,7 +58,7 @@ class Knaben internal constructor(httpHelper: HttpHelper, private val settings: 
             }
             val hits = jsonRoot.asJsonObject["hits"] ?: return torrentList
             torrentList += SearchHits.parseEach(this, hits.asJsonArray) { jsonTorrentElement: JsonElement ->
-                val tempTorrent = Torrent(toString())
+                val tempTorrent = SearchHit(toString())
                 val jsonTorrent = jsonTorrentElement.asJsonObject
                 tempTorrent.name = jsonTorrent["title"].asString
                 val magnetUrl = jsonTorrent["magnetUrl"]

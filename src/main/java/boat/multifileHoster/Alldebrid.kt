@@ -4,6 +4,7 @@ import boat.config.BoatSettings
 import boat.mapper.TorrentMapper
 import boat.model.TransferStatus
 import boat.torrent.HttpUser
+import boat.torrent.SearchHit
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.Formatting
@@ -135,7 +136,7 @@ class Alldebrid(
      * There is no cache check anymore (`/v4/magnet/instant` doesn't exist), a magnet AllDebrid has already is `ready`
      * right after the upload.
      */
-    override fun enrichCacheStateOfTorrents(torrents: List<Torrent>) {
+    override fun enrichCacheStateOfTorrents(torrents: List<SearchHit>) {
     }
 
     override fun delete(remoteTorrent: Torrent) {

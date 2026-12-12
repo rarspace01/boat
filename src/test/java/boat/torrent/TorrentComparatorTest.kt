@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test
 class TorrentComparatorTest {
 
     private fun torrent(name: String, sizeInMB: Double, rating: Double = 5.0) =
-        Torrent("Test").apply {
+        SearchHit("Test").apply {
             this.name = name
             this.sizeInMB = sizeInMB
             searchRating = rating

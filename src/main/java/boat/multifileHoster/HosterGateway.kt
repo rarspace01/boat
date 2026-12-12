@@ -4,6 +4,8 @@ import boat.config.Caches
 import boat.utilities.Expiring
 import java.time.Duration
 import boat.model.Transfer
+import boat.torrent.SearchHit
+import boat.torrent.MagnetUris
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.utilities.LoggerDelegate
@@ -31,7 +33,7 @@ class HosterGateway(
 
     private val cachedRemainingTraffic = Expiring<Map<String, Double>>(Caches.HOSTER_TRAFFIC)
 
-    fun getCachedStateOfTorrents(returnResults: List<Torrent>): List<Torrent> {
+    fun getCachedStateOfTorrents(returnResults: List<SearchHit>): List<SearchHit> {
         multifileHosterList.forEach(
                 Consumer { multifileHoster: MultifileHoster ->
                     multifileHoster.enrichCacheStateOfTorrents(
@@ -43,10 +45,10 @@ class HosterGateway(
     }
 
     /** The hoster with the most traffic left among those which have the torrent cached and more than it needs. */
-    fun cachedHosterWithTrafficFor(torrent: Torrent, minimumTrafficInMB: Double): MultifileHoster? {
+    fun cachedHosterWithTrafficFor(torrent: SearchHit, minimumTrafficInMB: Double): MultifileHoster? {
         if (torrent.cached.isEmpty()) return null
         val trafficByHoster = getRemainingTrafficInMBByHoster()
-        val sizeInMB = torrent.getByteSize() / 1024.0 / 1024.0
+        val sizeInMB = torrent.sizeInBytes / 1024.0 / 1024.0
         return multifileHosterList
                 .filter { torrent.cached.contains(it.getName()) }
                 .map { it to (trafficByHoster[it.getName()] ?: 0.0) }
@@ -60,9 +62,9 @@ class HosterGateway(
         return multifileHosterList.maxBy { trafficByHoster[it.getName()] ?: 0.0 }
     }
 
-    fun selectHosterByPrio(torrent: Torrent): MultifileHoster {
+    fun selectHosterByPrio(torrent: SearchHit): MultifileHoster {
         val trafficByHoster = getRemainingTrafficInMBByHoster()
-        val sizeInMB = torrent.getByteSize() / 1024.0 / 1024.0
+        val sizeInMB = torrent.sizeInBytes / 1024.0 / 1024.0
         // enough for this torrent and some more
         val listOfMultiHostersWithTrafficLeft = multifileHosterList.filter { multifileHoster ->
             val traffic = trafficByHoster[multifileHoster.getName()] ?: 0.0
@@ -80,7 +82,7 @@ class HosterGateway(
     val remoteTorrents: List<Torrent>
         get() = cachedRemoteTorrents.get {
             Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getRemoteTorrents() } }).flatten()
-        }.map { it.copy(cached = it.cached.toMutableList(), fileList = it.fileList.toList()) }
+        }.map { it.copy(fileList = it.fileList.toList()) }
 
     /** The torrents at the hosters changed, the next [remoteTorrents] asks them again. */
     fun forgetRemoteTorrents() {
@@ -126,7 +128,7 @@ class HosterGateway(
 
     fun findRemoteTorrent(transfer: Transfer): Torrent? {
         val hoster = multifileHosterList.firstOrNull { it.getName() == transfer.source } ?: return null
-        val infoHash = Torrent.of(transfer.uri).infoHash
+        val infoHash = MagnetUris.infoHash(transfer.uri)
         return hoster.getRemoteTorrents().firstOrNull { remoteTorrent ->
             (!transfer.remoteId.isNullOrEmpty() && remoteTorrent.remoteId == transfer.remoteId) ||
                     (infoHash != null && remoteTorrent.infoHash == infoHash)
