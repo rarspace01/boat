@@ -1,0 +1,243 @@
+package boat.torrent
+
+import java.util.*
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.function.Consumer
+import java.util.stream.Collectors
+
+/** How well a release fits a search, and the releases which are filtered out or rated down. */
+object TorrentRating {
+    private val badQualityRegex: Regex =
+        Regex("(telesync|telecine|hdcam|tscam|\\.cam\\.| cam |cam-rip|camrip|tsrip|hqcam|hdts|hd-ts|\\.hdtc\\.|\\.ts\\.|\\[ts\\]|pdvd|predvdrip|workprint|hd ts)")
+
+    /**
+     * AI upscales of old releases ("Kiru Fu Hgamot 2004 4K.Ai.mkv"): a bootleg of a lower quality source, so they come
+     * after the real releases but are not filtered, they might be all there is. "AI" must be a word of its own.
+     */
+    private val aiUpscaleRegex: Regex = Regex("(?<![a-z0-9])ai(?![a-z0-9])|upscal|esrgan|topaz")
+    private val aiWordRegex: Regex = Regex("(?<![a-z0-9])a\\.?i\\.?(?![a-z0-9])")
+    const val AI_UPSCALE_RATING_FACTOR = 0.1
+
+    /** A release of another year than the selected title is probably another title of the same name. */
+    const val YEAR_MISMATCH_RATING_FACTOR = 0.3
+
+    /**
+     * Full Blu-ray and DVD discs ("Movie.2010.COMPLETE.BLURAY-GRP", BDMV folders, BD25/BD50/BD66/BD100, DVD5/DVD9, DVDR,
+     * VIDEO_TS folders, ISO images): the whole disc with menus and extras, far bigger than a release of the movie, and the library takes only the movie file of
+     * it. They come after the real releases but are not filtered, they might be all there is.
+     */
+    private val fullDiscRegex: Regex = Regex(
+        "complete[ ._-]*(?:(?:uhd|4k)[ ._-]*)?blu-?ray|(?<![a-z0-9])(?:bdmv|bd[ ._-]?(?:25|50|66|100)|full[ ._-]?bd|(?:bd|blu-?ray|uhd)[ ._-]?iso|iso|" +
+            "dvd[ ._-]?[59]|dvd[ ._-]?r|video[ ._-]ts|(?:full|complete)[ ._-]*dvd)(?![a-z0-9])"
+    )
+    const val FULL_DISC_RATING_FACTOR = 0.1
+
+    const val SIZE_UPPER_LIMIT = 15000.0
+    const val SEED_RATIO_UPPER_LIMIT = 5.0
+
+    private val anyYearRegex = ".*[1-2][09][0-9][0-9].*".toRegex()
+
+    /** The search string of the last rating, a search rates all its torrents against the same one. */
+    @Volatile
+    private var lastSearchWords: Pair<String, List<String>>? = null
+
+    private fun searchWordsOf(searchName: String): List<String> {
+        lastSearchWords?.takeIf { it.first == searchName }?.let { return it.second }
+        // double spaces would make empty words, which every name contains
+        return ReleaseNames.getNormalizedTorrentStringWithSpaces(searchName).split(" ").filter { it.isNotEmpty() }
+            .also { lastSearchWords = searchName to it }
+    }
+
+    /**
+     * [isCachedUsable]: a hoster which has the torrent cached can also take it (traffic), only then the cache stands in
+     * for the seeders. Otherwise it is rated by its seeders like any other torrent.
+     */
+    /**
+     * [mediaYear] is the year of the selected movie or series: a year in the name of the release which is that one
+     * (or the one before or after, the databases and the releases differ by one) rates better, another year rates far
+     * worse (a remake or an older series of the same title). No year in the name is neither.
+     */
+    fun evaluateRating(
+        tempTorrent: Torrent, searchName: String, isCachedUsable: Boolean = tempTorrent.cached.isNotEmpty(), mediaYear: Int? = null
+    ): Torrent {
+        tempTorrent.debugRating = ""
+        tempTorrent.searchRating = 0.0
+        var debugAdditional = ""
+        var isVerified = false
+        var torrentName = tempTorrent.name
+        var additionalRating = 0.0
+        if (torrentName.isBlank()) {
+            torrentName = ""
+        }
+        val normalizedTorrentName = ReleaseNames.getNormalizedTorrentString(torrentName)
+        val normalizedTorrentNameWithSpaces = ReleaseNames.getNormalizedTorrentStringWithSpaces(torrentName)
+
+        //check individual words
+        val searchWords = searchWordsOf(searchName)
+        val torrentWords = normalizedTorrentNameWithSpaces.split(" ").dropLastWhile { it.isEmpty() }
+        val torrentWordCount = torrentWords.size
+        val matches = AtomicInteger()
+        searchWords.forEach(Consumer { searchWord: String? ->
+            if (normalizedTorrentName.contains(searchWord!!)) {
+                matches.getAndIncrement()
+            }
+        })
+        val matchedScoreOfTorrent = matches.get().toDouble() / torrentWordCount.toDouble()
+        val matchedScoreOfSearch = matches.get().toDouble() / searchWords.size.toDouble()
+
+        // bonus for year in torrentName, the selected one if it is known
+        val yearMatch = yearMatchOf(torrentName, mediaYear)
+        if (if (mediaYear == null) normalizedTorrentNameWithSpaces.matches(anyYearRegex) else yearMatch == YearMatch.MATCH) {
+            additionalRating += 0.5
+            debugAdditional += "📅"
+        }
+
+        // calc first range
+        val mathSize = Math.min(tempTorrent.sizeInMB, SIZE_UPPER_LIMIT) / SIZE_UPPER_LIMIT
+        val isRemux = torrentName.lowercase().contains("remux")
+        if (isRemux) {
+            debugAdditional += "♻"
+        }
+        val sizeRating = mathSize * (if (isRemux) 0.5 else 1.0)
+        // calculate seeder ratio
+        val seedRatio: Double
+        seedRatio = if (tempTorrent.leecher > 0) {
+            tempTorrent.seeder.toDouble() / tempTorrent.leecher.toDouble()
+        } else {
+            tempTorrent.seeder.toDouble()
+        }
+        val seedRatioOptimized: Double
+        seedRatioOptimized = if (tempTorrent.seeder >= 1 && tempTorrent.seeder <= 3) {
+            1.0 / Math.max(tempTorrent.leecher, 1)
+        } else {
+            seedRatio
+        }
+        // if movie or Series patter +1
+        val name = tempTorrent.name
+        val typeOfMedia = ReleaseNames.determineTypeOfMedia(ReleaseNames.prepareTorrentName(name))
+        if (TorrentType.MOVIES == typeOfMedia || TorrentType.SERIES_SHOWS == typeOfMedia) {
+            additionalRating += 1.0
+            debugAdditional += "🎬"
+        }
+        if (tempTorrent.isVerified) {
+            additionalRating += 0.25
+            debugAdditional += "✅"
+        }
+        val videoCodec = VideoCodec.of(torrentName)
+        additionalRating += (videoCodec ?: VideoCodec.DEFAULT).rating
+        debugAdditional += "🎞" + (videoCodec?.name ?: "?")
+        val speedRating: Double
+        var speedMultiplier = 0.5
+        if (tempTorrent.statsVerified) {
+            speedMultiplier = 1.0
+            debugAdditional += "☑️"
+        }
+        if (tempTorrent.cached.isNotEmpty()) {
+            debugAdditional += String.format(
+                "⚡(%s)",
+                tempTorrent.cached.stream().map { s: String -> s[0] }.collect(Collectors.toList())
+            )
+        }
+        if (tempTorrent.cached.isNotEmpty() && isCachedUsable) {
+            speedRating = 2.0
+            speedMultiplier = 1.0
+        } else if (seedRatio > 1.0) {
+            speedRating = seedRatioOptimized.coerceAtMost(SEED_RATIO_UPPER_LIMIT) / SEED_RATIO_UPPER_LIMIT
+        } else if (tempTorrent.seeder == 1) {
+            speedRating = seedRatioOptimized / 10.0
+            speedMultiplier = speedRating
+        } else {
+            speedRating = seedRatioOptimized
+        }
+
+        // searchRatingNew Calc
+        var searchRating =
+            matchedScoreOfSearch * speedMultiplier * (matchedScoreOfTorrent + sizeRating + speedRating + additionalRating)
+        if (isAiUpscale(torrentName, searchName)) {
+            searchRating *= AI_UPSCALE_RATING_FACTOR
+            debugAdditional += "🤖"
+        }
+        if (isFullDisc(torrentName)) {
+            searchRating *= FULL_DISC_RATING_FACTOR
+            debugAdditional += "💿"
+        }
+        if (yearMatch == YearMatch.MISMATCH) {
+            searchRating *= YEAR_MISMATCH_RATING_FACTOR
+            debugAdditional += "📅❌"
+        }
+        tempTorrent.searchRating = searchRating
+        tempTorrent.debugRating = String.format(
+            "<!-- 🔍%.2f * 📶%.2f * (🔦%.2f + 📦%.2f + 🚄%.2f (%.2f) + 🧮%.2f - %s) -->",
+            matchedScoreOfSearch,
+            speedMultiplier,
+            matchedScoreOfTorrent,
+            sizeRating,
+            speedRating,
+            seedRatioOptimized,
+            additionalRating,
+            debugAdditional
+        )
+        return tempTorrent
+    }
+
+    enum class YearMatch { MATCH, MISMATCH, UNKNOWN }
+
+    // where the season or the episode starts, a year behind it is the one of the season, not of the show
+    private val seasonMarker = "(?i)(?<![a-z0-9])(?:s\\d{1,2}(?:e\\d{1,4})?|e\\d{2,4}|season|staffel)(?![a-z0-9])".toRegex()
+
+    // not "1920x1080" or "2000kbps"
+    private val yearToken = "(?<![0-9a-zA-Z])((?:19|20)\\d{2})(?![0-9a-zA-Z])".toRegex()
+
+    /**
+     * The years in the title part of a release name, the part in front of the season or episode ("Nuk.Bogabo.2011.S01E05"
+     * has 2011, "Nuk.Bogabo.S01.2019" none). A range ("1999-2001") has both.
+     */
+    fun releaseYears(name: String): List<Int> {
+        val titlePart = name.substring(0, seasonMarker.find(name)?.range?.first ?: name.length)
+        val latest = java.time.Year.now().value + 1
+        return yearToken.findAll(titlePart).map { it.groupValues[1].toInt() }.filter { it <= latest }.toList()
+    }
+
+    /** Whether the year of a release is the one of the selected title, [YearMatch.UNKNOWN] if either is not known. */
+    fun yearMatchOf(releaseName: String, mediaYear: Int?): YearMatch {
+        if (mediaYear == null) return YearMatch.UNKNOWN
+        val years = releaseYears(releaseName)
+        return when {
+            years.isEmpty() -> YearMatch.UNKNOWN
+            years.any { kotlin.math.abs(it - mediaYear) <= 1 } -> YearMatch.MATCH
+            else -> YearMatch.MISMATCH
+        }
+    }
+
+    /**
+     * Adult releases carry "XXX" as a tag after their title. The movies "xXx" (2002, 2005, 2017) start with it, so
+     * when the search itself is for "xxx", torrents named after the movie are kept.
+     */
+    fun isExplicitContent(torrent: Torrent, searchName: String): Boolean {
+        val torrentNameLowerCased = torrent.name.lowercase(Locale.getDefault())
+        if (torrentNameLowerCased.contains("porn") || torrentNameLowerCased.contains("sluts")) return true
+        if (!torrentNameLowerCased.contains("xxx")) return false
+        val isSearchForXxx = searchName.lowercase(Locale.getDefault()).contains(xxxWordRegex)
+        return !(isSearchForXxx && torrentNameLowerCased.contains(startsWithXxxWordRegex))
+    }
+
+    private val xxxWordRegex = Regex("(?<![a-z0-9])xxx(?![a-z0-9])")
+    // leading release groups like "[ETRG] " are skipped
+    private val startsWithXxxWordRegex = Regex("^(?:\\W*\\[[^]]*])*\\W*xxx(?![a-z0-9])")
+
+    /** Not if the search itself is about "AI" (A.I. Artificial Intelligence). */
+    internal fun isAiUpscale(torrentName: String, searchName: String): Boolean =
+        aiUpscaleRegex.containsMatchIn(torrentName.lowercase(Locale.ROOT)) && !aiWordRegex.containsMatchIn(searchName.lowercase(Locale.ROOT))
+
+    internal fun isFullDisc(torrentName: String): Boolean = fullDiscRegex.containsMatchIn(torrentName.lowercase(Locale.ROOT))
+
+    private fun isBadQualityName(torrentNameLowerCased: String) =
+        torrentNameLowerCased.contains(badQualityRegex)
+
+    /**
+     * Explicit content depends on the search, it is filtered by [TorrentSearchEngineService] with [isExplicitContent].
+     */
+    fun isValidTorrent(torrent: Torrent): Boolean {
+        return !isBadQualityName(torrent.name.lowercase(Locale.getDefault())) && torrent.sizeInMB > 0 && torrent.magnetUri.isNotBlank()
+    }
+}

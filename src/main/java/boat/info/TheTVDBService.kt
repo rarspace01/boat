@@ -1,7 +1,7 @@
 package boat.info
 
 import boat.config.BoatSettings
-import boat.torrent.TorrentHelper.urlEncode
+import boat.torrent.Formatting.urlEncode
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import com.google.gson.JsonElement

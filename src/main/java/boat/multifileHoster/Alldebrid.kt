@@ -6,7 +6,8 @@ import boat.model.TransferStatus
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
+import boat.torrent.ReleaseNames
 import boat.utilities.HttpHelper
 import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode
@@ -58,7 +59,7 @@ class Alldebrid(
         torrent.remoteId = requiredText(magnet, "id")
         torrent.name = requiredText(magnet, "filename")
         val size = magnet.path("size").asLong()
-        torrent.size = TorrentHelper.humanReadableByteCountBinary(size)
+        torrent.size = Formatting.humanReadableByteCountBinary(size)
         torrent.sizeInMB = size / 1024.0 / 1024.0
         torrent.remoteStatusText = magnet.path("status").asString()
         torrent.remoteStatusCode = magnet.path("statusCode").asInt(-1)
@@ -73,7 +74,7 @@ class Alldebrid(
         torrent.eta = if (downloadSpeed > 0 && size > downloaded) Duration.ofSeconds((size - downloaded) / downloadSpeed) else Duration.ZERO
         // documented without, but the status has it
         magnet.path("hash").asString().takeIf { it.isNotBlank() }?.let {
-            torrent.magnetUri = TorrentHelper.buildMagnetUriFromHash(it, torrent.name)
+            torrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(it, torrent.name)
         }
         return torrent
     }
@@ -175,7 +176,7 @@ class Alldebrid(
     }
 
     private fun call(endpoint: String, vararg parameters: Pair<String, String>): String {
-        val body = parameters.joinToString("&") { (name, value) -> TorrentHelper.urlEncode(name) + "=" + TorrentHelper.urlEncode(value) }
+        val body = parameters.joinToString("&") { (name, value) -> Formatting.urlEncode(name) + "=" + Formatting.urlEncode(value) }
         val headers = mapOf("Authorization" to "Bearer ${apiKey()}", "Content-Type" to "application/x-www-form-urlencoded")
         return httpHelper.getPage(API_URL + endpoint, body, headers)
     }

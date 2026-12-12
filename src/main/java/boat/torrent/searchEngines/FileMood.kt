@@ -2,7 +2,7 @@ package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
 import org.springframework.stereotype.Component
@@ -27,9 +27,9 @@ class FileMood internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelpe
         val hash = Regex("[A-Fa-f0-9]{40}").find(link.attr("href"))?.value ?: return null
         val torrent = Torrent(toString())
         torrent.name = link.attr("title").trim()
-        torrent.magnetUri = TorrentHelper.buildMagnetUriFromHash(hash.lowercase(), torrent.name)
+        torrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(hash.lowercase(), torrent.name)
         torrent.size = row.selectFirst("td.dn-size")?.text()?.replace(' ', ' ') ?: ""
-        torrent.sizeInMB = TorrentHelper.extractTorrentSizeFromString(torrent)
+        torrent.sizeInMB = ReleaseNames.extractTorrentSizeFromString(torrent)
         // "seeders/leechers"
         val peers = row.selectFirst("td.dn-status")?.text()?.split("/") ?: emptyList()
         torrent.seeder = peers.getOrNull(0)?.trim()?.toIntOrNull() ?: 0

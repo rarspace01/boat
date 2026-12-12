@@ -15,7 +15,7 @@ import boat.services.ConfigurationService
 import boat.services.ShutdownService
 import boat.services.TransferService
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper.humanReadableByteCountBinary
+import boat.torrent.Formatting.humanReadableByteCountBinary
 import boat.torrent.TorrentSearchEngineService
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel

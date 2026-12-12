@@ -3,7 +3,7 @@ package boat.torrent.searchEngines
 import boat.config.BoatSettings
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
 import org.springframework.stereotype.Component
@@ -53,7 +53,7 @@ class YTS internal constructor(httpHelper: HttpHelper, private val settings: Boa
                 tempTorrent.name = jsonTorrent["title"].asString + " " + jsonTorrent["year"].asInt
                 val bestTorrentSource = retrieveBestTorrent(jsonTorrent["torrents"].asJsonArray)
                 tempTorrent.isVerified = true
-                tempTorrent.magnetUri = TorrentHelper.buildMagnetUriFromHash(bestTorrentSource!!["hash"].asString.lowercase(Locale.getDefault()), tempTorrent.name)
+                tempTorrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(bestTorrentSource!!["hash"].asString.lowercase(Locale.getDefault()), tempTorrent.name)
                 tempTorrent.seeder = bestTorrentSource["seeds"].asInt
                 tempTorrent.leecher = bestTorrentSource["peers"].asInt
                 tempTorrent.size = bestTorrentSource["size"].asString

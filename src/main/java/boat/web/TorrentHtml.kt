@@ -2,7 +2,7 @@ package boat.web
 
 import boat.info.MediaType
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.TorrentRating
 import org.apache.logging.log4j.util.Strings
 import org.springframework.web.util.HtmlUtils
 import java.nio.charset.StandardCharsets
@@ -38,9 +38,9 @@ fun Torrent.toHtml(remoteMediaId: String? = null, mediaType: MediaType? = null, 
     }
     if (isNotARemoteTorrent(magnetUriBase64)) {
         // a form, downloads only take POST (see CrossSiteRequestFilter)
-        val otherYear = TorrentHelper.yearMatchOf(name, mediaYear) == TorrentHelper.YearMatch.MISMATCH
+        val otherYear = TorrentRating.yearMatchOf(name, mediaYear) == TorrentRating.YearMatch.MISMATCH
         if (otherYear) {
-            stringBuilder.append("<b>⚠ ").append(TorrentHelper.releaseYears(name).joinToString("/")).append(" is not ").append(mediaYear).append("</b>")
+            stringBuilder.append("<b>⚠ ").append(TorrentRating.releaseYears(name).joinToString("/")).append(" is not ").append(mediaYear).append("</b>")
         }
         stringBuilder.append("<form method=\"post\" action=\"./download\" class=\"download\"")
             .append(if (otherYear) " onsubmit=\"${WebPages.CONFIRM_OTHER_YEAR_SCRIPT}\">" else ">")

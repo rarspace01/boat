@@ -2,7 +2,8 @@ package boat.torrent.searchEngines
 
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
+import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
 import org.springframework.stereotype.Component
@@ -57,15 +58,15 @@ class NyaaSi internal constructor(httpHelper: HttpHelper) : HttpUser(httpHelper)
                                 tempTorrent.magnetUri = getMagnetUri(element)
                             }
                             if (element.text().contains("MiB") || element.text().contains("GiB")) {
-                                tempTorrent.size = TorrentHelper.cleanNumberString(element.text().trim { it <= ' ' })
-                                tempTorrent.sizeInMB = TorrentHelper.extractTorrentSizeFromString(tempTorrent)
+                                tempTorrent.size = Formatting.cleanNumberString(element.text().trim { it <= ' ' })
+                                tempTorrent.sizeInMB = ReleaseNames.extractTorrentSizeFromString(tempTorrent)
                             }
                         })
                     }
                     val index = torrent.children().size - 3
                     if (index > 0) {
-                        tempTorrent.seeder = TorrentHelper.cleanNumberString(torrent.children()[index].text()).toInt()
-                        tempTorrent.leecher = TorrentHelper.cleanNumberString(torrent.children()[index + 1].text()).toInt()
+                        tempTorrent.seeder = Formatting.cleanNumberString(torrent.children()[index].text()).toInt()
+                        tempTorrent.leecher = Formatting.cleanNumberString(torrent.children()[index + 1].text()).toInt()
                     }
 
                     tempTorrent

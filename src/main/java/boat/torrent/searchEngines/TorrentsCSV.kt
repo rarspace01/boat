@@ -3,7 +3,8 @@ package boat.torrent.searchEngines
 import boat.config.BoatSettings
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
+import boat.torrent.ReleaseNames
 import boat.torrent.TorrentSearchEngine
 import boat.utilities.HttpHelper
 import org.springframework.stereotype.Component
@@ -61,14 +62,14 @@ class TorrentsCSV internal constructor(httpHelper: HttpHelper, private val setti
                 val tempTorrent = Torrent(toString())
                 val jsonTorrent = jsonTorrentElement.asJsonObject
                 tempTorrent.name = jsonTorrent["name"].asString
-                tempTorrent.magnetUri = TorrentHelper.buildMagnetUriFromHash(
+                tempTorrent.magnetUri = ReleaseNames.buildMagnetUriFromHash(
                     jsonTorrent["infohash"].asString.lowercase(Locale.getDefault()),
                     tempTorrent.name
                 )
                 tempTorrent.seeder = jsonTorrent["seeders"]?.takeIf { !it.isJsonNull }?.asInt ?: 0
                 tempTorrent.leecher = jsonTorrent["leechers"]?.takeIf { !it.isJsonNull }?.asInt ?: 0
                 val sizeInBytes = jsonTorrent["size_bytes"].asLong
-                tempTorrent.size = TorrentHelper.humanReadableByteCountBinary(sizeInBytes)
+                tempTorrent.size = Formatting.humanReadableByteCountBinary(sizeInBytes)
                 tempTorrent.sizeInMB = (sizeInBytes / 1024.0f / 1024.0f).toDouble()
                 tempTorrent.date = Date(jsonTorrent["created_unix"].asLong * 1000)
                 tempTorrent

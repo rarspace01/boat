@@ -5,7 +5,7 @@ import boat.mapper.TorrentMapper
 import boat.torrent.HttpUser
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
-import boat.torrent.TorrentHelper
+import boat.torrent.Formatting
 import boat.utilities.HttpHelper
 import boat.utilities.Parallel
 import boat.library.RcloneUploader
@@ -86,7 +86,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
      */
     fun buildAddTransferUrl(apiKey: String?, magnetUri: String): String {
         return "https://www.premiumize.me/api/transfer/create?apikey=" + apiKey +
-                "&type=hello.torrent&src=" + TorrentHelper.urlEncode(cleanMagnetUri(magnetUri))
+                "&type=hello.torrent&src=" + Formatting.urlEncode(cleanMagnetUri(magnetUri))
     }
 
     private fun cleanMagnetUri(magnetUri: String): String {
@@ -208,7 +208,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     /** The files and folders directly in the folder (the root without an id), null if it can't be read. */
     private fun listFolder(folderId: String?): List<JsonNode>? {
         val page = httpHelper.getPage(
-            "https://www.premiumize.me/api/folder/list?" + (folderId?.let { "id=" + TorrentHelper.urlEncode(it) + "&" } ?: "") +
+            "https://www.premiumize.me/api/folder/list?" + (folderId?.let { "id=" + Formatting.urlEncode(it) + "&" } ?: "") +
                     "includebreadcrumbs=false&apikey=" + apiKey
         )
         return try {
@@ -349,7 +349,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     private fun enrichCacheStatusForGivenTorrents(torrents: List<Torrent>) {
         val requestUrl =
             "https://www.premiumize.me/api/cache/check?" + "apikey=" + apiKey + "%s"
-        val urlEncodedBrackets = TorrentHelper.urlEncode("[]")
+        val urlEncodedBrackets = Formatting.urlEncode("[]")
         val collected = torrents.stream().map { obj: Torrent -> obj.torrentId }
             .collect(Collectors.joining("&items$urlEncodedBrackets=", "&items$urlEncodedBrackets=", ""))
         val checkUrl = String.format(requestUrl, collected)

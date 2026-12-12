@@ -2,7 +2,7 @@ package boat.library
 
 import boat.config.BoatSettings
 import boat.torrent.SeasonRelease
-import boat.torrent.TorrentHelper.prepareTorrentName
+import boat.torrent.ReleaseNames.prepareTorrentName
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import boat.utilities.StringUtil

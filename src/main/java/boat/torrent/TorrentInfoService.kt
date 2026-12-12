@@ -100,7 +100,7 @@ class TorrentInfoService(httpHelper: HttpHelper) :
      */
     internal fun scrape(trackerUrl: String, hashes: List<String>): Map<String, TrackerStats> {
         val queryUrl = trackerUrl.replace("announce", "scrape") + "?info_hash=" +
-                hashes.joinToString("&info_hash=") { hash -> TorrentHelper.urlEncode(Hex.decodeHex(hash)) }
+                hashes.joinToString("&info_hash=") { hash -> Formatting.urlEncode(Hex.decodeHex(hash)) }
         val response = try {
             httpHelper.getBinary(queryUrl, REQUEST_TIMEOUT_MILLIS)
         } catch (e: IOException) {

@@ -1,8 +1,8 @@
 package boat.model
 
 import boat.info.MediaType
-import boat.torrent.TorrentHelper.formatDuration
-import boat.torrent.TorrentHelper.humanReadableByteCountBinary
+import boat.torrent.Formatting.formatDuration
+import boat.torrent.Formatting.humanReadableByteCountBinary
 import org.springframework.data.annotation.Id
 import org.springframework.data.annotation.Version
 import java.time.Duration
