@@ -3,6 +3,7 @@ package boat.model
 import boat.info.MediaType
 import boat.torrent.Formatting.formatDuration
 import boat.torrent.Formatting.humanReadableByteCountBinary
+import org.springframework.data.annotation.AccessType
 import org.springframework.data.annotation.Id
 import org.springframework.data.annotation.Version
 import java.time.Duration
@@ -13,7 +14,10 @@ import java.util.UUID
 data class Transfer(
     @Id
     var id: String = UUID.randomUUID().toString(),
-    var name: String = "",
+    /** The name the hoster reports for it, the release name until the hoster has it. */
+    var hosterName: String = "",
+    /** The title of the movie or series it was downloaded for, null if it was not downloaded for one. */
+    var mediaTitle: String? = null,
     var remoteId: String? = null,
     var remoteMediaId: String? = null,
     var mediaType: MediaType? = null,
@@ -50,27 +54,28 @@ data class Transfer(
             (feedbackMessage?.let { ", \"$it\"" } ?: "") + "]"
 
     /**
-     * The name as reported by the multifilehoster, without the media title prefix ("<media title> | <hoster name>").
-     * Functions instead of properties, so they don't get persisted.
+     * "<media title> | <hoster name>", or the hoster name without a media title, as the info page and the logs show it.
+     * It is saved too, through its getter, so a document always has the name which belongs to its two parts, and an
+     * older version of boat, which only knows the name, can still read it. What is read from the database is ignored:
+     * the two parts are the data ([boat.services.TransferService.splitNamesOfOlderTransfers] fills them in once).
      */
-    fun hosterName(): String {
-        return if (hasMediaTitlePrefix()) name.substringAfter(MEDIA_TITLE_SEPARATOR) else name
-    }
-
-    fun updateHosterName(hosterName: String) {
-        name = if (hasMediaTitlePrefix()) name.substringBefore(MEDIA_TITLE_SEPARATOR) + MEDIA_TITLE_SEPARATOR + hosterName else hosterName
-    }
-
-    private fun hasMediaTitlePrefix(): Boolean {
-        return remoteMediaId != null && name.contains(MEDIA_TITLE_SEPARATOR)
-    }
+    @get:AccessType(AccessType.Type.PROPERTY)
+    var name: String
+        get() = if (mediaTitle.isNullOrBlank()) hosterName else mediaTitle + MEDIA_TITLE_SEPARATOR + hosterName
+        @Suppress("UNUSED_PARAMETER")
+        set(value) = Unit
 
     companion object {
         const val MEDIA_TITLE_SEPARATOR = " | "
 
-        fun buildName(mediaTitle: String?, hosterName: String): String {
-            return if (mediaTitle.isNullOrBlank()) hosterName else mediaTitle + MEDIA_TITLE_SEPARATOR + hosterName
-        }
+        /**
+         * The media title and the hoster name of a [name] saved before they were fields of their own. Only a transfer
+         * downloaded for a title ([hasRemoteMediaId]) has a title in its name, the name of another one is the hoster name
+         * as it is, " | " included.
+         */
+        fun splitName(name: String, hasRemoteMediaId: Boolean): Pair<String?, String> =
+            if (hasRemoteMediaId && name.contains(MEDIA_TITLE_SEPARATOR)) name.substringBefore(MEDIA_TITLE_SEPARATOR) to name.substringAfter(MEDIA_TITLE_SEPARATOR)
+            else null to name
     }
 
     internal val type: String

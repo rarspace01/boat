@@ -123,11 +123,11 @@ class DriveUploader(
             var wasDownloadSuccessful = false
             try {
                 val mediaItem = (transferToBeDownloaded.remoteMediaId?.let {
-                    mediaProxyService.findByRemoteMediaId(it, transferToBeDownloaded.hosterName(), transferToBeDownloaded.mediaType)
+                    mediaProxyService.findByRemoteMediaId(it, transferToBeDownloaded.hosterName, transferToBeDownloaded.mediaType)
                 }
                     ?: transferToBeDownloaded.remoteMediaId?.let { mediaProxyService.search(it, transferToBeDownloaded.mediaType).firstOrNull() }
                     // without an id only a confident match of name and year, otherwise the download keeps its own name
-                    ?: releaseMatcher.match(transferToBeDownloaded.hosterName(), transferToBeDownloaded.mediaType))
+                    ?: releaseMatcher.match(transferToBeDownloaded.hosterName, transferToBeDownloaded.mediaType))
 
                 val filesFromTorrent = hosters.getFilesFromTorrent(remoteTorrent)
                 if (filesFromTorrent.isEmpty()) {
@@ -355,7 +355,7 @@ class DriveUploader(
                 "transfer needs {}, only {} left in the target folder, waits for space: {}",
                 Formatting.humanReadableByteCountBinary(transfer.sizeInBytes),
                 Formatting.humanReadableByteCountBinary(freeSpaceInBytes),
-                transfer.hosterName()
+                transfer.hosterName
             )
         }
         return fits

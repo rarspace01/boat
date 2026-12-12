@@ -2,6 +2,8 @@ package boat.services
 
 import boat.model.Transfer
 import boat.repositories.TransferRepository
+import com.mongodb.client.model.Filters
+import com.mongodb.client.model.Updates
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
 import org.springframework.dao.OptimisticLockingFailureException
@@ -32,6 +34,27 @@ class TransferService(private val transferRepository: TransferRepository, privat
     }
 
     /**
+     * Transfers saved before [Transfer.hosterName] and [Transfer.mediaTitle] existed only have their name. They get both
+     * parts once, from the name, before anything else reads them. Their name stays as it is, so an older version of boat
+     * can still read them.
+     */
+    @PostConstruct
+    fun splitNamesOfOlderTransfers() {
+        runCatching {
+            val collection = mongoOperations.getCollection(mongoOperations.getCollectionName(Transfer::class.java))
+            var split = 0
+            collection.find(Filters.exists(HOSTER_NAME, false)).forEach { document ->
+                val (mediaTitle, hosterName) = Transfer.splitName(document.getString("name").orEmpty(), document["remoteMediaId"] != null)
+                val update = Updates.combine(listOfNotNull(Updates.set(HOSTER_NAME, hosterName), mediaTitle?.let { Updates.set("mediaTitle", it) }))
+                // a transfer which got its parts meanwhile keeps them
+                val result = collection.updateOne(Filters.and(Filters.eq("_id", document["_id"]), Filters.exists(HOSTER_NAME, false)), update)
+                split += result.modifiedCount.toInt()
+            }
+            if (split > 0) log.info("split the names of {} transfers into media title and hoster name", split)
+        }.onFailure { log.error("could not split the names of the older transfers: {}", it.message) }
+    }
+
+    /**
      * Saves the transfer. Throws [OptimisticLockingFailureException] if it was changed or deleted since it was read,
      * then nothing is saved: read it again or leave it to the next run.
      */
@@ -57,5 +80,6 @@ class TransferService(private val transferRepository: TransferRepository, privat
 
     companion object {
         private val log = LoggerFactory.getLogger(TransferService::class.java)
+        private const val HOSTER_NAME = "hosterName"
     }
 }

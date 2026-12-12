@@ -76,7 +76,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
     private fun transfer(remoteId: String, status: TransferStatus, ago: Duration): Transfer {
         val then = Instant.now().minus(ago)
         val transfer = Transfer(
-            name = releaseName, remoteId = remoteId, source = "Premiumize", uri = "magnet:?xt=urn:btih:${hashOf(remoteId)}",
+            hosterName = releaseName, remoteId = remoteId, source = "Premiumize", uri = "magnet:?xt=urn:btih:${hashOf(remoteId)}",
             transferStatus = status, updated = then, errorSince = if (status.isError()) then else null,
         )
         mongoTemplate.save(transfer)

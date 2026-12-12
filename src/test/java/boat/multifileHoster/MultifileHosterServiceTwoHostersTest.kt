@@ -77,7 +77,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         premiumizeHasTheTorrentToo()
         // just added, AllDebrid doesn't list it yet
         alldebrid("v4.1/magnet/status", """{"status":"success","data":{"magnets":[]}}""")
-        val transfer = Transfer(name = "Ivakisaka.2010.1080p", source = "Alldebrid", uri = magnet, remoteId = "777", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER)
+        val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", source = "Alldebrid", uri = magnet, remoteId = "777", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER)
         stubTransfers(transfer)
 
         multifileHosterService.updateTransferStatus()
@@ -95,7 +95,7 @@ internal class MultifileHosterServiceTwoHostersTest {
     fun shouldDownloadATransferFromItsOwnHoster() {
         premiumizeHasTheTorrentToo()
         alldebridHasTheTorrent(statusCode = 4)
-        val transfer = Transfer(name = "Ivakisaka.2010.1080p", source = "Alldebrid", uri = magnet, remoteId = "777", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED)
+        val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", source = "Alldebrid", uri = magnet, remoteId = "777", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED)
         stubTransfers(transfer)
 
         multifileHosterService.checkForDownloadableTorrentsAndDownloadTheFirst()
@@ -107,8 +107,8 @@ internal class MultifileHosterServiceTwoHostersTest {
     @Test
     fun shouldCheckADownloadAgainstTheTrafficOfItsOwnHoster() {
         premiumizeTrafficLeftInGB(10.0)
-        val atPremiumize = Transfer(name = "P", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = gb(20))
-        val atAlldebrid = Transfer(name = "A", source = "Alldebrid", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = gb(20))
+        val atPremiumize = Transfer(hosterName = "P", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = gb(20))
+        val atAlldebrid = Transfer(hosterName = "A", source = "Alldebrid", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = gb(20))
 
         stubTransfers(atPremiumize)
         // AllDebrid's traffic doesn't help a transfer at Premiumize
@@ -147,7 +147,7 @@ internal class MultifileHosterServiceTwoHostersTest {
     }
 
     private fun failedAt(source: String, sizeInGB: Long = 20) = Transfer(
-        name = "Ivakisaka.2010.1080p", source = source, uri = magnet, remoteId = null, sizeInBytes = gb(sizeInGB),
+        hosterName = "Ivakisaka.2010.1080p", source = source, uri = magnet, remoteId = null, sizeInBytes = gb(sizeInGB),
         transferStatus = TransferStatus.ERROR,
     )
 

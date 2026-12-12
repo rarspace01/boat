@@ -33,7 +33,7 @@ class TorrentMapper {
         fun mapTransferToTorrent(transfer: Transfer): Torrent {
             return Torrent(
                 source = transfer.source,
-                name = transfer.hosterName(),
+                name = transfer.hosterName,
                 size = Formatting.humanReadableByteCountBinary(transfer.sizeInBytes),
                 magnetUri = transfer.uri,
                 remoteStatusText = transfer.feedbackMessage ?: "",

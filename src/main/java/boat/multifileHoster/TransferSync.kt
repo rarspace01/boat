@@ -140,7 +140,7 @@ class TransferSync(
     private fun updateTransferFromTorrent(transfer: Transfer, torrent: Torrent) {
         val before = transfer.copy()
         transfer.syncedWithHoster(torrent.remoteTransferStatus, torrent.remoteProgressInPercent, torrent.eta, torrent.speedBytesPerSecond, torrent.remoteId)
-        transfer.updateHosterName(ReleaseNames.resolveDownloadName(torrent, transfer.hosterName()))
+        transfer.hosterName = ReleaseNames.resolveDownloadName(torrent, transfer.hosterName)
         if (transfer == before) return
         try {
             transferService.save(transfer)

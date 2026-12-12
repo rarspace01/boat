@@ -20,7 +20,7 @@ import java.time.Instant
 internal class TransferLifecycleTest {
 
     private fun transfer(status: TransferStatus) = Transfer(
-        name = "Etifan", remoteId = "remote-1", source = "Premiumize", transferStatus = status,
+        hosterName = "Etifan", remoteId = "remote-1", source = "Premiumize", transferStatus = status,
         progressInPercentage = 0.5, eta = Duration.ofMinutes(3), speedBytesPerSecond = 1000,
     )
 

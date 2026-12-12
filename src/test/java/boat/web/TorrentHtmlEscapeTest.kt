@@ -64,7 +64,7 @@ internal class TorrentHtmlEscapeTest {
 
     @Test
     fun shouldEscapeTransferFieldsInHtml() {
-        val html = html { transferEntry(Transfer(name = evil, feedbackMessage = evil, source = "<s>")) }
+        val html = html { transferEntry(Transfer(hosterName = evil, feedbackMessage = evil, source = "<s>")) }
 
         assertThat(html).doesNotContain("<script>", "<img", "<s>", "--><img")
         assertThat(html.substringAfter("-->").substringBefore("<!--")).contains("&lt;script&gt;")
@@ -82,19 +82,19 @@ internal class TorrentHtmlEscapeTest {
 
     @Test
     fun shouldLogTransfersAsPlainText() {
-        val text = Transfer(id = "t-1", name = "Some Title", remoteId = "r-1", remoteMediaId = "tmdb-27205", feedbackMessage = "ok").toString()
+        val text = Transfer(id = "t-1", hosterName = "Some Title", remoteId = "r-1", remoteMediaId = "tmdb-27205", feedbackMessage = "ok").toString()
 
         assertThat(text).isEqualTo("Transfer[t-1, Some Title, NONE, 0.00%, ☕, remote r-1, tmdb-27205, \"ok\"]")
     }
 
     @Test
     fun shouldShowRemoteMediaIdVisiblyOnTransfer() {
-        val withId = html { transferEntry(Transfer(name = "Some Title", remoteMediaId = "tmdb-27205")) }
-        val escaped = html { transferEntry(Transfer(name = "x", remoteMediaId = "<script>")) }
+        val withId = html { transferEntry(Transfer(hosterName = "Some Title", remoteMediaId = "tmdb-27205")) }
+        val escaped = html { transferEntry(Transfer(hosterName = "x", remoteMediaId = "<script>")) }
 
         assertThat(withId.replace(Regex("<!--.*?-->"), "")).contains("(tmdb-27205)")
         assertThat(escaped).doesNotContain("<script>")
-        assertThat(html { transferEntry(Transfer(name = "x")) }.replace(Regex("<!--.*?-->"), "")).doesNotContain("<small>")
+        assertThat(html { transferEntry(Transfer(hosterName = "x")) }.replace(Regex("<!--.*?-->"), "")).doesNotContain("<small>")
     }
 
     @Test
