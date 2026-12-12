@@ -337,8 +337,9 @@ object EpisodeParser {
     ): Boolean {
         if (rawStr.startsWith("0")) return false
 
-        // Tier 1: Known season context matching (Folder or path has Season X, Book X, etc.)
-        if (knownSeason != null && knownSeason > 0) {
+        // Tier 1: Known season context matching (Folder or path has Season X, Book X, etc.), also of the specials: a 205
+        // in "Season 0" is special 205, not episode 5 of season 2
+        if (knownSeason != null) {
             return (num / 100 == knownSeason) && (num % 100 in 1..99)
         }
 
