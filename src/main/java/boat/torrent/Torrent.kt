@@ -17,6 +17,7 @@ data class Torrent(
     var magnetUri: String = "",
     var category: String? = null,
     var searchRating: Double = 0.0,
+    /** How the rating came about, as plain text, the search results have it in a comment. */
     var debugRating: String = "",
     var remoteStatusText: String = "",
     var remoteStatusCode: Int = 0,

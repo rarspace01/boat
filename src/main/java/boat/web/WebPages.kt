@@ -4,7 +4,14 @@ import boat.info.MediaItem
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
-import org.springframework.web.util.HtmlUtils
+import boat.html.page
+import kotlinx.html.BODY
+import kotlinx.html.ButtonType
+import kotlinx.html.FlowContent
+import kotlinx.html.FormMethod
+import kotlinx.html.a
+import kotlinx.html.button
+import kotlinx.html.form
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -21,17 +28,15 @@ object WebPages {
     /** The hosts the posters may come from, the Content-Security-Policy allows images only from them ([SecurityConfiguration]). */
     val POSTER_HOSTS = listOf("https://image.tmdb.org", "https://artworks.thetvdb.com")
 
-    const val BREAK_LINK_HTML = "  <br>\n"
-    internal const val SWITCH_TO_PROGRESS = "<a href=\"./info\">Show Progress</a> "
-    internal const val SWITCH_TO_SEARCH_LIST = "<a href=\"./searchList\">Search a List</a> "
-    internal const val SWITCH_TO_SEARCH = "<a href=\"./search\">Search a single Title</a> "
-    internal const val BACK_TO_SEARCH_BUTTON = "<form action=\"./search\" method=\"get\"><button type=\"submit\">Back to search</button></form>\n"
+    internal fun FlowContent.switchToProgress() { a(href = "./info") { +"Show Progress" }; +" " }
+    internal fun FlowContent.switchToSearchList() { a(href = "./searchList") { +"Search a List" }; +" " }
+    internal fun FlowContent.switchToSearch() { a(href = "./search") { +"Search a single Title" }; +" " }
 
-internal val HTML_HEADER = """<!DOCTYPE html>
-<html>
-<head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
+    internal fun FlowContent.backToSearchButton() {
+        form(action = "./search", method = FormMethod.get) { button(type = ButtonType.submit) { +"Back to search" } }
+    }
+
+    private const val CSS = """
 body { font-size: 1.5em; overflow-wrap: break-word; word-wrap: break-word; }
 input[type="text"], textarea { font-size: 1em; width: 95%; box-sizing: border-box; }
 form.transfer-control, form.download { display: inline; margin-left: 4px; }
@@ -41,14 +46,13 @@ img.poster { display: block; height: 5em; width: auto; }
     body { font-size: 1em; }
     input[type="text"], textarea { width: auto; }
 }
-</style>
-</head>
-<body>
 """
 
-internal val HTML_FOOTER = """</body>
-</html>
-"""
+    /** A page of boat, see [boat.html.page]. */
+    internal fun webPage(content: BODY.() -> Unit): String = page(CSS, content)
+
+    /** A page of boat written while it is built, see [boat.html.page]. */
+    internal fun Appendable.webPage(content: BODY.() -> Unit) = page(CSS, content)
 
 internal fun urlEncode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
 
@@ -59,16 +63,15 @@ internal fun redirectToInfo(message: String): ResponseEntity<Void> {
         .build()
 }
 
-internal fun mediaDatabaseLink(url: String): String =
-    "<a href=\"${HtmlUtils.htmlEscape(url)}\" target=\"_blank\" rel=\"noopener noreferrer\">${if (url.contains("themoviedb")) "TMDB" else "TVDB"}</a>"
+internal fun FlowContent.mediaDatabaseLink(url: String) {
+    a(href = url, target = "_blank") { rel = "noopener noreferrer"; +(if (url.contains("themoviedb")) "TMDB" else "TVDB") }
+}
 
-    /** The id of the title, e.g. {tmdb-27205}, as a link to its page if it is one of TMDB or TVDB, empty if the entry has none. */
-    internal fun mediaIdHtml(mediaItem: MediaItem): String {
-        val id = mediaItem.id?.takeIf { it.isNotBlank() } ?: return ""
-        val escapedId = HtmlUtils.htmlEscape(id)
-        return " " + (mediaItem.databaseUrl()?.let {
-            "<a href=\"${HtmlUtils.htmlEscape(it)}\" target=\"_blank\" rel=\"noopener noreferrer\">$escapedId</a>"
-        } ?: escapedId)
+    /** The id of the title, e.g. {tmdb-27205}, as a link to its page if it is one of TMDB or TVDB, nothing if the entry has none. */
+    internal fun FlowContent.mediaId(mediaItem: MediaItem) {
+        val id = mediaItem.id?.takeIf { it.isNotBlank() } ?: return
+        +" "
+        mediaItem.databaseUrl()?.let { a(href = it, target = "_blank") { rel = "noopener noreferrer"; +id } } ?: +id
     }
 
     internal fun describe(mediaItem: MediaItem, yearInBrackets: Boolean = false): String =

@@ -5,6 +5,7 @@ import boat.admin.AdminController.Companion.caches
 import boat.admin.AdminController.Companion.searchCache
 import boat.admin.AdminController.Companion.searchEngineTimes
 import boat.admin.AdminController.Companion.userStatistics
+import boat.html.html
 import boat.info.MediaCache
 
 import boat.library.CloudFileService
@@ -65,10 +66,6 @@ internal class AdminControllerTest {
         every { mediaProxyService.cacheStatistics() } returns MediaCache.Statistics(0, 100, 0, 0, null)
         every { passwordEncoder.encode(any()) } answers { "{bcrypt}hash-of-" + firstArg<String>() }
     }
-
-    /** The HTML of a part of an admin page. */
-    private fun html(content: kotlinx.html.BODY.() -> Unit): String =
-        AdminPages.adminPage(content).substringAfter("<body>").substringBefore("</body>")
 
     private fun location(response: org.springframework.http.ResponseEntity<Void>): String {
         assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)

@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import boat.html.sourceComment
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
@@ -33,7 +34,6 @@ import kotlinx.html.b
 import kotlinx.html.br
 import kotlinx.html.button
 import kotlinx.html.checkBoxInput
-import kotlinx.html.unsafe
 import kotlinx.html.form
 import kotlinx.html.h3
 import kotlinx.html.hiddenInput
@@ -90,7 +90,7 @@ class DuplicateController(
                     files += listing
                 }
                 // keeps the connection busy while the folders are listed
-                unsafe { raw("<!-- listed -->\n") }
+                sourceComment(" listed ")
             }
             val groups = files.distinct()
                 .mapNotNull { path -> DuplicateCleaner.duplicateKey(File(path))?.let { key -> key to path } }

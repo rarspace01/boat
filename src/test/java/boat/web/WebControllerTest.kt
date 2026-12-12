@@ -1,5 +1,8 @@
 package boat.web
 
+import boat.html.html
+import boat.web.InfoController.Companion.queue
+import boat.web.InfoController.Companion.transferControls
 import boat.services.DownloadMonitor
 
 import boat.info.MediaProxyService
@@ -132,19 +135,19 @@ internal class WebControllerTest {
 
     @Test
     fun shouldEscapeTheQueueOnTheInfoPage() {
-        val html = InfoController.queueHtml(listOf(boat.info.MediaItem("<script>alert(1)</script>", year = 2000)))
+        val html = html { queue(listOf(boat.info.MediaItem("<script>alert(1)</script>", year = 2000))) }
 
         assertThat(html).doesNotContain("<script>").contains("Queue [1]", "&lt;script&gt;")
     }
 
     @Test
     fun shouldShowTheMediaIdsOfTheQueueIfThereAreAny() {
-        val html = InfoController.queueHtml(listOf(
+        val html = html { queue(listOf(
             boat.info.MediaItem("Mock Movie", year = 2001, type = boat.info.MediaType.Movie, id = "{tmdb-27205}"),
             boat.info.MediaItem("Mock Show", type = boat.info.MediaType.Series, id = "{tvdb-81189}"),
             boat.info.MediaItem("No Id", year = 2002),
             boat.info.MediaItem("Odd Id", id = "<b>x</b>"),
-        ))
+        )) }
 
         assertThat(html).contains(
             "Mock Movie [2001] [Movie] <a href=\"https://www.themoviedb.org/movie/27205\" target=\"_blank\" rel=\"noopener noreferrer\">{tmdb-27205}</a>",
@@ -159,7 +162,7 @@ internal class WebControllerTest {
     fun shouldShowRestartAndDeleteControlsForTransfer() {
         val transfer = Transfer(id = "id-1", name = "Ivakisaka", transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED)
 
-        val controls = InfoController.transferControls(transfer)
+        val controls = html { transferControls(transfer) }
 
         assertThat(controls).contains("action=\"./transferRestart\"", "action=\"./transferDelete\"", "value=\"id-1\"", "method=\"post\"")
     }
@@ -168,7 +171,7 @@ internal class WebControllerTest {
     fun shouldNotShowControlsWhileUploadingToDrive() {
         val transfer = Transfer(id = "id-1", name = "Ivakisaka", transferStatus = TransferStatus.UPLOADING_TO_DRIVE)
 
-        assertThat(InfoController.transferControls(transfer)).isEmpty()
+        assertThat(html { transferControls(transfer) }).isEmpty()
     }
 
     @Test
@@ -308,7 +311,7 @@ internal class WebControllerTest {
 
         assertThat(queueController.removeFromQueue("Daca (1984)").statusCode).isEqualTo(HttpStatus.SEE_OTHER)
         assertThat(queueController.clearQueue().headers.getFirst(HttpHeaders.LOCATION)).contains("removed+3+entries")
-        assertThat(InfoController.queueHtml(listOf(daca)))
+        assertThat(html { queue(listOf(daca)) })
             .contains("action=\"./queueClear\"", "action=\"./queueRemove\"", "value=\"Daca (1984) {tmdb-1}\"", WebPages.CONFIRM_CLEAR_QUEUE_SCRIPT)
     }
 

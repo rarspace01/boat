@@ -158,6 +158,7 @@ class PackageDependencyTest {
             "boat.torrent.searchEngines -> boat.utilities",
             "boat.utilities -> boat.config",
             "boat.web -> boat.admin",
+            "boat.web -> boat.html",
             "boat.web -> boat.info",
             "boat.web -> boat.library",
             "boat.web -> boat.model",

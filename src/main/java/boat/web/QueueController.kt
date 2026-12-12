@@ -7,16 +7,14 @@ import boat.info.QueueService
 import boat.utilities.LoggerDelegate
 import boat.web.TitleQueries.splitSearchListEntry
 import boat.web.TitleQueries.splitSeasonEpisode
-import boat.web.WebPages.BREAK_LINK_HTML
-import boat.web.WebPages.HTML_FOOTER
-import boat.web.WebPages.HTML_HEADER
-import boat.web.WebPages.SWITCH_TO_PROGRESS
-import boat.web.WebPages.SWITCH_TO_SEARCH
-import boat.web.WebPages.SWITCH_TO_SEARCH_LIST
 import boat.web.WebPages.describe
 import boat.web.WebPages.mediaDatabaseLink
 import boat.web.WebPages.redirectToInfo
+import boat.web.WebPages.switchToProgress
+import boat.web.WebPages.switchToSearch
+import boat.web.WebPages.switchToSearchList
 import boat.web.WebPages.urlEncode
+import boat.web.WebPages.webPage
 import com.google.gson.Gson
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.ResponseEntity
@@ -25,7 +23,19 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.util.HtmlUtils
+import kotlinx.html.FlowContent
+import kotlinx.html.FormMethod
+import kotlinx.html.a
+import kotlinx.html.br
+import kotlinx.html.checkBoxInput
+import kotlinx.html.form
+import kotlinx.html.h2
+import kotlinx.html.id
+import kotlinx.html.label
+import kotlinx.html.resetInput
+import kotlinx.html.submitInput
+import kotlinx.html.textArea
+import java.io.PrintWriter
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.Executors
@@ -85,18 +95,21 @@ class QueueController(
     }
 
     @GetMapping("/boat/searchList")
-    fun searchList(authentication: Authentication? = null): String {
-        return HTML_HEADER + """
-<h2>Here to serve you</h2>
-<form action="./queueList" target="_blank" method="POST">
-Titles (one per line, at most ${maxSearchListLines(authentication)}), a series optionally with a season like S02, you select what is queued on the next page:<br>
-<textarea id="qqq" name="qqq" rows="25" cols="25">
-</textarea>
-$BREAK_LINK_HTML  <input type="reset" value="Reset">
-  <input type="submit" value="Preview">
-</form>
-<br/>
-${SWITCH_TO_SEARCH}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
+    fun searchList(authentication: Authentication? = null): String = webPage {
+        h2 { +"Here to serve you" }
+        form(action = "./queueList", method = FormMethod.post) {
+            target = "_blank"
+            +"Titles (one per line, at most ${maxSearchListLines(authentication)}), a series optionally with a season like S02, you select what is queued on the next page:"
+            br()
+            textArea(rows = "25", cols = "25") { id = "qqq"; name = "qqq" }
+            br()
+            resetInput { value = "Reset" }
+            +" "
+            submitInput { value = "Preview" }
+        }
+        br()
+        switchToSearch()
+        switchToProgress()
     }
 
     /**
@@ -126,15 +139,26 @@ ${SWITCH_TO_SEARCH}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
             lines.size > maxLines -> "${lines.size} lines, at most $maxLines titles at once"
             else -> null
         }
-        if (error != null) {
-            page.write(HTML_HEADER + "Error: $error" + HTML_FOOTER)
-            return
+        page.webPage {
+            if (error != null) return@webPage run { +"Error: $error" }
+            val (titles, noTitles) = lines.partition { isPlausibleTitle(it) }
+            +"Looking up ${titles.size} title(s), the button to queue them follows after the last one."
+            br()
+            form(action = "./queueConfirm", method = FormMethod.post) {
+                page.flush()
+                val found = lookUpAll(titles, page)
+                if (page.checkError()) return@form
+                if (noTitles.isNotEmpty()) { +"${noTitles.size} line(s) skipped which are no titles."; br() }
+                if (found > 0) submitInput { value = "Queue selected" } else { +"Nothing to queue."; br() }
+            }
+            br()
+            switchToSearchList()
+            switchToProgress()
         }
+    }
 
-        val (titles, noTitles) = lines.partition { isPlausibleTitle(it) }
-        page.write(HTML_HEADER + "Looking up ${titles.size} title(s), the button to queue them follows after the last one.<br/>\n" +
-                "<form method=\"post\" action=\"./queueConfirm\">\n")
-        page.flush()
+    /** Writes a row for every title as soon as it and the ones before it are looked up, the number of titles found. */
+    private fun FlowContent.lookUpAll(titles: List<String>, page: PrintWriter): Int {
         val executor = Executors.newFixedThreadPool(PARALLEL_LOOKUPS)
         var found = 0
         try {
@@ -148,22 +172,22 @@ ${SWITCH_TO_SEARCH}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
                     .getOrNull()
                     ?.takeIf { decodeSelection(encodeSelection(it)) != null }
                 if (item == null) {
-                    page.write("Not found, not queued: <a href=\"./query?qq=${urlEncode(line)}\" target=\"_blank\">${HtmlUtils.htmlEscape(line)}</a><br/>\n")
+                    +"Not found, not queued: "
+                    a(href = "./query?qq=${urlEncode(line)}", target = "_blank") { +line }
+                    br()
                 } else if (shown.add(listOf(item.id, item.type, item.season, item.episode))) {
                     found++
-                    page.write("<label><input type=\"checkbox\" name=\"item\" value=\"${encodeSelection(item)}\" checked> " +
-                            HtmlUtils.htmlEscape(describe(item)) + "</label>" +
-                            (item.databaseUrl()?.let { " " + mediaDatabaseLink(it) } ?: "") + "<br/>\n")
+                    label { checkBoxInput(name = "item") { value = encodeSelection(item); checked = true }; +" ${describe(item)}" }
+                    item.databaseUrl()?.let { +" "; mediaDatabaseLink(it) }
+                    br()
                 }
                 // true if the browser is gone, the rest doesn't have to be looked up then
-                if (page.checkError()) return
+                if (page.checkError()) break
             }
         } finally {
             executor.shutdownNow()
         }
-        if (noTitles.isNotEmpty()) page.write("${noTitles.size} line(s) skipped which are no titles.<br/>\n")
-        page.write(if (found > 0) "<input type=\"submit\" value=\"Queue selected\">\n" else "Nothing to queue.<br/>\n")
-        page.write("</form>\n<br/>${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}" + HTML_FOOTER)
+        return found
     }
 
     /** The movie or series of a line, with the season and episode if the line names one of a series. */

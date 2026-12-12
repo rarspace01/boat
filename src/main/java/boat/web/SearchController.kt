@@ -13,16 +13,14 @@ import boat.torrent.ReleaseNames.removeSpecialCharacters
 import boat.torrent.TorrentSearchEngineService
 import boat.utilities.LoggerDelegate
 import boat.web.TitleQueries.splitSeasonEpisode
-import boat.web.WebPages.BREAK_LINK_HTML
-import boat.web.WebPages.HTML_FOOTER
-import boat.web.WebPages.HTML_HEADER
 import boat.web.WebPages.POSTER_HOSTS
-import boat.web.WebPages.SWITCH_TO_PROGRESS
-import boat.web.WebPages.SWITCH_TO_SEARCH
-import boat.web.WebPages.SWITCH_TO_SEARCH_LIST
 import boat.web.WebPages.mediaDatabaseLink
 import boat.web.WebPages.parseMediaType
+import boat.web.WebPages.switchToProgress
+import boat.web.WebPages.switchToSearch
+import boat.web.WebPages.switchToSearchList
 import boat.web.WebPages.urlEncode
+import boat.web.WebPages.webPage
 import org.apache.logging.log4j.util.Strings
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -31,7 +29,25 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.util.HtmlUtils
+import kotlinx.html.FlowContent
+import kotlinx.html.FormMethod
+import kotlinx.html.a
+import kotlinx.html.b
+import kotlinx.html.body
+import kotlinx.html.br
+import kotlinx.html.div
+import kotlinx.html.form
+import kotlinx.html.h2
+import kotlinx.html.head
+import kotlinx.html.hiddenInput
+import kotlinx.html.html
+import kotlinx.html.img
+import kotlinx.html.meta
+import kotlinx.html.p
+import kotlinx.html.resetInput
+import kotlinx.html.stream.createHTML
+import kotlinx.html.submitInput
+import kotlinx.html.textInput
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.Executors
@@ -64,46 +80,47 @@ class SearchController(
     }
 
     @GetMapping("/search")
-    fun searchRedirect(): String {
-        return """<html>
-<head>
-  <meta http-equiv="Refresh" content="0; url=./boat/search" />
-</head>
-<body>
-  <p>Please follow <a href="./boat/search">this link</a>.</p>
-</body>
-</html>
-"""
+    fun searchRedirect(): String = createHTML(prettyPrint = false).html {
+        head { meta { httpEquiv = "Refresh"; content = "0; url=./boat/search" } }
+        body { p { +"Please follow "; a(href = "./boat/search") { +"this link" }; +"." } }
     }
 
     /** Not linked from the other pages. */
     @GetMapping("/boat/direct")
-    fun direct(): String {
-        return HTML_HEADER + """
-<h2>Here to serve you</h2>
-<form action="./download" target="_blank" method="POST">
-  Direct download URL (multiple seperate by comma):<br>
-  <input type="text" name="dd" value="">
-$BREAK_LINK_HTML  <input type="reset" value="Reset">
-  <input type="submit" value="Download">
-</form>
-<br/>
-${SWITCH_TO_SEARCH}${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
+    fun direct(): String = webPage {
+        h2 { +"Here to serve you" }
+        form(action = "./download", method = FormMethod.post) {
+            target = "_blank"
+            +"Direct download URL (multiple seperate by comma):"
+            br()
+            textInput(name = "dd")
+            br()
+            resetInput { value = "Reset" }
+            +" "
+            submitInput { value = "Download" }
+        }
+        br()
+        switchToSearch()
+        switchToSearchList()
+        switchToProgress()
     }
 
     @GetMapping("/boat/search")
-    fun search(): String {
-        return HTML_HEADER + """
-<h2>Here to serve you</h2>
-
-<form action="./query" target="_blank" method="GET">
-  Title:<br>
-  <input type="text" name="qq" value="">
-$BREAK_LINK_HTML  <input type="reset" value="Reset">
-  <input type="submit" value="Search">
-</form>
-<br/>
-${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
+    fun search(): String = webPage {
+        h2 { +"Here to serve you" }
+        form(action = "./query", method = FormMethod.get) {
+            target = "_blank"
+            +"Title:"
+            br()
+            textInput(name = "qq")
+            br()
+            resetInput { value = "Reset" }
+            +" "
+            submitInput { value = "Search" }
+        }
+        br()
+        switchToSearchList()
+        switchToProgress()
     }
 
     /**
@@ -137,7 +154,10 @@ ${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
                 "Took: [{}]ms for [{}]{} found [{}]", System.currentTimeMillis() - startTime, searchString,
                 mediaId ?: "", torrentList.size
             )
-            HTML_HEADER + torrentSearchForm(searchString, mediaId, mediaType, mediaYear) + torrentList.joinToString(separator = "") { it.toHtml(mediaId, mediaType, mediaYear) } + HTML_FOOTER
+            webPage {
+                torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
+                torrentList.forEach { torrentEntry(it, mediaId, mediaType, mediaYear) }
+            }
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
             val episode = selectedEpisode?.takeIf { it > 0 && season != null }
@@ -145,8 +165,13 @@ ${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
             // like the queue: of a season only the files of that season (and episode) count
             val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode)
             if (existingFiles.isNotEmpty()) {
-                HTML_HEADER + ("We already found some files:<br/>" + existingFiles.joinToString("<br/>") { HtmlUtils.htmlEscape(it) }
-                        + "<br/>Still want to search? <a href=\"?q=" + urlEncode(torrentSearchString) + midParam + "\">Yes</a>") + HTML_FOOTER
+                webPage {
+                    +"We already found some files:"
+                    existingFiles.forEach { br(); +it }
+                    br()
+                    +"Still want to search? "
+                    a(href = "?q=" + urlEncode(torrentSearchString) + midParam) { +"Yes" }
+                }
             } else {
                 searchTorrents(null, null, null, torrentSearchString, mediaId, mediaType?.name, null, mediaYear)
             }
@@ -167,28 +192,35 @@ ${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
             val seasonCounts = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
                 mediaItems.map { executor.submit<Int?> { mediaProxyService.seasonCountOf(it) } }.map { it.get() }
             }
-            val mediaList = mediaItems.indices.joinToString(separator = "") { index -> mediaItemLine(mediaItems[index], seasonCounts[index], preselected, withPoster = mediaItems.size <= MAX_RESULTS_WITH_POSTER) }
-            HTML_HEADER + (if (mediaItems.isEmpty()) "No media found.<br/>" else "Select a title:<br/>$mediaList") +
-                    HTML_FOOTER
+            webPage {
+                +(if (mediaItems.isEmpty()) "No media found." else "Select a title:")
+                br()
+                mediaItems.forEachIndexed { index, item ->
+                    mediaItemLine(item, seasonCounts[index], preselected, withPoster = mediaItems.size <= MAX_RESULTS_WITH_POSTER)
+                }
+            }
         } else {
-            HTML_HEADER + "Error: nothing to search" + HTML_FOOTER
+            webPage { +"Error: nothing to search" }
         }
     }
 
     /** The torrent search string to change before searching again, the media item (if any) stays with the downloads. */
-    private fun torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.info.MediaType?, mediaYear: Int? = null): String =
-        "<form action=\"./query\" method=\"GET\">\n" +
-                "  <input type=\"text\" name=\"q\" value=\"${HtmlUtils.htmlEscape(searchString)}\">\n" +
-                (mediaId?.let { "  <input type=\"hidden\" name=\"mid\" value=\"${HtmlUtils.htmlEscape(it)}\">\n" } ?: "") +
-                (mediaType?.let { "  <input type=\"hidden\" name=\"mt\" value=\"${it.name}\">\n" } ?: "") +
-                (mediaYear?.let { "  <input type=\"hidden\" name=\"my\" value=\"$it\">\n" } ?: "") +
-                "  <input type=\"submit\" value=\"Search torrents\">\n</form>\n"
+    private fun FlowContent.torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.info.MediaType?, mediaYear: Int? = null) {
+        form(action = "./query", method = FormMethod.get) {
+            textInput(name = "q") { value = searchString }
+            mediaId?.let { hiddenInput(name = "mid") { value = it } }
+            mediaType?.let { hiddenInput(name = "mt") { value = it.name } }
+            mediaYear?.let { hiddenInput(name = "my") { value = "$it" } }
+            +" "
+            submitInput { value = "Search torrents" }
+        }
+    }
 
     /**
      * A title to select: the link of the title does the search for the whole series or the movie, then the link to the
      * page of the title at TMDB or TVDB (to check it is the one), and for a series the seasons to search for.
      */
-    private fun mediaItemLine(mediaItem: MediaItem, seasonCount: Int?, preselected: Pair<Int, Int?>? = null, withPoster: Boolean = false): String {
+    private fun FlowContent.mediaItemLine(mediaItem: MediaItem, seasonCount: Int?, preselected: Pair<Int, Int?>? = null, withPoster: Boolean = false) {
         val itemMidParam = (mediaItem.id?.let { "&mid=" + urlEncode(it) } ?: "") + (mediaItem.type?.let { "&mt=${it.name}" } ?: "")
         // the year of a movie is part of the search, the one of a series only rates the releases (most have none in their name)
         val itemYearParam = mediaItem.year?.let { if (mediaItem.type == boat.info.MediaType.Movie) "&y=$it" else "&my=$it" } ?: ""
@@ -197,23 +229,33 @@ ${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
         val titleLink = if (mediaItem.type == boat.info.MediaType.Series && preselected != null) {
             "$searchLink&s=${preselected.first}" + (preselected.second?.let { "&e=$it" } ?: "")
         } else searchLink
-        val line = StringBuilder()
+        fun FlowContent.line() {
+            a(href = titleLink) {
+                +(mediaItem.title +
+                        (mediaItem.year?.let { " ($it)" } ?: "") +
+                        (mediaItem.type?.let { " [$it]" } ?: "") +
+                        (mediaItem.id?.let { " $it" } ?: "") +
+                        (preselected?.takeIf { mediaItem.type == boat.info.MediaType.Series }
+                            ?.let { " S%02d".format(it.first) + (it.second?.let { e -> "E%02d".format(e) } ?: "") } ?: ""))
+            }
+            mediaItem.databaseUrl()?.let { +" "; mediaDatabaseLink(it) }
+            if (seasonCount != null && seasonCount > 0) {
+                (1..seasonCount).forEach { season -> +" "; a(href = "$searchLink&s=$season") { +"S$season" } }
+            }
+        }
         // a small poster left of the title, it also selects the title. No referrer: the poster hosts don't need to know what was searched
         val poster = posterUrl(mediaItem)?.takeIf { withPoster }
-        poster?.let {
-            line.append("<div class=\"media-result\"><a href=\"$titleLink\"><img class=\"poster\" src=\"${HtmlUtils.htmlEscape(it)}\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div>")
+        if (poster == null) {
+            line()
+            br()
+        } else {
+            div(classes = "media-result") {
+                a(href = titleLink) {
+                    img(src = poster, alt = "", classes = "poster") { attributes["loading"] = "lazy"; attributes["referrerpolicy"] = "no-referrer" }
+                }
+                div { line() }
+            }
         }
-        line.append("<a href=\"$titleLink\">" + HtmlUtils.htmlEscape(mediaItem.title) +
-                (mediaItem.year?.let { " ($it)" } ?: "") +
-                (mediaItem.type?.let { " [$it]" } ?: "") +
-                (mediaItem.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") +
-                (preselected?.takeIf { mediaItem.type == boat.info.MediaType.Series }?.let { " S%02d".format(it.first) + (it.second?.let { e -> "E%02d".format(e) } ?: "") } ?: "") + "</a>")
-        mediaItem.databaseUrl()?.let { line.append(" ").append(mediaDatabaseLink(it)) }
-        if (seasonCount != null && seasonCount > 0) {
-            line.append(" ")
-            line.append((1..seasonCount).joinToString(" ") { season -> "<a href=\"$searchLink&s=$season\">S$season</a>" })
-        }
-        return line.append(if (poster != null) "</div></div>\n" else "<br/>\n").toString()
     }
 
     /** Only POST, a GET could come from a link a native app hands to the browser (see [boat.security.CrossSiteRequestFilter]). */
@@ -241,10 +283,13 @@ ${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
             .map { queueInstead(it, mediaId, mediaType) }
         // the sync job sends them to the hoster, not this request (docs/adr/0001-concurrency.md)
         jobs.requestSync()
-        val queuedHtml = if (queued.isEmpty()) "" else "<b>" + HtmlUtils.htmlEscape(
-            "cached without seeders and no traffic left at the hoster which has it, queued instead: $queued"
-        ) + "</b><br/>"
-        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(queuedHtml + SWITCH_TO_PROGRESS)
+        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(webPage {
+            if (queued.isNotEmpty()) {
+                b { +"cached without seeders and no traffic left at the hoster which has it, queued instead: $queued" }
+                br()
+            }
+            switchToProgress()
+        })
     }
 
     /** Queues the title of a torrent which can't be added now, the queue looks for it again later. */

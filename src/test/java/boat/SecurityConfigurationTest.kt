@@ -1,5 +1,8 @@
 package boat
 
+import boat.html.html
+import boat.web.InfoController.Companion.queue
+import boat.web.InfoController.Companion.transferControls
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -19,7 +22,7 @@ internal class SecurityConfigurationTest {
 
     @Test
     fun shouldUseTheAllowedScriptOnTheDeleteButton() {
-        val html = boat.web.InfoController.transferControls(boat.model.Transfer(id = "1"))
+        val html = html { transferControls(boat.model.Transfer(id = "1")) }
 
         assertThat(html).contains("onsubmit=\"${boat.web.WebPages.CONFIRM_DELETE_SCRIPT}\"")
     }
