@@ -5,7 +5,12 @@ import boat.info.CloudService
 import boat.info.MediaProxyService
 import boat.info.QueueService
 import boat.model.TransferStatus
-import boat.multifileHoster.MultifileHosterService
+import boat.multifileHoster.DriveUploader
+import boat.multifileHoster.HosterGateway
+import boat.multifileHoster.TransferCommands
+import boat.multifileHoster.TransferSync
+import boat.services.QueueProcessor
+import boat.services.TransferCleanup
 import boat.services.ConfigurationService
 import boat.services.ShutdownService
 import boat.services.TransferService
@@ -27,7 +32,10 @@ import org.junit.jupiter.api.Test
 internal class DownloadMonitorScheduleTest {
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk(relaxed = true)
     private val cloudService: CloudService = mockk(relaxed = true)
-    private val multifileHosterService: MultifileHosterService = mockk(relaxed = true)
+    private val hosters: HosterGateway = mockk(relaxed = true)
+    private val commands: TransferCommands = mockk(relaxed = true)
+    private val transferSync: TransferSync = mockk(relaxed = true)
+    private val driveUploader: DriveUploader = mockk(relaxed = true)
     private val libraryIndex: LibraryIndex = mockk(relaxed = true)
     private val queueService: QueueService = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
@@ -41,10 +49,11 @@ internal class DownloadMonitorScheduleTest {
 
     @BeforeEach
     fun setUp() {
-        every { multifileHosterService.onTransferReady = capture(onTransferReady) } just runs
+        every { transferSync.onTransferReady = capture(onTransferReady) } just runs
         downloadMonitor = DownloadMonitor(
-            torrentSearchEngineService, cloudService, multifileHosterService, libraryIndex, queueService,
-            transferService, configurationService, httpHelper, mediaProxyService, shutdownService,
+            torrentSearchEngineService, cloudService, libraryIndex, configurationService, httpHelper, shutdownService,
+            QueueProcessor(torrentSearchEngineService, libraryIndex, queueService, transferService, mediaProxyService, hosters, commands),
+            TransferCleanup(transferService, hosters), transferSync, driveUploader,
         )
     }
 
@@ -60,17 +69,17 @@ internal class DownloadMonitorScheduleTest {
 
         onTransferReady.captured()
 
-        verify(timeout = 5_000) { multifileHosterService.checkForDownloadableTorrentsAndDownload() }
+        verify(timeout = 5_000) { driveUploader.checkForDownloadableTorrentsAndDownload() }
     }
 
     @Test
     fun shouldSurviveAFailedDownloadOfAReadyTransfer() {
         mode(search = false, download = true)
-        every { multifileHosterService.checkForDownloadableTorrentsAndDownload() } throws IllegalStateException("broken")
+        every { driveUploader.checkForDownloadableTorrentsAndDownload() } throws IllegalStateException("broken")
 
         val errors = expectedErrors(DownloadMonitor::class.java) {
             onTransferReady.captured()
-            verify(timeout = 5_000) { multifileHosterService.checkForDownloadableTorrentsAndDownload() }
+            verify(timeout = 5_000) { driveUploader.checkForDownloadableTorrentsAndDownload() }
             Thread.sleep(200)
         }
 
@@ -90,7 +99,7 @@ internal class DownloadMonitorScheduleTest {
     @Test
     fun shouldRefreshTheLibraryIndexInSearchMode() {
         mode(search = true, download = false)
-        every { multifileHosterService.isRcloneInstalled() } returns true
+        every { driveUploader.isRcloneInstalled() } returns true
 
         downloadMonitor.refreshCloudFileServiceCache()
 
@@ -100,14 +109,35 @@ internal class DownloadMonitorScheduleTest {
     @Test
     fun shouldNotBuildTheFileCacheWithoutRcloneOrOutsideTheSearchMode() {
         mode(search = true, download = false)
-        every { multifileHosterService.isRcloneInstalled() } returns false
+        every { driveUploader.isRcloneInstalled() } returns false
         val errors = expectedErrors(DownloadMonitor::class.java) { downloadMonitor.refreshCloudFileServiceCache() }
         mode(search = false, download = true)
         downloadMonitor.refreshCloudFileServiceCache()
 
         assertThat(errors.map { it.formattedMessage }).containsExactly("rclone not installed")
-        verify(exactly = 1) { multifileHosterService.isRcloneInstalled() }
+        verify(exactly = 1) { driveUploader.isRcloneInstalled() }
         verify(exactly = 0) { libraryIndex.refreshAll() }
+    }
+
+    @Test
+    fun shouldSyncOnRequestInEveryModeButNotWhileTheSyncRuns() {
+        mode(search = true, download = false)
+        val running = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        every { transferSync.addTransfersToDownloadQueue() } answers {
+            running.countDown()
+            release.await()
+        }
+
+        val first = Thread { downloadMonitor.requestSync() }.apply { start() }
+        running.await()
+        // a second request while the first sync runs is skipped, nothing waits for it
+        downloadMonitor.requestSync()
+        release.countDown()
+        first.join()
+
+        verify(exactly = 1) { transferSync.addTransfersToDownloadQueue() }
+        verify(exactly = 1) { transferSync.updateTransferStatus() }
     }
 
     @Test
@@ -117,8 +147,8 @@ internal class DownloadMonitorScheduleTest {
         mode(search = true, download = false)
         downloadMonitor.addTransfersToDownloadQueueAndUpdateTransferStatus()
 
-        verify(exactly = 1) { multifileHosterService.addTransfersToDownloadQueue() }
-        verify(exactly = 1) { multifileHosterService.updateTransferStatus() }
+        verify(exactly = 1) { transferSync.addTransfersToDownloadQueue() }
+        verify(exactly = 1) { transferSync.updateTransferStatus() }
     }
 
     @Test
@@ -131,7 +161,7 @@ internal class DownloadMonitorScheduleTest {
         mode(search = true, download = false)
         downloadMonitor.checkForDownloadableTorrents()
 
-        verify(exactly = 1) { multifileHosterService.checkForDownloadableTorrentsAndDownload() }
+        verify(exactly = 1) { driveUploader.checkForDownloadableTorrentsAndDownload() }
     }
 
     @Test
@@ -171,13 +201,13 @@ internal class DownloadMonitorScheduleTest {
         every { cloudService.isTargetFolderReady } returns true
         every { queueService.getQueue() } returns listOf(mockk(relaxed = true))
         every { transferService.getAll() } returns emptyList()
-        every { multifileHosterService.remoteTorrents } returns (1..DownloadMonitor.MAX_QUEUE_DOWNLOADS_LIMIT).map {
+        every { hosters.remoteTorrents } returns (1..boat.services.QueueProcessor.MAX_QUEUE_DOWNLOADS_LIMIT).map {
             Torrent("test").apply { name = "t$it"; remoteTransferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER }
         }
 
         downloadMonitor.checkForQueueEntries()
 
-        verify(exactly = 0) { multifileHosterService.getRemainingTrafficInMB() }
-        verify(exactly = 0) { multifileHosterService.addQueuedTorrentToTransfer(any(), any(), any()) }
+        verify(exactly = 0) { hosters.getRemainingTrafficInMB() }
+        verify(exactly = 0) { commands.addQueuedTorrentToTransfer(any(), any(), any()) }
     }
 }

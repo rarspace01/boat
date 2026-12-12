@@ -40,6 +40,7 @@ internal class BoatControllerTest {
     private val transferService: TransferService = mockk()
     private val configurationService: ConfigurationService = mockk()
     private val shutdownService: boat.services.ShutdownService = mockk()
+    private val jobs: DownloadMonitor = mockk(relaxed = true)
 
     private val boatController = BoatController(
         torrentSearchEngineService,
@@ -51,6 +52,7 @@ internal class BoatControllerTest {
         transferService,
         configurationService,
         shutdownService,
+        jobs,
     )
 
     @Test
@@ -101,12 +103,14 @@ internal class BoatControllerTest {
         val added = mutableListOf<boat.torrent.Torrent>()
         every { multifileHosterService.addTorrentToTransfer(capture(added), any(), any()) } returns true
         every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } returns Unit
-        every { multifileHosterService.addTransfersToDownloadQueue() } returns Unit
 
         val response = boatController.downloadTorrentToMultifileHoster(null, " http://a.example/1.mkv , ,http://a.example/2.mkv,", null, null)
 
         assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
         assertThat(added.map { it.magnetUri }).containsExactly("http://a.example/1.mkv", "http://a.example/2.mkv")
+        // the request only triggers the sync job, which sends them to the hoster
+        verify(exactly = 1) { jobs.requestSync() }
+        verify(exactly = 0) { multifileHosterService.addTransfersToDownloadQueue() }
     }
 
     @Test
@@ -114,7 +118,6 @@ internal class BoatControllerTest {
         val queued = slot<MediaItem>()
         every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } returns Unit
         every { multifileHosterService.addTorrentToTransfer(any(), any(), any()) } returns false
-        every { multifileHosterService.addTransfersToDownloadQueue() } returns Unit
         every { queueService.add(capture(queued)) } returns Unit
         val magnet = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Daca.2021.1080p.WEB-DL"
 

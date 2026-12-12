@@ -135,7 +135,7 @@ class TransferSync(
 
     /**
      * Only saved if something changed: [Transfer.updated] then tells the last change, which orders the waiting uploads
-     * (a failed one goes after the others) and tells a stalled download at the hoster ([boat.DownloadMonitor.isTransferObsolete]).
+     * (a failed one goes after the others) and tells a stalled download at the hoster ([boat.services.TransferCleanup.isTransferObsolete]).
      */
     private fun updateTransferFromTorrent(transfer: Transfer, torrent: Torrent) {
         val before = transfer.copy()

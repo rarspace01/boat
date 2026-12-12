@@ -32,7 +32,7 @@ import java.time.Instant
  * The sync with the hoster sets whatever the hoster says (also [ERROR], [DELETED], [UNKNOWN]), a restart starts again
  * from [ADDED] or, if the hoster still has the files, from [READY_TO_BE_DOWNLOADED]. Each transition sets the status
  * together with what belongs to it: the counters of the retries, the progress, [Transfer.errorSince] and the message.
- * The rules for how long a transfer is kept are in [boat.DownloadMonitor.isTransferObsolete].
+ * The rules for how long a transfer is kept are in [boat.services.TransferCleanup.isTransferObsolete].
  */
 object TransferLifecycle {
     private val log = LoggerFactory.getLogger(TransferLifecycle::class.java)

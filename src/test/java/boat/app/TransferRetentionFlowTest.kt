@@ -160,12 +160,12 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
     fun shouldKeepErrorsAndFailedUploadsForAWhileAndThenRemoveThemWithTheirTorrent() {
         // an error stays visible for a day, its torrent at the hoster with it
         atHoster["remote-1"] = "error"
-        val oldError = transfer("remote-1", TransferStatus.ERROR, Duration.ofHours(DownloadMonitor.ERROR_VISIBLE_HOURS + 1))
+        val oldError = transfer("remote-1", TransferStatus.ERROR, Duration.ofHours(boat.services.TransferCleanup.ERROR_VISIBLE_HOURS + 1))
         atHoster["remote-2"] = "error"
         val recentError = transfer("remote-2", TransferStatus.ERROR, Duration.ofHours(1))
         // a failed upload keeps its finished files at the hoster for a week, for a restart
         atHoster["remote-3"] = "finished"
-        val oldFailedUpload = transfer("remote-3", TransferStatus.UPLOAD_TO_DRIVE_FAILED, DownloadMonitor.FAILED_UPLOAD_KEPT.plusHours(1))
+        val oldFailedUpload = transfer("remote-3", TransferStatus.UPLOAD_TO_DRIVE_FAILED, boat.services.TransferCleanup.FAILED_UPLOAD_KEPT.plusHours(1))
         atHoster["remote-4"] = "finished"
         val recentFailedUpload = transfer("remote-4", TransferStatus.UPLOAD_TO_DRIVE_FAILED, Duration.ofDays(2))
         // an error at the hoster nothing waits for
@@ -174,7 +174,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
         val goneFromTheHoster = transfer("remote-6", TransferStatus.DOWNLOADING_TO_MULTIHOSTER, Duration.ofDays(2))
         // a download which doesn't get anywhere at the hoster, e.g. without seeders
         atHoster["remote-7"] = "running"
-        val stalled = transfer("remote-7", TransferStatus.DOWNLOADING_TO_MULTIHOSTER, DownloadMonitor.STALLED_AT_HOSTER.plusHours(1))
+        val stalled = transfer("remote-7", TransferStatus.DOWNLOADING_TO_MULTIHOSTER, boat.services.TransferCleanup.STALLED_AT_HOSTER.plusHours(1))
         // finished at the hoster and waiting for traffic or space, as long as it takes
         atHoster["remote-8"] = "finished"
         val waiting = transfer("remote-8", TransferStatus.READY_TO_BE_DOWNLOADED, Duration.ofDays(30))
