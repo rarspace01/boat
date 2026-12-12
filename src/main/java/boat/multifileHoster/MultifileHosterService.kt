@@ -38,6 +38,15 @@ import java.util.function.Consumer
 import java.util.regex.Pattern
 import boat.rename.EpisodeParser
 import boat.library.LibraryIndex
+import boat.model.TransferLifecycle
+import boat.model.TransferLifecycle.acceptedByHoster
+import boat.model.TransferLifecycle.addedTwice
+import boat.model.TransferLifecycle.rejectedByHoster
+import boat.model.TransferLifecycle.restart
+import boat.model.TransferLifecycle.syncedWithHoster
+import boat.model.TransferLifecycle.uploadFailed
+import boat.model.TransferLifecycle.uploadInterrupted
+import boat.model.TransferLifecycle.uploading
 
 @Service
 class MultifileHosterService(
@@ -209,11 +218,7 @@ class MultifileHosterService(
         runCatching {
             transferService.getAll().filter { it.transferStatus == TransferStatus.UPLOADING_TO_DRIVE }.forEach { transfer ->
                 log.warn("upload interrupted by a restart, uploading again: {}", transfer)
-                transfer.transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED
-                transfer.progressInPercentage = 0.0
-                transfer.eta = Duration.ZERO
-                transfer.speedBytesPerSecond = 0
-                transfer.feedbackMessage = "upload interrupted by a restart"
+                transfer.uploadInterrupted()
                 transferService.save(transfer)
             }
         }.onFailure { log.error("could not check for interrupted uploads: {}", it.message) }
@@ -239,14 +244,12 @@ class MultifileHosterService(
                     current.feedbackMessage = addTorrentToQueueMessage
                     if (addTorrentToQueueMessage.contains("error")) {
                         if (addTorrentToQueueMessage.contains("You already added this job")) {
-                            current.transferStatus = TransferStatus.ERROR
+                            current.addedTwice()
                         } else {
                             handleRejectedByHoster(current)
                         }
                     } else {
-                        current.failedAddsToHoster = 0
-                        current.remoteId = addTransferResult.remoteId ?: extractRemoteIdFromMessage(current)
-                        current.transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER
+                        current.acceptedByHoster(addTransferResult.remoteId ?: extractRemoteIdFromMessage(current))
                     }
                 }
             }
@@ -387,18 +390,12 @@ class MultifileHosterService(
             return "${transfer.name} is uploading to the drive, try again when it's done"
         }
         val remoteTorrent = findRemoteTorrent(transfer)
-        transfer.failedUploadsToDrive = 0
-        transfer.failedAddsToHoster = 0
-        transfer.progressInPercentage = 0.0
-        transfer.eta = Duration.ZERO
-        transfer.speedBytesPerSecond = 0
-        val message = if (remoteTorrent?.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED) {
-            transfer.transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED
+        val filesAtHoster = remoteTorrent?.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED
+        transfer.restart(filesAtHoster)
+        val message = if (filesAtHoster) {
             "restarted ${transfer.name}, uploading to the drive again"
         } else {
             remoteTorrent?.let { delete(it) }
-            transfer.remoteId = null
-            transfer.transferStatus = TransferStatus.ADDED
             val previousSource = transfer.source
             transfer.source = selectHosterForRestart(transfer).getName()
             if (transfer.source == previousSource) {
@@ -452,7 +449,7 @@ class MultifileHosterService(
         val transfers = allTransfers
                 .filter { transfer -> multifileHosterListForDownloads.any { multifileHoster -> multifileHoster.getName() == transfer.source } }
                 // the multifilehoster still reports these as ready, which would start the download again
-                .filter { transfer -> transfer.transferStatus !in listOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.UPLOADED, TransferStatus.UPLOAD_TO_DRIVE_FAILED) }
+                .filter { transfer -> transfer.transferStatus !in listOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.UPLOAD_TO_DRIVE_FAILED) }
         val readyBefore = transfers.filter { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }.map { it.id }.toSet()
         val matchedTransfers = mutableListOf<Transfer>()
         val matchedTorrents = mutableListOf<Torrent>()
@@ -505,12 +502,8 @@ class MultifileHosterService(
      */
     private fun updateTransferFromTorrent(transfer: Transfer, torrent: Torrent) {
         val before = transfer.copy()
-        transfer.transferStatus = torrent.remoteTransferStatus
-        transfer.progressInPercentage = torrent.remoteProgressInPercent
+        transfer.syncedWithHoster(torrent.remoteTransferStatus, torrent.remoteProgressInPercent, torrent.eta, torrent.speedBytesPerSecond, torrent.remoteId)
         transfer.updateHosterName(TorrentHelper.resolveDownloadName(torrent, transfer.hosterName()))
-        transfer.eta = torrent.eta
-        transfer.speedBytesPerSecond = torrent.speedBytesPerSecond
-        transfer.remoteId = torrent.remoteId
         if (transfer == before) return
         try {
             transferService.save(transfer)
@@ -750,13 +743,8 @@ class MultifileHosterService(
      * [MAX_ADD_TO_HOSTER_RETRIES] tries it is an error, the cleanup removes it.
      */
     private fun handleRejectedByHoster(transfer: Transfer) {
-        transfer.failedAddsToHoster++
-        if (transfer.failedAddsToHoster > MAX_ADD_TO_HOSTER_RETRIES) {
-            transfer.transferStatus = TransferStatus.ERROR
-            transfer.feedbackMessage = "${transfer.feedbackMessage}, rejected by the hoster ${transfer.failedAddsToHoster} times, gave up"
+        if (transfer.rejectedByHoster()) {
             log.error("giving up on transfer after {} rejections by the hoster: {}", transfer.failedAddsToHoster, transfer)
-        } else {
-            transfer.transferStatus = TransferStatus.SERVER_ERROR
         }
     }
 
@@ -768,17 +756,7 @@ class MultifileHosterService(
     private fun handleFailedUploadToDrive(transfer: Transfer, reason: String = "upload to drive failed") {
         // a transfer deleted meanwhile (e.g. on the info page) stays deleted
         updateTransfer(transfer.id) { currentTransfer ->
-            currentTransfer.failedUploadsToDrive++
-            currentTransfer.progressInPercentage = 0.0
-            currentTransfer.eta = Duration.ZERO
-            currentTransfer.speedBytesPerSecond = 0
-            if (currentTransfer.failedUploadsToDrive > MAX_UPLOAD_TO_DRIVE_RETRIES) {
-                currentTransfer.transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED
-                currentTransfer.feedbackMessage = "$reason ${currentTransfer.failedUploadsToDrive} times, files kept on the multifilehoster"
-            } else {
-                currentTransfer.transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED
-                currentTransfer.feedbackMessage = "$reason, retry ${currentTransfer.failedUploadsToDrive}/$MAX_UPLOAD_TO_DRIVE_RETRIES"
-            }
+            currentTransfer.uploadFailed(reason)
         }?.takeIf { it.transferStatus == TransferStatus.UPLOAD_TO_DRIVE_FAILED }?.let {
             log.error("giving up on transfer after {} failed uploads to drive: {}", it.failedUploadsToDrive, it)
         }
@@ -905,10 +883,7 @@ class MultifileHosterService(
         tracker: UploadProgress.Tracker,
     ) {
         val transfer = updateTransfer(transferToBeDownloaded.id) { transfer ->
-            transfer.transferStatus = TransferStatus.UPLOADING_TO_DRIVE
-            transfer.progressInPercentage = tracker.progressInPercentage()
-            transfer.eta = tracker.remainingDuration()
-            transfer.speedBytesPerSecond = tracker.speedBytesPerSecond()
+            transfer.uploading(tracker.progressInPercentage(), tracker.remainingDuration(), tracker.speedBytesPerSecond())
         }
         if (transfer == null) log.warn("couldn't update transfer: $transferToBeDownloaded")
         torrentToBeDownloaded.remoteStatusText = tracker.statusString()
@@ -954,8 +929,8 @@ class MultifileHosterService(
 
     companion object {
         private val log by LoggerDelegate()
-        const val MAX_UPLOAD_TO_DRIVE_RETRIES = 2
-        const val MAX_ADD_TO_HOSTER_RETRIES = 5
+        const val MAX_UPLOAD_TO_DRIVE_RETRIES = TransferLifecycle.MAX_UPLOAD_TO_DRIVE_RETRIES
+        const val MAX_ADD_TO_HOSTER_RETRIES = TransferLifecycle.MAX_ADD_TO_HOSTER_RETRIES
 
         /** How often a transfer which someone else saves meanwhile is read and changed again. */
         private const val MAX_UPDATE_ATTEMPTS = 3

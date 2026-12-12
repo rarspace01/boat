@@ -1,0 +1,172 @@
+package boat.model
+
+import boat.model.TransferStatus.ADDED
+import boat.model.TransferStatus.ADDED_TO_MULTIHOSTER
+import boat.model.TransferStatus.DELETED
+import boat.model.TransferStatus.DOWNLOADING_TO_MULTIHOSTER
+import boat.model.TransferStatus.ERROR
+import boat.model.TransferStatus.NONE
+import boat.model.TransferStatus.READY_TO_BE_DOWNLOADED
+import boat.model.TransferStatus.SERVER_ERROR
+import boat.model.TransferStatus.UNKNOWN
+import boat.model.TransferStatus.UPLOADING_TO_DRIVE
+import boat.model.TransferStatus.UPLOADING_TO_MULTIHOSTER
+import boat.model.TransferStatus.UPLOAD_TO_DRIVE_FAILED
+import org.slf4j.LoggerFactory
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * The life of a [Transfer], from being added until it is uploaded to the drive (then it is deleted) or removed by the
+ * cleanup:
+ *
+ * ```
+ * ADDED ──hoster accepts──▶ ADDED_TO_MULTIHOSTER ──sync──▶ DOWNLOADING_TO_MULTIHOSTER ──sync──▶ READY_TO_BE_DOWNLOADED
+ *   │  ▲                                                                                          │      ▲
+ *   │  └── retry due ── SERVER_ERROR ◀── hoster rejects (up to MAX_ADD_TO_HOSTER_RETRIES)         │      │ upload failed
+ *   └── rejected too often / added twice ──▶ ERROR                                    upload starts      │ (retries left)
+ *                                                                                                 ▼      │
+ *                       UPLOAD_TO_DRIVE_FAILED ◀── upload failed (no retries left) ── UPLOADING_TO_DRIVE ┘
+ * ```
+ *
+ * The sync with the hoster sets whatever the hoster says (also [ERROR], [DELETED], [UNKNOWN]), a restart starts again
+ * from [ADDED] or, if the hoster still has the files, from [READY_TO_BE_DOWNLOADED]. Each transition sets the status
+ * together with what belongs to it: the counters of the retries, the progress, [Transfer.errorSince] and the message.
+ * The rules for how long a transfer is kept are in [boat.DownloadMonitor.isTransferObsolete].
+ */
+object TransferLifecycle {
+    private val log = LoggerFactory.getLogger(TransferLifecycle::class.java)
+
+    /** How often an upload to the drive is tried again: every try downloads from the hoster, which costs traffic. */
+    const val MAX_UPLOAD_TO_DRIVE_RETRIES = 2
+
+    /** How often a hoster may reject a transfer in a row before it is an error. */
+    const val MAX_ADD_TO_HOSTER_RETRIES = 5
+
+    /** What the sync with a hoster can set: whatever the hoster says about the torrent. */
+    private val FROM_HOSTER = setOf(
+        ADDED_TO_MULTIHOSTER, DOWNLOADING_TO_MULTIHOSTER, UPLOADING_TO_MULTIHOSTER, READY_TO_BE_DOWNLOADED, ERROR, DELETED, UNKNOWN,
+    )
+
+    /** Where a restart by hand goes, from any status but a running upload (see [restart]). */
+    private val RESTARTED = setOf(ADDED, READY_TO_BE_DOWNLOADED)
+
+    /**
+     * The statuses a transfer in a status may go to; staying in the same status is always allowed. The sync matches
+     * the torrents of a hoster also to transfers it doesn't know as added yet, by their info hash.
+     */
+    val TRANSITIONS: Map<TransferStatus, Set<TransferStatus>> = mapOf(
+        NONE to setOf(ADDED),
+        ADDED to FROM_HOSTER + SERVER_ERROR + RESTARTED,
+        SERVER_ERROR to FROM_HOSTER + SERVER_ERROR + RESTARTED,
+        ADDED_TO_MULTIHOSTER to FROM_HOSTER + RESTARTED,
+        DOWNLOADING_TO_MULTIHOSTER to FROM_HOSTER + RESTARTED,
+        UPLOADING_TO_MULTIHOSTER to FROM_HOSTER + RESTARTED,
+        UNKNOWN to FROM_HOSTER + RESTARTED,
+        DELETED to FROM_HOSTER + RESTARTED,
+        READY_TO_BE_DOWNLOADED to FROM_HOSTER + setOf(UPLOADING_TO_DRIVE, UPLOAD_TO_DRIVE_FAILED) + RESTARTED,
+        UPLOADING_TO_DRIVE to setOf(READY_TO_BE_DOWNLOADED, UPLOAD_TO_DRIVE_FAILED),
+        UPLOAD_TO_DRIVE_FAILED to RESTARTED,
+        ERROR to FROM_HOSTER + RESTARTED,
+    )
+
+    fun isAllowed(from: TransferStatus, to: TransferStatus): Boolean = from == to || to in TRANSITIONS[from].orEmpty()
+
+    /**
+     * Sets the [status] and when the transfer went into an error. A transition which isn't in [TRANSITIONS] is logged,
+     * not refused: the hoster has the last word about its torrents.
+     */
+    internal fun Transfer.moveTo(status: TransferStatus, now: Instant = Instant.now()) {
+        if (!isAllowed(transferStatus, status)) log.warn("unexpected change of transfer {} from {} to {}", id, transferStatus, status)
+        errorSince = if (status.isError()) errorSince.takeIf { transferStatus.isError() } ?: now else null
+        transferStatus = status
+    }
+
+    private fun Transfer.resetProgress() {
+        progressInPercentage = 0.0
+        eta = Duration.ZERO
+        speedBytesPerSecond = 0
+    }
+
+    /** The hoster took the transfer as [remoteId]. */
+    fun Transfer.acceptedByHoster(remoteId: String?) {
+        failedAddsToHoster = 0
+        this.remoteId = remoteId
+        moveTo(ADDED_TO_MULTIHOSTER)
+    }
+
+    /** The hoster has the torrent already from an earlier add, it can't be added again. */
+    fun Transfer.addedTwice() = moveTo(ERROR)
+
+    /**
+     * The hoster rejected the transfer (e.g. it is down): it is sent again later ([SERVER_ERROR]), after
+     * [MAX_ADD_TO_HOSTER_RETRIES] rejections it is an error. Returns true if it was given up on.
+     */
+    fun Transfer.rejectedByHoster(): Boolean {
+        failedAddsToHoster++
+        if (failedAddsToHoster > MAX_ADD_TO_HOSTER_RETRIES) {
+            moveTo(ERROR)
+            feedbackMessage = "$feedbackMessage, rejected by the hoster $failedAddsToHoster times, gave up"
+            return true
+        }
+        moveTo(SERVER_ERROR)
+        return false
+    }
+
+    /** What the hoster says about the torrent of the transfer. */
+    fun Transfer.syncedWithHoster(status: TransferStatus, progressInPercentage: Double, eta: Duration, speedBytesPerSecond: Long, remoteId: String?) {
+        moveTo(status)
+        this.progressInPercentage = progressInPercentage
+        this.eta = eta
+        this.speedBytesPerSecond = speedBytesPerSecond
+        this.remoteId = remoteId
+    }
+
+    /** The upload to the drive is running, with its progress so far. */
+    fun Transfer.uploading(progressInPercentage: Double, eta: Duration, speedBytesPerSecond: Long) {
+        moveTo(UPLOADING_TO_DRIVE)
+        this.progressInPercentage = progressInPercentage
+        this.eta = eta
+        this.speedBytesPerSecond = speedBytesPerSecond
+    }
+
+    /**
+     * The upload to the drive failed: it is tried again ([MAX_UPLOAD_TO_DRIVE_RETRIES] times, after the other waiting
+     * transfers), then it is given up on and its files stay at the hoster for a restart. Returns true if it was given up on.
+     */
+    fun Transfer.uploadFailed(reason: String): Boolean {
+        failedUploadsToDrive++
+        resetProgress()
+        if (failedUploadsToDrive > MAX_UPLOAD_TO_DRIVE_RETRIES) {
+            moveTo(UPLOAD_TO_DRIVE_FAILED)
+            feedbackMessage = "$reason $failedUploadsToDrive times, files kept on the multifilehoster"
+            return true
+        }
+        moveTo(READY_TO_BE_DOWNLOADED)
+        feedbackMessage = "$reason, retry $failedUploadsToDrive/$MAX_UPLOAD_TO_DRIVE_RETRIES"
+        return false
+    }
+
+    /** The process was stopped while the upload ran, it starts again. */
+    fun Transfer.uploadInterrupted() {
+        moveTo(READY_TO_BE_DOWNLOADED)
+        resetProgress()
+        feedbackMessage = "upload interrupted by a restart"
+    }
+
+    /**
+     * Started again by hand, with no retries used up: uploaded again if the hoster still has its files ([filesAtHoster]),
+     * otherwise added again to a hoster (its torrent at the old hoster is gone), the caller picks the [Transfer.source].
+     */
+    fun Transfer.restart(filesAtHoster: Boolean) {
+        failedUploadsToDrive = 0
+        failedAddsToHoster = 0
+        resetProgress()
+        if (filesAtHoster) {
+            moveTo(READY_TO_BE_DOWNLOADED)
+        } else {
+            remoteId = null
+            moveTo(ADDED)
+        }
+    }
+}
