@@ -1,5 +1,7 @@
 package boat.info
 
+import boat.config.Caches
+import boat.utilities.ExpiringMap
 import boat.config.BoatSettings
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
@@ -8,7 +10,6 @@ import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -168,7 +169,10 @@ class MediaProxyService(
         return results.flatten().distinctBy(::distinctKey)
     }
 
-    private val seasonNames = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()
+    /** The details asked for one by one, each kept for [Caches.MEDIA_DETAILS]. */
+    private fun <V : Any> details() = ExpiringMap<String, V>(Caches.MEDIA_DETAILS) { clock() }
+
+    private val seasonNames = details<Map<Int, String>>()
 
     /**
      * The names of the seasons of the series [remoteMediaId] (`{tvdb-123}`) by their number, empty if unknown. Only kept
@@ -177,14 +181,15 @@ class MediaProxyService(
     fun seasonNames(remoteMediaId: String): Map<Int, String> {
         val (provider, id) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim())?.destructured ?: return emptyMap()
         val key = "${provider.lowercase()}-$id"
-        seasonNames[key]?.let { return it }
-        return try {
-            (if (provider.lowercase() == "tvdb") theTVDBService.seasonNames(id) else theMovieDataBaseService.seasonNames(id))
-                .also { if (it.isNotEmpty()) seasonNames[key] = it }
-        } catch (e: Exception) {
-            logger.warn("couldn't get the seasons of {}: {}", remoteMediaId, e.message)
-            emptyMap()
-        }
+        return seasonNames.get(key) {
+            try {
+                (if (provider.lowercase() == "tvdb") theTVDBService.seasonNames(id) else theMovieDataBaseService.seasonNames(id))
+                    .takeIf { it.isNotEmpty() }
+            } catch (e: Exception) {
+                logger.warn("couldn't get the seasons of {}: {}", remoteMediaId, e.message)
+                null
+            }
+        } ?: emptyMap()
     }
 
     /**
@@ -228,7 +233,7 @@ class MediaProxyService(
         if (candidates.size > 1 && !nameHint.isNullOrBlank()) MediaRanking.rankResults(nameHint, candidates).firstOrNull() ?: candidates.first()
         else candidates.first()
 
-    private val imdbIds = ConcurrentHashMap<String, String>()
+    private val imdbIds = details<String>()
 
     /**
      * The IMDb id of a series, for the search engines. Null for movies: the only engine using it (EZTV) has none. TVDB
@@ -245,22 +250,23 @@ class MediaProxyService(
                 .firstOrNull { it.id == remoteMediaId && it.imdbId != null }?.let { return it.imdbId }
         }
         val cacheKey = "${provider.lowercase()}-$id"
-        if (isTvdb || mediaType != null) imdbIds[cacheKey]?.let { return it }
-        val imdbId = try {
-            when {
-                isTvdb -> theTVDBService.findById(id)?.imdbId
-                mediaType == MediaType.Series -> theMovieDataBaseService.imdbId(id)
-                else -> null
+        // a TMDB id is a movie or a series, without the type it can't be told
+        if (!isTvdb && mediaType == null) return null
+        return imdbIds.get(cacheKey) {
+            try {
+                when {
+                    isTvdb -> theTVDBService.findById(id)?.imdbId
+                    mediaType == MediaType.Series -> theMovieDataBaseService.imdbId(id)
+                    else -> null
+                }
+            } catch (e: Exception) {
+                logger.warn("Failed to look up the IMDb id of $remoteMediaId: ${e.message}")
+                null
             }
-        } catch (e: Exception) {
-            logger.warn("Failed to look up the IMDb id of $remoteMediaId: ${e.message}")
-            null
         }
-        imdbId?.let { imdbIds[cacheKey] = it }
-        return imdbId
     }
 
-    private val theatricalYears = ConcurrentHashMap<String, Pair<Long, List<Int>>>()
+    private val theatricalYears = details<List<Int>>()
 
     /**
      * The years of the premiere and theatrical releases of a TMDB movie which lie at most 3 years before TMDB's release
@@ -274,20 +280,20 @@ class MediaProxyService(
         val (provider, id) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim())?.destructured ?: return emptyList()
         if (provider.lowercase() != "tmdb") return emptyList()
         val mainYear = mediaItem.year ?: return emptyList()
-        theatricalYears[id]?.takeIf { clock() - it.first < TimeUnit.DAYS.toMillis(1) }?.let { return it.second.near(mainYear) }
-        val years = try {
-            theMovieDataBaseService.movieTheatricalYears(id)
-        } catch (e: Exception) {
-            logger.warn("Failed to look up the release years of $remoteMediaId: ${e.message}")
-            return emptyList()
+        val years = theatricalYears.get(id) {
+            try {
+                theMovieDataBaseService.movieTheatricalYears(id).takeIf { it.isNotEmpty() }
+            } catch (e: Exception) {
+                logger.warn("Failed to look up the release years of $remoteMediaId: ${e.message}")
+                null
+            }
         }
-        if (years.isNotEmpty()) theatricalYears[id] = clock() to years
-        return years.near(mainYear)
+        return years.orEmpty().near(mainYear)
     }
 
     private fun List<Int>.near(mainYear: Int) = filter { it in (mainYear - 3)..mainYear }
 
-    private val seasonCounts = ConcurrentHashMap<String, Pair<Long, Int>>()
+    private val seasonCounts = details<Int>()
 
     /**
      * The number of seasons of a series. The searches don't tell it, the details of the series do (one request per
@@ -297,20 +303,18 @@ class MediaProxyService(
         if (mediaItem.type != MediaType.Series) return null
         mediaItem.seasonCount?.let { return it }
         val remoteMediaId = mediaItem.id?.takeIf { it.isNotBlank() } ?: return null
-        seasonCounts[remoteMediaId]?.takeIf { clock() - it.first < TimeUnit.DAYS.toMillis(1) }?.let { return it.second }
-        val match = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim()) ?: return null
-        val (provider, id) = match.destructured
-        val count = try {
-            when (provider.lowercase()) {
-                "tvdb" -> theTVDBService.findById(id)?.seasonCount
-                else -> theMovieDataBaseService.findById(id, MediaType.Series)?.seasonCount
+        val (provider, id) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim())?.destructured ?: return null
+        return seasonCounts.get(remoteMediaId) {
+            try {
+                when (provider.lowercase()) {
+                    "tvdb" -> theTVDBService.findById(id)?.seasonCount
+                    else -> theMovieDataBaseService.findById(id, MediaType.Series)?.seasonCount
+                }
+            } catch (e: Exception) {
+                logger.warn("Failed to look up the seasons of $remoteMediaId: ${e.message}")
+                null
             }
-        } catch (e: Exception) {
-            logger.warn("Failed to look up the seasons of $remoteMediaId: ${e.message}")
-            null
         }
-        count?.let { seasonCounts[remoteMediaId] = clock() to it }
-        return count
     }
 
     /**

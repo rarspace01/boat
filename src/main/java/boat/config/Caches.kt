@@ -28,6 +28,12 @@ object Caches {
     /** Accepted logins (`CachedAuthenticationProvider`): a removed user or changed password still works this long. */
     val LOGINS: Duration = Duration.ofMinutes(10)
 
+    /**
+     * The details of a title which are asked for one by one (`MediaProxyService`): the season count and the season
+     * names of a series, the IMDb id of a series, the theatrical years of a movie.
+     */
+    val MEDIA_DETAILS: Duration = Duration.ofDays(1)
+
     class Entry(val name: String, val ttl: Duration)
 
     val ALL: List<Entry> = listOf(
@@ -38,5 +44,6 @@ object Caches {
         Entry("target folder not ready", TARGET_FOLDER_NOT_READY),
         Entry("free space", FREE_SPACE),
         Entry("logins", LOGINS),
+        Entry("media details", MEDIA_DETAILS),
     )
 }
