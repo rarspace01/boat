@@ -1,9 +1,8 @@
 package boat
 
 import boat.info.MediaProxyService
-import boat.info.CloudFileService
 import boat.info.CloudService
-import boat.info.findExistingFilesOf
+import boat.library.LibraryIndex
 import boat.info.MediaItem
 import boat.info.QueueService
 import boat.model.QueueEntry
@@ -54,7 +53,7 @@ class BoatController @Autowired constructor(
     private val mediaProxyService: MediaProxyService,
     private val multifileHosterService: MultifileHosterService,
     private val queueService: QueueService,
-    private val cloudFileService: CloudFileService,
+    private val libraryIndex: LibraryIndex,
     private val transferService: TransferService,
     private val configurationService: ConfigurationService,
     private val shutdownService: ShutdownService,
@@ -488,7 +487,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
             val episode = selectedEpisode?.takeIf { it > 0 && season != null }
             val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
             // like the queue: of a season only the files of that season (and episode) count
-            val existingFiles = cloudService.findExistingFilesOf(cleanedTitle, mediaId, season, episode)
+            val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode)
             if (existingFiles.isNotEmpty()) {
                 htmlHeader + ("We already found some files:<br/>" + existingFiles.joinToString("<br/>") { HtmlUtils.htmlEscape(it) }
                         + "<br/>Still want to search? <a href=\"?q=" + urlEncode(torrentSearchString) + midParam + "\">Yes</a>") + htmlFooter
@@ -589,7 +588,7 @@ $switchToSearchList$switchToProgress""" + htmlFooter
                 ("v:" + PropertiesHelper.version + " started: " + startDate
                 + "<br/>MODE: " + configurationService.getServiceMode()
                 + "<br/>target folder: " + (if (targetFolderReady.await()) "✅" else "❌")
-                + "<br/>search Cache: " + (if (cloudFileService.isCacheFilled) "✅" else "❌")
+                + "<br/>search Cache: " + (if (libraryIndex.isFilled) "✅" else "❌")
                 + (if (AdminController.isAdmin(authentication)) " <a href=\"./admin\">Admin</a>" else "")
                 + "<br/>ActiveSearchEngines: " + torrentSearchEngineService.getActiveSearchEngines()
                 + "<br/>InActiveSearchEngines: " + (torrentSearchEngineService.inActiveSearchEngines - blockedSearchEngines.toSet())

@@ -15,18 +15,20 @@ import boat.services.RenameRunService
 import boat.torrent.TorrentSearchEngineService
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.mockk.slot
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.springframework.cache.Cache
-import org.springframework.cache.CacheManager
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.crypto.password.PasswordEncoder
 import boat.rename.ContentRenamer
+
+import boat.config.BoatSettings
+import boat.library.LibraryIndex
 
 internal class AdminControllerTest {
 
@@ -35,12 +37,7 @@ internal class AdminControllerTest {
     private val provider: CachedAuthenticationProvider = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk()
     private val cloudFileService: CloudFileService = mockk<CloudFileService>()
-        .also {
-            every { it.lastCacheBuild } returns null
-            every { it.cacheBuildStartedAt } returns null
-        }
-    private val filesCache: Cache = mockk(relaxed = true)
-    private val cacheManager: CacheManager = mockk { every { getCache("filesCache") } returns filesCache }
+    private val libraryIndex: LibraryIndex = spyk(LibraryIndex(cloudFileService, BoatSettings { null }))
     private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
     private val contentRenamer: ContentRenamer = mockk()
     private val cloudService: CloudService = mockk()
@@ -52,7 +49,7 @@ internal class AdminControllerTest {
     }
     private val queueService: boat.info.QueueService = mockk(relaxed = true)
     private var libraryRoot: String? = "remote:Library"
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, cacheManager, torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun, queueService) { libraryRoot }
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, cloudFileService, libraryIndex, torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun, queueService) { libraryRoot }
 
     init {
         every { mediaProxyService.cacheStatistics() } returns MediaProxyService.CacheStatistics(0, 100, 0, 0, null)
@@ -225,7 +222,7 @@ internal class AdminControllerTest {
     @Test
     fun shouldShowHowLongTheSearchCacheTookToBuild() {
         val now = java.time.Instant.parse("2026-02-01T12:00:00Z")
-        val last = boat.info.CloudFileService.CacheBuild(java.time.Instant.parse("2026-02-01T06:02:15Z"), java.time.Duration.ofSeconds(135), 56)
+        val last = LibraryIndex.Refresh(java.time.Instant.parse("2026-02-01T06:02:15Z"), java.time.Duration.ofSeconds(135), 56)
 
         assertThat(AdminController.searchCacheHtml(last, null, now))
             .contains("last build: 2026-02-01 06:02 UTC, took 2 min 15 s for 56 folders (2.4 s per folder)")
@@ -323,19 +320,19 @@ internal class AdminControllerTest {
         val response = controller.deleteFile("Movies/A/Some Movie/a.mkv", auth("root"))
 
         assertThat(location(response)).isEqualTo("./files?path=Movies%2FA%2FSome+Movie&message=deleted+%5BMovies%2FA%2FSome+Movie%2Fa.mkv%5D")
-        verify { filesCache.evictIfPresent("remote:Library/Movies/A/") }
+        verify { libraryIndex.forget("remote:Library/Movies/A/") }
     }
 
     @Test
     fun shouldForgetTheListingUnderTheKeyTheListingsAreCachedWith() {
-        // a root of only the remote: the listings are keyed "remote:/Movies/A/" (CloudService.letterFolder)
+        // a root of only the remote: the listings are keyed "remote:/Movies/A/" (LibraryIndex.letterFolder)
         libraryRoot = "remote:"
         every { cloudFileService.deleteFile("remote:Movies/A/Some Movie/a.mkv") } returns null
 
         controller.deleteFile("Movies/A/Some Movie/a.mkv", auth("root"))
 
-        verify { filesCache.evictIfPresent(boat.info.CloudService.letterFolder("remote:", "Movies", "A")) }
-        verify { filesCache.evictIfPresent("remote:/Movies/A/") }
+        verify { libraryIndex.forget(LibraryIndex.letterFolder("remote:", "Movies", "A")) }
+        verify { libraryIndex.forget("remote:/Movies/A/") }
     }
 
     @Test
@@ -343,7 +340,7 @@ internal class AdminControllerTest {
         every { cloudFileService.deleteFile(any()) } returns "is a directory"
 
         assertThat(location(controller.deleteFile("Movies/A", auth("root")))).contains("could+not+delete", "is+a+directory")
-        verify(exactly = 0) { filesCache.evictIfPresent(any()) }
+        verify(exactly = 0) { libraryIndex.forget(any()) }
     }
 
     private fun givenFileInLetterFolder() {
@@ -391,8 +388,8 @@ internal class AdminControllerTest {
         val response = controller.renameFile("Movies/A/a.mkv", "Movies/S/b.mkv", auth("root"))
 
         assertThat(location(response)).startsWith("./files?path=Movies%2FS&message=renamed")
-        verify { filesCache.evictIfPresent("remote:Library/Movies/A/") }
-        verify { filesCache.evictIfPresent("remote:Library/Movies/S/") }
+        verify { libraryIndex.forget("remote:Library/Movies/A/") }
+        verify { libraryIndex.forget("remote:Library/Movies/S/") }
     }
 
     @Test
@@ -470,16 +467,16 @@ internal class AdminControllerTest {
         val movies = "remote:Library/Movies/A/"
         val series = "remote:Library/Series-Shows/I/"
         val broken = "remote:Library/Movies/B/"
-        every { cloudService.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS)) } returns listOf(movies, series, broken)
-        every { cloudFileService.getFilesInPathUncached(movies) } returns listOf(
+        every { libraryIndex.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS)) } returns listOf(movies, series, broken)
+        every { cloudFileService.getFilesInPath(movies) } returns listOf(
             "${movies}Arapef (2009) {tmdb-1}.1080p.mkv", "${movies}Arapef (2009) {tmdb-1}.720p.mp4",
             "${movies}Arapef (2009) {tmdb-1}.en.srt", "${movies}Opave (2010) {tmdb-2}.mkv"
         )
         val show = "${series}Ivakisaka {tvdb-3}/Season 1/"
-        every { cloudFileService.getFilesInPathUncached(series) } returns listOf(
+        every { cloudFileService.getFilesInPath(series) } returns listOf(
             "${show}Ivakisaka.S01E01.mkv", "${show}Etifan.S01E01.mp4", "${show}Ivakisaka.S01E02.mkv"
         )
-        every { cloudFileService.getFilesInPathUncached(broken) } returns null
+        every { cloudFileService.getFilesInPath(broken) } returns null
         val response = org.springframework.mock.web.MockHttpServletResponse()
 
         controller.duplicates(response)

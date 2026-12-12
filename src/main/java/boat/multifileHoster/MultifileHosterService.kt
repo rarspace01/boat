@@ -25,7 +25,6 @@ import boat.utilities.RcloneUploader
 import boat.utilities.StringUtil
 import jakarta.annotation.PostConstruct
 import org.apache.logging.log4j.util.Strings
-import org.springframework.cache.CacheManager
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Service
 import java.io.File
@@ -38,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 import java.util.regex.Pattern
 import boat.rename.EpisodeParser
+import boat.library.LibraryIndex
 
 @Service
 class MultifileHosterService(
@@ -46,7 +46,7 @@ class MultifileHosterService(
         multifileHosters: List<MultifileHoster>,
         private val transferService: TransferService,
         private val cloudService: CloudService,
-        private val cacheManager: CacheManager,
+        private val libraryIndex: LibraryIndex,
         private val cloudFileService: CloudFileService,
         private val mediaProxyService: MediaProxyService,
         private val rcloneUploader: RcloneUploader = RcloneUploader(),
@@ -740,7 +740,7 @@ class MultifileHosterService(
     /** Listing the folders takes a while, the next upload doesn't wait for it. */
     private fun updateIndexInBackground(indexLetters: Set<String>) {
         Parallel.async {
-            runCatching { updateIndexForLetters(indexLetters) }
+            runCatching { libraryIndex.refreshLetters(indexLetters) }
                 .onFailure { log.warn("could not refresh the cache for letters {}: {}", indexLetters, it.message) }
         }
     }
@@ -951,19 +951,6 @@ class MultifileHosterService(
     private fun updateTorrent(torrentUpdate: Torrent) {
         localStatusStorage[torrentUpdate.torrentId] = torrentUpdate.remoteStatusText
     }
-
-    /**
-     * Refreshes the files cache of the given index letters, e.g. "A" or "0-9" as given by [StringUtil.deductFirstTorrentLetter].
-     */
-    fun updateIndexForLetters(indexLetters: Collection<String>) {
-        log.info("refreshCloudFileServiceCache for letters: $indexLetters")
-        val folders = indexLetters.filter { it.isNotBlank() }.distinct().flatMap { letter ->
-            TorrentType.entries.map { torrentType -> cloudService.buildDestinationPathWithTypeOfMediaWithoutSubFolders(letter, torrentType) }
-        }
-        cloudService.refreshListings(folders, cacheManager.getCache("filesCache"))
-        log.info("Cache refresh done for: $indexLetters")
-    }
-
 
     companion object {
         private val log by LoggerDelegate()

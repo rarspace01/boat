@@ -115,13 +115,4 @@ internal class CloudFileServiceFailureTest {
         assertThat(service(script).getFilesInPathWithRetries("remote:Movies/A/", 1)).containsExactly("remote:Movies/A/a.mkv")
         assertThat(calls.readLines()).hasSize(2)
     }
-
-    @Test
-    fun `should start without a cache build`() {
-        val service = CloudFileService()
-
-        assertThat(service.isCacheFilled).isFalse()
-        assertThat(service.lastCacheBuild).isNull()
-        assertThat(service.cacheBuildStartedAt).isNull()
-    }
 }

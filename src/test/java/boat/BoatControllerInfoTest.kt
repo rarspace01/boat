@@ -1,5 +1,6 @@
 package boat
 
+import boat.library.LibraryIndex
 import boat.info.CloudFileService
 import boat.info.CloudService
 import boat.info.MediaItem
@@ -29,14 +30,14 @@ internal class BoatControllerInfoTest {
     private val mediaProxyService: MediaProxyService = mockk(relaxed = true)
     private val multifileHosterService: MultifileHosterService = mockk(relaxed = true)
     private val queueService: QueueService = mockk(relaxed = true)
-    private val cloudFileService: CloudFileService = mockk(relaxed = true)
+    private val libraryIndex: LibraryIndex = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
     private val configurationService: ConfigurationService = mockk(relaxed = true)
     private val shutdownService: ShutdownService = mockk(relaxed = true)
 
     private val controller = BoatController(
         torrentSearchEngineService, cloudService, mediaProxyService, multifileHosterService, queueService,
-        cloudFileService, transferService, configurationService, shutdownService,
+        libraryIndex, transferService, configurationService, shutdownService,
     )
 
     private fun engine(name: String): TorrentSearchEngine = mockk(relaxed = true) { every { this@mockk.toString() } returns name }
@@ -59,7 +60,7 @@ internal class BoatControllerInfoTest {
     @Test
     fun shouldShowTheStateOfTheServices() {
         every { cloudService.isTargetFolderReady } returns true
-        every { cloudFileService.isCacheFilled } returns false
+        every { libraryIndex.isFilled } returns false
         every { cloudService.freeSpaceInBytes } returns 3L * 1024 * 1024 * 1024
 
         val page = controller.info("Done <now>")

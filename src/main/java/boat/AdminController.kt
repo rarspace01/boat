@@ -3,6 +3,7 @@ package boat
 import boat.info.CloudFileService
 import boat.config.BoatSettings
 import boat.info.CloudService
+import boat.library.LibraryIndex
 import boat.info.MediaItem
 import boat.info.MediaType
 import boat.info.QueueService
@@ -24,7 +25,6 @@ import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.cache.CacheManager
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -60,7 +60,7 @@ class AdminController internal constructor(
     private val cachedAuthenticationProvider: CachedAuthenticationProvider,
     private val mediaProxyService: MediaProxyService,
     private val cloudFileService: CloudFileService,
-    private val cacheManager: CacheManager?,
+    private val libraryIndex: LibraryIndex,
     private val torrentSearchEngineService: TorrentSearchEngineService,
     private val contentRenamer: ContentRenamer,
     private val cloudService: CloudService,
@@ -77,7 +77,7 @@ class AdminController internal constructor(
         cachedAuthenticationProvider: CachedAuthenticationProvider,
         mediaProxyService: MediaProxyService,
         cloudFileService: CloudFileService,
-        cacheManager: CacheManager,
+        libraryIndex: LibraryIndex,
         torrentSearchEngineService: TorrentSearchEngineService,
         contentRenamer: ContentRenamer,
         cloudService: CloudService,
@@ -86,7 +86,7 @@ class AdminController internal constructor(
         queueService: QueueService,
         settings: BoatSettings,
     ) : this(
-        userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, cacheManager,
+        userRepository, passwordEncoder, cachedAuthenticationProvider, mediaProxyService, cloudFileService, libraryIndex,
         torrentSearchEngineService, contentRenamer, cloudService, duplicateCleanup, renameRun, queueService,
         { settings.rcloneDir },
     )
@@ -115,7 +115,7 @@ class AdminController internal constructor(
          * When the search cache (the listings of the letter folders of the library) was built last and how long that took,
          * and since when a build is running.
          */
-        internal fun searchCacheHtml(last: CloudFileService.CacheBuild?, runningSince: Instant?, now: Instant): String =
+        internal fun searchCacheHtml(last: LibraryIndex.Refresh?, runningSince: Instant?, now: Instant): String =
             (last?.let {
                 "last build: ${LAST_LOGIN_FORMAT.format(it.finishedAt)}, took ${durationText(it.duration)} for ${it.folders} folders" +
                         (if (it.folders > 0) " (${durationText(it.duration.dividedBy(it.folders.toLong()))} per folder)" else "") + "<br/>"
@@ -289,7 +289,7 @@ class AdminController internal constructor(
                 """<input type="password" name="password" placeholder="new password" required minlength="$MIN_PASSWORD_LENGTH" autocomplete="new-password"> """ +
                 """<button type="submit">reset</button></form>""" +
                 "<h3>Active search engines</h3>" + searchEngineTimesHtml(torrentSearchEngineService.responseTimes) +
-                "<h3>Search cache</h3>" + searchCacheHtml(cloudFileService.lastCacheBuild, cloudFileService.cacheBuildStartedAt, Instant.now()) +
+                "<h3>Search cache</h3>" + searchCacheHtml(libraryIndex.lastRefresh, libraryIndex.refreshStartedAt, Instant.now()) +
                 "<h3>Media cache</h3>" + cacheStatisticsHtml(mediaProxyService.cacheStatistics()) +
                 """<form method="post" action="./admin/clearMediaCache"><button type="submit">clear media cache</button></form>""" +
                 "<h3>Users [${users.size}]</h3>" + userStatisticsHtml(users, Instant.now()) +
@@ -497,9 +497,9 @@ class AdminController internal constructor(
         }
         output.write(cleanupStartHtml(root))
                 val files = mutableListOf<String>()
-        for (folder in cloudService.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS))) {
+        for (folder in libraryIndex.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS))) {
             if (output.checkError()) return
-            val listing = cloudFileService.getFilesInPathUncached(folder)
+            val listing = cloudFileService.getFilesInPath(folder)
             if (listing == null) {
                 output.write("<b>${HtmlUtils.htmlEscape(folder.removePrefix("$root/"))} can't be listed, not checked</b><br/>\n")
             } else {
@@ -1037,12 +1037,9 @@ class AdminController internal constructor(
         return redirectToFiles(parentPath(targetPath), "renamed [$relativePath] to [$targetPath]")
     }
 
-    /** The search shows the existing files of the library from this cache, keyed by the letter folders like "remote:Library/Movies/A/". */
+    /** The search shows the existing files of the library from its index, the changed letter folder is listed again when it is asked for. */
     private fun forgetCachedListing(root: String, relativePath: String) {
-        relativePath.split('/').takeIf { it.size > 2 }?.let { segments ->
-            // the listings are keyed like the letter folders are built, "remote:/Movies/A/" for a root of "remote:"
-            cacheManager?.getCache("filesCache")?.evictIfPresent(CloudService.letterFolder(root, segments[0], segments[1]))
-        }
+        libraryIndex.letterFolderOfPath(root, relativePath)?.let(libraryIndex::forget)
     }
 
     private fun redirectToFiles(relativePath: String, message: String): ResponseEntity<Void> =
