@@ -1,0 +1,198 @@
+package boat.multifileHoster
+
+import boat.mapper.TorrentMapper
+import boat.model.Transfer
+import boat.model.TransferLifecycle
+import boat.model.TransferLifecycle.acceptedByHoster
+import boat.model.TransferLifecycle.addedTwice
+import boat.model.TransferLifecycle.rejectedByHoster
+import boat.model.TransferLifecycle.syncedWithHoster
+import boat.model.TransferStatus
+import boat.services.TransferService
+import boat.torrent.Torrent
+import boat.torrent.TorrentHelper
+import boat.utilities.LoggerDelegate
+import java.time.Duration
+import java.time.Instant
+import java.util.regex.Pattern
+import org.apache.logging.log4j.util.Strings
+import org.springframework.dao.OptimisticLockingFailureException
+import org.springframework.stereotype.Component
+
+/**
+ * Keeps the transfers and the torrents at the hosters in step: sends the new transfers to their hoster (again, after
+ * it rejected them) and takes over what the hoster says about their torrents.
+ */
+@Component
+class TransferSync(
+    private val hosters: HosterGateway,
+    private val transferService: TransferService,
+) {
+
+    /** Called when [updateTransferStatus] finds a transfer which just became ready, so its upload can start right away. */
+    var onTransferReady: () -> Unit = {}
+
+    @Synchronized
+    fun addTransfersToDownloadQueue() {
+        // filter for traffic left
+        val transfersToBeDownloaded = transferService.getAll()
+                .filter { transfer -> TransferStatus.ADDED == transfer.transferStatus || isServerErrorRetryDue(transfer) }
+                .filter { transfer -> hosters.multifileHosterListForDownloads.any { multifileHoster -> multifileHoster.getName() == transfer.source } }
+        hosters.multifileHosterListForDownloads.forEach { multifileHoster ->
+            val transfersForHoster = transfersToBeDownloaded.filter { transfer -> transfer.source == multifileHoster.getName() }
+            transfersForHoster.forEach { transfer ->
+                val addTransferResult = multifileHoster.addTorrentToDownloadQueue(TorrentMapper.mapTransferToTorrent(transfer))
+                hosters.forgetRemoteTorrents()
+                val addTorrentToQueueMessage = addTransferResult.message
+                if (addTorrentToQueueMessage.contains("error")) {
+                    log.error("addTorrentToQueueMessage error: {} for transfer {}", addTorrentToQueueMessage, transfer)
+                }
+                // the hoster has it now, this must not get lost if the transfer changed meanwhile
+                transferService.saveWith(transfer) { current ->
+                    current.feedbackMessage = addTorrentToQueueMessage
+                    if (addTorrentToQueueMessage.contains("error")) {
+                        if (addTorrentToQueueMessage.contains("You already added this job")) {
+                            current.addedTwice()
+                        } else {
+                            handleRejectedByHoster(current)
+                        }
+                    } else {
+                        current.acceptedByHoster(addTransferResult.remoteId ?: extractRemoteIdFromMessage(current))
+                    }
+                }
+            }
+        }
+        // once for all added transfers, it asks the hoster for its whole list
+        if (transfersToBeDownloaded.isNotEmpty()) updateTransferStatus()
+    }
+
+    fun extractRemoteIdFromMessage(transfer: Transfer): String? {
+        if (Strings.isNotEmpty(transfer.feedbackMessage)) {
+            val pattern = Pattern.compile("\"id\":\"([^\"]+)\"")
+            transfer.feedbackMessage?.let {
+                val matcher = pattern.matcher(it)
+                if (matcher.find()) {
+                    return matcher.group(1)
+                }
+            }
+
+        }
+        return null
+    }
+
+    fun updateTransferStatus() {
+        // read once per check, also for the log of the torrents without a transfer
+        val allTransfers = transferService.getAll()
+        val transfers = allTransfers
+                .filter { transfer -> hosters.multifileHosterListForDownloads.any { multifileHoster -> multifileHoster.getName() == transfer.source } }
+                // the multifilehoster still reports these as ready, which would start the download again
+                .filter { transfer -> transfer.transferStatus !in listOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.UPLOAD_TO_DRIVE_FAILED) }
+        val readyBefore = transfers.filter { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }.map { it.id }.toSet()
+        val matchedTransfers = mutableListOf<Transfer>()
+        val matchedTorrents = mutableListOf<Torrent>()
+        val torrentsForDownload = hosters.remoteTorrents
+        matchTransfersAndTorrentsByIdAndUpdateStatus(torrentsForDownload, transfers, matchedTransfers, matchedTorrents)
+
+        fun unmatchedTransfers(): List<Transfer> {
+            val matchedIds = matchedTransfers.mapTo(HashSet()) { it.id }
+            return transfers.filter { it.id !in matchedIds }
+        }
+        fun unmatchedTorrents(): List<Torrent> {
+            val matchedIds = matchedTorrents.mapTo(HashSet()) { it.torrentId }
+            return torrentsForDownload.filter { it.torrentId !in matchedIds }
+        }
+
+        // the names must be the same first, then up to two words may differ
+        for (maxDiff in listOf(0, 2)) {
+            if (unmatchedTorrents().isEmpty() || unmatchedTransfers().isEmpty()) break
+            unmatchedTorrents().forEach { torrent ->
+                transfers.find { transfer ->
+                    matchedTransfers.none { it.id == transfer.id } && TransferMatching.isAtTheHosterOf(transfer, torrent) &&
+                            TransferMatching.transferMatchedTorrentByName(transfer, torrent, maxDiff)
+                }?.also { transfer ->
+                    updateTransferFromTorrent(transfer, torrent)
+                    matchedTransfers.add(transfer)
+                    matchedTorrents.add(torrent)
+                } ?: also {
+                    log.warn("no transfer for torrent found after name match: {}", torrent)
+                }
+            }
+        }
+        unmatchedTorrents().forEach { torrent ->
+            // the transfers which are left out on purpose, so the log tells why a torrent has none
+            allTransfers.filter { it !in transfers && it.remoteId != null && it.remoteId == torrent.remoteId && TransferMatching.isAtTheHosterOf(it, torrent) }.forEach {
+                log.warn("torrent {} belongs to transfer {} in status {}", torrent.name, it.name, it.transferStatus)
+            }
+        }
+        if (unmatchedTransfers().isNotEmpty() || unmatchedTorrents().isNotEmpty()) {
+            log.warn("listOfUnmatchedTransfers: [{}]", unmatchedTransfers())
+            log.warn("listOfUnmatchedTorrents: [{}]", unmatchedTorrents())
+        }
+        if (matchedTransfers.any { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED && it.id !in readyBefore }) {
+            onTransferReady()
+        }
+    }
+
+    /**
+     * Only saved if something changed: [Transfer.updated] then tells the last change, which orders the waiting uploads
+     * (a failed one goes after the others) and tells a stalled download at the hoster ([boat.DownloadMonitor.isTransferObsolete]).
+     */
+    private fun updateTransferFromTorrent(transfer: Transfer, torrent: Torrent) {
+        val before = transfer.copy()
+        transfer.syncedWithHoster(torrent.remoteTransferStatus, torrent.remoteProgressInPercent, torrent.eta, torrent.speedBytesPerSecond, torrent.remoteId)
+        transfer.updateHosterName(TorrentHelper.resolveDownloadName(torrent, transfer.hosterName()))
+        if (transfer == before) return
+        try {
+            transferService.save(transfer)
+        } catch (e: OptimisticLockingFailureException) {
+            // e.g. its upload started or ended meanwhile, the next status update looks at it again
+            log.debug("transfer {} changed meanwhile, its status is updated the next time", transfer.id)
+        }
+    }
+
+    private fun matchTransfersAndTorrentsByIdAndUpdateStatus(
+            torrentsForDownload: List<Torrent>,
+            transfers: List<Transfer>,
+            matchedTransfers: MutableList<Transfer>,
+            matchedTorrents: MutableList<Torrent>
+    ) {
+        torrentsForDownload.forEach { torrent ->
+            transfers.find { transfer ->
+                TransferMatching.isAtTheHosterOf(transfer, torrent) && (
+                        transfer.uri.lowercase().contains(torrent.torrentId.lowercase()) ||
+                        transfer.remoteId != null && transfer.remoteId == torrent.remoteId ||
+                        TransferMatching.transferMatchedTorrentBySource(transfer, torrent))
+            }
+                    ?.also { transfer ->
+                        updateTransferFromTorrent(transfer, torrent)
+                        matchedTransfers.add(transfer)
+                        matchedTorrents.add(torrent)
+                    } ?: also {
+                log.warn("no transfer for torrent found: {}", torrent)
+            }
+        }
+    }
+
+    /**
+     * A transfer the hoster rejects is sent again later, with a growing pause ([isServerErrorRetryDue]). After
+     * [MAX_ADD_TO_HOSTER_RETRIES] tries it is an error, the cleanup removes it.
+     */
+    private fun handleRejectedByHoster(transfer: Transfer) {
+        if (transfer.rejectedByHoster()) {
+            log.error("giving up on transfer after {} rejections by the hoster: {}", transfer.failedAddsToHoster, transfer)
+        }
+    }
+
+    companion object {
+        private val log by LoggerDelegate()
+        const val MAX_ADD_TO_HOSTER_RETRIES = TransferLifecycle.MAX_ADD_TO_HOSTER_RETRIES
+        private val FIRST_ADD_TO_HOSTER_RETRY_PAUSE: Duration = Duration.ofMinutes(5)
+
+        /** A rejected transfer is sent again after 5, 10, 20, 40 and 80 minutes. */
+        internal fun isServerErrorRetryDue(transfer: Transfer, now: Instant = Instant.now()): Boolean {
+            if (transfer.transferStatus != TransferStatus.SERVER_ERROR) return false
+            val pause = FIRST_ADD_TO_HOSTER_RETRY_PAUSE.multipliedBy(1L shl (transfer.failedAddsToHoster - 1).coerceIn(0, 10))
+            return !transfer.updated.plus(pause).isAfter(now)
+        }
+    }
+}

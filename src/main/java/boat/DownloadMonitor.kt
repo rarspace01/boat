@@ -10,7 +10,7 @@ import boat.model.QueueEntry
 import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.multifileHoster.MultifileHosterService
-import boat.multifileHoster.MultifileHosterService.QueuedTorrentResult
+import boat.multifileHoster.QueuedTorrentResult
 import boat.services.ConfigurationService
 import boat.services.ShutdownService
 import boat.services.TransferService

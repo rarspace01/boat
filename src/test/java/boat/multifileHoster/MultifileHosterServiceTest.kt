@@ -64,12 +64,10 @@ internal class MultifileHosterServiceTest {
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
         multifileHosterService = spyk(
             MultifileHosterService(
-                httpHelper,
                 listOf(Premiumize(httpHelper), Alldebrid(httpHelper)),
                 transferService,
                 cloudService,
                 libraryIndex,
-                cloudFileService,
                 mediaProxyService,
                 rcloneUploader
             )
@@ -177,7 +175,8 @@ internal class MultifileHosterServiceTest {
 
         multifileHosterService.addTransfersToDownloadQueue()
 
-        verify(exactly = 1) { multifileHosterService.updateTransferStatus() }
+        // the status update asks each hoster for its whole list once (Premiumize lists its transfers for each add as well)
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("alldebrid.com/v4.1/magnet/status") }, any(), any()) }
     }
 
     @Test
@@ -750,7 +749,7 @@ internal class MultifileHosterServiceTest {
         every { transferService.getAll() } answers { transfers.toList() }
         every { transferService.getById(any()) } answers { transfers.firstOrNull { it.id == firstArg<String>() } }
         every { transferService.delete(any()) } answers { transfers.remove(firstArg<Transfer>()) }
-        every { multifileHosterService.isRcloneInstalled() } returns true
+        every { rcloneUploader.isInstalled() } returns true
         every { cloudService.isTargetFolderReady } returns true
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
         every { httpHelper.getPage(match { it.contains("folder/list") }) } returns

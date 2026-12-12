@@ -37,7 +37,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
         alldebrid("v4/user", """{"status":"success","data":{"user":{"isPremium":true,"isTrial":false}}}""")
         multifileHosterService = MultifileHosterService(
-            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true), mockk<CloudFileService>(relaxed = true),
+            listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
     }
@@ -216,13 +216,13 @@ internal class MultifileHosterServiceTwoHostersTest {
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
     }
 
-    private fun addQueued(vararg torrents: Torrent): MultifileHosterService.QueuedTorrentResult {
+    private fun addQueued(vararg torrents: Torrent): QueuedTorrentResult {
         every { transferService.save(any()) } returns Unit
         return multifileHosterService.addQueuedTorrentToTransfer(torrents.toList())
     }
 
-    private fun addedTo(result: MultifileHosterService.QueuedTorrentResult) =
-        (result as MultifileHosterService.QueuedTorrentResult.Added).hoster
+    private fun addedTo(result: QueuedTorrentResult) =
+        (result as QueuedTorrentResult.Added).hoster
 
     private fun alldebridTrialWithGB(gb: Double) =
         alldebrid("v4/user", """{"status":"success","data":{"user":{"isPremium":true,"isTrial":true,"remainingTrialQuota":${gb * 1024}}}}""")
@@ -255,7 +255,7 @@ internal class MultifileHosterServiceTwoHostersTest {
         alldebridTrialWithGB(120.0)
         // the traffic is reused for a short time
         multifileHosterService = MultifileHosterService(
-            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true), mockk<CloudFileService>(relaxed = true),
+            listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
         assertThat(addedTo(addQueued(alive("Ivakisaka.2010")))).isEqualTo("Alldebrid")
@@ -287,7 +287,7 @@ internal class MultifileHosterServiceTwoHostersTest {
 
         val result = addQueued(cachedAtPremiumize(seeders = 0), next)
 
-        assertThat(result).isEqualTo(MultifileHosterService.QueuedTorrentResult.Added(next, "Alldebrid"))
+        assertThat(result).isEqualTo(QueuedTorrentResult.Added(next, "Alldebrid"))
     }
 
     @Test
@@ -295,8 +295,8 @@ internal class MultifileHosterServiceTwoHostersTest {
         premiumizeTrafficLeftInGB(100.0)
 
         assertThat(addQueued(cachedAtPremiumize(seeders = 0), cachedAtPremiumize(seeders = -1)))
-            .isEqualTo(MultifileHosterService.QueuedTorrentResult.WaitsForTrafficOfCachedHoster)
-        assertThat(addQueued()).isEqualTo(MultifileHosterService.QueuedTorrentResult.NothingDownloadable)
+            .isEqualTo(QueuedTorrentResult.WaitsForTrafficOfCachedHoster)
+        assertThat(addQueued()).isEqualTo(QueuedTorrentResult.NothingDownloadable)
         verify(exactly = 0) { transferService.save(any()) }
     }
 
@@ -312,7 +312,7 @@ internal class MultifileHosterServiceTwoHostersTest {
 
         premiumizeTrafficLeftInGB(5.0)
         multifileHosterService = MultifileHosterService(
-            httpHelper, listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true), mockk<CloudFileService>(relaxed = true),
+            listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
         assertThat(multifileHosterService.addTorrentToTransfer(cachedAtPremiumize(seeders = 0))).isFalse
