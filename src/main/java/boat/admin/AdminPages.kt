@@ -1,10 +1,21 @@
 package boat.admin
 
+import boat.html.page
 import boat.library.LibraryIndex
+import kotlinx.html.BODY
+import kotlinx.html.ButtonType
+import kotlinx.html.FlowContent
+import kotlinx.html.FormMethod
+import kotlinx.html.a
+import kotlinx.html.button
+import kotlinx.html.form
+import kotlinx.html.hiddenInput
+import kotlinx.html.onSubmit
+import kotlinx.html.style
+import kotlinx.html.title
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
-import org.springframework.web.util.HtmlUtils
 import java.io.File
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -64,26 +75,36 @@ object AdminPages {
         if (relativePath.isEmpty()) "./files" else "./files?path=" + urlEncode(relativePath)
 
     /** The button which deletes a file after a confirmation, [target] "_blank" keeps the page it is on. */
-    internal fun deleteFileFormHtml(relativePath: String, target: String? = null): String =
-        """<form method="post" action="./deleteFile" style="display:inline" onsubmit="$CONFIRM_DELETE_FILE_SCRIPT"""" +
-                (target?.let { """ target="$it"""" } ?: "") + ">" +
-                """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(relativePath)}">""" +
-                """<button type="submit" title="delete">🗑</button></form>"""
+    internal fun FlowContent.deleteFileForm(relativePath: String, target: String? = null) {
+        form(action = "./deleteFile", method = FormMethod.post) {
+            style = "display:inline"
+            onSubmit = CONFIRM_DELETE_FILE_SCRIPT
+            target?.let { this.target = it }
+            hiddenInput(name = "path") { value = relativePath }
+            button(type = ButtonType.submit) { title = "delete"; +"🗑" }
+        }
+    }
 
-internal val PAGE = """<!DOCTYPE html>
-<html>
-<head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
+    /** The folder [relativePath] in the file browser, in a new tab. */
+    internal fun FlowContent.folderLink(relativePath: String) {
+        a(href = filesLink(relativePath), target = "_blank") { title = "open the folder"; +"📁" }
+    }
+
+    internal fun FlowContent.backToAdmin() {
+        a(href = "../admin") { +"Back to admin" }
+    }
+
+    private const val CSS = """
 body { font-size: 1.5em; overflow-wrap: break-word; word-wrap: break-word; }
 input[type="text"], input[type="password"] { font-size: 1em; box-sizing: border-box; }
 @media (min-width: 800px) { body { font-size: 1em; } }
-</style>
-</head>
-<body>
 """
 
-    internal const val FOOTER = "</body>\n</html>\n"
+    /** An admin page, see [boat.html.page]. */
+    internal fun adminPage(content: BODY.() -> Unit): String = page(CSS, content)
+
+    /** An admin page written while it is built, see [boat.html.page]. */
+    internal fun Appendable.adminPage(content: BODY.() -> Unit) = page(CSS, content)
 
     // 303, so reloading the page doesn't send the form again
     internal fun seeOther(location: String): ResponseEntity<Void> =

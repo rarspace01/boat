@@ -1,7 +1,7 @@
 package boat.admin
 
 import boat.config.Caches
-import boat.admin.AdminPages.PAGE
+import boat.admin.AdminPages.adminPage
 import boat.admin.AdminPages.TIME_FORMAT
 import boat.admin.AdminPages.durationText
 import boat.admin.AdminPages.redirectToAdmin
@@ -21,7 +21,20 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.util.HtmlUtils
+import kotlinx.html.ButtonType
+import kotlinx.html.FlowContent
+import kotlinx.html.FormMethod
+import kotlinx.html.a
+import kotlinx.html.b
+import kotlinx.html.br
+import kotlinx.html.button
+import kotlinx.html.form
+import kotlinx.html.h3
+import kotlinx.html.hiddenInput
+import kotlinx.html.passwordInput
+import kotlinx.html.style
+import kotlinx.html.textInput
+import kotlinx.html.title
 import java.time.Duration
 import java.time.Instant
 
@@ -54,73 +67,105 @@ class AdminController(
         internal fun lastLoginText(lastLogin: Instant?): String = lastLogin?.let { TIME_FORMAT.format(it) } ?: "unknown"
 
         /** What each cache keeps how long, see [Caches]. */
-        internal fun cachesHtml(): String = Caches.ALL.joinToString("") { "${it.name}: ${durationText(it.ttl)}<br/>" }
+        internal fun FlowContent.caches() {
+            Caches.ALL.forEach { +"${it.name}: ${durationText(it.ttl)}"; br() }
+        }
 
-        internal fun cacheStatisticsHtml(stats: MediaCache.Statistics): String =
-            "entries: ${stats.entries} of ${stats.maxEntries} (${stats.expiredEntries} expired)<br/>" +
-                    "media items: ${stats.items}<br/>" +
-                    "oldest entry: ${stats.oldestCachedAt?.let { TIME_FORMAT.format(Instant.ofEpochMilli(it)) } ?: "none"}<br/>"
+        internal fun FlowContent.cacheStatistics(stats: MediaCache.Statistics) {
+            +"entries: ${stats.entries} of ${stats.maxEntries} (${stats.expiredEntries} expired)"; br()
+            +"media items: ${stats.items}"; br()
+            +"oldest entry: ${stats.oldestCachedAt?.let { TIME_FORMAT.format(Instant.ofEpochMilli(it)) } ?: "none"}"; br()
+        }
 
         /**
          * When the search cache (the listings of the letter folders of the library) was built last and how long that took,
          * and since when a build is running.
          */
-        internal fun searchCacheHtml(last: LibraryIndex.Refresh?, runningSince: Instant?, now: Instant): String =
-            (last?.let {
-                "last build: ${TIME_FORMAT.format(it.finishedAt)}, took ${durationText(it.duration)} for ${it.folders} folders" +
-                        (if (it.folders > 0) " (${durationText(it.duration.dividedBy(it.folders.toLong()))} per folder)" else "") + "<br/>"
-            } ?: "not built yet since the start<br/>") +
-                    (runningSince?.let { "building since ${TIME_FORMAT.format(it)} (${durationText(Duration.between(it, now))})<br/>" } ?: "")
+        internal fun FlowContent.searchCache(last: LibraryIndex.Refresh?, runningSince: Instant?, now: Instant) {
+            if (last == null) {
+                +"not built yet since the start"
+            } else {
+                +("last build: ${TIME_FORMAT.format(last.finishedAt)}, took ${durationText(last.duration)} for ${last.folders} folders" +
+                        if (last.folders > 0) " (${durationText(last.duration.dividedBy(last.folders.toLong()))} per folder)" else "")
+            }
+            br()
+            runningSince?.let { +"building since ${TIME_FORMAT.format(it)} (${durationText(Duration.between(it, now))})"; br() }
+        }
 
-        internal fun userStatisticsHtml(users: List<User>, now: Instant): String {
+        internal fun FlowContent.userStatistics(users: List<User>, now: Instant) {
             fun loggedInWithin(days: Long) = users.count { user -> user.lastLogin?.let { it >= now.minus(Duration.ofDays(days)) } == true }
-            return "admins: ${users.count { ADMIN_ROLE in it.roles }}<br/>" +
-                    "logged in within 24 hours: ${loggedInWithin(1)}, 7 days: ${loggedInWithin(7)}, 30 days: ${loggedInWithin(30)}<br/>" +
-                    "no login known: ${users.count { it.lastLogin == null }}<br/>"
+            +"admins: ${users.count { ADMIN_ROLE in it.roles }}"; br()
+            +"logged in within 24 hours: ${loggedInWithin(1)}, 7 days: ${loggedInWithin(7)}, 30 days: ${loggedInWithin(30)}"; br()
+            +"no login known: ${users.count { it.lastLogin == null }}"; br()
         }
 
-        internal fun searchEngineTimesHtml(times: TorrentSearchEngineService.ResponseTimes?): String {
-            if (times == null) return "not measured yet<br/>"
-            return "checked: ${TIME_FORMAT.format(times.measuredAt)}<br/>" +
-                    times.engines.joinToString("") { "${HtmlUtils.htmlEscape(it.engine)}: ${it.millis} ms<br/>" }
+        internal fun FlowContent.searchEngineTimes(times: TorrentSearchEngineService.ResponseTimes?) {
+            if (times == null) {
+                +"not measured yet"; br()
+                return
+            }
+            +"checked: ${TIME_FORMAT.format(times.measuredAt)}"; br()
+            times.engines.forEach { +"${it.engine}: ${it.millis} ms"; br() }
         }
+
+        private val ADMIN_PAGES = listOf(
+            "./admin/files" to "Browse library",
+            "./admin/missingIds" to "Check for missing IDs",
+            "./admin/duplicates" to "Check for duplicates",
+            "./admin/renameRun" to "Rename run",
+            "./admin/emptyFolders" to "Empty folders",
+            "./admin/largeFiles" to "Large files",
+            "./admin/orphanSubtitles" to "Orphan subtitles",
+        )
     }
 
     @GetMapping("")
     fun admin(@RequestParam(value = "message", required = false) message: String?): String {
         val users = userRepository.findAll().sortedBy { it.username }
-        return PAGE +
-                (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
-                "<a href=\"./info\">Back to info</a> <a href=\"./admin/files\">Browse library</a>" +
-                " <a href=\"./admin/missingIds\">Check for missing IDs</a>" +
-                " <a href=\"./admin/duplicates\">Check for duplicates</a>" +
-                " <a href=\"./admin/renameRun\">Rename run</a>" +
-                " <a href=\"./admin/emptyFolders\">Empty folders</a>" +
-                " <a href=\"./admin/largeFiles\">Large files</a>" +
-                " <a href=\"./admin/orphanSubtitles\">Orphan subtitles</a>" +
-                "<h3>Add user</h3>" +
-                """<form method="post" action="./admin/addUser">""" +
-                """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
-                """<input type="password" name="password" placeholder="password" required minlength="$MIN_PASSWORD_LENGTH" autocomplete="new-password"> """ +
-                """<button type="submit">add</button></form>""" +
-                "<h3>Reset password</h3>" +
-                """<form method="post" action="./admin/resetPassword">""" +
-                """<input type="text" name="username" placeholder="username" required maxlength="64"> """ +
-                """<input type="password" name="password" placeholder="new password" required minlength="$MIN_PASSWORD_LENGTH" autocomplete="new-password"> """ +
-                """<button type="submit">reset</button></form>""" +
-                "<h3>Active search engines</h3>" + searchEngineTimesHtml(torrentSearchEngineService.responseTimes) +
-                "<h3>Search cache</h3>" + searchCacheHtml(libraryIndex.lastRefresh, libraryIndex.refreshStartedAt, Instant.now()) +
-                "<h3>Media cache</h3>" + cacheStatisticsHtml(mediaProxyService.cacheStatistics()) +
-                "<h3>Caches</h3>" + cachesHtml() +
-                """<form method="post" action="./admin/clearMediaCache"><button type="submit">clear media cache</button></form>""" +
-                "<h3>Users [${users.size}]</h3>" + userStatisticsHtml(users, Instant.now()) +
-                users.joinToString("<br/>") {
-                    val name = HtmlUtils.htmlEscape(it.username)
-                    name + " (" + HtmlUtils.htmlEscape(it.roles.joinToString()) + "), last login: " + lastLoginText(it.lastLogin) +
-                            """ <form method="post" action="./admin/deleteUser" style="display:inline">""" +
-                            """<input type="hidden" name="username" value="$name"><button type="submit" title="delete">🗑</button></form>"""
-                } +
-                "</body>\n</html>\n"
+        return adminPage {
+            message?.takeIf { it.isNotBlank() }?.let { b { +it }; br() }
+            a(href = "./info") { +"Back to info" }
+            ADMIN_PAGES.forEach { (href, text) -> +" "; a(href = href) { +text } }
+            h3 { +"Add user" }
+            userForm("./admin/addUser", "password", "add")
+            h3 { +"Reset password" }
+            userForm("./admin/resetPassword", "new password", "reset")
+            h3 { +"Active search engines" }
+            searchEngineTimes(torrentSearchEngineService.responseTimes)
+            h3 { +"Search cache" }
+            searchCache(libraryIndex.lastRefresh, libraryIndex.refreshStartedAt, Instant.now())
+            h3 { +"Media cache" }
+            cacheStatistics(mediaProxyService.cacheStatistics())
+            h3 { +"Caches" }
+            caches()
+            form(action = "./admin/clearMediaCache", method = FormMethod.post) {
+                button(type = ButtonType.submit) { +"clear media cache" }
+            }
+            h3 { +"Users [${users.size}]" }
+            userStatistics(users, Instant.now())
+            users.forEachIndexed { index, user ->
+                if (index > 0) br()
+                +"${user.username} (${user.roles.joinToString()}), last login: ${lastLoginText(user.lastLogin)} "
+                form(action = "./admin/deleteUser", method = FormMethod.post) {
+                    style = "display:inline"
+                    hiddenInput(name = "username") { value = user.username }
+                    button(type = ButtonType.submit) { title = "delete"; +"🗑" }
+                }
+            }
+        }
+    }
+
+    private fun FlowContent.userForm(action: String, passwordPlaceholder: String, buttonText: String) {
+        form(action = action, method = FormMethod.post) {
+            textInput(name = "username") { placeholder = "username"; required = true; maxLength = "64" }
+            +" "
+            passwordInput(name = "password") {
+                placeholder = passwordPlaceholder; required = true
+                minLength = "$MIN_PASSWORD_LENGTH"; autoComplete = "new-password"
+            }
+            +" "
+            button(type = ButtonType.submit) { +buttonText }
+        }
     }
 
     @PostMapping("/addUser")

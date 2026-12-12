@@ -1,5 +1,10 @@
 package boat.admin
 
+import boat.admin.AdminController.Companion.cacheStatistics
+import boat.admin.AdminController.Companion.caches
+import boat.admin.AdminController.Companion.searchCache
+import boat.admin.AdminController.Companion.searchEngineTimes
+import boat.admin.AdminController.Companion.userStatistics
 import boat.info.MediaCache
 
 import boat.library.CloudFileService
@@ -61,6 +66,10 @@ internal class AdminControllerTest {
         every { passwordEncoder.encode(any()) } answers { "{bcrypt}hash-of-" + firstArg<String>() }
     }
 
+    /** The HTML of a part of an admin page. */
+    private fun html(content: kotlinx.html.BODY.() -> Unit): String =
+        AdminPages.adminPage(content).substringAfter("<body>").substringBefore("</body>")
+
     private fun location(response: org.springframework.http.ResponseEntity<Void>): String {
         assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
         return response.headers.getFirst(HttpHeaders.LOCATION)!!
@@ -68,19 +77,19 @@ internal class AdminControllerTest {
 
     @Test
     fun shouldListTheCachesWithTheirTtl() {
-        assertThat(AdminController.cachesHtml()).contains("torrents at the hosters: 10.0 s", "free space: 10 min 00 s")
+        assertThat(html { caches() }).contains("torrents at the hosters: 10.0 s", "free space: 10 min 00 s")
         assertThat(controller.admin(null)).contains("<h3>Caches</h3>", "logins: 10 min 00 s")
     }
 
     @Test
     fun shouldShowTheResponseTimesOfTheSearchEngines() {
-        assertThat(AdminController.searchEngineTimesHtml(null)).contains("not measured yet")
+        assertThat(html { searchEngineTimes(null) }).contains("not measured yet")
 
         val times = TorrentSearchEngineService.ResponseTimes(
             java.time.Instant.parse("2026-01-02T03:04:00Z"), listOf(TorrentSearchEngineService.ResponseTime("Knaben", 870))
         )
 
-        assertThat(AdminController.searchEngineTimesHtml(times)).contains("2026-01-02 03:04 UTC", "Knaben: 870 ms")
+        assertThat(html { searchEngineTimes(times) }).contains("2026-01-02 03:04 UTC", "Knaben: 870 ms")
     }
 
     @Test
@@ -226,7 +235,7 @@ internal class AdminControllerTest {
 
     @Test
     fun shouldShowAnEmptyMediaCache() {
-        assertThat(AdminController.cacheStatisticsHtml(MediaCache.Statistics(0, 100, 0, 0, null)))
+        assertThat(html { cacheStatistics(MediaCache.Statistics(0, 100, 0, 0, null)) })
             .contains("entries: 0 of 100", "oldest entry: none")
     }
 
@@ -235,10 +244,10 @@ internal class AdminControllerTest {
         val now = java.time.Instant.parse("2026-02-01T12:00:00Z")
         val last = LibraryIndex.Refresh(java.time.Instant.parse("2026-02-01T06:02:15Z"), java.time.Duration.ofSeconds(135), 56)
 
-        assertThat(AdminController.searchCacheHtml(last, null, now))
+        assertThat(html { searchCache(last, null, now) })
             .contains("last build: 2026-02-01 06:02 UTC, took 2 min 15 s for 56 folders (2.4 s per folder)")
             .doesNotContain("building since")
-        assertThat(AdminController.searchCacheHtml(null, java.time.Instant.parse("2026-02-01T11:58:00Z"), now))
+        assertThat(html { searchCache(null, java.time.Instant.parse("2026-02-01T11:58:00Z"), now) })
             .contains("not built yet since the start", "building since 2026-02-01 11:58 UTC (2 min 00 s)")
     }
 
@@ -261,7 +270,7 @@ internal class AdminControllerTest {
             User(username = "e", password = "p"),
         )
 
-        val html = AdminController.userStatisticsHtml(users, now)
+        val html = html { userStatistics(users, now) }
 
         assertThat(html).contains("admins: 1", "within 24 hours: 1, 7 days: 2, 30 days: 3", "no login known: 1")
     }
@@ -493,7 +502,7 @@ internal class AdminControllerTest {
         duplicateController.duplicates(response)
 
         // the library is a remote here, so it can't be cleaned up
-        assertThat(response.contentAsString).contains("<button type=\"submit\" disabled>Analyse for cleanup</button>")
+        assertThat(response.contentAsString).contains("<button type=\"submit\" disabled=\"disabled\">Analyse for cleanup</button>")
         duplicateController.analyseDuplicates()
         verify(exactly = 0) { duplicateCleanup.analyse(any()) }
 
@@ -520,8 +529,8 @@ internal class AdminControllerTest {
         assertThat(page).contains("Series-Shows/S/Show {tvdb-1}/Season 4/Show.S04E14.mp4 (1080p, h264, 1.0 Mbit/s, 0:41:55")
         assertThat(page).contains("official runtime: 0:42:00")
         // the delete button stays with the end of its line, the size and the button are not separated by a break
-        assertThat(page).containsPattern("""GB\)(</b>)?&nbsp;<form""")
-        assertThat(page).contains("&nbsp;GB)")
+        assertThat(page).containsPattern("""GB\)(</b>)?\u00A0<form""")
+        assertThat(page).contains("\u00A0GB)")
         assertThat(page).contains("0:41:55, ")
         assertThat(page.substringAfter("Show.S04E14.mp4")).contains("differs most from the official runtime")
         assertThat(page.substringAfter("Show.S04E14.mkv").substringBefore("Show.S04E14.mp4")).doesNotContain("differs most")
@@ -531,7 +540,7 @@ internal class AdminControllerTest {
 
     @Test
     fun shouldNotStartARenameRunOnARemoteLibrary() {
-        assertThat(renameRunPage()).contains("<button type=\"submit\" disabled>Preview</button>", "needs RCLONEDIR to be a local folder")
+        assertThat(renameRunPage()).contains("<button type=\"submit\" disabled=\"disabled\">Preview</button>", "needs RCLONEDIR to be a local folder")
 
         assertThat(location(renameRunController.previewRename(true))).isEqualTo("./renameRun")
         verify(exactly = 0) { renameRun.preview(any(), any(), any()) }
@@ -549,12 +558,12 @@ internal class AdminControllerTest {
 
         assertThat(renameRunPage()).contains(
             "1 file(s) to rename, 1 not renamed as the target exists, nothing found for 1, checked the files without an id",
-            "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv", "&rarr; Movies/A/Arapef (2009) {tmdb-1}.mkv",
-            "Movies/O/Opave.mkv<br/>&rarr; Movies/O/Opave (2010) {tmdb-2}.mkv <i>(not renamed, the target exists)</i>",
+            "name=\"move\" value=\"0\" checked=\"checked\"> Movies/A/Arapef.2009.mkv", "→ Movies/A/Arapef (2009) {tmdb-1}.mkv",
+            "Movies/O/Opave.mkv<br>→ Movies/O/Opave (2010) {tmdb-2}.mkv <i>(not renamed, the target exists)</i>",
             "Movies/X/Xyzzy.mkv <i>(nothing found)</i>", "Rename the selected files", "name=\"id\" value=\"run-1\"",
             "name=\"includeTransfer\" value=\"true\"",
             // rename all posts a form of its own with only the id, not every file
-            "<form id=\"renameAll\" method=\"post\" action=\"./renameAllFiles\"", "<button type=\"submit\" form=\"renameAll\">Rename all 1 files</button>"
+            "<form action=\"./renameAllFiles\" method=\"post\" id=\"renameAll\"", "<button type=\"submit\" form=\"renameAll\">Rename all 1 files</button>"
         )
 
         assertThat(location(renameRunController.previewRename(null))).isEqualTo("./renameRun")
@@ -592,8 +601,8 @@ internal class AdminControllerTest {
         val html = renameRunPage()
 
         assertThat(html).contains(
-            "<button type=\"submit\" disabled>Preview</button>", "<p id=\"progress\">identifying the files since 2026-02-01 12:00 UTC",
-            "name=\"move\" value=\"0\" checked> Movies/A/Arapef.2009.mkv", "Movies/X/Xyzzy.mkv <i>(nothing found)</i>",
+            "<button type=\"submit\" disabled=\"disabled\">Preview</button>", "<p id=\"progress\">identifying the files since 2026-02-01 12:00 UTC",
+            "name=\"move\" value=\"0\" checked=\"checked\"> Movies/A/Arapef.2009.mkv", "Movies/X/Xyzzy.mkv <i>(nothing found)</i>",
             "done, checked 0 files", "1 file(s) to rename", "Rename the selected files", "name=\"id\" value=\"run-2\"",
         )
         // the button which renames comes after the files, when the preview is done

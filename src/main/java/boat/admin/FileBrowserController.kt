@@ -1,7 +1,8 @@
 package boat.admin
 
-import boat.admin.AdminPages.PAGE
-import boat.admin.AdminPages.deleteFileFormHtml
+import boat.admin.AdminPages.adminPage
+import boat.admin.AdminPages.backToAdmin
+import boat.admin.AdminPages.deleteFileForm
 import boat.admin.AdminPages.filesLink
 import boat.admin.AdminPages.forgetListingOf
 import boat.admin.AdminPages.normalizeLibraryPath
@@ -26,7 +27,23 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.util.HtmlUtils
+import kotlinx.html.BODY
+import kotlinx.html.ButtonType
+import kotlinx.html.FlowContent
+import kotlinx.html.FormMethod
+import kotlinx.html.a
+import kotlinx.html.b
+import kotlinx.html.br
+import kotlinx.html.button
+import kotlinx.html.form
+import kotlinx.html.h3
+import kotlinx.html.hiddenInput
+import kotlinx.html.i
+import kotlinx.html.style
+import kotlinx.html.table
+import kotlinx.html.td
+import kotlinx.html.title
+import kotlinx.html.tr
 import java.io.File
 import java.io.PrintWriter
 
@@ -46,35 +63,47 @@ class FileBrowserController(
         private val logger by LoggerDelegate()
 
         /** Links to the root and every folder above, the current one as plain text. */
-        internal fun breadcrumbHtml(relativePath: String): String {
+        internal fun FlowContent.breadcrumb(relativePath: String) {
             val segments = relativePath.split('/').filter { it.isNotEmpty() }
-            val root = if (segments.isEmpty()) "<b>library</b>" else "<a href=\"${filesLink("")}\">library</a>"
-            return root + segments.mapIndexed { index, segment ->
-                val name = HtmlUtils.htmlEscape(segment)
-                if (index == segments.lastIndex) " / <b>$name</b>"
-                else " / <a href=\"${HtmlUtils.htmlEscape(filesLink(segments.take(index + 1).joinToString("/")))}\">$name</a>"
-            }.joinToString("")
+            if (segments.isEmpty()) b { +"library" } else a(href = filesLink("")) { +"library" }
+            segments.forEachIndexed { index, segment ->
+                +" / "
+                if (index == segments.lastIndex) b { +segment }
+                else a(href = filesLink(segments.take(index + 1).joinToString("/"))) { +segment }
+            }
         }
 
         private fun hasMediaId(path: String) = remoteMediaIdPattern.containsMatchIn(path)
 
-        internal fun fileEntriesHtml(relativePath: String, entries: List<CloudFileService.RemoteEntry>): String {
-            if (entries.isEmpty()) return "<i>empty folder</i>"
-            return "<table>" + entries.joinToString("") { entry ->
-                val childPath = if (relativePath.isEmpty()) entry.name else "$relativePath/${entry.name}"
-                val name = HtmlUtils.htmlEscape(entry.name)
-                val modified = HtmlUtils.htmlEscape(entry.modTime?.take(16)?.replace('T', ' ') ?: "")
-                if (entry.isDirectory) {
-                    "<tr><td>📁 <a href=\"${HtmlUtils.htmlEscape(filesLink(childPath))}\">$name/</a></td><td></td><td>$modified</td><td></td></tr>"
-                } else {
-                    val size = if (entry.size >= 0) humanReadableByteCountBinary(entry.size) else ""
-                    "<tr><td>📄 $name</td><td style=\"text-align:right\">$size</td><td>$modified</td><td>" +
-                            deleteFileFormHtml(childPath) + " " +
-                            """<form method="get" action="./reidentify" style="display:inline">""" +
-                            """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(childPath)}">""" +
-                            """<button type="submit" title="reidentify">🔍</button></form></td></tr>"""
+        internal fun FlowContent.fileEntries(relativePath: String, entries: List<CloudFileService.RemoteEntry>) {
+            if (entries.isEmpty()) return i { +"empty folder" }
+            table {
+                entries.forEach { entry ->
+                    val childPath = if (relativePath.isEmpty()) entry.name else "$relativePath/${entry.name}"
+                    val modified = entry.modTime?.take(16)?.replace('T', ' ') ?: ""
+                    tr {
+                        if (entry.isDirectory) {
+                            td { +"📁 "; a(href = filesLink(childPath)) { +"${entry.name}/" } }
+                            td { }
+                            td { +modified }
+                            td { }
+                        } else {
+                            td { +"📄 ${entry.name}" }
+                            td { style = "text-align:right"; if (entry.size >= 0) +humanReadableByteCountBinary(entry.size) }
+                            td { +modified }
+                            td {
+                                deleteFileForm(childPath)
+                                +" "
+                                form(action = "./reidentify", method = FormMethod.get) {
+                                    style = "display:inline"
+                                    hiddenInput(name = "path") { value = childPath }
+                                    button(type = ButtonType.submit) { title = "reidentify"; +"🔍" }
+                                }
+                            }
+                        }
+                    }
                 }
-            } + "</table>"
+            }
         }
     }
 
@@ -83,17 +112,18 @@ class FileBrowserController(
     fun files(
         @RequestParam(value = "path", required = false) path: String?,
         @RequestParam(value = "message", required = false) message: String?,
-    ): String {
-        val header = PAGE +
-                (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
-                "<a href=\"../admin\">Back to admin</a>"
-        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return header + "<h3>Library</h3>RCLONEDIR is not set</body>\n</html>\n"
-        val relativePath = normalizeLibraryPath(path) ?: return header + "<h3>Library</h3>invalid path</body>\n</html>\n"
+    ): String = adminPage {
+        message?.takeIf { it.isNotBlank() }?.let { b { +it }; br() }
+        backToAdmin()
+        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { h3 { +"Library" }; +"RCLONEDIR is not set" }
+        val relativePath = normalizeLibraryPath(path) ?: return@adminPage run { h3 { +"Library" }; +"invalid path" }
         val entries = cloudFileService.listDirectory(remotePath(root, relativePath))
-        return header + "<h3>" + breadcrumbHtml(relativePath) + "</h3>" +
-                (if (relativePath.isNotEmpty()) "<a href=\"${HtmlUtils.htmlEscape(filesLink(parentPath(relativePath)))}\">⬆ up</a><br/>" else "") +
-                (entries?.let { fileEntriesHtml(relativePath, it) } ?: "the folder can't be listed") +
-                "</body>\n</html>\n"
+        h3 { breadcrumb(relativePath) }
+        if (relativePath.isNotEmpty()) {
+            a(href = filesLink(parentPath(relativePath))) { +"⬆ up" }
+            br()
+        }
+        entries?.let { fileEntries(relativePath, it) } ?: +"the folder can't be listed"
     }
 
     /**
@@ -107,25 +137,25 @@ class FileBrowserController(
         // nginx collects an answer before it passes it on unless told otherwise
         response.setHeader("X-Accel-Buffering", "no")
         val output = response.writer
-        output.write(PAGE + "<a href=\"../admin\">Back to admin</a>")
-        val root = settings.rcloneDir?.takeIf { it.isNotBlank() }
-        if (root == null) {
-            output.write("<h3>Missing IDs</h3>RCLONEDIR is not set</body>\n</html>\n")
-            return
-        }
-        if (writeMoviesWithoutId(output, root) && writeSeriesWithoutId(output, root)) {
-            output.write("<br/>Done.</body>\n</html>\n")
+        output.adminPage {
+            backToAdmin()
+            val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { h3 { +"Missing IDs" }; +"RCLONEDIR is not set" }
+            if (moviesWithoutId(output, root) && seriesWithoutId(output, root)) {
+                br()
+                +"Done."
+            }
         }
     }
 
     /** False if the browser is gone, the rest doesn't have to be listed then. */
-    private fun writeMoviesWithoutId(output: PrintWriter, root: String): Boolean {
+    private fun BODY.moviesWithoutId(output: PrintWriter, root: String): Boolean {
         val movies = TorrentType.MOVIES.type
-        output.write("<h3>Movie files without ID</h3>\n")
+        h3 { +"Movie files without ID" }
         if (output.checkError()) return false
         val entries = cloudFileService.listDirectory(remotePath(root, movies))
         if (entries == null) {
-            output.write("$movies can't be listed<br/>\n")
+            +"$movies can't be listed"
+            br()
             return true
         }
         var count = 0
@@ -133,7 +163,7 @@ class FileBrowserController(
         fun write(path: String) {
             if (hasMediaId(path)) return
             count++
-            output.write(fileWithoutIdHtml(movies, path))
+            fileWithoutId(movies, path)
         }
         for (entry in entries) {
             if (!entry.isDirectory) {
@@ -143,33 +173,40 @@ class FileBrowserController(
             val files = cloudFileService.listFilesRecursively(remotePath(root, "$movies/${entry.name}"))
             if (files == null) {
                 failed++
-                output.write("<b>${HtmlUtils.htmlEscape(entry.name)} can't be listed</b><br/>\n")
+                b { +"${entry.name} can't be listed" }
+                br()
             } else {
                 files.forEach { write("${entry.name}/$it") }
             }
             if (output.checkError()) return false
         }
-        output.write("<b>$count file(s)</b>" + (if (failed > 0) ", $failed folder(s) not checked" else "") + "<br/>\n")
+        b { +"$count file(s)" }
+        if (failed > 0) +", $failed folder(s) not checked"
+        br()
         return true
     }
 
     /** A file with the buttons to identify and to delete it, both open a new tab so the list stays. */
-    private fun fileWithoutIdHtml(topFolder: String, path: String): String =
-        HtmlUtils.htmlEscape(path) + " <a href=\"./reidentify?path=${urlEncode("$topFolder/$path")}\" " +
-                "target=\"_blank\" title=\"reidentify\">🔍</a> " +
-                deleteFileFormHtml("$topFolder/$path", target = "_blank") + "<br/>\n"
+    private fun FlowContent.fileWithoutId(topFolder: String, path: String) {
+        +"$path "
+        a(href = "./reidentify?path=${urlEncode("$topFolder/$path")}", target = "_blank") { title = "reidentify"; +"🔍" }
+        +" "
+        deleteFileForm("$topFolder/$path", target = "_blank")
+        br()
+    }
 
     /**
      * The show folders are in the letter folders, some directly in the series folder. A file next to them is loose, it
      * belongs to no show.
      */
-    private fun writeSeriesWithoutId(output: PrintWriter, root: String): Boolean {
+    private fun BODY.seriesWithoutId(output: PrintWriter, root: String): Boolean {
         val series = TorrentType.SERIES_SHOWS.type
-        output.write("<h3>Series folders and loose files without ID</h3>\n")
+        h3 { +"Series folders and loose files without ID" }
         if (output.checkError()) return false
         val entries = cloudFileService.listDirectory(remotePath(root, series))
         if (entries == null) {
-            output.write("$series can't be listed<br/>\n")
+            +"$series can't be listed"
+            br()
             return true
         }
         var folderCount = 0
@@ -179,11 +216,11 @@ class FileBrowserController(
             if (hasMediaId(path)) return
             if (isDirectory) {
                 folderCount++
-                output.write("<a href=\"${HtmlUtils.htmlEscape(filesLink("$series/$path"))}\" target=\"_blank\">" +
-                        "${HtmlUtils.htmlEscape(path)}/</a><br/>\n")
+                a(href = filesLink("$series/$path"), target = "_blank") { +"$path/" }
+                br()
             } else {
                 fileCount++
-                output.write(fileWithoutIdHtml(series, path))
+                fileWithoutId(series, path)
             }
         }
         for (entry in entries) {
@@ -194,13 +231,16 @@ class FileBrowserController(
             val shows = cloudFileService.listDirectory(remotePath(root, "$series/${entry.name}"))
             if (shows == null) {
                 failed++
-                output.write("<b>${HtmlUtils.htmlEscape(entry.name)} can't be listed</b><br/>\n")
+                b { +"${entry.name} can't be listed" }
+                br()
             } else {
                 shows.forEach { write("${entry.name}/${it.name}", it.isDirectory) }
             }
             if (output.checkError()) return false
         }
-        output.write("<b>$folderCount folder(s), $fileCount loose file(s)</b>" + (if (failed > 0) ", $failed letter folder(s) not checked" else "") + "<br/>\n")
+        b { +"$folderCount folder(s), $fileCount loose file(s)" }
+        if (failed > 0) +", $failed letter folder(s) not checked"
+        br()
         return true
     }
 
@@ -222,40 +262,42 @@ class FileBrowserController(
 
     /** Identifies a file of the library again and offers to rename it to the result, nothing changes yet. */
     @GetMapping("/reidentify")
-    fun reidentify(@RequestParam("path") path: String): String {
-        val header = PAGE + "<a href=\"../admin\">Back to admin</a>"
-        val footer = "</body>\n</html>\n"
-        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return header + "<h3>Reidentify</h3>RCLONEDIR is not set" + footer
-        val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return header + "<h3>Reidentify</h3>invalid path" + footer
+    fun reidentify(@RequestParam("path") path: String): String = adminPage {
+        backToAdmin()
+        h3 { +"Reidentify" }
+        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
+        val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return@adminPage run { +"invalid path" }
         val parent = parentPath(relativePath)
-        val back = "<a href=\"${HtmlUtils.htmlEscape(filesLink(parent))}\">Back to the folder</a>"
-        val title = "<h3>Reidentify</h3>current: ${HtmlUtils.htmlEscape(relativePath)}<br/>"
+        +"current: $relativePath"
+        br()
         // the other files tell e.g. whether numbered files are episodes
         val entries = cloudFileService.listDirectory(remotePath(root, parent))
-            ?: return header + title + "the folder can't be listed<br/>" + back + footer
-        if (entries.none { !it.isDirectory && it.name == relativePath.substringAfterLast('/') }) {
-            return header + title + "the file doesn't exist<br/>" + back + footer
+        when {
+            entries == null -> { +"the folder can't be listed"; br() }
+            entries.none { !it.isDirectory && it.name == relativePath.substringAfterLast('/') } -> { +"the file doesn't exist"; br() }
+            else -> suggestion(relativePath, contentRenamer.suggestRename(relativePath, entries.filterNot { it.isDirectory }.map { it.name }))
         }
-        val suggestion = contentRenamer.suggestRename(relativePath, entries.filterNot { it.isDirectory }.map { it.name })
-        return header + title + suggestionHtml(relativePath, suggestion) + back + footer
+        a(href = filesLink(parent)) { +"Back to the folder" }
     }
 
-    private fun suggestionHtml(relativePath: String, suggestion: ContentRenamer.RenameSuggestion): String {
-        val match = suggestion.mediaItem?.let { item ->
-            "found: " + HtmlUtils.htmlEscape(item.title) + (item.year?.let { " ($it)" } ?: "") + (item.type?.let { " [$it]" } ?: "") +
-                    (item.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") +
-                    (item.databaseUrl()?.let {
-                        " <a href=\"${HtmlUtils.htmlEscape(it)}\" target=\"_blank\" rel=\"noopener noreferrer\">check</a>"
-                    } ?: "") + "<br/>"
-        } ?: ""
-        val target = suggestion.targetPath ?: return match + HtmlUtils.htmlEscape(suggestion.problem ?: "no suggestion") + "<br/>"
-        if (target == relativePath) return match + "the file already has the suggested name<br/>"
-        return match + (if (suggestion.isUnsure) "<b>unsure, the title differs</b><br/>" else "") +
-                "suggested: <b>${HtmlUtils.htmlEscape(target)}</b><br/>" +
-                """<form method="post" action="./renameFile">""" +
-                """<input type="hidden" name="path" value="${HtmlUtils.htmlEscape(relativePath)}">""" +
-                """<input type="hidden" name="target" value="${HtmlUtils.htmlEscape(target)}">""" +
-                """<button type="submit">rename</button></form>"""
+    private fun FlowContent.suggestion(relativePath: String, suggestion: ContentRenamer.RenameSuggestion) {
+        suggestion.mediaItem?.let { item ->
+            +("found: " + item.title + (item.year?.let { " ($it)" } ?: "") + (item.type?.let { " [$it]" } ?: "") +
+                    (item.id?.let { " $it" } ?: ""))
+            item.databaseUrl()?.let { +" "; a(href = it, target = "_blank") { rel = "noopener noreferrer"; +"check" } }
+            br()
+        }
+        val target = suggestion.targetPath ?: return run { +(suggestion.problem ?: "no suggestion"); br() }
+        if (target == relativePath) return run { +"the file already has the suggested name"; br() }
+        if (suggestion.isUnsure) { b { +"unsure, the title differs" }; br() }
+        +"suggested: "
+        b { +target }
+        br()
+        form(action = "./renameFile", method = FormMethod.post) {
+            hiddenInput(name = "path") { value = relativePath }
+            hiddenInput(name = "target") { value = target }
+            button(type = ButtonType.submit) { +"rename" }
+        }
     }
 
     /** Moves one file of the library to [target], an existing file is never overwritten. */
