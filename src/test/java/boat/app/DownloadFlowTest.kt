@@ -14,7 +14,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.cache.CacheManager
 import org.springframework.test.annotation.DirtiesContext
 import java.io.File
 import java.time.Duration
@@ -45,9 +44,6 @@ internal class DownloadFlowTest : BoatSpringTest() {
     lateinit var mediaProxyService: MediaProxyService
 
     @Autowired
-    lateinit var cacheManager: CacheManager
-
-    @Autowired
     lateinit var multifileHosterService: MultifileHosterService
 
     @Autowired
@@ -64,9 +60,8 @@ internal class DownloadFlowTest : BoatSpringTest() {
     @BeforeEach
     fun setUp() {
         // the hoster is asked every time instead of after 10 s, the context isn't used after this class
-        multifileHosterService.remoteTorrentsCacheNanos = 0
+        multifileHosterService.remoteTorrentsTtl = java.time.Duration.ZERO
         mediaProxyService.clearCache()
-        cacheManager.cacheNames.forEach { cacheManager.getCache(it)?.clear() }
         libraryIndex.letterFolders(TorrentType.entries).forEach(libraryIndex::forget)
         searchEngineFinds(releaseName)
         hoster()

@@ -65,6 +65,12 @@ internal class AdminControllerTest {
     }
 
     @Test
+    fun shouldListTheCachesWithTheirTtl() {
+        assertThat(AdminController.cachesHtml()).contains("torrents at the hosters: 10.0 s", "free space: 10 min 00 s")
+        assertThat(controller.admin(null)).contains("<h3>Caches</h3>", "logins: 10 min 00 s")
+    }
+
+    @Test
     fun shouldShowTheResponseTimesOfTheSearchEngines() {
         assertThat(AdminController.searchEngineTimesHtml(null)).contains("not measured yet")
 

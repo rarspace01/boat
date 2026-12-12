@@ -61,10 +61,10 @@ class MultifileHosterService @Autowired constructor(
     // the hosters
 
     /** How long [remoteTorrents] reuses the list of the hosters, shorter in tests. */
-    internal var remoteTorrentsCacheNanos: Long
-        get() = hosters.remoteTorrentsCacheNanos
+    internal var remoteTorrentsTtl: java.time.Duration
+        get() = hosters.remoteTorrentsTtl
         set(value) {
-            hosters.remoteTorrentsCacheNanos = value
+            hosters.remoteTorrentsTtl = value
         }
 
     val remoteTorrents: List<Torrent> get() = hosters.remoteTorrents
