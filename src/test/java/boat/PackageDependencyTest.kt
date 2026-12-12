@@ -120,6 +120,8 @@ class PackageDependencyTest {
             "boat.multifileHoster -> boat.utilities",
             "boat.rename -> boat.config",
             "boat.rename -> boat.info",
+            "boat.rename -> boat.library",
+            "boat.rename -> boat.torrent",
             "boat.rename -> boat.utilities",
             "boat.repositories -> boat.model",
             "boat.security -> boat.config",
