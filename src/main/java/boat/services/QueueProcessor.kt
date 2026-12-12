@@ -12,7 +12,7 @@ import boat.multifileHoster.HosterGateway
 import boat.multifileHoster.QueuedTorrentResult
 import boat.multifileHoster.TransferCommands
 import boat.torrent.SeasonRelease
-import boat.torrent.Torrent
+import boat.multifileHoster.HosterTransfer
 import boat.torrent.ReleaseNames
 import boat.torrent.ReleaseNames.removeSpecialCharacters
 import boat.torrent.TorrentSearchEngineService
@@ -68,8 +68,8 @@ class QueueProcessor(
             return
         }
         val remoteTorrents = hosters.remoteTorrents
-        val numberOfActiveRemoteTorrents = remoteTorrents.count { torrent: Torrent -> torrent.remoteTransferStatus != TransferStatus.READY_TO_BE_DOWNLOADED }
-        val readyTorrents = remoteTorrents.filter { torrent: Torrent -> torrent.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
+        val numberOfActiveRemoteTorrents = remoteTorrents.count { torrent: HosterTransfer -> torrent.remoteTransferStatus != TransferStatus.READY_TO_BE_DOWNLOADED }
+        val readyTorrents = remoteTorrents.filter { torrent: HosterTransfer -> torrent.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
         // finished torrents nobody downloads (the upload to the drive failed for good, or there is no transfer) don't block the queue
         val transfers = transferService.getAll()
         val torrentsWaitingForDownload = readyTorrents.filter { torrent -> isWaitingForDownload(torrent, transfers) }
@@ -172,7 +172,7 @@ class QueueProcessor(
          * already uploading. Its files stay at the hoster if the upload failed for good, and without a transfer nothing
          * downloads it at all.
          */
-        internal fun isWaitingForDownload(torrent: Torrent, transfers: List<Transfer>): Boolean =
+        internal fun isWaitingForDownload(torrent: HosterTransfer, transfers: List<Transfer>): Boolean =
             transfers.any { transfer ->
                 transfer.transferStatus in listOf(TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.UPLOADING_TO_DRIVE) &&
                         ((transfer.remoteId != null && transfer.remoteId == torrent.remoteId) ||

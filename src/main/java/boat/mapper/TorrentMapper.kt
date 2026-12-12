@@ -1,9 +1,6 @@
 package boat.mapper
 
-import boat.model.Transfer
 import boat.model.TransferStatus
-import boat.torrent.Torrent
-import boat.torrent.Formatting
 
 class TorrentMapper {
     companion object {
@@ -28,19 +25,6 @@ class TorrentMapper {
                 "banned", "error", "timeout" -> TransferStatus.ERROR
                 else -> TransferStatus.UNKNOWN
             }
-        }
-
-        fun mapTransferToTorrent(transfer: Transfer): Torrent {
-            return Torrent(
-                source = transfer.source,
-                name = transfer.hosterName,
-                size = Formatting.humanReadableByteCountBinary(transfer.sizeInBytes),
-                magnetUri = transfer.uri,
-                remoteStatusText = transfer.feedbackMessage ?: "",
-                remoteTransferStatus = transfer.transferStatus,
-                localTransferStatus = transfer.transferStatus,
-                remoteId = transfer.remoteId ?: "",
-            )
         }
     }
 }

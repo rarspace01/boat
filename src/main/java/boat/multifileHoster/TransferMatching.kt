@@ -1,7 +1,6 @@
 package boat.multifileHoster
 
 import boat.model.Transfer
-import boat.torrent.Torrent
 import boat.torrent.ReleaseNames
 import boat.torrent.TorrentRating
 import boat.utilities.LoggerDelegate
@@ -18,13 +17,13 @@ object TransferMatching {
      * A transfer only belongs to a torrent at its own hoster: another hoster can have the same torrent (e.g. an older
      * transfer), downloading that one would use the traffic of the wrong hoster.
      */
-    fun isAtTheHosterOf(transfer: Transfer, torrent: Torrent): Boolean = transfer.source == torrent.source
+    fun isAtTheHosterOf(transfer: Transfer, torrent: HosterTransfer): Boolean = transfer.source == torrent.source
 
-    fun transferMatchedTorrentBySource(transfer: Transfer, torrent: Torrent): Boolean {
+    fun transferMatchedTorrentBySource(transfer: Transfer, torrent: HosterTransfer): Boolean {
         return Strings.isNotEmpty(transfer.uri) && transfer.uri == torrent.magnetUri
     }
 
-    fun transferMatchedTorrentByName(transfer: Transfer, torrent: Torrent, maxDiff: Int = 0): Boolean {
+    fun transferMatchedTorrentByName(transfer: Transfer, torrent: HosterTransfer, maxDiff: Int = 0): Boolean {
         val transferName = ReleaseNames.getNormalizedTorrentStringWithSpaces(transfer.hosterName).lowercase()
         val torrentName = ReleaseNames.getNormalizedTorrentStringWithSpaces(torrent.name).lowercase()
         val matchedByName = transfer.hosterName.isNotEmpty() && transferName.lowercase() == torrentName.lowercase()

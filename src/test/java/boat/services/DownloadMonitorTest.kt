@@ -21,7 +21,7 @@ import boat.multifileHoster.QueuedTorrentResult
 import boat.services.ConfigurationService
 import boat.services.TransferService
 import boat.torrent.SearchHit
-import boat.torrent.Torrent
+import boat.multifileHoster.HosterTransfer
 import boat.torrent.TorrentSearchEngineService
 import boat.torrent.TorrentSearchEngineService.SearchResult
 import boat.utilities.HttpHelper
@@ -234,11 +234,8 @@ internal class DownloadMonitorTest {
         verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(torrent), "{tvdb-77853}", MediaType.Series) }
     }
 
-    private fun finishedTorrent(remoteId: String) = Torrent("Premiumize").apply {
-        name = "Finished $remoteId"
-        this.remoteId = remoteId
-        remoteTransferStatus = TransferStatus.READY_TO_BE_DOWNLOADED
-    }
+    private fun finishedTorrent(remoteId: String) =
+        HosterTransfer("Premiumize", name = "Finished $remoteId", remoteId = remoteId, remoteTransferStatus = TransferStatus.READY_TO_BE_DOWNLOADED)
 
     private fun queueOneMovie(): MediaItem {
         val queueItem = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
@@ -346,11 +343,8 @@ internal class DownloadMonitorTest {
         verify(exactly = 0) { queueService.remove(queueItem) }
     }
 
-    private fun hosterTorrent(remoteId: String, status: TransferStatus) = Torrent("Premiumize").apply {
-        name = "Torrent $remoteId"
-        this.remoteId = remoteId
-        remoteTransferStatus = status
-    }
+    private fun hosterTorrent(remoteId: String, status: TransferStatus) =
+        HosterTransfer("Premiumize", name = "Torrent $remoteId", remoteId = remoteId, remoteTransferStatus = status)
 
     private fun daysAgo(days: Long) = java.time.Instant.now().minus(java.time.Duration.ofDays(days)).minusSeconds(60)
 

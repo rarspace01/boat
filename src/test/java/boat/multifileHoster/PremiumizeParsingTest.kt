@@ -3,7 +3,6 @@ package boat.multifileHoster
 import boat.expectedErrors
 import boat.model.TransferStatus
 import boat.torrent.SearchHit
-import boat.torrent.Torrent
 import boat.utilities.HttpHelper
 import io.mockk.every
 import io.mockk.mockk
@@ -93,7 +92,7 @@ internal class PremiumizeParsingTest {
         val torrent = remoteTorrents.first()
         assertThat(torrent.remoteId).isEqualTo("1")
         assertThat(torrent.name).isEqualTo("Name 1")
-        assertThat(torrent.folder_id).isEqualTo("folder1")
+        assertThat(torrent.folderId).isEqualTo("folder1")
         assertThat(torrent.magnetUri).isEqualTo("magnet:?xt=urn:btih:abc1")
         assertThat(torrent.remoteTransferStatus).isEqualTo(TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
         assertThat(torrent.remoteProgressInPercent).isEqualTo(0.5)
@@ -121,7 +120,7 @@ internal class PremiumizeParsingTest {
         val transferWithoutMessage = "{\"id\":\"2\",\"name\":\"Broken\",\"status\":\"running\",\"progress\":0.1}"
         givenTransferList(transferJson("1", "Downloading, 50% done, 1 hour left"), transferWithoutMessage, transferJson("3", ""))
         // When
-        var remoteTorrents = emptyList<Torrent>()
+        var remoteTorrents = emptyList<HosterTransfer>()
         val errors = expectedErrors(Premiumize::class.java) { remoteTorrents = premiumize.getRemoteTorrents() }
         // Then
         assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse transfer:")
@@ -133,7 +132,7 @@ internal class PremiumizeParsingTest {
         // Given
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns "<html>502 Bad Gateway</html>"
         // When
-        var remoteTorrents = emptyList<Torrent>()
+        var remoteTorrents = emptyList<HosterTransfer>()
         val errors = expectedErrors(Premiumize::class.java) { remoteTorrents = premiumize.getRemoteTorrents() }
         // Then
         assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse transfers:")
@@ -147,7 +146,7 @@ internal class PremiumizeParsingTest {
         every { httpHelper.getPage(match { it.contains("id=sub") }) } returns
                 """{"content":[{"type":"file","id":"2","name":"b.mkv","size":20,"link":"http://b"}]}"""
 
-        val files = premiumize.getFilesFromTorrent(Torrent("Test").apply { folder_id = "root" })
+        val files = premiumize.getFilesFromTorrent(HosterTransfer("Test", folderId = "root"))
 
         assertThat(files.map { it.name }).containsExactlyInAnyOrder("a.mkv", "Sub/b.mkv")
     }
@@ -158,7 +157,7 @@ internal class PremiumizeParsingTest {
                 """{"content":[{"type":"file","id":"1","name":"a.mkv","size":10,"link":"http://a"},{"type":"folder","id":"sub","name":"Sub"}]}"""
         every { httpHelper.getPage(match { it.contains("id=sub") }) } returns "not json"
 
-        val files = premiumize.getFilesFromTorrent(Torrent("Test").apply { folder_id = "root" })
+        val files = premiumize.getFilesFromTorrent(HosterTransfer("Test", folderId = "root"))
 
         assertThat(files).isEmpty()
     }
@@ -168,7 +167,7 @@ internal class PremiumizeParsingTest {
         every { httpHelper.getPage(match { it.contains("id=root") }) } returns
                 """{"content":[{"type":"file","id":"1","name":"a.mkv","size":10}]}"""
 
-        val files = premiumize.getFilesFromTorrent(Torrent("Test").apply { folder_id = "root" })
+        val files = premiumize.getFilesFromTorrent(HosterTransfer("Test", folderId = "root"))
 
         assertThat(files).isEmpty()
     }
@@ -180,11 +179,7 @@ internal class PremiumizeParsingTest {
 
     private fun content(vararg entries: String) = "{\"status\":\"success\",\"content\":[" + entries.joinToString(",") + "]}"
 
-    private fun singleFileTorrent(folderId: String?) = Torrent("Premiumize").apply {
-        name = "Ivakisaka"
-        file_id = "f1"
-        folder_id = folderId
-    }
+    private fun singleFileTorrent(folderId: String?) = HosterTransfer("Premiumize", name = "Ivakisaka", fileId = "f1", folderId = folderId)
 
     @Test
     fun shouldFindTheFileOfASingleFileTransferWithoutListingTheOtherFolders() {

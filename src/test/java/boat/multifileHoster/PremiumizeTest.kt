@@ -1,7 +1,6 @@
 package boat.multifileHoster
 
 import boat.model.TransferStatus
-import boat.torrent.Torrent
 import boat.utilities.HttpHelper
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
@@ -32,7 +31,7 @@ class PremiumizeTest {
     @Test
     fun filesFromTorrent() {
         // Given
-        val remoteTorrents: List<Torrent?> = premiumize.getRemoteTorrents()
+        val remoteTorrents: List<HosterTransfer?> = premiumize.getRemoteTorrents()
         // When
         val torrent = remoteTorrents.firstOrNull { torrent -> torrent?.remoteTransferStatus?.equals(TransferStatus.READY_TO_BE_DOWNLOADED) ?: false }
         if (torrent != null) {
@@ -44,25 +43,14 @@ class PremiumizeTest {
 
     private val toBeAddedMagnetUri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Some.Movie.2020"
 
-    private fun remoteTorrent(remoteId: String, magnetUri: String = ""): Torrent {
-        val torrent = Torrent("Premiumize")
-        torrent.remoteId = remoteId
-        torrent.magnetUri = magnetUri
-        return torrent
-    }
-
-    private fun toBeAddedTorrent(): Torrent {
-        val torrent = Torrent("Test")
-        torrent.magnetUri = toBeAddedMagnetUri
-        return torrent
-    }
+    private fun remoteTorrent(remoteId: String, magnetUri: String = "") = HosterTransfer("Premiumize", remoteId = remoteId, magnetUri = magnetUri)
 
     @Test
     fun shouldResolveRemoteIdByHashOfNewTransfer() {
         // Given
         val after = listOf(remoteTorrent("old"), remoteTorrent("other"), remoteTorrent("listed", toBeAddedMagnetUri))
         // When
-        val remoteId = premiumize.resolveRemoteId(toBeAddedTorrent(), setOf("old"), after, "created")
+        val remoteId = premiumize.resolveRemoteId(toBeAddedMagnetUri, setOf("old"), after, "created")
         // Then
         Assertions.assertEquals("listed", remoteId)
     }
@@ -72,7 +60,7 @@ class PremiumizeTest {
         // Given
         val after = listOf(remoteTorrent("old"), remoteTorrent("listed", "https://cached.source/other"))
         // When
-        val remoteId = premiumize.resolveRemoteId(toBeAddedTorrent(), setOf("old"), after, "created")
+        val remoteId = premiumize.resolveRemoteId(toBeAddedMagnetUri, setOf("old"), after, "created")
         // Then
         Assertions.assertEquals("listed", remoteId)
     }
@@ -82,7 +70,7 @@ class PremiumizeTest {
         // Given
         val after = listOf(remoteTorrent("old"), remoteTorrent("new1"), remoteTorrent("new2"))
         // When
-        val remoteId = premiumize.resolveRemoteId(toBeAddedTorrent(), setOf("old"), after, "created")
+        val remoteId = premiumize.resolveRemoteId(toBeAddedMagnetUri, setOf("old"), after, "created")
         // Then
         Assertions.assertEquals("created", remoteId)
     }
@@ -92,7 +80,7 @@ class PremiumizeTest {
         // Given
         val after = listOf(remoteTorrent("old"))
         // When
-        val remoteId = premiumize.resolveRemoteId(toBeAddedTorrent(), setOf("old"), after, "created")
+        val remoteId = premiumize.resolveRemoteId(toBeAddedMagnetUri, setOf("old"), after, "created")
         // Then
         Assertions.assertEquals("created", remoteId)
     }

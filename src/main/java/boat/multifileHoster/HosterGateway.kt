@@ -6,7 +6,6 @@ import java.time.Duration
 import boat.model.Transfer
 import boat.torrent.SearchHit
 import boat.torrent.MagnetUris
-import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
@@ -29,7 +28,7 @@ class HosterGateway(
     /** How long [remoteTorrents] reuses the list of the hosters, shorter in tests. */
     internal var remoteTorrentsTtl: Duration = Caches.REMOTE_TORRENTS
 
-    private val cachedRemoteTorrents = Expiring<List<Torrent>> { remoteTorrentsTtl }
+    private val cachedRemoteTorrents = Expiring<List<HosterTransfer>> { remoteTorrentsTtl }
 
     private val cachedRemainingTraffic = Expiring<Map<String, Double>>(Caches.HOSTER_TRAFFIC)
 
@@ -77,12 +76,12 @@ class HosterGateway(
     /**
      * The torrents at the multifilehosters. The status, the queue, the uploads and the cleanup all ask for them, each is
      * an API call per hoster: the list is reused for [Caches.REMOTE_TORRENTS] and asked for again after boat added
-     * or deleted a torrent. Every caller gets copies, some change the torrents they get.
+     * or deleted a torrent.
      */
-    val remoteTorrents: List<Torrent>
+    val remoteTorrents: List<HosterTransfer>
         get() = cachedRemoteTorrents.get {
             Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getRemoteTorrents() } }).flatten()
-        }.map { it.copy(fileList = it.fileList.toList()) }
+        }
 
     /** The torrents at the hosters changed, the next [remoteTorrents] asks them again. */
     fun forgetRemoteTorrents() {
@@ -105,7 +104,7 @@ class HosterGateway(
         cachedRemainingTraffic.forget()
     }
 
-    fun getFilesFromTorrent(torrentToBeDownloaded: Torrent): List<TorrentFile> {
+    fun getFilesFromTorrent(torrentToBeDownloaded: HosterTransfer): List<TorrentFile> {
         val hoster = multifileHosterList.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == torrentToBeDownloaded.source }
         return if (hoster != null) {
             hoster.getFilesFromTorrent(torrentToBeDownloaded)
@@ -115,7 +114,7 @@ class HosterGateway(
         }
     }
 
-    fun delete(torrent: Torrent) {
+    fun delete(torrent: HosterTransfer) {
         val hoster = multifileHosterList.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == torrent.source }
         if (hoster != null) {
             log.info("Deleting torrent: {}", torrent)
@@ -126,7 +125,7 @@ class HosterGateway(
         }
     }
 
-    fun findRemoteTorrent(transfer: Transfer): Torrent? {
+    fun findRemoteTorrent(transfer: Transfer): HosterTransfer? {
         val hoster = multifileHosterList.firstOrNull { it.getName() == transfer.source } ?: return null
         val infoHash = MagnetUris.infoHash(transfer.uri)
         return hoster.getRemoteTorrents().firstOrNull { remoteTorrent ->

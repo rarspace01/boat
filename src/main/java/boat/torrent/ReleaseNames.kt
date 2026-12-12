@@ -152,12 +152,12 @@ object ReleaseNames {
      * Resolves a name that is safe to be used as file/folder name. Multifilehosters sometimes report the (truncated)
      * magnet uri as name, so the first usable candidate wins, falling back to the dn or hash of the magnet uri.
      */
-    fun resolveDownloadName(torrent: Torrent, vararg fallbackNames: String?): String {
-        val candidates = listOf(torrent.name, torrent.magnetUri) + fallbackNames
-        return listOf(torrent.name, *fallbackNames).firstOrNull { isUsableName(it) }
+    fun resolveDownloadName(name: String, uri: String, vararg fallbackNames: String?): String {
+        val candidates = listOf(name, uri) + fallbackNames
+        return listOf(name, *fallbackNames).firstOrNull { isUsableName(it) }
             ?: candidates.firstNotNullOfOrNull { nameFromUri(it) }
             ?: candidates.firstNotNullOfOrNull { hashFromUri(it) }
-            ?: torrent.name
+            ?: name
     }
 
     fun isMagnetUriLike(name: String?): Boolean {

@@ -7,7 +7,6 @@ import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
 import boat.library.LibraryIndex
-import boat.mapper.TorrentMapper
 import boat.model.Transfer
 import boat.model.TransferLifecycle
 import boat.model.TransferLifecycle.restart
@@ -19,7 +18,6 @@ import boat.rename.EpisodeParser
 import boat.rename.LibraryPaths
 import boat.rename.ReleaseMatcher
 import boat.services.TransferService
-import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.Formatting
 import boat.torrent.TorrentType
@@ -68,7 +66,7 @@ class DriveUploader(
     private val localStatusStorage = ConcurrentHashMap<String, String>()
 
     @Volatile
-    var activeTorrents: List<Torrent> = emptyList()
+    var activeTorrents: List<HosterTransfer> = emptyList()
 
     /**
      * A new process uploads nothing: a transfer still marked as uploading was interrupted by a restart (e.g. the
@@ -111,14 +109,7 @@ class DriveUploader(
             val remoteTorrent = remoteTorrentsList.firstOrNull {
                 TransferMatching.isAtTheHosterOf(transferToBeDownloaded, it) && (it.remoteId == transferToBeDownloaded.remoteId ||
                         (transferToBeDownloaded.uri.isNotEmpty() && transferToBeDownloaded.uri.lowercase(Locale.ROOT).contains(it.torrentId.lowercase(Locale.ROOT))))
-            } ?: TorrentMapper.mapTransferToTorrent(transferToBeDownloaded)
-
-            if (remoteTorrent.source.isEmpty()) {
-                remoteTorrent.source = transferToBeDownloaded.source
-            }
-            if (remoteTorrent.remoteId.isEmpty()) {
-                remoteTorrent.remoteId = transferToBeDownloaded.remoteId ?: ""
-            }
+            } ?: HosterTransfer.assumedFor(transferToBeDownloaded)
 
             var wasDownloadSuccessful = false
             try {
@@ -363,7 +354,7 @@ class DriveUploader(
 
     private fun uploadFiles(
         transferToBeDownloaded: Transfer,
-        remoteTorrent: Torrent,
+        remoteTorrent: HosterTransfer,
         files: List<TorrentFile>,
         targetFilePaths: List<String?>,
         indexLetters: List<String>,
@@ -409,15 +400,14 @@ class DriveUploader(
 
     private fun updateUploadStatus(
         transferToBeDownloaded: Transfer,
-        torrentToBeDownloaded: Torrent,
+        torrentToBeDownloaded: HosterTransfer,
         tracker: UploadProgress.Tracker,
     ) {
         val transfer = transferService.updateTransfer(transferToBeDownloaded.id) { transfer ->
             transfer.uploading(tracker.progressInPercentage(), tracker.remainingDuration(), tracker.speedBytesPerSecond())
         }
         if (transfer == null) log.warn("couldn't update transfer: $transferToBeDownloaded")
-        torrentToBeDownloaded.remoteStatusText = tracker.statusString()
-        updateTorrent(torrentToBeDownloaded)
+        localStatusStorage[torrentToBeDownloaded.torrentId] = tracker.statusString()
     }
 
     /** Found once is enough, a missing rclone is looked for again every few minutes (it might be installed later). */
@@ -435,27 +425,23 @@ class DriveUploader(
 
     fun refreshTorrents() {
         val remoteTorrents = hosters.remoteTorrents
-        remoteTorrents.forEach { torrent: Torrent ->
+        val withUploadStatus = remoteTorrents.map { torrent ->
             if (isReadyForDownloadStatus(torrent.remoteStatusText)) {
-                val localStatus = localStatusStorage[torrent.torrentId]
-                torrent.remoteStatusText = localStatus ?: torrent.remoteStatusText
+                localStatusStorage[torrent.torrentId]?.let { torrent.copy(remoteStatusText = it) } ?: torrent
             } else {
                 localStatusStorage.remove(torrent.torrentId)
+                torrent
             }
         }
         // the torrents which are gone from the hoster (uploaded and deleted); an empty list might be a failure of the hoster
         if (remoteTorrents.isNotEmpty()) localStatusStorage.keys.retainAll(remoteTorrents.map { it.torrentId }.toSet())
-        activeTorrents = remoteTorrents
+        activeTorrents = withUploadStatus
     }
 
     private fun isReadyForDownloadStatus(status: String?): Boolean {
         return status != null && status.lowercase(Locale.getDefault()).matches(Regex("finished|seeding|ready"))
     }
 
-    /** The upload progress, shown instead of the status of the hoster, by the info hash. */
-    private fun updateTorrent(torrentUpdate: Torrent) {
-        localStatusStorage[torrentUpdate.torrentId] = torrentUpdate.remoteStatusText
-    }
 
     companion object {
         private val log by LoggerDelegate()

@@ -1,6 +1,5 @@
 package boat.multifileHoster
 
-import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.library.RcloneProgress
 import java.time.Duration
@@ -163,7 +162,6 @@ object UploadProgress {
     }
 
     fun getUploadStatusString(
-        @Suppress("UNUSED_PARAMETER") torrentToBeDownloaded: Torrent?,
         listOfFiles: List<TorrentFile>,
         currentFileNumber: Int,
         startTime: Instant?,

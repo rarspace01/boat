@@ -3,7 +3,7 @@ package boat.web
 import boat.html.html
 import boat.html.sourceComment
 import boat.torrent.SearchHit
-import boat.torrent.Torrent
+import boat.multifileHoster.HosterTransfer
 
 import boat.model.Transfer
 import org.assertj.core.api.Assertions.assertThat
@@ -44,11 +44,7 @@ internal class SearchHitHtmlEscapeTest {
     @Test
     fun shouldEscapeTheTorrentsOfTheHostersOnTheInfoPage() {
         // the info page lists them in an html comment, the progress of Premiumize is the json value as it is
-        val torrent = Torrent("name").apply {
-            remoteId = "<b>id</b>"
-            remoteStatusText = "<i>status</i>"
-            remoteProgress = evil
-        }
+        val torrent = HosterTransfer("name", remoteId = "<b>id</b>", remoteStatusText = "<i>status</i>", remoteProgress = evil)
 
         assertThat(html { sourceComment(" D [1]: ${listOf(torrent)} ") }.removeSuffix("-->")).doesNotContain("-->", "<img", "<script>", "<b>id", "<i>status")
     }
@@ -66,11 +62,11 @@ internal class SearchHitHtmlEscapeTest {
         val hit = SearchHit(name = evil, source = "Engine", size = "1 GB", seeder = 5, leecher = 2).apply {
             magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40)
         }
-        val torrent = Torrent(name = "Some.Title", source = "Premiumize", remoteId = "r-1", remoteStatusText = "running", remoteProgress = "0.5")
+        val torrent = HosterTransfer(name = "Some.Title", source = "Premiumize", remoteId = "r-1", remoteStatusText = "running", remoteProgress = "0.5")
 
         assertThat(hit.toString()).isEqualTo("SearchHit[$evil, Engine, 1 GB, S/L 5/2]")
         assertThat(hit.toString()).doesNotContain("<form", "<!--", "</br>")
-        assertThat(torrent.toString()).isEqualTo("Torrent[Some.Title, Premiumize, remote r-1, \"running\" 0.5]")
+        assertThat(torrent.toString()).isEqualTo("HosterTransfer[Some.Title, Premiumize, remote r-1, \"running\" 0.5]")
     }
 
     @Test

@@ -11,7 +11,6 @@ import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.services.TransferService
 import boat.torrent.SearchHit
-import boat.torrent.Torrent
 import boat.torrent.TorrentFile
 import boat.torrent.TorrentType
 import boat.utilities.HttpHelper
@@ -226,9 +225,11 @@ internal class MultifileHosterServiceTest {
         // Given
         val transfer = Transfer()
         transfer.hosterName = "the adventures of buferire bafote across the 8th dimension (1984) (1080p bluray .."
-        val torrent = Torrent("Test")
-        torrent.name = "The Adventures of Buferire Bafote Across the 8th Dimension (1984) (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole)"
-        torrent.remoteId = "remoteId"
+        val torrent = HosterTransfer(
+            "Test",
+            name = "The Adventures of Buferire Bafote Across the 8th Dimension (1984) (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole)",
+            remoteId = "remoteId",
+        )
         // When
 
         val matched =
@@ -240,7 +241,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldNotMatchNearlyTheSameNameOfAnotherSeasonEpisodeOrYear() {
         fun matches(transferName: String, torrentName: String) =
-            TransferMatching.transferMatchedTorrentByName(Transfer(hosterName = transferName), Torrent("Test").apply { name = torrentName }, 2)
+            TransferMatching.transferMatchedTorrentByName(Transfer(hosterName = transferName), HosterTransfer("Test", name = torrentName), 2)
 
         assertThat(matches("Dobi.S01.1080p.WEB.x264-GRP", "Dobi.S02.1080p.WEB.x264-GRP")).isFalse
         assertThat(matches("Dobi.S01E04.1080p.WEB.x264-GRP", "Dobi.S01E05.1080p.WEB.x264-GRP")).isFalse
@@ -255,15 +256,13 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldGetETABeforeFirstFile() {
         // Given
-        val torrent = Torrent("Test")
-        torrent.sizeInMB = 1000.0
         val torrentFile = TorrentFile(
             id = "", name = "",
             filesize = (1024 * 1024 * 500).toLong(),
             url = ""
         )
         // When
-        val uploadStatusString = UploadProgress.getUploadStatusString(torrent, listOf(torrentFile), 0, null)
+        val uploadStatusString = UploadProgress.getUploadStatusString(listOf(torrentFile), 0, null)
         // Then
         assertThat(uploadStatusString).doesNotMatch("Uploading: 0/1 done ETA: 00:00:00")
     }
@@ -397,7 +396,7 @@ internal class MultifileHosterServiceTest {
     @Test
     fun shouldMatchTorrentByNameIgnoringMediaTitlePrefix() {
         val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", mediaTitle = "Ivakisaka", remoteMediaId = "{tmdb-27205}")
-        val torrent = Torrent("Premiumize").apply { name = "Ivakisaka.2010.1080p" }
+        val torrent = HosterTransfer("Premiumize", name = "Ivakisaka.2010.1080p")
 
         assertThat(TransferMatching.transferMatchedTorrentByName(transfer, torrent)).isTrue()
     }
@@ -967,13 +966,10 @@ internal class MultifileHosterServiceTest {
     fun shouldReuseTheTorrentsOfTheHostersUntilBoatChangesThem() {
         stubRemoteTransfers(remoteTransfer("remote-123", "Ivakisaka.2010.1080p.mkv", "10e93389d579ba4538c68b8d297268a81620fae2"))
 
-        val first = multifileHosterService.remoteTorrents
-        first.single().remoteStatusText = "changed by the caller"
+        multifileHosterService.remoteTorrents
         val second = multifileHosterService.remoteTorrents
 
         verify(exactly = 1) { httpHelper.getPage(match { it.contains("transfer/list") }) }
-        // each caller gets its own copies
-        assertThat(second.single().remoteStatusText).isNotEqualTo("changed by the caller")
 
         multifileHosterService.delete(second.single())
         multifileHosterService.remoteTorrents

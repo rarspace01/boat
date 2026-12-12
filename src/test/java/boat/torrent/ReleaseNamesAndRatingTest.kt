@@ -310,25 +310,20 @@ internal class ReleaseNamesAndRatingTest {
 
     @Test
     fun shouldKeepRemoteNameIfUsable() {
-        val torrent = Torrent("Premiumize")
-        torrent.name = "Some.Movie.2020.1080p"
-        Assertions.assertEquals("Some.Movie.2020.1080p", ReleaseNames.resolveDownloadName(torrent, "Other Name"))
+        Assertions.assertEquals("Some.Movie.2020.1080p", ReleaseNames.resolveDownloadName("Some.Movie.2020.1080p", "", "Other Name"))
     }
 
     @Test
     fun shouldResolveDownloadNameFromTransferNameIfRemoteNameIsMagnetUri() {
-        val torrent = Torrent("Premiumize")
-        torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        torrent.magnetUri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        Assertions.assertEquals("Some Movie 2020", ReleaseNames.resolveDownloadName(torrent, "Some Movie 2020"))
+        val magnet = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
+        Assertions.assertEquals("Some Movie 2020", ReleaseNames.resolveDownloadName(magnet, magnet, "Some Movie 2020"))
     }
 
     @Test
     fun shouldResolveDownloadNameFromTransferUriIfAllNamesAreMagnetUris() {
-        val torrent = Torrent("Premiumize")
-        torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
         val resolvedName = ReleaseNames.resolveDownloadName(
-            torrent,
+            "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2",
+            "",
             "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2",
             "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Some.Movie.2020&tr=udp%3A%2F%2Ftracker.org%3A6969"
         )
@@ -337,10 +332,8 @@ internal class ReleaseNamesAndRatingTest {
 
     @Test
     fun shouldResolveDownloadNameToHashAsLastResort() {
-        val torrent = Torrent("Premiumize")
-        torrent.name = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        torrent.magnetUri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
-        Assertions.assertEquals("10e93389d579ba4538c68b8d297268a81620fae2", ReleaseNames.resolveDownloadName(torrent))
+        val magnet = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2"
+        Assertions.assertEquals("10e93389d579ba4538c68b8d297268a81620fae2", ReleaseNames.resolveDownloadName(magnet, magnet))
     }
 
     @Test

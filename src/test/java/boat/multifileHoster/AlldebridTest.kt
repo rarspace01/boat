@@ -2,7 +2,6 @@ package boat.multifileHoster
 
 import boat.expectedErrors
 import boat.model.TransferStatus
-import boat.torrent.Torrent
 import boat.utilities.HttpHelper
 import io.mockk.every
 import io.mockk.mockk
@@ -53,7 +52,7 @@ internal class AlldebridTest {
     fun shouldReadTheMagnetsOfTheStatus() {
         answer("v4.1/magnet/status", statusAnswer)
 
-        var torrents = emptyList<Torrent>()
+        var torrents = emptyList<HosterTransfer>()
         val errors = expectedErrors(Alldebrid::class.java) { torrents = alldebrid.getRemoteTorrents() }
 
         // the broken one is skipped, not all of them
@@ -67,7 +66,7 @@ internal class AlldebridTest {
         assertThat(downloading.remoteProgressInPercent).isBetween(0.43, 0.44)
         assertThat(downloading.eta).isEqualTo(Duration.ofSeconds((587400285L - 255400192L) / 18874368L))
         assertThat(downloading.torrentId).isEqualTo("123456789cef825718eda30637230585e3330599")
-        assertThat(downloading.sizeInMB).isBetween(560.0, 561.0)
+        assertThat(downloading.size).startsWith("560.").endsWith("MiB")
         val ready = torrents[1]
         assertThat(ready.remoteTransferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
         assertThat(ready.remoteProgressInPercent).isEqualTo(1.0)
@@ -82,7 +81,7 @@ internal class AlldebridTest {
         every { httpHelper.getPage("https://api.alldebrid.com/v4/magnet/upload", capture(body), any()) } returns
                 """{"status":"success","data":{"magnets":[{"magnet":"$magnet","hash":"10e93389d579ba4538c68b8d297268a81620fae2","name":"test","size":48216647,"id":123456,"ready":false}]}}"""
 
-        val result = alldebrid.addTorrentToDownloadQueue(Torrent.of(magnet))
+        val result = alldebrid.addToDownloadQueue(magnet)
 
         assertThat(result.remoteId).isEqualTo("123456")
         assertThat(result.message).doesNotContain("error")
@@ -93,13 +92,13 @@ internal class AlldebridTest {
     @Test
     fun shouldReportAFailedUploadAsError() {
         answer("v4/magnet/upload", """{"status":"success","data":{"magnets":[{"magnet":"x","error":{"code":"MAGNET_INVALID_URI","message":"Magnet is not valid."}}]}}""")
-        assertThat(alldebrid.addTorrentToDownloadQueue(Torrent.of("x")).let { it.remoteId to it.message.contains("error") }).isEqualTo(null to true)
+        assertThat(alldebrid.addToDownloadQueue("x").let { it.remoteId to it.message.contains("error") }).isEqualTo(null to true)
 
         answer("v4/magnet/upload", """{"status":"error","error":{"code":"AUTH_BAD_APIKEY","message":"The auth apikey is invalid"}}""")
-        assertThat(alldebrid.addTorrentToDownloadQueue(Torrent.of("x")).message).contains("error")
+        assertThat(alldebrid.addToDownloadQueue("x").message).contains("error")
 
         answer("v4/magnet/upload", "")
-        assertThat(alldebrid.addTorrentToDownloadQueue(Torrent.of("x")).message).contains("error")
+        assertThat(alldebrid.addToDownloadQueue("x").message).contains("error")
     }
 
     private val filesAnswer = """{"status":"success","data":{"magnets":[{"id":56789,"files":[
@@ -116,7 +115,7 @@ internal class AlldebridTest {
         answer("v4/link/unlock", "link=https%3A%2F%2Falldebrid.com%2Ff%2Freadme", unlockAnswer("readme"))
         answer("v4/link/unlock", "link=https%3A%2F%2Falldebrid.com%2Ff%2Finstall", unlockAnswer("install"))
 
-        val files = alldebrid.getFilesFromTorrent(Torrent("Alldebrid").apply { remoteId = "56789" })
+        val files = alldebrid.getFilesFromTorrent(HosterTransfer("Alldebrid", remoteId = "56789"))
 
         assertThat(files.map { it.name }).containsExactly("ubuntu-18.04.2-live-server-amd64.iso", "docs/README.txt", "docs/more/INSTALL.txt")
         assertThat(files.map { it.url }).containsExactly(
@@ -132,7 +131,7 @@ internal class AlldebridTest {
         answer("v4/link/unlock", "link=https%3A%2F%2Falldebrid.com%2Ff%2Freadme",
             """{"status":"error","error":{"code":"LINK_DOWN","message":"This link is not available on the file hoster website"}}""")
 
-        assertThat(alldebrid.getFilesFromTorrent(Torrent("Alldebrid").apply { remoteId = "56789" })).isEmpty()
+        assertThat(alldebrid.getFilesFromTorrent(HosterTransfer("Alldebrid", remoteId = "56789"))).isEmpty()
     }
 
     @Test
@@ -161,7 +160,7 @@ internal class AlldebridTest {
     fun shouldDeleteAMagnetById() {
         answer("v4/magnet/delete", "id=56789", """{"status":"success","data":{"message":"Magnet was successfully deleted"}}""")
 
-        alldebrid.delete(Torrent("Alldebrid").apply { remoteId = "56789" })
+        alldebrid.delete(HosterTransfer("Alldebrid", remoteId = "56789"))
 
         verify { httpHelper.getPage("https://api.alldebrid.com/v4/magnet/delete", "id=56789", any()) }
     }
