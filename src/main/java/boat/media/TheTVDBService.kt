@@ -233,7 +233,8 @@ class TheTVDBService internal constructor(
             JsonParser.parseString(pageContent).asJsonObject["data"].asJsonObject["episodes"].asJsonArray.mapNotNull { element ->
                 val episode = element.asJsonObject
                 if (episode["seasonNumber"]?.takeIf { !it.isJsonNull }?.asInt != season) return@mapNotNull null
-                episode["number"]?.takeIf { !it.isJsonNull }?.asInt
+                // like the other parsers, there is no episode 0
+                episode["number"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 }
             }.toSet()
         } catch (e: Exception) {
             logger.warn("Error parsing TVDB episodes response: {}", e.message)

@@ -1,0 +1,212 @@
+package boat.download
+
+import boat.core.BoatSettings
+import boat.core.TorrentFile
+import boat.hoster.HosterGateway
+import boat.hoster.HosterTransfer
+import boat.library.CloudService
+import boat.library.LibraryIndex
+import boat.library.RcloneProgress
+import boat.library.RcloneUploader
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaType
+import boat.transfer.Transfer
+import boat.transfer.TransferService
+import boat.transfer.TransferStatus
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * Uploads which fail or can't start: hosters without files or with errors, rclone failures, retries and giving up,
+ * and files which are already in the drive.
+ */
+internal class DriveUploaderFailuresTest {
+
+    private val hosters: HosterGateway = mockk(relaxed = true)
+    private val transferService: TransferService = mockk(relaxed = true)
+    private val cloudService: CloudService = mockk(relaxed = true)
+    private val libraryIndex: LibraryIndex = mockk(relaxed = true)
+    private val mediaProxyService: MediaProxyService = mockk(relaxed = true)
+    private val rcloneUploader: RcloneUploader = mockk(relaxed = true)
+    private val uploader = DriveUploader(
+        hosters, transferService, cloudService, libraryIndex, mediaProxyService, rcloneUploader, BoatSettings.of(BoatSettings.RCLONE_DIR to "remote:")
+    )
+
+    private val transfer = Transfer(
+        hosterName = "Kolu.Pabi.S01E02.1080p", source = "Premiumize", remoteId = "r1",
+        transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED,
+    )
+    private val hosterTransfer = HosterTransfer("Premiumize", name = "Kolu.Pabi.S01E02.1080p", remoteId = "r1", remoteStatusText = "finished")
+
+    private fun episode(name: String? = "Kolu.Pabi.S01E02.1080p.mkv", size: Long = 1_000) =
+        TorrentFile(id = "1", name = name, filesize = size, url = "https://dl.example/Kolu.Pabi.S01E02.1080p.mkv")
+
+    @BeforeEach
+    fun setUp() {
+        every { transferService.getAll() } returns listOf(transfer)
+        every { transferService.getById(transfer.id) } returns transfer
+        every { hosters.hosterTransfers } returns listOf(hosterTransfer)
+        every { cloudService.freeSpaceInBytes } returns null
+        every { cloudService.isTargetFolderReady } returns true
+        every { cloudService.buildDestinationPath(any(), any()) } returns Pair("K", "remote:/Series-Shows/K/")
+        every { rcloneUploader.isInstalled() } returns true
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns true
+    }
+
+    @Test
+    fun shouldRetryATransferWithoutFilesAtTheHoster() {
+        every { hosters.getFiles(any()) } returns emptyList()
+
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isNull()
+
+        assertThat(transfer.failedUploadsToDrive).isEqualTo(1)
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+        assertThat(transfer.feedbackMessage).contains("no files found at the multifilehoster")
+        verify(exactly = 0) { hosters.delete(any()) }
+    }
+
+    @Test
+    fun shouldKeepTheFilesAtTheHosterIfAnUploadFails() {
+        every { hosters.getFiles(any()) } returns listOf(episode())
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
+
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isNull()
+
+        assertThat(transfer.feedbackMessage).contains("upload to drive failed")
+        verify(exactly = 0) { hosters.delete(any()) }
+        verify(exactly = 0) { transferService.delete(any()) }
+        verify { cloudService.forgetFreeSpace() }
+        verify { hosters.forgetRemainingTraffic() }
+    }
+
+    @Test
+    fun shouldGiveUpAfterTooManyFailedUploads() {
+        every { hosters.getFiles(any()) } throws IllegalStateException("hoster is down")
+        transfer.failedUploadsToDrive = 10
+
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.UPLOAD_TO_DRIVE_FAILED)
+        assertThat(transfer.feedbackMessage).contains("files kept on the multifilehoster")
+    }
+
+    @Test
+    fun shouldDeleteATransferWhoseFilesWereAlreadyInTheDrive() {
+        every { hosters.getFiles(any()) } returns listOf(episode())
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } answers {
+            arg<(RcloneProgress) -> Unit>(3)(RcloneProgress.SKIPPED)
+            true
+        }
+
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isEqualTo(transfer.id)
+
+        verify { hosters.delete(hosterTransfer) }
+        verify { transferService.delete(transfer) }
+    }
+
+    @Test
+    fun shouldNameAFileWithoutNameByItsUrl() {
+        every { hosters.getFiles(any()) } returns listOf(episode(name = null))
+
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        verify { rcloneUploader.copyUrl(any(), match { it.startsWith("remote:/Series-Shows/K/") && it.endsWith(".mkv") }, any(), any()) }
+    }
+
+    @Test
+    fun shouldPutTheFilesOfAnUnknownReleaseIntoAFolderOfItsName() {
+        every { cloudService.buildDestinationPath(any(), any()) } returns Pair("K", "remote:/Movies/K/")
+        every { hosters.getFiles(any()) } returns listOf(episode(size = 500), episode(name = "Extra/Kolu.Pabi.Making.Of.mkv", size = 500))
+
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        verify { rcloneUploader.copyUrl(any(), "remote:/Movies/K/Kolu.Pabi.S01E02.1080p/Kolu.Pabi.S01E02.1080p.mkv", any(), any()) }
+        verify { rcloneUploader.copyUrl(any(), "remote:/Movies/K/Kolu.Pabi.S01E02.1080p/Extra/Kolu.Pabi.Making.Of.mkv", any(), any()) }
+    }
+
+    @Test
+    fun shouldNotUploadASecondFileForTheSameTargetInTheSeriesFolder() {
+        // the file without a name is named by the same url, there is no other free target for it
+        every { hosters.getFiles(any()) } returns listOf(episode(size = 500), episode(name = null, size = 400))
+
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        verify(exactly = 1) { rcloneUploader.copyUrl(any(), "remote:/Series-Shows/K/Kolu.Pabi.S01E02.1080p.mkv", 500, any()) }
+        verify(exactly = 1) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun shouldSearchTheIdOfTheMediaIfItCannotBeResolved() {
+        val show = MediaItem("Kolu Pabi", year = 2001, type = MediaType.Series, id = "{tvdb-5}")
+        transfer.remoteMediaId = "{tvdb-5}"
+        transfer.mediaType = MediaType.Series
+        transfer.season = 3
+        every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns null
+        every { mediaProxyService.search("{tvdb-5}", MediaType.Series) } returns listOf(show)
+        every { hosters.getFiles(any()) } returns listOf(episode(size = 500), episode(name = "Kolu.Pabi.S01E03.1080p.mkv", size = 500))
+
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        // the release counts from season 1, its episodes belong to the queued season
+        verify { rcloneUploader.copyUrl(any(), "remote:/Series-Shows/K/Kolu Pabi {tvdb-5}/Season 3/Kolu Pabi.S03E02.1080p.mkv", any(), any()) }
+        verify { rcloneUploader.copyUrl(any(), "remote:/Series-Shows/K/Kolu Pabi {tvdb-5}/Season 3/Kolu Pabi.S03E03.1080p.mkv", any(), any()) }
+    }
+
+    @Test
+    fun shouldNotUploadWithoutRcloneAndNotLookForItAgainRightAway() {
+        every { rcloneUploader.isInstalled() } returns false
+
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst().let { }
+        uploader.checkForDownloadableTorrentsAndDownload()
+        uploader.checkForDownloadableTorrentsAndDownload()
+
+        verify(exactly = 1) { rcloneUploader.isInstalled() }
+        verify(exactly = 0) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun shouldNotUploadIfTheTargetFolderIsNotReady() {
+        every { cloudService.isTargetFolderReady } returns false
+
+        uploader.checkForDownloadableTorrentsAndDownload()
+
+        verify(exactly = 0) { hosters.getFiles(any()) }
+    }
+
+    @Test
+    fun shouldTellOfAReadyTransferWhichCannotBeUploaded() {
+        transfer.sizeInBytes = 10L * 1024 * 1024 * 1024
+        every { hosters.getRemainingTrafficInMBByHoster() } returns mapOf("Premiumize" to 1.0)
+
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isNull()
+
+        verify(exactly = 0) { hosters.getFiles(any()) }
+    }
+
+    @Test
+    fun shouldGoOnIfTheInterruptedUploadsCannotBeRead() {
+        every { transferService.getAll() } throws IllegalStateException("no database")
+
+        uploader.resumeInterruptedUploads()
+    }
+
+    @Test
+    fun shouldForgetTheUploadStatusOfATransferWhichIsNotReadyAnymore() {
+        every { hosters.getFiles(any()) } returns listOf(episode())
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        every { hosters.hosterTransfers } returns listOf(hosterTransfer.copy(remoteStatusText = "running"))
+        uploader.refreshTransfersWithUploadStatus()
+        assertThat(uploader.transfersWithUploadStatus.single().remoteStatusText).isEqualTo("running")
+
+        every { hosters.hosterTransfers } returns emptyList()
+        uploader.refreshTransfersWithUploadStatus()
+        assertThat(uploader.transfersWithUploadStatus).isEmpty()
+    }
+}
