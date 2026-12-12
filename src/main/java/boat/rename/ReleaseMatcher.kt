@@ -1,8 +1,8 @@
 package boat.rename
 
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.MediaType
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaType
 import boat.rename.MovieNameParser.normalizeMovieTitle
 import java.io.File
 

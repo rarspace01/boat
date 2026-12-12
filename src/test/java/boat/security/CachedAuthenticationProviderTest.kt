@@ -1,7 +1,5 @@
 package boat.security
 
-import boat.model.User
-import boat.repositories.UserRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify

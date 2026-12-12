@@ -26,10 +26,27 @@ class PackageDependencyTest {
     }
 
     @Test
-    fun `search does not depend on the hosters or the web layer`() {
-        val fromTorrent = packageDependencies().filter { it.startsWith("boat.torrent ->") }
+    fun `every package only depends on the layers below it`() {
+        val upwards = packageDependencies().filter { edge ->
+            val (from, to) = edge.split(" -> ")
+            layerOf(to) >= layerOf(from)
+        }
 
-        assertThat(fromTorrent).doesNotContain("boat.torrent -> boat.multifileHoster", "boat.torrent -> boat", "boat.torrent -> boat.web")
+        assertThat(upwards).describedAs("dependencies on the same or a higher layer, see LAYERS").isEmpty()
+    }
+
+    @Test
+    fun `every package has a layer`() {
+        val packages = packageDependencies().flatMap { it.split(" -> ") }.toSet()
+
+        assertThat(packages - LAYERS.flatten().toSet()).isEmpty()
+    }
+
+    @Test
+    fun `search does not depend on the hosters or the web layer`() {
+        val fromSearch = packageDependencies().filter { it.startsWith("boat.search") }
+
+        assertThat(fromSearch.map { it.substringAfter(" -> ") }).allMatch { it == "boat.core" || it == "boat.search" }
     }
 
     @Test
@@ -38,19 +55,22 @@ class PackageDependencyTest {
     }
 
     @Test
-    fun `only the pages depend on the web package`() {
-        assertThat(packageDependencies().filter { it.endsWith(" -> boat.web") }).containsExactly("boat -> boat.web")
+    fun `only the pages and the root package depend on the web packages`() {
+        assertThat(packageDependencies().filter { it.substringAfter(" -> ").startsWith("boat.web") })
+            .allMatch { it.startsWith("boat.web") || it.startsWith("boat -> ") }
     }
 
     @Test
     fun `the page frame depends on nothing of boat`() {
-        assertThat(packageDependencies().filter { it.startsWith("boat.html ->") }).isEmpty()
+        assertThat(packageDependencies().filter { it.startsWith("boat.web.html ->") }).isEmpty()
     }
 
     @Test
-    fun `library does not depend on info`() {
-        assertThat(packageDependencies()).doesNotContain("boat.library -> boat.info")
+    fun `library does not depend on media`() {
+        assertThat(packageDependencies()).doesNotContain("boat.library -> boat.media")
     }
+
+    private fun layerOf(pkg: String): Int = LAYERS.indexOfFirst { pkg in it }.also { check(it >= 0) { "$pkg has no layer" } }
 
     private fun packageDependencies(): Set<String> {
         val root = File("src/main/java/boat")
@@ -88,82 +108,87 @@ class PackageDependencyTest {
         val IMPORT = Regex("""^import\s+(boat(?:\.\w+)+)""", RegexOption.MULTILINE)
         val REFERENCE = Regex("""\bboat(?:\.[a-z]\w*)*\.[A-Z]\w*""")
 
+        /**
+         * The packages by feature, from the bottom: a package may only use the layers below its own. `core` has what all
+         * of them need (settings, http, executors, caches), the web packages and the root package (the start and the
+         * configuration of the application) are on top.
+         */
+        val LAYERS = listOf(
+            setOf("boat.core", "boat.web.html"),
+            setOf("boat.media", "boat.search", "boat.security"),
+            setOf("boat.search.engines", "boat.library", "boat.transfer"),
+            setOf("boat.hoster", "boat.rename"),
+            setOf("boat.download"),
+            setOf("boat.queue"),
+            setOf("boat.jobs"),
+            setOf("boat.web.admin"),
+            setOf("boat.web"),
+            setOf("boat"),
+        )
+
         val ALLOWED = setOf(
-            "boat -> boat.admin",
-            "boat -> boat.cli",
-            "boat -> boat.config",
+            "boat -> boat.core",
+            "boat -> boat.rename",
             "boat -> boat.security",
-            "boat -> boat.utilities",
             "boat -> boat.web",
-            "boat.admin -> boat.config",
-            "boat.admin -> boat.html",
-            "boat.admin -> boat.info",
-            "boat.admin -> boat.library",
-            "boat.admin -> boat.model",
-            "boat.admin -> boat.rename",
-            "boat.admin -> boat.repositories",
-            "boat.admin -> boat.security",
-            "boat.admin -> boat.services",
-            "boat.admin -> boat.torrent",
-            "boat.admin -> boat.utilities",
-            "boat.cli -> boat.rename",
-            "boat.cli -> boat.services",
-            "boat.cli -> boat.torrent",
-            "boat.config -> boat.model",
-            "boat.config -> boat.utilities",
-            "boat.info -> boat.config",
-            "boat.info -> boat.model",
-            "boat.info -> boat.repositories",
-            "boat.info -> boat.torrent",
-            "boat.info -> boat.utilities",
-            "boat.library -> boat.config",
-            "boat.library -> boat.torrent",
-            "boat.library -> boat.utilities",
-            "boat.mapper -> boat.model",
-            "boat.model -> boat.info",
-            "boat.model -> boat.torrent",
-            "boat.multifileHoster -> boat.config",
-            "boat.multifileHoster -> boat.info",
-            "boat.multifileHoster -> boat.library",
-            "boat.multifileHoster -> boat.mapper",
-            "boat.multifileHoster -> boat.model",
-            "boat.multifileHoster -> boat.rename",
-            "boat.multifileHoster -> boat.services",
-            "boat.multifileHoster -> boat.torrent",
-            "boat.multifileHoster -> boat.utilities",
-            "boat.rename -> boat.config",
-            "boat.rename -> boat.info",
+            "boat -> boat.web.admin",
+            "boat.download -> boat.core",
+            "boat.download -> boat.hoster",
+            "boat.download -> boat.library",
+            "boat.download -> boat.media",
+            "boat.download -> boat.rename",
+            "boat.download -> boat.search",
+            "boat.download -> boat.transfer",
+            "boat.hoster -> boat.core",
+            "boat.hoster -> boat.library",
+            "boat.hoster -> boat.search",
+            "boat.hoster -> boat.transfer",
+            "boat.jobs -> boat.core",
+            "boat.jobs -> boat.download",
+            "boat.jobs -> boat.library",
+            "boat.jobs -> boat.queue",
+            "boat.jobs -> boat.search",
+            "boat.jobs -> boat.transfer",
+            "boat.library -> boat.core",
+            "boat.library -> boat.search",
+            "boat.media -> boat.core",
+            "boat.queue -> boat.core",
+            "boat.queue -> boat.download",
+            "boat.queue -> boat.hoster",
+            "boat.queue -> boat.library",
+            "boat.queue -> boat.media",
+            "boat.queue -> boat.search",
+            "boat.queue -> boat.transfer",
+            "boat.rename -> boat.core",
             "boat.rename -> boat.library",
-            "boat.rename -> boat.torrent",
-            "boat.rename -> boat.utilities",
-            "boat.repositories -> boat.model",
-            "boat.security -> boat.config",
-            "boat.security -> boat.repositories",
-            "boat.security -> boat.utilities",
-            "boat.services -> boat.config",
-            "boat.services -> boat.info",
-            "boat.services -> boat.library",
-            "boat.services -> boat.model",
-            "boat.services -> boat.multifileHoster",
-            "boat.services -> boat.rename",
-            "boat.services -> boat.repositories",
-            "boat.services -> boat.torrent",
-            "boat.services -> boat.utilities",
-            "boat.torrent -> boat.utilities",
-            "boat.torrent.searchEngines -> boat.config",
-            "boat.torrent.searchEngines -> boat.torrent",
-            "boat.torrent.searchEngines -> boat.utilities",
-            "boat.utilities -> boat.config",
-            "boat.web -> boat.admin",
-            "boat.web -> boat.html",
-            "boat.web -> boat.info",
+            "boat.rename -> boat.media",
+            "boat.rename -> boat.search",
+            "boat.search -> boat.core",
+            "boat.search.engines -> boat.core",
+            "boat.search.engines -> boat.search",
+            "boat.security -> boat.core",
+            "boat.transfer -> boat.core",
+            "boat.transfer -> boat.media",
+            "boat.web -> boat.core",
+            "boat.web -> boat.download",
+            "boat.web -> boat.hoster",
+            "boat.web -> boat.jobs",
             "boat.web -> boat.library",
-            "boat.web -> boat.model",
-            "boat.web -> boat.multifileHoster",
+            "boat.web -> boat.media",
+            "boat.web -> boat.queue",
             "boat.web -> boat.rename",
-            "boat.web -> boat.services",
-            "boat.web -> boat.torrent",
-            "boat.web -> boat.utilities",
+            "boat.web -> boat.search",
+            "boat.web -> boat.transfer",
+            "boat.web -> boat.web.admin",
+            "boat.web -> boat.web.html",
+            "boat.web.admin -> boat.core",
+            "boat.web.admin -> boat.library",
+            "boat.web.admin -> boat.media",
+            "boat.web.admin -> boat.queue",
+            "boat.web.admin -> boat.rename",
+            "boat.web.admin -> boat.search",
+            "boat.web.admin -> boat.security",
+            "boat.web.admin -> boat.web.html",
         )
     }
 }

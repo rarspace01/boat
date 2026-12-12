@@ -1,13 +1,13 @@
 package boat.app
 
-import boat.admin.AdminController
+import boat.web.admin.AdminController
 import boat.web.QueueController
 import boat.SecurityConfiguration
-import boat.info.MediaItem
-import boat.info.MediaType
-import boat.info.QueueService
-import boat.model.User
-import boat.repositories.UserRepository
+import boat.media.MediaItem
+import boat.media.MediaType
+import boat.queue.QueueService
+import boat.security.User
+import boat.security.UserRepository
 import boat.security.CachedAuthenticationProvider
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach

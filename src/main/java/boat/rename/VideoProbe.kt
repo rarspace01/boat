@@ -1,6 +1,6 @@
 package boat.rename
 
-import boat.utilities.LoggerDelegate
+import boat.core.LoggerDelegate
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File

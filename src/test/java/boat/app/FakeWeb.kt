@@ -1,6 +1,6 @@
 package boat.app
 
-import boat.utilities.HttpHelper
+import boat.core.HttpHelper
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**

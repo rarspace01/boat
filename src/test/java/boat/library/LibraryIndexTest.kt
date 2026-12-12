@@ -1,7 +1,7 @@
 package boat.library
 
-import boat.config.BoatSettings
-import boat.torrent.TorrentType
+import boat.core.BoatSettings
+import boat.search.TorrentType
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -102,7 +102,7 @@ internal class LibraryIndexTest {
 
         index.refresh((1..8).map { "remote:Movies/$it/" })
 
-        assertThat(mostAtOnce.get()).isEqualTo(boat.utilities.Workers.LIBRARY_LISTINGS)
+        assertThat(mostAtOnce.get()).isEqualTo(boat.core.Workers.LIBRARY_LISTINGS)
     }
 
     @Test

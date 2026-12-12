@@ -1,8 +1,8 @@
 package boat
 
-import boat.config.BoatSettings
-import boat.utilities.LoggerDelegate
-import boat.utilities.PropertiesHelper
+import boat.core.BoatSettings
+import boat.core.LoggerDelegate
+import boat.core.PropertiesHelper
 import jakarta.annotation.PostConstruct
 import org.springframework.stereotype.Component
 

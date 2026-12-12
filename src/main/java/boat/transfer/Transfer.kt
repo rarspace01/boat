@@ -1,0 +1,96 @@
+package boat.transfer
+
+import boat.media.MediaType
+import boat.core.Formatting.formatDuration
+import boat.core.Formatting.humanReadableByteCountBinary
+import org.springframework.data.annotation.AccessType
+import org.springframework.data.annotation.Id
+import org.springframework.data.annotation.Version
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+
+data class Transfer(
+    @Id
+    var id: String = UUID.randomUUID().toString(),
+    /** The name the hoster reports for it, the release name until the hoster has it. */
+    var hosterName: String = "",
+    /** The title of the movie or series it was downloaded for, null if it was not downloaded for one. */
+    var mediaTitle: String? = null,
+    var remoteId: String? = null,
+    var remoteMediaId: String? = null,
+    var mediaType: MediaType? = null,
+    var source: String = "☕",
+    var uri: String = "",
+    var transferStatus: TransferStatus = TransferStatus.NONE,
+    var transferType: TransferType = TransferType.TORRENT,
+    var progressInPercentage: Double = 0.0,
+    var sizeInBytes: Long = 0,
+    var feedbackMessage: String? = null,
+    var eta: Duration = Duration.ZERO,
+    /** Of the download at the hoster or the upload to the drive, 0 if unknown. */
+    var speedBytesPerSecond: Long = 0,
+    var failedUploadsToDrive: Int = 0,
+    /** How often the hoster rejected the transfer in a row ([TransferStatus.SERVER_ERROR]). */
+    var failedAddsToHoster: Int = 0,
+    var updated: Instant = Instant.now(),
+    /** Since when the transfer is in an error status, null if it is not. Set when saving, the cleanup keeps errors for a while. */
+    var errorSince: Instant? = null,
+    /** The season which was queued, null if none was. */
+    var season: Int? = null,
+    /**
+     * Optimistic locking: a save of a transfer which was changed or deleted since it was read fails with an
+     * [org.springframework.dao.OptimisticLockingFailureException] instead of overwriting the change (or bringing a
+     * deleted transfer back). Null for a transfer which was never saved.
+     */
+    @Version
+    var version: Long? = null,
+) {
+    /** For the logs, plain text. The info page shows it as html (`boat.web.toHtml`). */
+    override fun toString(): String =
+        "Transfer[$id, $name, ${transferStatus.name}, ${percentageString}, ${source.take(1)}" +
+            (remoteId?.let { ", remote $it" } ?: "") + (remoteMediaId?.let { ", $it" } ?: "") +
+            (feedbackMessage?.let { ", \"$it\"" } ?: "") + "]"
+
+    /**
+     * "<media title> | <hoster name>", or the hoster name without a media title, as the info page and the logs show it.
+     * It is saved too, through its getter, so a document always has the name which belongs to its two parts, and an
+     * older version of boat, which only knows the name, can still read it. What is read from the database is ignored:
+     * the two parts are the data ([boat.transfer.TransferService.splitNamesOfOlderTransfers] fills them in once).
+     */
+    @get:AccessType(AccessType.Type.PROPERTY)
+    var name: String
+        get() = if (mediaTitle.isNullOrBlank()) hosterName else mediaTitle + MEDIA_TITLE_SEPARATOR + hosterName
+        @Suppress("UNUSED_PARAMETER")
+        set(value) = Unit
+
+    companion object {
+        const val MEDIA_TITLE_SEPARATOR = " | "
+
+        /**
+         * The media title and the hoster name of a [name] saved before they were fields of their own. Only a transfer
+         * downloaded for a title ([hasRemoteMediaId]) has a title in its name, the name of another one is the hoster name
+         * as it is, " | " included.
+         */
+        fun splitName(name: String, hasRemoteMediaId: Boolean): Pair<String?, String> =
+            if (hasRemoteMediaId && name.contains(MEDIA_TITLE_SEPARATOR)) name.substringBefore(MEDIA_TITLE_SEPARATOR) to name.substringAfter(MEDIA_TITLE_SEPARATOR)
+            else null to name
+    }
+
+    internal val type: String
+        get() = transferType.string
+    internal val percentageString: String
+        get() = String.format("%.2f%%", progressInPercentage * 100.0)
+
+    internal fun printSpeed(): String =
+        if (speedBytesPerSecond > 0) ", " + humanReadableByteCountBinary(speedBytesPerSecond) + "/s" else ""
+
+    internal fun printDuration(): String {
+        return if (eta == Duration.ZERO) {
+            ""
+        } else {
+            ", " + formatDuration(eta)
+        }
+    }
+}

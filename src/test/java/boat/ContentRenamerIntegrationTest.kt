@@ -1,11 +1,11 @@
 package boat
 
-import boat.config.BoatSettings
-import boat.info.MediaProxyService
-import boat.info.TheMovieDataBaseService
-import boat.info.TheTVDBService
+import boat.core.BoatSettings
+import boat.media.MediaProxyService
+import boat.media.TheMovieDataBaseService
+import boat.media.TheTVDBService
 import boat.rename.splitArchiveExtensionPattern
-import boat.utilities.HttpHelper
+import boat.core.HttpHelper
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import java.io.File

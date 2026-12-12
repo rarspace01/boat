@@ -1,7 +1,7 @@
 package boat.rename
 
-import boat.info.MediaItem
-import boat.info.MediaType
+import boat.media.MediaItem
+import boat.media.MediaType
 import boat.rename.FileAttributes.decodeIfEncoded
 import java.io.File
 

@@ -1,7 +1,7 @@
 package boat
 
 import boat.web.WebPages
-import boat.admin.AdminPages
+import boat.web.admin.AdminPages
 import boat.security.CachedAuthenticationProvider
 import boat.security.CrossSiteRequestFilter
 import org.springframework.context.annotation.Bean

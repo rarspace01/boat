@@ -1,7 +1,7 @@
 package boat.library
 
-import boat.torrent.ReleaseNames.prepareTorrentName
-import boat.torrent.TorrentType
+import boat.search.ReleaseNames.prepareTorrentName
+import boat.search.TorrentType
 import org.springframework.util.StringUtils
 import java.text.Normalizer
 import java.util.Arrays

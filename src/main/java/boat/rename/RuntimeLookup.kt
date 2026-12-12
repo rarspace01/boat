@@ -1,7 +1,7 @@
 package boat.rename
 
-import boat.info.TheMovieDataBaseService
-import boat.info.TheTVDBService
+import boat.media.TheMovieDataBaseService
+import boat.media.TheTVDBService
 import java.util.concurrent.ConcurrentHashMap
 
 /** How long a movie or an episode is according to the database it was named after. */

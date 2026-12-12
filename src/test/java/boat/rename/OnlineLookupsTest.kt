@@ -1,9 +1,9 @@
 package boat.rename
 
-import boat.info.MediaItem
-import boat.info.MediaType
-import boat.info.TheMovieDataBaseService
-import boat.info.TheTVDBService
+import boat.media.MediaItem
+import boat.media.MediaType
+import boat.media.TheMovieDataBaseService
+import boat.media.TheTVDBService
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify

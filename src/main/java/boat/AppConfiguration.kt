@@ -1,7 +1,7 @@
 package boat
 
-import boat.config.BoatSettings
-import boat.utilities.Workers
+import boat.core.BoatSettings
+import boat.core.Workers
 import com.mongodb.client.MongoClient
 import com.mongodb.client.MongoClients
 import org.springframework.context.annotation.Bean

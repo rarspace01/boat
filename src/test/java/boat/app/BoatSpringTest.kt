@@ -2,7 +2,7 @@ package boat.app
 
 import boat.library.RcloneClient
 import boat.library.CloudFileService
-import boat.utilities.HttpHelper
+import boat.core.HttpHelper
 import boat.library.RcloneUploader
 import com.mongodb.client.MongoClient
 import com.mongodb.client.MongoClients

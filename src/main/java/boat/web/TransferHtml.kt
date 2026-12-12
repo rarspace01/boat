@@ -1,7 +1,7 @@
 package boat.web
 
-import boat.model.Transfer
-import boat.html.sourceComment
+import boat.transfer.Transfer
+import boat.web.html.sourceComment
 import kotlinx.html.FlowContent
 import kotlinx.html.br
 import kotlinx.html.small

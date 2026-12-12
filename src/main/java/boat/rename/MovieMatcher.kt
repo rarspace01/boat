@@ -1,9 +1,9 @@
 package boat.rename
 
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.MediaRanking
-import boat.info.MediaType
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaRanking
+import boat.media.MediaType
 import boat.rename.EpisodeParser.nonAlphanumericPattern
 import boat.rename.MovieNameParser.normalizeMovieTitle
 import kotlin.math.abs

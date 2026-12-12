@@ -1,25 +1,25 @@
 package boat.web
 
-import boat.html.html
+import boat.web.html.html
 import boat.web.InfoController.Companion.queue
 import boat.web.InfoController.Companion.transferControls
-import boat.services.DownloadMonitor
+import boat.jobs.DownloadMonitor
 
-import boat.info.MediaProxyService
+import boat.media.MediaProxyService
 import boat.library.CloudFileService
 import boat.library.CloudService
-import boat.info.QueueService
-import boat.multifileHoster.DriveUploader
-import boat.multifileHoster.HosterGateway
-import boat.multifileHoster.TransferCommands
-import boat.services.ConfigurationService
-import boat.services.TransferService
-import boat.torrent.TorrentSearchEngineService
-import boat.info.MediaItem
-import boat.model.QueueEntry
-import boat.info.MediaType
-import boat.model.Transfer
-import boat.model.TransferStatus
+import boat.queue.QueueService
+import boat.download.DriveUploader
+import boat.hoster.HosterGateway
+import boat.download.TransferCommands
+import boat.core.ConfigurationService
+import boat.transfer.TransferService
+import boat.search.TorrentSearchEngineService
+import boat.media.MediaItem
+import boat.queue.QueueEntry
+import boat.media.MediaType
+import boat.transfer.Transfer
+import boat.transfer.TransferStatus
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -48,7 +48,7 @@ internal class WebControllerTest {
     private val libraryIndex: boat.library.LibraryIndex = mockk()
     private val transferService: TransferService = mockk()
     private val configurationService: ConfigurationService = mockk()
-    private val shutdownService: boat.services.ShutdownService = mockk()
+    private val shutdownService: boat.jobs.ShutdownService = mockk()
     private val jobs: DownloadMonitor = mockk(relaxed = true)
 
     private val searchController = SearchController(torrentSearchEngineService, mediaProxyService, libraryIndex, transferCommands, queueService, jobs)
@@ -103,7 +103,7 @@ internal class WebControllerTest {
 
     @Test
     fun shouldTrimTheDirectDownloadUrlsAndSkipBlankOnes() {
-        val added = mutableListOf<boat.torrent.SearchHit>()
+        val added = mutableListOf<boat.search.SearchHit>()
         every { transferCommands.addTorrentToTransfer(capture(added), any(), any()) } returns true
         every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } returns Unit
 
@@ -135,7 +135,7 @@ internal class WebControllerTest {
 
     @Test
     fun shouldEscapeTheQueueOnTheInfoPage() {
-        val html = html { queue(listOf(boat.info.MediaItem("<script>alert(1)</script>", year = 2000))) }
+        val html = html { queue(listOf(boat.media.MediaItem("<script>alert(1)</script>", year = 2000))) }
 
         assertThat(html).doesNotContain("<script>").contains("Queue [1]", "&lt;script&gt;")
     }
@@ -143,10 +143,10 @@ internal class WebControllerTest {
     @Test
     fun shouldShowTheMediaIdsOfTheQueueIfThereAreAny() {
         val html = html { queue(listOf(
-            boat.info.MediaItem("Mock Movie", year = 2001, type = boat.info.MediaType.Movie, id = "{tmdb-27205}"),
-            boat.info.MediaItem("Mock Show", type = boat.info.MediaType.Series, id = "{tvdb-81189}"),
-            boat.info.MediaItem("No Id", year = 2002),
-            boat.info.MediaItem("Odd Id", id = "<b>x</b>"),
+            boat.media.MediaItem("Mock Movie", year = 2001, type = boat.media.MediaType.Movie, id = "{tmdb-27205}"),
+            boat.media.MediaItem("Mock Show", type = boat.media.MediaType.Series, id = "{tvdb-81189}"),
+            boat.media.MediaItem("No Id", year = 2002),
+            boat.media.MediaItem("Odd Id", id = "<b>x</b>"),
         )) }
 
         assertThat(html).contains(

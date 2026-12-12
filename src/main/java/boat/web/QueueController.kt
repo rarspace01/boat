@@ -1,11 +1,11 @@
 package boat.web
 
-import boat.utilities.Workers
-import boat.admin.AdminController
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.QueueService
-import boat.utilities.LoggerDelegate
+import boat.core.Workers
+import boat.web.admin.AdminController
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.queue.QueueService
+import boat.core.LoggerDelegate
 import boat.web.TitleQueries.splitSearchListEntry
 import boat.web.TitleQueries.splitSeasonEpisode
 import boat.web.WebPages.describe
@@ -84,9 +84,9 @@ class QueueController(
             // gson doesn't care that the title can't be null
             val title: String? = item.title
             item.takeIf {
-                !title.isNullOrBlank() && (it.type == boat.info.MediaType.Movie || it.type == boat.info.MediaType.Series) &&
+                !title.isNullOrBlank() && (it.type == boat.media.MediaType.Movie || it.type == boat.media.MediaType.Series) &&
                         it.id?.matches(remoteMediaIdPattern) == true &&
-                        (it.season == null || (it.type == boat.info.MediaType.Series && it.season in 1..99 && (it.episode == null || it.episode in 1..999))) &&
+                        (it.season == null || (it.type == boat.media.MediaType.Series && it.season in 1..99 && (it.episode == null || it.episode in 1..999))) &&
                         (it.episode == null || it.season != null)
             }?.let {
                 MediaItem(title = it.title, originalTitle = it.originalTitle, year = it.year, type = it.type, id = it.id, season = it.season, episode = it.episode)
@@ -192,7 +192,7 @@ class QueueController(
     private fun lookUp(line: String): MediaItem? {
         fun find(text: String) = splitSearchListEntry(text)?.let { (title, year) -> mediaProxyService.findExactMatch(title, year) }
         splitSeasonEpisode(line)?.let { (title, season, episode) ->
-            find(title)?.takeIf { it.type == boat.info.MediaType.Series }
+            find(title)?.takeIf { it.type == boat.media.MediaType.Series }
                 ?.let { return MediaItem(it.title, it.originalTitle, it.year, it.type, it.id, season, episode) }
         }
         // no series of that name, the season might be part of the title

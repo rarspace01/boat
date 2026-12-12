@@ -1,16 +1,16 @@
 package boat.rename
 
-import boat.config.BoatSettings
-import boat.info.MediaItem
-import boat.info.MediaProxyService
-import boat.info.MediaType
+import boat.core.BoatSettings
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaType
 import boat.rename.FileAttributes.isMovieFile
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.FileAttributes.videoExtensions
 import boat.rename.JunkDetector.getSkipReason
 import boat.rename.LibraryFolders.isInExtrasFolder
 import boat.rename.MovieNameParser.normalizeMovieTitle
-import boat.utilities.LoggerDelegate
+import boat.core.LoggerDelegate
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter

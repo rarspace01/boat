@@ -1,6 +1,6 @@
 package boat.library
 
-import boat.torrent.TorrentType
+import boat.search.TorrentType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 

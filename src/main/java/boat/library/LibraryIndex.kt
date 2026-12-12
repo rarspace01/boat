@@ -1,12 +1,12 @@
 package boat.library
 
-import boat.utilities.Workers
-import boat.config.Caches
-import boat.config.BoatSettings
-import boat.torrent.SeasonRelease
-import boat.torrent.TorrentType
-import boat.utilities.LoggerDelegate
-import boat.utilities.StringUtil
+import boat.core.Workers
+import boat.core.Caches
+import boat.core.BoatSettings
+import boat.search.SeasonRelease
+import boat.search.TorrentType
+import boat.core.LoggerDelegate
+import boat.core.StringUtil
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import org.springframework.beans.factory.annotation.Autowired

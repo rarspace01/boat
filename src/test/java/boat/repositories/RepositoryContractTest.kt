@@ -1,14 +1,14 @@
 package boat.repositories
 
-import boat.info.MediaItem
-import boat.info.MediaType
-import boat.info.QueueService
-import boat.model.QueueEntry
-import boat.model.Transfer
-import boat.model.TransferStatus
-import boat.model.TransferType
-import boat.model.User
-import boat.services.TransferService
+import boat.media.MediaItem
+import boat.media.MediaType
+import boat.queue.QueueService
+import boat.queue.QueueEntry
+import boat.transfer.Transfer
+import boat.transfer.TransferStatus
+import boat.transfer.TransferType
+import boat.security.User
+import boat.transfer.TransferService
 import com.mongodb.client.MongoClient
 import org.assertj.core.api.Assertions.assertThat
 import org.bson.Document
@@ -21,6 +21,9 @@ import org.springframework.data.mongodb.repository.support.MongoRepositoryFactor
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import boat.queue.QueueRepository
+import boat.security.UserRepository
+import boat.transfer.TransferRepository
 
 /**
  * What boat stores in MongoDB and asks it for, through the repositories and the services on top of them. Runs against
@@ -177,6 +180,21 @@ internal abstract class RepositoryContractTest {
         assertThat(service.getById("new")!!.version).isEqualTo(1L)
         service.save(service.getById("old")!!)
         assertThat(service.getAll()).hasSize(2)
+    }
+
+    @Test
+    fun shouldReadWhatWasSavedBeforeTheClassesMovedToOtherPackages() {
+        transferRepository.save(Transfer(id = "t1", hosterName = "The Osugol"))
+        queueRepository.save(QueueEntry.of(MediaItem("The Osugol"), 10))
+        userRepository.save(User(username = "osugol", password = "{bcrypt}hash"))
+        // the documents keep the class they were saved with, the packages before A4
+        mapOf("transfer" to "boat.model.Transfer", "queue" to "boat.model.QueueEntry", "user" to "boat.model.User").forEach { (collection, oldClass) ->
+            template.getCollection(collection).updateMany(Document(), Document("\$set", Document("_class", oldClass)))
+        }
+
+        assertThat(transferRepository.findById("t1").get().hosterName).isEqualTo("The Osugol")
+        assertThat(queueRepository.findAllByOrderBySequenceAsc().map { it.title }).containsExactly("The Osugol")
+        assertThat(userRepository.findByUsername("osugol")).isNotNull
     }
 
     @Test

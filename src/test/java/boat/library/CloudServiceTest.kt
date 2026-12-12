@@ -1,7 +1,7 @@
 package boat.library
 
-import boat.torrent.TorrentFile
-import boat.utilities.PropertiesHelper
+import boat.core.TorrentFile
+import boat.core.PropertiesHelper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
