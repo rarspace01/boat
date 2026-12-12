@@ -1,6 +1,8 @@
 package boat.torrent
 
-import boat.web.toHtml
+import boat.html.html
+import boat.web.torrentEntry
+import boat.web.transferEntry
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 
@@ -10,10 +12,10 @@ internal class TorrentTest {
         val torrent = Torrent("Test")
         torrent.magnetUri = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=Nametest"
 
-        val html = torrent.toHtml("{tmdb-1396}", boat.info.MediaType.Series)
+        val html = html { torrentEntry(torrent, "{tmdb-1396}", boat.info.MediaType.Series) }
 
         Assertions.assertTrue(html.contains("<input type=\"hidden\" name=\"mid\" value=\"{tmdb-1396}\"><input type=\"hidden\" name=\"mt\" value=\"Series\">"), html)
-        Assertions.assertFalse(torrent.toHtml().contains("name=\"mt\""))
+        Assertions.assertFalse(html { torrentEntry(torrent) }.contains("name=\"mt\""))
     }
 
     @Test

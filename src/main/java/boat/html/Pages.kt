@@ -1,6 +1,7 @@
 package boat.html
 
 import kotlinx.html.BODY
+import kotlinx.html.Tag
 import kotlinx.html.body
 import kotlinx.html.head
 import kotlinx.html.html
@@ -29,4 +30,14 @@ fun Appendable.page(css: String, content: BODY.() -> Unit) {
         body(block = content)
     }
     append("\n")
+}
+
+/**
+ * A comment with [text], which only the source of the page shows. `&`, `<` and `>` are escaped like in text, so the
+ * text can't end the comment early. kotlinx.html's own `sourceComment()` is not used: it fails with an exception on text with
+ * "--" in it (0.12.0), which a release name can have.
+ */
+fun Tag.sourceComment(text: String) {
+    val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    consumer.onTagContentUnsafe { +"<!--$escaped-->" }
 }

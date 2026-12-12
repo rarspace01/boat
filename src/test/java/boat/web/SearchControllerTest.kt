@@ -54,7 +54,7 @@ internal class SearchControllerTest {
         assertThat(html).contains("href=\"https://thetvdb.com/dereferrer/series/334824\"")
         assertThat(html).contains("href=\"https://www.themoviedb.org/tv/2316\"")
         // after the title, which still starts a normal search
-        assertThat(html).contains("<a href=\"?t=Daca&y=2021&mid=%7Btmdb-438631%7D&mt=Movie\">Daca (2021) [Movie] {tmdb-438631}</a> <a href=\"https://www.themoviedb.org/movie/438631\"")
+        assertThat(html).contains("<a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\">Daca (2021) [Movie] {tmdb-438631}</a> <a href=\"https://www.themoviedb.org/movie/438631\"")
     }
 
     @Test
@@ -65,10 +65,10 @@ internal class SearchControllerTest {
         val html = search(listOf(withPoster, tvdbPoster, office))
 
         // the poster left of the title selects the title like the title itself, a result without one is shown as before
-        assertThat(html).contains("<div class=\"media-result\"><a href=\"?t=Daca&y=2021&mid=%7Btmdb-438631%7D&mt=Movie\"><img class=\"poster\" src=\"https://image.tmdb.org/t/p/w185/abc.jpg\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div><a href=\"?t=Daca&y=2021&mid=%7Btmdb-438631%7D&mt=Movie\">Daca (2021)")
+        assertThat(html).contains("<div class=\"media-result\"><a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\"><img alt=\"\" src=\"https://image.tmdb.org/t/p/w185/abc.jpg\" class=\"poster\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div><a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\">Daca (2021)")
         assertThat(html).contains("src=\"https://artworks.thetvdb.com/banners/posters/1.jpg\"")
         assertThat(html.split("<img ")).hasSize(3)
-        assertThat(html).contains("{tmdb-2316}</a> <a href=\"https://www.themoviedb.org/tv/2316\" target=\"_blank\" rel=\"noopener noreferrer\">TMDB</a><br/>")
+        assertThat(html).contains("{tmdb-2316}</a> <a href=\"https://www.themoviedb.org/tv/2316\" target=\"_blank\" rel=\"noopener noreferrer\">TMDB</a><br>")
     }
 
     @Test
@@ -89,18 +89,18 @@ internal class SearchControllerTest {
     fun shouldOfferTheSeasonsOfASeries() {
         val html = search(listOf(dark, daca), mapOf(dark to 3))
 
-        assertThat(html).contains("</a> <a href=\"https://thetvdb.com/dereferrer/series/334824\" target=\"_blank\" rel=\"noopener noreferrer\">TVDB</a> <a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=1\">S1</a> <a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=2\">S2</a> <a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=3\">S3</a>")
+        assertThat(html).contains("</a> <a href=\"https://thetvdb.com/dereferrer/series/334824\" target=\"_blank\" rel=\"noopener noreferrer\">TVDB</a> <a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=1\">S1</a> <a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=2\">S2</a> <a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=3\">S3</a>")
         assertThat(html).doesNotContain("s=4")
         // the title itself searches the whole series, movies have no seasons
-        assertThat(html).contains("<a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series\">Dobi (2017) [Series] {tvdb-334824}</a>")
-        assertThat(html.substringAfter("Daca").substringBefore("<br/>")).doesNotContain(">S1<")
+        assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\">Dobi (2017) [Series] {tvdb-334824}</a>")
+        assertThat(html.substringAfter("Daca").substringBefore("<br>")).doesNotContain(">S1<")
     }
 
     @Test
     fun shouldOfferAllSeasonsOfASeriesWithMoreThanTenSeasons() {
         val html = search(listOf(dark), mapOf(dark to 17))
 
-        (1..17).forEach { season -> assertThat(html).contains("<a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=$season\">S$season</a>") }
+        (1..17).forEach { season -> assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=$season\">S$season</a>") }
         assertThat(html).doesNotContain("s=18")
     }
 
@@ -158,7 +158,7 @@ internal class SearchControllerTest {
 
         val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
 
-        assertThat(html).contains("?q=Dobi+S03&mid=%7Btvdb-334824%7D&mt=Series\"")
+        assertThat(html).contains("?q=Dobi+S03&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\"")
     }
 
     @Test
@@ -184,7 +184,7 @@ internal class SearchControllerTest {
 
         val html = searchController.searchTorrents(null, null, null, "Dobi \"S03\"", "{tvdb-334824}", "Series", null)
 
-        assertThat(html).contains("<form action=\"./query\" method=\"GET\">", "name=\"q\" value=\"Dobi &quot;S03&quot;\"", "name=\"mid\" value=\"{tvdb-334824}\"", "name=\"mt\" value=\"Series\"")
+        assertThat(html).contains("<form action=\"./query\" method=\"get\">", "name=\"q\" value=\"Dobi &quot;S03&quot;\"", "name=\"mid\" value=\"{tvdb-334824}\"", "name=\"mt\" value=\"Series\"")
     }
 
     @Test
@@ -206,7 +206,7 @@ internal class SearchControllerTest {
         val html = search(listOf(dark, daca))
 
         // a movie has its year in the search, a series only rates by it
-        assertThat(html).contains("?t=Dobi&my=2017&mid=", "?t=Daca&y=2021&mid=")
+        assertThat(html).contains("?t=Dobi&amp;my=2017&amp;mid=", "?t=Daca&amp;y=2021&amp;mid=")
         assertThat(html).doesNotContain("my=2021")
     }
 
@@ -227,7 +227,7 @@ internal class SearchControllerTest {
 
         val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null, 2017)
 
-        assertThat(html).contains("?q=Dobi&mid=%7Btvdb-334824%7D&mt=Series&my=2017\"")
+        assertThat(html).contains("?q=Dobi&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;my=2017\"")
     }
 
     @Test
@@ -237,7 +237,7 @@ internal class SearchControllerTest {
 
         val html = searchController.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
 
-        assertThat(html).contains("<a href=\"?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=5&e=11\">Dobi (2017) [Series] {tvdb-334824} S05E11</a>")
+        assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=5&amp;e=11\">Dobi (2017) [Series] {tvdb-334824} S05E11</a>")
         // movies have no season
         assertThat(html).doesNotContain("Daca")
     }
@@ -249,7 +249,7 @@ internal class SearchControllerTest {
 
         val html = searchController.searchTorrents("Dobi S05", null, null, null, null, null, null)
 
-        assertThat(html).contains("?t=Dobi&my=2017&mid=%7Btvdb-334824%7D&mt=Series&s=5\">Dobi (2017) [Series] {tvdb-334824} S05</a>")
+        assertThat(html).contains("?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=5\">Dobi (2017) [Series] {tvdb-334824} S05</a>")
     }
 
     @Test

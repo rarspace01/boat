@@ -167,7 +167,7 @@ object TorrentRating {
         }
         tempTorrent.searchRating = searchRating
         tempTorrent.debugRating = String.format(
-            "<!-- 🔍%.2f * 📶%.2f * (🔦%.2f + 📦%.2f + 🚄%.2f (%.2f) + 🧮%.2f - %s) -->",
+            "🔍%.2f * 📶%.2f * (🔦%.2f + 📦%.2f + 🚄%.2f (%.2f) + 🧮%.2f - %s)",
             matchedScoreOfSearch,
             speedMultiplier,
             matchedScoreOfTorrent,

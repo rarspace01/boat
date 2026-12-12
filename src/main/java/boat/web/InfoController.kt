@@ -21,13 +21,12 @@ import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
 import boat.utilities.Parallel.await
 import boat.utilities.PropertiesHelper
-import boat.web.WebPages.BACK_TO_SEARCH_BUTTON
 import boat.web.WebPages.CONFIRM_CLEAR_QUEUE_SCRIPT
 import boat.web.WebPages.CONFIRM_DELETE_SCRIPT
-import boat.web.WebPages.HTML_FOOTER
-import boat.web.WebPages.HTML_HEADER
+import boat.web.WebPages.backToSearchButton
 import boat.web.WebPages.describe
-import boat.web.WebPages.mediaIdHtml
+import boat.web.WebPages.mediaId
+import boat.web.WebPages.webPage
 import boat.web.WebPages.redirectToInfo
 import boat.web.WebPages.urlEncode
 import org.springframework.http.HttpHeaders
@@ -38,7 +37,18 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.util.HtmlUtils
+import boat.html.sourceComment
+import kotlinx.html.ButtonType
+import kotlinx.html.FlowContent
+import kotlinx.html.FormMethod
+import kotlinx.html.a
+import kotlinx.html.b
+import kotlinx.html.br
+import kotlinx.html.button
+import kotlinx.html.form
+import kotlinx.html.hiddenInput
+import kotlinx.html.onSubmit
+import kotlinx.html.title
 import java.lang.management.ManagementFactory
 import java.util.Date
 
@@ -60,30 +70,44 @@ class InfoController(
     companion object {
         private val logger by LoggerDelegate()
 
-        /** The titles of older entries and of releases are not from TMDB/TVDB, so everything is escaped. */
-        internal fun queueHtml(queue: List<MediaItem>): String {
-            val clearButton = if (queue.isEmpty()) "" else
-                """ <form method="post" action="./queueClear" class="transfer-control" onsubmit="$CONFIRM_CLEAR_QUEUE_SCRIPT">""" +
-                        """<button type="submit">Clear queue</button></form>"""
-            return "<br/>Queue [${queue.size}]:$clearButton" + queue.joinToString(separator = "") {
-                "<br/>" + HtmlUtils.htmlEscape(describe(it, yearInBrackets = true)) + mediaIdHtml(it) +
-                        """ <form method="post" action="./queueRemove" class="transfer-control">""" +
-                        """<input type="hidden" name="id" value="${HtmlUtils.htmlEscape(QueueEntry.idOf(it))}">""" +
-                        """<button type="submit" title="remove">🗑</button></form>"""
+        /** The titles of older entries and of releases are not from TMDB/TVDB, kotlinx.html escapes them. */
+        internal fun FlowContent.queue(queue: List<MediaItem>) {
+            br()
+            +"Queue [${queue.size}]:"
+            if (queue.isNotEmpty()) {
+                +" "
+                form(action = "./queueClear", method = FormMethod.post, classes = "transfer-control") {
+                    onSubmit = CONFIRM_CLEAR_QUEUE_SCRIPT
+                    button(type = ButtonType.submit) { +"Clear queue" }
+                }
+            }
+            queue.forEach { item ->
+                br()
+                +describe(item, yearInBrackets = true)
+                mediaId(item)
+                +" "
+                form(action = "./queueRemove", method = FormMethod.post, classes = "transfer-control") {
+                    hiddenInput(name = "id") { value = QueueEntry.idOf(item) }
+                    button(type = ButtonType.submit) { title = "remove"; +"🗑" }
+                }
             }
         }
 
         /**
          * Restart and delete buttons of a transfer on the info page, not while it is uploading to the drive.
          */
-        internal fun transferControls(transfer: Transfer): String {
-            if (transfer.transferStatus == TransferStatus.UPLOADING_TO_DRIVE) return ""
-            val id = HtmlUtils.htmlEscape(transfer.id)
-            return """ <form method="post" action="./transferRestart" class="transfer-control">""" +
-                    """<input type="hidden" name="id" value="$id"><button type="submit" title="restart">↻</button></form>""" +
-                    """<form method="post" action="./transferDelete" class="transfer-control" """ +
-                    """onsubmit="$CONFIRM_DELETE_SCRIPT">""" +
-                    """<input type="hidden" name="id" value="$id"><button type="submit" title="delete">🗑</button></form>"""
+        internal fun FlowContent.transferControls(transfer: Transfer) {
+            if (transfer.transferStatus == TransferStatus.UPLOADING_TO_DRIVE) return
+            +" "
+            form(action = "./transferRestart", method = FormMethod.post, classes = "transfer-control") {
+                hiddenInput(name = "id") { value = transfer.id }
+                button(type = ButtonType.submit) { title = "restart"; +"↻" }
+            }
+            form(action = "./transferDelete", method = FormMethod.post, classes = "transfer-control") {
+                onSubmit = CONFIRM_DELETE_SCRIPT
+                hiddenInput(name = "id") { value = transfer.id }
+                button(type = ButtonType.submit) { title = "delete"; +"🗑" }
+            }
         }
     }
 
@@ -96,30 +120,36 @@ class InfoController(
         val freeSpace = Parallel.async { cloudService.freeSpaceInBytes }
         torrentRefresh.await()
         val remoteTorrents: List<Torrent> = driveUploader.activeTorrents
-        val runtimeBean = ManagementFactory.getRuntimeMXBean()
-        val startTime = runtimeBean.startTime
-        val startDate = Date(startTime)
+        val startDate = Date(ManagementFactory.getRuntimeMXBean().startTime)
         val transfers = transferService.getAll()
         val blockedSearchEngines = torrentSearchEngineService.blockedSearchEngines
-        return HTML_HEADER + BACK_TO_SEARCH_BUTTON + (message?.takeIf { it.isNotBlank() }?.let { "<b>" + HtmlUtils.htmlEscape(it) + "</b><br/>" } ?: "") +
-                ("v:" + PropertiesHelper.version + " started: " + startDate
-                + "<br/>MODE: " + configurationService.getServiceMode()
-                + "<br/>target folder: " + (if (targetFolderReady.await()) "✅" else "❌")
-                + "<br/>search Cache: " + (if (libraryIndex.isFilled) "✅" else "❌")
-                + (if (AdminController.isAdmin(authentication)) " <a href=\"./admin\">Admin</a>" else "")
-                + "<br/>ActiveSearchEngines: " + torrentSearchEngineService.getActiveSearchEngines()
-                + "<br/>InActiveSearchEngines: " + (torrentSearchEngineService.inActiveSearchEngines - blockedSearchEngines.toSet())
-                + "<br/>BlockedSearchEngines: " + blockedSearchEngines
-                + "<br/>Active MultifileHoster: " + hosterGateway.multifileHosterList
-                + "<br/>Active DL MultifileHoster: " + hosterGateway.multifileHosterListForDownloads
-                + "<br/>TrafficLeft: " + traffic.await().entries
-                    .joinToString(", ") { (hoster, trafficInMB) -> hoster + ": " + humanReadableByteCountBinary(trafficInMB.toLong() * 1024 * 1024) }
-                + "<br/>SpaceLeft: " + (freeSpace.await()?.let { humanReadableByteCountBinary(it) } ?: "unknown")
-                + String.format(
-            "<br/>Transfers [%d]: %s",
-            transfers.size,
-            transfers.joinToString(separator = ", ", prefix = "[", postfix = "]") { it.toHtml() + transferControls(it) }
-        ) + String.format("<br/><!-- D [%d]: %s -->", remoteTorrents.size, remoteTorrents) + queueHtml(queueService.getQueue())) + HTML_FOOTER
+        return webPage {
+            backToSearchButton()
+            message?.takeIf { it.isNotBlank() }?.let { b { +it }; br() }
+            +"v:${PropertiesHelper.version} started: $startDate"
+            br(); +"MODE: ${configurationService.getServiceMode()}"
+            br(); +"target folder: ${if (targetFolderReady.await()) "✅" else "❌"}"
+            br(); +"search Cache: ${if (libraryIndex.isFilled) "✅" else "❌"}"
+            if (AdminController.isAdmin(authentication)) { +" "; a(href = "./admin") { +"Admin" } }
+            br(); +"ActiveSearchEngines: ${torrentSearchEngineService.getActiveSearchEngines()}"
+            br(); +"InActiveSearchEngines: ${torrentSearchEngineService.inActiveSearchEngines - blockedSearchEngines.toSet()}"
+            br(); +"BlockedSearchEngines: $blockedSearchEngines"
+            br(); +"Active MultifileHoster: ${hosterGateway.multifileHosterList}"
+            br(); +"Active DL MultifileHoster: ${hosterGateway.multifileHosterListForDownloads}"
+            br(); +("TrafficLeft: " + traffic.await().entries
+                .joinToString(", ") { (hoster, trafficInMB) -> hoster + ": " + humanReadableByteCountBinary(trafficInMB.toLong() * 1024 * 1024) })
+            br(); +"SpaceLeft: ${freeSpace.await()?.let { humanReadableByteCountBinary(it) } ?: "unknown"}"
+            br(); +"Transfers [${transfers.size}]: ["
+            transfers.forEachIndexed { index, transfer ->
+                if (index > 0) +", "
+                transferEntry(transfer)
+                transferControls(transfer)
+            }
+            +"]"
+            br()
+            sourceComment(" D [${remoteTorrents.size}]: $remoteTorrents ")
+            queue(queueService.getQueue())
+        }
     }
 
     @PostMapping("/boat/transferDelete")
