@@ -1,6 +1,7 @@
 package boat
 
 import boat.config.BoatSettings
+import boat.utilities.Workers
 import com.mongodb.client.MongoClient
 import com.mongodb.client.MongoClients
 import org.springframework.context.annotation.Bean
@@ -36,6 +37,10 @@ class AppConfiguration : SchedulingConfigurer {
      */
     @Bean(name = ["taskExecutor"], destroyMethod = "shutdown")
     fun taskExecutor(): ExecutorService = Executors.newVirtualThreadPerTaskExecutor()
+
+    /** The executors of the fan-out inside a step, with their limits (docs/adr/0001-concurrency.md, rule 4). */
+    @Bean(destroyMethod = "close")
+    fun workers(): Workers = Workers()
 
     private companion object {
         const val SCHEDULER_THREADS = 2

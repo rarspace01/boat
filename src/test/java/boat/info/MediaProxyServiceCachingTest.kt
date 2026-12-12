@@ -370,7 +370,7 @@ class MediaProxyServiceCachingTest {
         // a failing api finds nothing, the cached results stay
         every { tvdbService.search("Doso", 1991) } returns emptyList()
 
-        assertThat(service.refreshCache(parallelism = 3, entriesPerSecond = 100)).isEqualTo(4)
+        assertThat(service.refreshCache(entriesPerSecond = 100)).isEqualTo(4)
         service.saveCache()
 
         assertThat(service.mediaCache.entries.keys).isEqualTo(cacheKeys)
@@ -402,7 +402,9 @@ class MediaProxyServiceCachingTest {
     }
 
     @Test
-    fun `refreshCache should refresh entries in parallel within the given limits`() {
+    fun `refreshCache should refresh entries in parallel within the given limits`(@TempDir tempDir: Path) {
+        // 3 requests to the media databases at a time
+        val mediaProxyService = MediaProxyService(tmdbService, tvdbService, tempDir.resolve("cache").toString(), workers = boat.utilities.Workers(mediaLookups = 3))
         val names = (1..6).map { "Movie $it" }
         names.forEach { mediaProxyService.mediaCache.entries["search:$it"] = MediaCache.Entry(System.currentTimeMillis(), listOf(MediaItem(it, it, 2000, MediaType.Movie))) }
         val runningSearches = AtomicInteger()
@@ -415,14 +417,14 @@ class MediaProxyServiceCachingTest {
         }
         every { tvdbService.search(any<String>()) } returns emptyList()
 
-        assertThat(mediaProxyService.refreshCache(parallelism = 3, entriesPerSecond = 1000)).isEqualTo(6)
+        assertThat(mediaProxyService.refreshCache(entriesPerSecond = 1000)).isEqualTo(6)
         assertThat(maxRunningSearches.get()).isEqualTo(3)
         names.forEach { assertThat(mediaProxyService.mediaCache.entries["search:$it"]?.items).containsExactly(MediaItem(it, it, 2001, MediaType.Movie)) }
 
         // 6 entries at 20 per second start over at least 250ms, even if the searches return at once
         every { tmdbService.search(any<String>()) } returns emptyList()
         val start = System.nanoTime()
-        mediaProxyService.refreshCache(parallelism = 6, entriesPerSecond = 20)
+        mediaProxyService.refreshCache(entriesPerSecond = 20)
         assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isGreaterThanOrEqualTo(250)
     }
 

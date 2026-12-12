@@ -1,5 +1,6 @@
 package boat.library
 
+import boat.utilities.Workers
 import boat.config.Caches
 import boat.config.BoatSettings
 import boat.torrent.SeasonRelease
@@ -13,7 +14,6 @@ import org.springframework.stereotype.Service
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -26,8 +26,12 @@ class LibraryIndex internal constructor(
     private val cloudFileService: CloudFileService,
     private val settings: BoatSettings,
     private val listings: Cache<String, List<String>>,
+    private val workers: Workers = Workers.SHARED,
 ) {
     @Autowired
+    constructor(cloudFileService: CloudFileService, settings: BoatSettings, workers: Workers) : this(cloudFileService, settings, newListingCache(), workers)
+
+    /** For tests. */
     constructor(cloudFileService: CloudFileService, settings: BoatSettings) : this(cloudFileService, settings, newListingCache())
 
     /** For tests, with the settings of boat.cfg. */
@@ -57,8 +61,6 @@ class LibraryIndex internal constructor(
     companion object {
         private val logger by LoggerDelegate()
 
-        /** How many folders [refresh] lists at a time, more mostly wait for the remote. */
-        const val LISTING_PARALLELISM = 4
 
         private const val LETTERS = "abcdefghijklmnopqrstuvwxyz+0"
 
@@ -124,28 +126,24 @@ class LibraryIndex internal constructor(
     /**
      * Lists the [folders] again and replaces their listings. The old listing is only replaced once the new one is there,
      * and stays if rclone can't list the folder: the search and the queue keep seeing the library meanwhile and don't
-     * start listings of their own. [LISTING_PARALLELISM] folders are listed at a time. Returns how many folders were listed.
+     * start listings of their own. [Workers.libraryListings] tells how many folders are listed at a time. Returns how many
+     * folders were listed.
      */
     fun refresh(folders: Collection<String>): Int {
         val distinctFolders = folders.filter { it.isNotBlank() }.distinct()
         if (distinctFolders.isEmpty()) return 0
         val listed = AtomicInteger()
-        val executor = Executors.newFixedThreadPool(minOf(LISTING_PARALLELISM, distinctFolders.size))
-        try {
-            distinctFolders.map { folder ->
-                executor.submit {
-                    val files = cloudFileService.getFilesInPath(folder)
-                    if (files != null) {
-                        listings.put(folder, files)
-                        listed.incrementAndGet()
-                    } else {
-                        logger.warn("couldn't list [{}], its last listing stays", folder)
-                    }
+        distinctFolders.map { folder ->
+            workers.libraryListings.submit {
+                val files = cloudFileService.getFilesInPath(folder)
+                if (files != null) {
+                    listings.put(folder, files)
+                    listed.incrementAndGet()
+                } else {
+                    logger.warn("couldn't list [{}], its last listing stays", folder)
                 }
-            }.forEach { it.get() }
-        } finally {
-            executor.shutdownNow()
-        }
+            }
+        }.forEach { it.get() }
         return listed.get()
     }
 

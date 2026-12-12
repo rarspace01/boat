@@ -1,5 +1,6 @@
 package boat.web
 
+import boat.utilities.Workers
 import boat.admin.AdminController
 import boat.info.MediaItem
 import boat.info.MediaProxyService
@@ -38,13 +39,13 @@ import kotlinx.html.textArea
 import java.io.PrintWriter
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import java.util.concurrent.Executors
 
 /** The search of a list of titles, whose selection is queued, and the queue buttons of the info page. */
 @RestController
 class QueueController(
     private val mediaProxyService: MediaProxyService,
     private val queueService: QueueService,
+    private val workers: Workers = Workers.SHARED,
 ) {
 
     companion object {
@@ -59,7 +60,6 @@ class QueueController(
         private fun maxSearchListLines(authentication: Authentication?): Int =
             if (AdminController.isAdmin(authentication)) MAX_SEARCH_LIST_LINES_ADMIN else MAX_SEARCH_LIST_LINES
         private const val MAX_TITLE_LENGTH = 200
-        private const val PARALLEL_LOOKUPS = 8
         private val webPagePattern = "<!doctype|<html[\\s>]".toRegex(RegexOption.IGNORE_CASE)
         private val codePattern = "[<>{}]|://|;$|^//".toRegex()
         private val remoteMediaIdPattern = "\\{(tmdb|tvdb)-\\d+}".toRegex()
@@ -159,12 +159,9 @@ class QueueController(
 
     /** Writes a row for every title as soon as it and the ones before it are looked up, the number of titles found. */
     private fun FlowContent.lookUpAll(titles: List<String>, page: PrintWriter): Int {
-        val executor = Executors.newFixedThreadPool(PARALLEL_LOOKUPS)
+        val lookups = titles.map { line -> line to workers.mediaLookups.submit<MediaItem?> { lookUp(line) } }
         var found = 0
         try {
-            val lookups = titles.map { line ->
-                line to executor.submit<MediaItem?> { lookUp(line) }
-            }
             val shown = HashSet<List<Any?>>()
             for ((line, lookup) in lookups) {
                 val item = runCatching { lookup.get() }
@@ -185,7 +182,8 @@ class QueueController(
                 if (page.checkError()) break
             }
         } finally {
-            executor.shutdownNow()
+            // the lookups of a list whose browser is gone, the executor is shared
+            lookups.forEach { (_, lookup) -> lookup.cancel(true) }
         }
         return found
     }

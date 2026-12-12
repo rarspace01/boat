@@ -63,7 +63,6 @@ internal class TorrentInfoServiceScrapeTest {
         assertThat(torrents[2].seeder).isEqualTo(30)
         assertThat(torrents[1].seeder).isEqualTo(-1)
         assertThat(torrents[1].statsVerified).isFalse
-        service.shutdown()
     }
 
     @Test
@@ -79,7 +78,6 @@ internal class TorrentInfoServiceScrapeTest {
         service.refreshTorrentStats(mutableListOf(torrent))
 
         assertThat(torrent.seeder).isEqualTo(7)
-        service.shutdown()
     }
 
     @Test
@@ -98,7 +96,6 @@ internal class TorrentInfoServiceScrapeTest {
         verify(exactly = 3) { httpHelper.getBinary(any(), any()) }
         assertThat(requests).containsExactlyInAnyOrder(TorrentInfoService.BATCH_SIZE, 20)
         assertThat(torrents).allMatch { it.seeder == 5 && it.leecher == 1 && it.statsVerified }
-        service.shutdown()
     }
 
     @Test
@@ -117,7 +114,6 @@ internal class TorrentInfoServiceScrapeTest {
         assertThat(torrents).allMatch { it.seeder == 4 && it.statsVerified }
         // 40 -> 20 + 20 -> 4 x 10: 1 + 2 + 4 requests
         verify(exactly = 7) { httpHelper.getBinary(any(), any()) }
-        service.shutdown()
     }
 
     @Test
@@ -136,7 +132,6 @@ internal class TorrentInfoServiceScrapeTest {
 
             assertThat(torrents).noneMatch { it.statsVerified }
             verify(exactly = 1) { httpHelper.getBinary(any(), any()) }
-            service.shutdown()
         }
     }
 
@@ -150,7 +145,6 @@ internal class TorrentInfoServiceScrapeTest {
 
         verify(exactly = 1) { httpHelper.getBinary(any(), any()) }
         assertThat(torrents).allMatch { it.seeder == -1 }
-        service.shutdown()
     }
 
     @Test
@@ -161,7 +155,6 @@ internal class TorrentInfoServiceScrapeTest {
         service.refreshTorrentStats(torrents(40))
 
         verify(exactly = 1) { httpHelper.getBinary(any(), any()) }
-        service.shutdown()
     }
 
     @Test
@@ -186,7 +179,6 @@ internal class TorrentInfoServiceScrapeTest {
         assertThat(cached.seeder).isEqualTo(0)
         assertThat(cached.statsVerified).isTrue
         assertThat(noHash.seeder).isEqualTo(-1)
-        service.shutdown()
     }
 
     @Test
@@ -194,9 +186,7 @@ internal class TorrentInfoServiceScrapeTest {
         val service = service()
         val running = AtomicInteger()
         val maxRunning = AtomicInteger()
-        val threads = ConcurrentHashMap.newKeySet<Thread>()
         every { httpHelper.getBinary(any(), any()) } answers {
-            threads.add(Thread.currentThread())
             maxRunning.accumulateAndGet(running.incrementAndGet(), ::maxOf)
             Thread.sleep(30)
             running.decrementAndGet()
@@ -208,8 +198,6 @@ internal class TorrentInfoServiceScrapeTest {
         repeat(2) { service.refreshTorrentStats(torrents) }
 
         assertThat(torrents).allMatch { it.seeder == 1 }
-        assertThat(maxRunning.get()).isBetween(2, TorrentInfoService.MAX_PARALLEL_TRACKER_REQUESTS)
-        assertThat(threads.size).isLessThanOrEqualTo(TorrentInfoService.MAX_PARALLEL_TRACKER_REQUESTS)
-        service.shutdown()
+        assertThat(maxRunning.get()).isBetween(2, boat.utilities.Workers.TRACKER_REQUESTS)
     }
 }
