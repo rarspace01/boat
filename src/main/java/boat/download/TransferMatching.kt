@@ -27,6 +27,8 @@ object TransferMatching {
     fun transferMatchedTorrentByName(transfer: Transfer, torrent: HosterTransfer, maxDiff: Int = 0): Boolean {
         val transferName = ReleaseNames.getNormalizedTorrentStringWithSpaces(transfer.hosterName).lowercase()
         val torrentName = ReleaseNames.getNormalizedTorrentStringWithSpaces(torrent.name).lowercase()
+        // an empty name would match any other empty one
+        if (transferName.isBlank() || torrentName.isBlank()) return false
         val matchedByName = transfer.hosterName.isNotEmpty() && transferName.lowercase() == torrentName.lowercase()
         return if (matchedByName) {
             log.warn("transfer only matched by name: {} <-> {}", transfer, torrent)

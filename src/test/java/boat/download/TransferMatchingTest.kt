@@ -33,6 +33,14 @@ internal class TransferMatchingTest {
     }
 
     @Test
+    fun shouldNotMatchAnEmptyName() {
+        assertThat(TransferMatching.transferMatchedTorrentByName(transfer(""), atHoster(""))).isFalse()
+        assertThat(TransferMatching.transferMatchedTorrentByName(transfer(""), atHoster(""), maxDiff = 3)).isFalse()
+        assertThat(TransferMatching.transferMatchedTorrentByName(transfer("Dobi"), atHoster(""), maxDiff = 3)).isFalse()
+        assertThat(TransferMatching.transferMatchedTorrentByName(transfer(""), atHoster("Dobi"), maxDiff = 3)).isFalse()
+    }
+
+    @Test
     fun shouldMatchANameWhichDiffersByAsManyWordsAsAllowed() {
         val transfer = transfer("Dobi.x.Dobi.Fana.2011.1080p")
         val cutShort = atHoster("Dobi x Dobi 2011 1080p")

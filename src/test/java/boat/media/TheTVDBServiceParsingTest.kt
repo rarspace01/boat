@@ -130,7 +130,8 @@ internal class TheTVDBServiceParsingTest {
         assertThat(service.parseEpisodeTable("""{"data":{"episodes":[]}}""")!!.second).isFalse()
         assertThat(service.parseEpisodeTable(" ")).isNull()
 
-        assertThat(service.parseEpisodeNumbers(page, 1)).contains(3, 4, 6).doesNotContain(1, 5)
+        // no episode 0, like in the table and the runtimes
+        assertThat(service.parseEpisodeNumbers(page, 1)).containsExactlyInAnyOrder(3, 4, 6)
         assertThat(service.parseEpisodeNumbers(null, 1)).isEmpty()
         assertThat(service.parseEpisodeRuntimes(page, 1)).isEqualTo(mapOf(6 to 30))
         assertThat(service.parseEpisodeRuntimes(page, 2)).isEmpty()
