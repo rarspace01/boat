@@ -7,7 +7,7 @@ internal class SecurityConfigurationTest {
 
     @Test
     fun shouldAllowOnlyTheConfirmationOfTheDeleteButtonAsScript() {
-        // the sha256 of BoatController.CONFIRM_DELETE_SCRIPT , AdminController.CONFIRM_DELETE_FILE_SCRIPT, BoatController.CONFIRM_CLEAR_QUEUE_SCRIPT and AdminController.CONFIRM_CLEAN_DUPLICATES_SCRIPT as browsers compute it of the onsubmit attribute (Python's
+        // the sha256 of WebPages.CONFIRM_DELETE_SCRIPT , AdminPages.CONFIRM_DELETE_FILE_SCRIPT, WebPages.CONFIRM_CLEAR_QUEUE_SCRIPT and AdminPages.CONFIRM_CLEAN_DUPLICATES_SCRIPT as browsers compute it of the onsubmit attribute (Python's
         // hashlib), update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY)
             .contains("script-src 'unsafe-hashes' 'sha256-KJdddbuLVORNv/0OoRD0PUdaZ12zzA9lHi0L5rQaDCA=' 'sha256-3EquHzQTmBOi61oLhwh3z4Mynay5KWdSgHPRN7eF7Lk=' 'sha256-5qZ43l1tBOCMZL9BC0lBUd/4Gh4xTVDthgCrNBZYnYs=' 'sha256-moeJtezoLqom+EfIUi+SGFiMZMAOmixnfxJue76pBkk='")
@@ -19,26 +19,26 @@ internal class SecurityConfigurationTest {
 
     @Test
     fun shouldUseTheAllowedScriptOnTheDeleteButton() {
-        val html = BoatController.transferControls(boat.model.Transfer(id = "1"))
+        val html = boat.web.InfoController.transferControls(boat.model.Transfer(id = "1"))
 
-        assertThat(html).contains("onsubmit=\"${BoatController.CONFIRM_DELETE_SCRIPT}\"")
+        assertThat(html).contains("onsubmit=\"${boat.web.WebPages.CONFIRM_DELETE_SCRIPT}\"")
     }
 
     @Test
     fun shouldAllowTheConfirmationOfAReleaseOfAnotherYear() {
-        // the sha256 of BoatController.CONFIRM_OTHER_YEAR_SCRIPT, update it when the text changes
+        // the sha256 of WebPages.CONFIRM_OTHER_YEAR_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-kAMKK2f6uc1ssSKtI+Ljn2nvCPg3rbcOC/jy9L/znIo='")
     }
 
     @Test
     fun shouldAllowTheConfirmationOfDeletingAndQueueingAFile() {
-        // the sha256 of AdminController.CONFIRM_DELETE_AND_QUEUE_SCRIPT, update it when the text changes
+        // the sha256 of AdminPages.CONFIRM_DELETE_AND_QUEUE_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-vsDPdPL7vAtuZEH9NoxPbKnSf4q5AdB6GGukHvPukj0='")
     }
 
     @Test
     fun shouldAllowTheConfirmationOfDeletingTheSubtitlesWithoutAVideoOfTheirName() {
-        // the sha256 of AdminController.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT as the browser computes it of the attribute (the apostrophe is escaped in the script), update it when the text changes
+        // the sha256 of AdminPages.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT as the browser computes it of the attribute (the apostrophe is escaped in the script), update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-Y+f6YwIoLKrOPsVgnoMfKv4QUiIfYlKeMyDMY2BsD2M='")
     }
 }

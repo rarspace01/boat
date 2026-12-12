@@ -1,6 +1,5 @@
 package boat.model
 
-import org.springframework.web.util.HtmlUtils
 import boat.info.MediaType
 import boat.torrent.TorrentHelper.formatDuration
 import boat.torrent.TorrentHelper.humanReadableByteCountBinary
@@ -44,27 +43,11 @@ data class Transfer(
     @Version
     var version: Long? = null,
 ) {
-    /** For the logs, plain text. The info page shows [toHtml]. */
+    /** For the logs, plain text. The info page shows it as html (`boat.web.toHtml`). */
     override fun toString(): String =
         "Transfer[$id, $name, ${transferStatus.name}, ${percentageString}, ${source.take(1)}" +
             (remoteId?.let { ", remote $it" } ?: "") + (remoteMediaId?.let { ", $it" } ?: "") +
             (feedbackMessage?.let { ", \"$it\"" } ?: "") + "]"
-
-    /** The line of the transfer on the info page, everything from outside is escaped. */
-    fun toHtml(): String {
-        return String.format(
-            "\n<br/>[<!-- ID:[%s]RID:[%s]MID:[%s]MT:[%s] -->%s%s,\uD83C\uDFE0%s,%s,%s,%s<!-- MSG: %s -->%s<!-- ,%s -->]", esc(id), esc(remoteId), esc(remoteMediaId), mediaType, esc(name), visibleMediaId(),
-            esc(source.take(1)), transferStatus.string, type, percentageString, esc(feedbackMessage),
-            printDuration() + printSpeed(),
-            updated
-        )
-    }
-
-    /** The remote media id (e.g. `tmdb-27205`) shown next to the name, so it can be checked on the info page. */
-    private fun visibleMediaId(): String = remoteMediaId?.takeIf { it.isNotBlank() }?.let { " <small>(${esc(it)})</small>" } ?: ""
-
-    // the transfer is written into html (info page), names come from search engines and hosters
-    private fun esc(value: String?): String? = value?.let { HtmlUtils.htmlEscape(it) }
 
     /**
      * The name as reported by the multifilehoster, without the media title prefix ("<media title> | <hoster name>").
@@ -90,15 +73,15 @@ data class Transfer(
         }
     }
 
-    private val type: String
+    internal val type: String
         get() = transferType.string
-    private val percentageString: String
+    internal val percentageString: String
         get() = String.format("%.2f%%", progressInPercentage * 100.0)
 
-    private fun printSpeed(): String =
+    internal fun printSpeed(): String =
         if (speedBytesPerSecond > 0) ", " + humanReadableByteCountBinary(speedBytesPerSecond) + "/s" else ""
 
-    private fun printDuration(): String {
+    internal fun printDuration(): String {
         return if (eta == Duration.ZERO) {
             ""
         } else {

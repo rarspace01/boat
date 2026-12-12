@@ -29,12 +29,17 @@ class PackageDependencyTest {
     fun `search does not depend on the hosters or the web layer`() {
         val fromTorrent = packageDependencies().filter { it.startsWith("boat.torrent ->") }
 
-        assertThat(fromTorrent).doesNotContain("boat.torrent -> boat.multifileHoster", "boat.torrent -> boat")
+        assertThat(fromTorrent).doesNotContain("boat.torrent -> boat.multifileHoster", "boat.torrent -> boat", "boat.torrent -> boat.web")
     }
 
     @Test
-    fun `admin pages do not depend on the other web pages`() {
-        assertThat(packageDependencies()).doesNotContain("boat.admin -> boat")
+    fun `nothing depends on the root package, it only starts and configures the application`() {
+        assertThat(packageDependencies().filter { it.endsWith(" -> boat") }).isEmpty()
+    }
+
+    @Test
+    fun `only the pages depend on the web package`() {
+        assertThat(packageDependencies().filter { it.endsWith(" -> boat.web") }).containsExactly("boat -> boat.web")
     }
 
     @Test
@@ -73,15 +78,9 @@ class PackageDependencyTest {
             "boat -> boat.admin",
             "boat -> boat.cli",
             "boat -> boat.config",
-            "boat -> boat.info",
-            "boat -> boat.library",
-            "boat -> boat.model",
-            "boat -> boat.multifileHoster",
-            "boat -> boat.rename",
             "boat -> boat.security",
-            "boat -> boat.services",
-            "boat -> boat.torrent",
             "boat -> boat.utilities",
+            "boat -> boat.web",
             "boat.admin -> boat.config",
             "boat.admin -> boat.info",
             "boat.admin -> boat.library",
@@ -140,6 +139,15 @@ class PackageDependencyTest {
             "boat.torrent.searchEngines -> boat.torrent",
             "boat.torrent.searchEngines -> boat.utilities",
             "boat.utilities -> boat.config",
+            "boat.web -> boat.admin",
+            "boat.web -> boat.info",
+            "boat.web -> boat.library",
+            "boat.web -> boat.model",
+            "boat.web -> boat.multifileHoster",
+            "boat.web -> boat.rename",
+            "boat.web -> boat.services",
+            "boat.web -> boat.torrent",
+            "boat.web -> boat.utilities",
         )
     }
 }

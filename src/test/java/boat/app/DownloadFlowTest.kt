@@ -2,7 +2,7 @@ package boat.app
 
 import boat.library.LibraryIndex
 import boat.torrent.TorrentType
-import boat.DownloadMonitor
+import boat.services.DownloadMonitor
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType

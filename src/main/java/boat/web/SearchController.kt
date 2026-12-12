@@ -1,0 +1,259 @@
+package boat.web
+
+import boat.services.DownloadMonitor
+import boat.info.MediaItem
+import boat.info.MediaProxyService
+import boat.info.QueueService
+import boat.library.LibraryIndex
+import boat.multifileHoster.TransferCommands
+import boat.rename.MovieNameParser
+import boat.torrent.Torrent
+import boat.torrent.TorrentHelper
+import boat.torrent.TorrentHelper.removeSpecialCharacters
+import boat.torrent.TorrentSearchEngineService
+import boat.utilities.LoggerDelegate
+import boat.web.TitleQueries.splitSeasonEpisode
+import boat.web.WebPages.BREAK_LINK_HTML
+import boat.web.WebPages.HTML_FOOTER
+import boat.web.WebPages.HTML_HEADER
+import boat.web.WebPages.POSTER_HOSTS
+import boat.web.WebPages.SWITCH_TO_PROGRESS
+import boat.web.WebPages.SWITCH_TO_SEARCH
+import boat.web.WebPages.SWITCH_TO_SEARCH_LIST
+import boat.web.WebPages.mediaDatabaseLink
+import boat.web.WebPages.parseMediaType
+import boat.web.WebPages.urlEncode
+import org.apache.logging.log4j.util.Strings
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.util.HtmlUtils
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+import java.util.concurrent.Executors
+
+/** The search of a single title: the media lookup, the releases and the download of one to a hoster. */
+@RestController
+class SearchController(
+    private val torrentSearchEngineService: TorrentSearchEngineService,
+    private val mediaProxyService: MediaProxyService,
+    private val libraryIndex: LibraryIndex,
+    private val transferCommands: TransferCommands,
+    private val queueService: QueueService,
+    private val jobs: DownloadMonitor,
+) {
+
+    companion object {
+        private val logger by LoggerDelegate()
+
+        /** A media search with at most this many results shows their posters, more would make the page long and slow. */
+        const val MAX_RESULTS_WITH_POSTER = 3
+
+        /** The poster of a media item to show, null if it has none or it is not on one of the [POSTER_HOSTS]. */
+        internal fun posterUrl(mediaItem: MediaItem): String? =
+            mediaItem.posterUrl?.takeIf { url -> POSTER_HOSTS.any { url.startsWith("$it/") } }
+    }
+
+    @GetMapping("/")
+    fun index(): String {
+        return "Greetings from Spring Boot!"
+    }
+
+    @GetMapping("/search")
+    fun searchRedirect(): String {
+        return """<html>
+<head>
+  <meta http-equiv="Refresh" content="0; url=./boat/search" />
+</head>
+<body>
+  <p>Please follow <a href="./boat/search">this link</a>.</p>
+</body>
+</html>
+"""
+    }
+
+    /** Not linked from the other pages. */
+    @GetMapping("/boat/direct")
+    fun direct(): String {
+        return HTML_HEADER + """
+<h2>Here to serve you</h2>
+<form action="./download" target="_blank" method="POST">
+  Direct download URL (multiple seperate by comma):<br>
+  <input type="text" name="dd" value="">
+$BREAK_LINK_HTML  <input type="reset" value="Reset">
+  <input type="submit" value="Download">
+</form>
+<br/>
+${SWITCH_TO_SEARCH}${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
+    }
+
+    @GetMapping("/boat/search")
+    fun search(): String {
+        return HTML_HEADER + """
+<h2>Here to serve you</h2>
+
+<form action="./query" target="_blank" method="GET">
+  Title:<br>
+  <input type="text" name="qq" value="">
+$BREAK_LINK_HTML  <input type="reset" value="Reset">
+  <input type="submit" value="Search">
+</form>
+<br/>
+${SWITCH_TO_SEARCH_LIST}${SWITCH_TO_PROGRESS}""" + HTML_FOOTER
+    }
+
+    /**
+     * Media aware search flow:
+     * 1. qq: look up the title via [MediaProxyService] and let the user pick a media item
+     * 2. t (+ y) + mid + mt: check for already downloaded files of the selected media item
+     * 3. q + mid + mt: search torrents, download links carry the remote media id (e.g. {tmdb-123}) and media type
+     */
+    @RequestMapping("/boat/query")
+    fun searchTorrents(
+        @RequestParam(value = "qq", required = false) mediaSearchString: String?,
+        @RequestParam(value = "t", required = false) selectedTitle: String?,
+        @RequestParam(value = "y", required = false) selectedYear: Int?,
+        @RequestParam(value = "q", required = false) searchString: String?,
+        @RequestParam(value = "mid", required = false) remoteMediaId: String?,
+        @RequestParam(value = "mt", required = false) mediaTypeString: String?,
+        @RequestParam(value = "s", required = false) selectedSeason: Int?,
+        @RequestParam(value = "my", required = false) selectedMediaYear: Int? = null,
+        @RequestParam(value = "e", required = false) selectedEpisode: Int? = null,
+    ): String {
+        val startTime = System.currentTimeMillis()
+        val mediaId = remoteMediaId?.ifBlank { null }
+        val mediaType = parseMediaType(mediaTypeString)
+        val season = selectedSeason?.takeIf { it > 0 }
+        val mediaYear = selectedMediaYear ?: selectedYear
+        val midParam = (if (mediaId != null) "&mid=" + urlEncode(mediaId) else "") + (mediaType?.let { "&mt=${it.name}" } ?: "") +
+                (mediaYear?.let { "&my=$it" } ?: "")
+        return if (!searchString.isNullOrBlank()) {
+            val torrentList = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
+            logger.info(
+                "Took: [{}]ms for [{}]{} found [{}]", System.currentTimeMillis() - startTime, searchString,
+                mediaId ?: "", torrentList.size
+            )
+            HTML_HEADER + torrentSearchForm(searchString, mediaId, mediaType, mediaYear) + torrentList.joinToString(separator = "") { it.toHtml(mediaId, mediaType, mediaYear) } + HTML_FOOTER
+        } else if (!selectedTitle.isNullOrBlank()) {
+            val cleanedTitle = removeSpecialCharacters(selectedTitle)
+            val episode = selectedEpisode?.takeIf { it > 0 && season != null }
+            val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
+            // like the queue: of a season only the files of that season (and episode) count
+            val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode)
+            if (existingFiles.isNotEmpty()) {
+                HTML_HEADER + ("We already found some files:<br/>" + existingFiles.joinToString("<br/>") { HtmlUtils.htmlEscape(it) }
+                        + "<br/>Still want to search? <a href=\"?q=" + urlEncode(torrentSearchString) + midParam + "\">Yes</a>") + HTML_FOOTER
+            } else {
+                searchTorrents(null, null, null, torrentSearchString, mediaId, mediaType?.name, null, mediaYear)
+            }
+        } else if (!mediaSearchString.isNullOrBlank()) {
+            // "Dobi S05E11" is a series with a season and an episode, not a title the databases know
+            val seasonEpisode = splitSeasonEpisode(mediaSearchString)
+            val seriesOfSeasonSearch = seasonEpisode?.let { (title, _, _) ->
+                mediaProxyService.searchWithTrailingYear(title).filter { it.type == boat.info.MediaType.Series }
+            }.orEmpty()
+            val preselected = seasonEpisode?.takeIf { seriesOfSeasonSearch.isNotEmpty() }?.let { it.second to it.third }
+            val mediaItems = if (preselected != null) seriesOfSeasonSearch else mediaProxyService.searchWithTrailingYear(mediaSearchString)
+            logger.info(
+                "Took: [{}]ms for media search [{}] found [{}]", System.currentTimeMillis() - startTime,
+                mediaSearchString, mediaItems.size
+            )
+            // the searches don't tell the number of seasons of a series, its details do
+            // in parallel on threads of their own, not on the common pool (cores - 1 threads, the requests only wait)
+            val seasonCounts = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
+                mediaItems.map { executor.submit<Int?> { mediaProxyService.seasonCountOf(it) } }.map { it.get() }
+            }
+            val mediaList = mediaItems.indices.joinToString(separator = "") { index -> mediaItemLine(mediaItems[index], seasonCounts[index], preselected, withPoster = mediaItems.size <= MAX_RESULTS_WITH_POSTER) }
+            HTML_HEADER + (if (mediaItems.isEmpty()) "No media found.<br/>" else "Select a title:<br/>$mediaList") +
+                    HTML_FOOTER
+        } else {
+            HTML_HEADER + "Error: nothing to search" + HTML_FOOTER
+        }
+    }
+
+    /** The torrent search string to change before searching again, the media item (if any) stays with the downloads. */
+    private fun torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.info.MediaType?, mediaYear: Int? = null): String =
+        "<form action=\"./query\" method=\"GET\">\n" +
+                "  <input type=\"text\" name=\"q\" value=\"${HtmlUtils.htmlEscape(searchString)}\">\n" +
+                (mediaId?.let { "  <input type=\"hidden\" name=\"mid\" value=\"${HtmlUtils.htmlEscape(it)}\">\n" } ?: "") +
+                (mediaType?.let { "  <input type=\"hidden\" name=\"mt\" value=\"${it.name}\">\n" } ?: "") +
+                (mediaYear?.let { "  <input type=\"hidden\" name=\"my\" value=\"$it\">\n" } ?: "") +
+                "  <input type=\"submit\" value=\"Search torrents\">\n</form>\n"
+
+    /**
+     * A title to select: the link of the title does the search for the whole series or the movie, then the link to the
+     * page of the title at TMDB or TVDB (to check it is the one), and for a series the seasons to search for.
+     */
+    private fun mediaItemLine(mediaItem: MediaItem, seasonCount: Int?, preselected: Pair<Int, Int?>? = null, withPoster: Boolean = false): String {
+        val itemMidParam = (mediaItem.id?.let { "&mid=" + urlEncode(it) } ?: "") + (mediaItem.type?.let { "&mt=${it.name}" } ?: "")
+        // the year of a movie is part of the search, the one of a series only rates the releases (most have none in their name)
+        val itemYearParam = mediaItem.year?.let { if (mediaItem.type == boat.info.MediaType.Movie) "&y=$it" else "&my=$it" } ?: ""
+        val searchLink = "?t=" + urlEncode(mediaItem.title) + itemYearParam + itemMidParam
+        // a search with a season (and episode) like "Dobi S05E11" searches exactly that
+        val titleLink = if (mediaItem.type == boat.info.MediaType.Series && preselected != null) {
+            "$searchLink&s=${preselected.first}" + (preselected.second?.let { "&e=$it" } ?: "")
+        } else searchLink
+        val line = StringBuilder()
+        // a small poster left of the title, it also selects the title. No referrer: the poster hosts don't need to know what was searched
+        val poster = posterUrl(mediaItem)?.takeIf { withPoster }
+        poster?.let {
+            line.append("<div class=\"media-result\"><a href=\"$titleLink\"><img class=\"poster\" src=\"${HtmlUtils.htmlEscape(it)}\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div>")
+        }
+        line.append("<a href=\"$titleLink\">" + HtmlUtils.htmlEscape(mediaItem.title) +
+                (mediaItem.year?.let { " ($it)" } ?: "") +
+                (mediaItem.type?.let { " [$it]" } ?: "") +
+                (mediaItem.id?.let { " " + HtmlUtils.htmlEscape(it) } ?: "") +
+                (preselected?.takeIf { mediaItem.type == boat.info.MediaType.Series }?.let { " S%02d".format(it.first) + (it.second?.let { e -> "E%02d".format(e) } ?: "") } ?: "") + "</a>")
+        mediaItem.databaseUrl()?.let { line.append(" ").append(mediaDatabaseLink(it)) }
+        if (seasonCount != null && seasonCount > 0) {
+            line.append(" ")
+            line.append((1..seasonCount).joinToString(" ") { season -> "<a href=\"$searchLink&s=$season\">S$season</a>" })
+        }
+        return line.append(if (poster != null) "</div></div>\n" else "<br/>\n").toString()
+    }
+
+    /** Only POST, a GET could come from a link a native app hands to the browser (see [boat.security.CrossSiteRequestFilter]). */
+    @PostMapping("/boat/download")
+    fun downloadTorrentToMultifileHoster(
+        @RequestParam(value = "d", required = false) downloadUri: String?,
+        @RequestParam(value = "dd", required = false) directDownloadUri: String?,
+        @RequestParam(value = "mid", required = false) remoteMediaId: String?,
+        @RequestParam(value = "mt", required = false) mediaTypeString: String?,
+    ): ResponseEntity<String> {
+        val uris = if (Strings.isNotEmpty(downloadUri)) {
+            val decoded = runCatching { String(Base64.getUrlDecoder().decode(downloadUri!!.trim()), StandardCharsets.UTF_8) }.getOrNull()
+                ?: return ResponseEntity.badRequest().contentType(MediaType.TEXT_PLAIN).body("d is not Base64")
+            listOf(decoded)
+        } else {
+            // a comma separated list of urls
+            directDownloadUri.orEmpty().split(",").map { it.trim() }
+        }
+        val torrentsToBeDownloaded = uris.filter { it.isNotBlank() }.map { Torrent.of(magnetUri = it) }
+        // the link only has the magnet: a cached torrent without seeders can only come from the hoster which has it
+        torrentSearchEngineService.refreshCacheStateAndStats(torrentsToBeDownloaded)
+        val mediaId = remoteMediaId?.ifBlank { null }
+        val mediaType = parseMediaType(mediaTypeString)
+        val queued = torrentsToBeDownloaded.filterNot { transferCommands.addTorrentToTransfer(it, mediaId, mediaType) }
+            .map { queueInstead(it, mediaId, mediaType) }
+        // the sync job sends them to the hoster, not this request (docs/adr/0001-concurrency.md)
+        jobs.requestSync()
+        val queuedHtml = if (queued.isEmpty()) "" else "<b>" + HtmlUtils.htmlEscape(
+            "cached without seeders and no traffic left at the hoster which has it, queued instead: $queued"
+        ) + "</b><br/>"
+        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(queuedHtml + SWITCH_TO_PROGRESS)
+    }
+
+    /** Queues the title of a torrent which can't be added now, the queue looks for it again later. */
+    private fun queueInstead(torrent: Torrent, mediaId: String?, mediaType: boat.info.MediaType?): MediaItem {
+        val name = TorrentHelper.extractTorrentName(torrent)
+        val mediaItem = mediaId?.let { mediaProxyService.findByRemoteMediaId(it, name, mediaType) }
+            ?: MovieNameParser.parseMovieName(name).let { (title, year) -> MediaItem(title = title, year = year, type = mediaType, id = mediaId) }
+        logger.info("[{}] can't be downloaded now, queued {}", name, mediaItem)
+        queueService.add(mediaItem)
+        return mediaItem
+    }
+}

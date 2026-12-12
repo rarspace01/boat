@@ -1,4 +1,4 @@
-package boat
+package boat.services
 
 import boat.config.BoatSettings
 import boat.library.LibraryIndex

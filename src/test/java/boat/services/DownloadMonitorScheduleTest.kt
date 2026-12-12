@@ -1,4 +1,6 @@
-package boat
+package boat.services
+
+import boat.expectedErrors
 
 import boat.library.LibraryIndex
 import boat.library.CloudService

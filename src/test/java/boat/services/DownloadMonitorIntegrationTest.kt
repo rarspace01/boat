@@ -1,4 +1,4 @@
-package boat
+package boat.services
 
 import boat.torrent.TorrentSearchEngineService
 import org.junit.jupiter.api.Tag
