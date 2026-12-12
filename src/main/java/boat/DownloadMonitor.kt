@@ -1,6 +1,6 @@
 package boat
 
-import boat.info.CloudService
+import boat.library.CloudService
 import boat.library.LibraryIndex
 import boat.multifileHoster.DriveUploader
 import boat.multifileHoster.TransferSync

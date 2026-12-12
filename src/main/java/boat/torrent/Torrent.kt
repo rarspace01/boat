@@ -1,6 +1,5 @@
 package boat.torrent
 
-import boat.BoatController
 import boat.info.MediaType
 import boat.model.TransferStatus
 import org.apache.logging.log4j.util.Strings
@@ -78,7 +77,7 @@ data class Torrent(
                 stringBuilder.append("<b>⚠ ").append(TorrentHelper.releaseYears(name).joinToString("/")).append(" is not ").append(mediaYear).append("</b>")
             }
             stringBuilder.append("<form method=\"post\" action=\"./download\" class=\"download\"")
-                .append(if (otherYear) " onsubmit=\"${BoatController.CONFIRM_OTHER_YEAR_SCRIPT}\">" else ">")
+                .append(if (otherYear) " onsubmit=\"${CONFIRM_OTHER_YEAR_SCRIPT}\">" else ">")
                 .append("<input type=\"hidden\" name=\"d\" value=\"").append(magnetUriBase64).append("\">")
             if (!remoteMediaId.isNullOrEmpty()) {
                 stringBuilder.append("<input type=\"hidden\" name=\"mid\" value=\"").append(HtmlUtils.htmlEscape(remoteMediaId)).append("\">")
@@ -180,6 +179,9 @@ data class Torrent(
     }
 
     companion object {
+        /** Asked before a release of another year than the selected title is downloaded (the page allows its hash). */
+        const val CONFIRM_OTHER_YEAR_SCRIPT = "return confirm('The year in the name of this release is not the one of the selected title, it is probably another title. Download anyway?')"
+
         fun of(magnetUri: String): Torrent {
             return Torrent(
                 source = "\uD83D\uDDA5",

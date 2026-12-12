@@ -1,6 +1,5 @@
 package boat.torrent
 
-import boat.multifileHoster.MultifileHosterService
 import boat.utilities.HttpHelper
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
@@ -20,7 +19,8 @@ import java.util.stream.Collectors
 @Service
 class TorrentSearchEngineService(
     final val httpHelper: HttpHelper,
-    val multifileHosterService: MultifileHosterService,
+    /** The hosters, for which of them have a torrent cached. */
+    private val cacheStateLookup: CacheStateLookup,
     val torrentInfoService: TorrentInfoService,
     searchEngines: List<TorrentSearchEngine>,
 ) {
@@ -213,7 +213,7 @@ class TorrentSearchEngineService(
     private fun rankResults(torrents: List<Torrent>, searchString: String, mediaYear: Int?): List<Torrent> =
         torrents.filter { torrent: Torrent -> torrent.seeder > 0 || torrent.cached.isNotEmpty() }
             .map { torrent: Torrent ->
-                TorrentHelper.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && multifileHosterService.canTakeCached(torrent), mediaYear)
+                TorrentHelper.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && cacheStateLookup.canTakeCached(torrent), mediaYear)
             }
             // releases of another year than the selected title last, even the cached ones
             .sortedWith(
@@ -229,7 +229,7 @@ class TorrentSearchEngineService(
     fun refreshCacheStateAndStats(torrents: List<Torrent>) {
         Parallel.all(listOf(
             {
-                runCatching { multifileHosterService.getCachedStateOfTorrents(torrents) }
+                runCatching { cacheStateLookup.getCachedStateOfTorrents(torrents) }
                     .onFailure { logger.warn("the cache state of {} torrents is unknown: {}", torrents.size, it.toString()) }
                 Unit
             },

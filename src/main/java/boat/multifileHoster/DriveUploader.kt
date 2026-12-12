@@ -1,7 +1,7 @@
 package boat.multifileHoster
 
 import boat.config.BoatSettings
-import boat.info.CloudService
+import boat.library.CloudService
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
@@ -24,7 +24,7 @@ import boat.torrent.TorrentHelper
 import boat.torrent.TorrentType
 import boat.utilities.LoggerDelegate
 import boat.utilities.Parallel
-import boat.utilities.RcloneUploader
+import boat.library.RcloneUploader
 import boat.utilities.StringUtil
 import jakarta.annotation.PostConstruct
 import java.io.File

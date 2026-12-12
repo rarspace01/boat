@@ -1,7 +1,7 @@
 package boat
 
 import boat.library.LibraryIndex
-import boat.info.CloudService
+import boat.library.CloudService
 import boat.info.MediaProxyService
 import boat.info.QueueService
 import boat.model.TransferStatus

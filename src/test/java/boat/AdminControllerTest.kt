@@ -1,7 +1,7 @@
 package boat
 
-import boat.info.CloudFileService
-import boat.info.CloudService
+import boat.library.CloudFileService
+import boat.library.CloudService
 import boat.torrent.TorrentType
 import boat.info.MediaItem
 import boat.info.MediaProxyService

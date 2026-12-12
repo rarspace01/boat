@@ -5,7 +5,7 @@ import boat.Application
 import boat.BoatController
 import boat.DownloadMonitor
 import boat.cli.RenameRunCommand
-import boat.info.CloudService
+import boat.library.CloudService
 import boat.info.MediaItem
 import boat.info.QueueService
 import boat.model.QueueEntry

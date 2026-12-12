@@ -1,6 +1,6 @@
-package boat.utilities
+package boat.library
 
-import boat.library.RcloneClient
+import boat.utilities.LoggerDelegate
 import com.google.gson.JsonParser
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component

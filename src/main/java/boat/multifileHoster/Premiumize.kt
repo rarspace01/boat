@@ -8,7 +8,7 @@ import boat.torrent.TorrentFile
 import boat.torrent.TorrentHelper
 import boat.utilities.HttpHelper
 import boat.utilities.Parallel
-import boat.utilities.RcloneUploader
+import boat.library.RcloneUploader
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import org.apache.logging.log4j.util.Strings

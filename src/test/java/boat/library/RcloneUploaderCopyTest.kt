@@ -1,4 +1,4 @@
-package boat.utilities
+package boat.library
 
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
@@ -24,7 +24,7 @@ internal class RcloneUploaderCopyTest {
 
     @BeforeEach
     fun setUp() {
-        assumeTrue(ProcessUtil.isRcloneInstalled, "rclone is not installed")
+        assumeTrue(boat.library.RcloneClient().isInstalled(), "rclone is not installed")
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/file.mkv") { exchange ->
             downloads.incrementAndGet()

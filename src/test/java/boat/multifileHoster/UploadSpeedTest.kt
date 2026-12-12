@@ -1,7 +1,7 @@
 package boat.multifileHoster
 
 import boat.torrent.TorrentFile
-import boat.utilities.RcloneProgress
+import boat.library.RcloneProgress
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 

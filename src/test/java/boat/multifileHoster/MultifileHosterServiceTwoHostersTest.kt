@@ -1,14 +1,14 @@
 package boat.multifileHoster
 
-import boat.info.CloudFileService
-import boat.info.CloudService
+import boat.library.CloudFileService
+import boat.library.CloudService
 import boat.info.MediaProxyService
 import boat.model.Transfer
 import boat.model.TransferStatus
 import boat.services.TransferService
 import boat.torrent.Torrent
 import boat.utilities.HttpHelper
-import boat.utilities.RcloneUploader
+import boat.library.RcloneUploader
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject

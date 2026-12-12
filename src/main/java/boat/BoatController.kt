@@ -1,7 +1,7 @@
 package boat
 
 import boat.info.MediaProxyService
-import boat.info.CloudService
+import boat.library.CloudService
 import boat.library.LibraryIndex
 import boat.info.MediaItem
 import boat.info.QueueService
@@ -196,7 +196,8 @@ class BoatController @Autowired constructor(
         /** The scripts of the pages are confirmations, the Content-Security-Policy allows them by their hashes ([SecurityConfiguration]). */
         const val CONFIRM_DELETE_SCRIPT = "return confirm('Delete this transfer and its files on the multifilehoster?')"
 
-        const val CONFIRM_OTHER_YEAR_SCRIPT = "return confirm('The year in the name of this release is not the one of the selected title, it is probably another title. Download anyway?')"
+        /** On the download button of a release of another year, see [Torrent.toHtml]. */
+        const val CONFIRM_OTHER_YEAR_SCRIPT = Torrent.CONFIRM_OTHER_YEAR_SCRIPT
 
         const val CONFIRM_CLEAR_QUEUE_SCRIPT = "return confirm('Remove all entries from the queue?')"
 

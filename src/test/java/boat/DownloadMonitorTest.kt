@@ -3,7 +3,7 @@ package boat
 import boat.config.BoatSettings
 import boat.library.LibraryIndex
 import io.mockk.spyk
-import boat.info.CloudService
+import boat.library.CloudService
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaProxyService.ExactMatch

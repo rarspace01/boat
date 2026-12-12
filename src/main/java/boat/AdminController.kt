@@ -1,8 +1,8 @@
 package boat
 
-import boat.info.CloudFileService
+import boat.library.CloudFileService
 import boat.config.BoatSettings
-import boat.info.CloudService
+import boat.library.CloudService
 import boat.library.LibraryIndex
 import boat.info.MediaItem
 import boat.info.MediaType

@@ -1,7 +1,7 @@
 package boat.multifileHoster
 
 import boat.config.BoatSettings
-import boat.info.CloudService
+import boat.library.CloudService
 import boat.info.MediaItem
 import boat.info.MediaProxyService
 import boat.info.MediaType
@@ -9,9 +9,10 @@ import boat.library.LibraryIndex
 import boat.model.Transfer
 import boat.model.TransferLifecycle
 import boat.services.TransferService
+import boat.torrent.CacheStateLookup
 import boat.torrent.Torrent
 import boat.torrent.TorrentFile
-import boat.utilities.RcloneUploader
+import boat.library.RcloneUploader
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.time.Instant
@@ -30,7 +31,7 @@ class MultifileHosterService @Autowired constructor(
     private val commands: TransferCommands,
     private val sync: TransferSync,
     private val uploader: DriveUploader,
-) {
+) : CacheStateLookup {
     /** The parts built from their collaborators, for tests. */
     constructor(
         multifileHosters: List<MultifileHoster>,
@@ -68,7 +69,7 @@ class MultifileHosterService @Autowired constructor(
 
     val remoteTorrents: List<Torrent> get() = hosters.remoteTorrents
 
-    fun getCachedStateOfTorrents(returnResults: List<Torrent>): List<Torrent> = hosters.getCachedStateOfTorrents(returnResults)
+    override fun getCachedStateOfTorrents(torrents: List<Torrent>): List<Torrent> = hosters.getCachedStateOfTorrents(torrents)
 
     fun getRemainingTrafficInMB(): Double = hosters.getRemainingTrafficInMB()
 
@@ -89,7 +90,7 @@ class MultifileHosterService @Autowired constructor(
         torrents: List<Torrent>, remoteMediaId: String? = null, mediaType: MediaType? = null, season: Int? = null,
     ): QueuedTorrentResult = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)
 
-    fun canTakeCached(torrent: Torrent): Boolean = commands.canTakeCached(torrent)
+    override fun canTakeCached(torrent: Torrent): Boolean = commands.canTakeCached(torrent)
 
     fun deleteTransfer(transferId: String): String = commands.deleteTransfer(transferId)
 

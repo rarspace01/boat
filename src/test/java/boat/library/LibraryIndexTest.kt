@@ -1,7 +1,6 @@
 package boat.library
 
 import boat.config.BoatSettings
-import boat.info.CloudFileService
 import boat.torrent.TorrentType
 import io.mockk.every
 import io.mockk.mockk

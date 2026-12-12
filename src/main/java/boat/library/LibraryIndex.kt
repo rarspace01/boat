@@ -1,7 +1,6 @@
 package boat.library
 
 import boat.config.BoatSettings
-import boat.info.CloudFileService
 import boat.torrent.SeasonRelease
 import boat.torrent.TorrentHelper.prepareTorrentName
 import boat.torrent.TorrentType
