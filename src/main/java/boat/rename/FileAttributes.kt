@@ -77,15 +77,28 @@ object FileAttributes {
 
     private val titleYearPattern = "(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])".toRegex()
 
-    /** A leading "Interview" or "Trailer" followed by a year is the title of a movie ("Interview.with.the.Vampire.1994"), no extra. */
-    private fun isExtraName(name: String): Boolean =
+    private fun extraWord(match: MatchResult) = match.value.lowercase().filter { it.isLetter() }
+
+    /**
+     * A leading "Interview" or "Trailer" followed by a year is the title of a movie ("Interview.with.the.Vampire.1994"), no
+     * extra. Neither is a word of [titleWords], the extra words in the title of the movie the file was identified as.
+     */
+    private fun isExtraName(name: String, titleWords: Set<String> = emptySet()): Boolean =
         movieExtraPattern.findAll(name).any { match ->
-            match.range.first != 0 || !titleYearPattern.containsMatchIn(name.substring(match.range.last + 1))
+            extraWord(match) !in titleWords &&
+                    (match.range.first != 0 || !titleYearPattern.containsMatchIn(name.substring(match.range.last + 1)))
         }
 
-    fun isMovieExtra(file: File): Boolean {
-        return isExtraName(decodeIfEncoded(file.nameWithoutExtension)) ||
-                file.parentFile?.let { movieExtraPattern.containsMatchIn(decodeIfEncoded(it.name)) } == true
+    /**
+     * True for a trailer, sample, interview or other extra of a movie. With the [movieTitle] the file was identified as,
+     * an extra word which is part of the title ("Interview" of "The Bogabo Interview") doesn't make the file an extra.
+     */
+    fun isMovieExtra(file: File, movieTitle: String? = null): Boolean {
+        val titleWords = movieTitle?.let { title -> movieExtraPattern.findAll(title).map(::extraWord).toSet() } ?: emptySet()
+        return isExtraName(decodeIfEncoded(file.nameWithoutExtension), titleWords) ||
+                file.parentFile?.let { folder ->
+                    movieExtraPattern.findAll(decodeIfEncoded(folder.name)).any { extraWord(it) !in titleWords }
+                } == true
     }
 
     fun extractSubtitleLanguage(file: File): String? {

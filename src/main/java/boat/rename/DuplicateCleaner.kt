@@ -788,8 +788,9 @@ class DuplicateCleaner(
         }
 
         private fun movieKey(file: File): String? {
-            if (isMovieExtra(file)) return null
             val idMatch = remoteMediaIdPattern.findAll(file.name).lastOrNull() ?: return null
+            // the title in front of the id may hold a word of an extra ("The Bogabo Interview (2014) {tmdb-…}")
+            if (isMovieExtra(file, file.name.substring(0, idMatch.range.first))) return null
             // only what follows the id: the title in front of it may say "Part 2" itself
             val part = LibraryPaths.moviePartPattern.find(file.nameWithoutExtension.drop(idMatch.range.last + 1))?.groupValues?.get(1)?.toInt() ?: 0
             return "movie ${idMatch.value.lowercase()} pt$part"

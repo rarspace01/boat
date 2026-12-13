@@ -728,6 +728,18 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
+    fun `should compare the versions of a movie whose title holds the word of an extra`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val a = file(base, "Movies/B/The Bogabo Interview (2014) {tmdb-3}.1080p.mkv", video(height = 1080))
+        val b = file(base, "Movies/B/The Bogabo Interview (2014) {tmdb-3}.480p.avi", video(height = 480, codec = "mpeg4"))
+
+        run(base)
+
+        assertThat(a).exists()
+        assertThat(b).doesNotExist()
+    }
+
+    @Test
     fun `should not decide groups if the length is not known`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
         val a = file(base, "Movies/I/Ivakisaka (2010) {tmdb-27205}.mkv", video())
