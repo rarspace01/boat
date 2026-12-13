@@ -21,6 +21,7 @@ internal class MovieMatcherTest {
     fun nothingFound() {
         every { mediaProxyService.search(anyNullable<String>(), anyNullable<MediaType>()) } returns emptyList()
         every { mediaProxyService.search(anyNullable<String>(), any<Int>(), anyNullable<MediaType>()) } returns emptyList()
+        every { mediaProxyService.isRereleasedIn(any(), any()) } returns false
     }
 
     @Test

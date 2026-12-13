@@ -271,11 +271,25 @@ class MediaProxyService(
      * a TMDB movie or if the lookup fails; kept for a day.
      */
     fun theatricalYearsOf(mediaItem: MediaItem): List<Int> {
+        val mainYear = mediaItem.year ?: return emptyList()
+        return allTheatricalYearsOf(mediaItem).near(mainYear)
+    }
+
+    /**
+     * True if a TMDB movie was in the theaters again in [year], years after its release, e.g. a restored or extended
+     * cut. Release groups name such a release by the year of the re-release. False if the lookup fails.
+     */
+    fun isRereleasedIn(mediaItem: MediaItem, year: Int): Boolean {
+        val mainYear = mediaItem.year ?: return false
+        return year > mainYear && year in allTheatricalYearsOf(mediaItem)
+    }
+
+    /** The years of all premieres and theatrical releases of a TMDB movie, ascending, empty for everything else. */
+    private fun allTheatricalYearsOf(mediaItem: MediaItem): List<Int> {
         if (mediaItem.type != MediaType.Movie) return emptyList()
         val remoteMediaId = mediaItem.id?.takeIf { it.isNotBlank() } ?: return emptyList()
         val (provider, id) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim())?.destructured ?: return emptyList()
         if (provider.lowercase() != "tmdb") return emptyList()
-        val mainYear = mediaItem.year ?: return emptyList()
         val years = theatricalYears.get(id) {
             try {
                 theMovieDataBaseService.movieTheatricalYears(id).takeIf { it.isNotEmpty() }
@@ -284,7 +298,7 @@ class MediaProxyService(
                 null
             }
         }
-        return years.orEmpty().near(mainYear)
+        return years.orEmpty()
     }
 
     private fun List<Int>.near(mainYear: Int) = filter { it in (mainYear - 3)..mainYear }

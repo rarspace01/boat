@@ -36,4 +36,16 @@ internal class MediaProxyServiceTheatricalYearTest {
         assertThat(service.theatricalYearsOf(movie.copy(id = "{tvdb-5}"))).isEmpty()
         assertThat(service.theatricalYearsOf(movie)).isEmpty()
     }
+
+    @Test
+    fun shouldTellALaterTheatricalReleaseAsReRelease(@TempDir tempDir: Path) {
+        every { tmdbService.movieTheatricalYears("764") } returns listOf(1981, 1983, 2001)
+        val service = service(tempDir)
+
+        assertThat(service.isRereleasedIn(movie, 2001)).isTrue()
+        assertThat(service.isRereleasedIn(movie, 2002)).isFalse()
+        // the premiere is no re-release
+        assertThat(service.isRereleasedIn(movie, 1981)).isFalse()
+        verify(exactly = 1) { tmdbService.movieTheatricalYears("764") }
+    }
 }

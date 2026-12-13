@@ -64,7 +64,24 @@ internal class MovieMatcher(private val mediaProxyService: MediaProxyService) {
      * name (Ame 2015 vs. Ame 2023), then the file is better left alone.
      */
     private fun searchMovie(name: String, year: Int): MediaItem? {
-        return searchMovieExact(name, year) ?: searchMovieByShortenedTitle(name, year)
+        return searchMovieExact(name, year) ?: searchMovieByShortenedTitle(name, year) ?: searchRereleasedMovie(name, year)
+    }
+
+    /**
+     * A movie named by the year it was in the theaters again, e.g. "Tabopi 2001" for the Tabopi of 1979 with a longer
+     * cut in 2001: the same title, released before the year of the file and in the theaters again in it. Another movie
+     * with the same name (Ame 2015 vs. Ame 2023) has no release in the year of the file. Only the first few results
+     * are looked up, each lookup is a request.
+     */
+    private fun searchRereleasedMovie(name: String, year: Int): MediaItem? {
+        val normalizedName = normalizeMovieTitle(name)
+        return mediaProxyService.search(name, MediaType.Movie)
+            .filter { item ->
+                item.type == MediaType.Movie && item.year?.let { it < year } == true &&
+                    listOfNotNull(item.title, item.originalTitle).any { normalizeMovieTitle(it) == normalizedName }
+            }
+            .take(3)
+            .firstOrNull { mediaProxyService.isRereleasedIn(it, year) }
     }
 
     private fun sharesWord(item: MediaItem, name: String): Boolean {
