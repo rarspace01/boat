@@ -381,6 +381,24 @@ internal class DownloadMonitorTest {
     }
 
     @Test
+    fun shouldKeepATorrentInErrorWhoseTransferIsNotMarkedAsErrorYet() {
+        every { configurationService.isDownloadMode() } returns true
+        // the sync hasn't seen the error yet, the transfer is still downloading
+        val downloading = Transfer(source = "Premiumize", remoteId = "r1", transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER, updated = daysAgo(0))
+        val torrentInError = hosterTorrent("r1", TransferStatus.ERROR)
+        // an error nothing waits for goes right away
+        val orphanInError = hosterTorrent("r2", TransferStatus.ERROR)
+        every { transferService.getAll() } returns listOf(downloading)
+        every { hosters.hosterTransfers } returns listOf(torrentInError, orphanInError)
+
+        downloadMonitor.clearTransferAndTorrentsWithErrors()
+
+        verify(exactly = 0) { hosters.delete(torrentInError) }
+        verify(exactly = 0) { transferService.delete(downloading) }
+        verify(exactly = 1) { hosters.delete(orphanInError) }
+    }
+
+    @Test
     fun shouldDeleteAStalledDownloadAtTheHosterButKeepAFinishedOneWaitingForTraffic() {
         every { configurationService.isDownloadMode() } returns true
         val stalled = Transfer(source = "Premiumize", remoteId = "r1", transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER, updated = daysAgo(3))
