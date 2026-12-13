@@ -160,7 +160,7 @@ class TransferSync(
         torrentsForDownload.forEach { torrent ->
             transfers.find { transfer ->
                 TransferMatching.isAtTheHosterOf(transfer, torrent) && (
-                        transfer.uri.lowercase().contains(torrent.torrentId.lowercase()) ||
+                        TransferMatching.uriIsTheTorrent(transfer, torrent) ||
                         transfer.remoteId != null && transfer.remoteId == torrent.remoteId ||
                         TransferMatching.transferMatchedTorrentBySource(transfer, torrent))
             }
