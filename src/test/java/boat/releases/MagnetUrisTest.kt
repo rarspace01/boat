@@ -42,4 +42,13 @@ internal class MagnetUrisTest {
     fun shouldNotMistakeOtherParametersEndingWithDnAsName() {
         assertThat(MagnetUris.displayName("magnet:?xt=urn:btih:$hash&xdn=wrong")).isNull()
     }
+
+    @Test
+    fun shouldGiveAHashInBase32AsHex() {
+        val hex = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a"
+
+        assertThat(MagnetUris.infoHash("magnet:?xt=urn:btih:YEX6DQDLXISUVHOJ6UM3GNNKPQJWPKEK&dn=Kapodo")).isEqualTo(hex)
+        assertThat(MagnetUris.infoHash("magnet:?xt=urn:btih:yex6dqdlxisuvhoj6um3gnnkpqjwpkek")).isEqualTo(hex)
+        assertThat(MagnetUris.infoHash("magnet:?xt=urn:btih:${hex.uppercase()}")).isEqualTo(hex)
+    }
 }

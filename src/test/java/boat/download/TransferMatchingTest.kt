@@ -72,4 +72,26 @@ internal class TransferMatchingTest {
         assertThat(TransferMatching.seasonsAndEpisodes("Dobi Season 2 und Staffel_04")).containsExactly("s2", "s4")
         assertThat(TransferMatching.seasonsAndEpisodes("Dobi 2011 x264")).isEmpty()
     }
+
+    @Test
+    fun shouldMatchAMagnetByItsHashNotByAnIdOfDigitsInIt() {
+        val hash = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a"
+        val transfer = Transfer(source = "Alldebrid", uri = "magnet:?xt=urn:btih:$hash&dn=Kapodo")
+
+        // AllDebrid lists a magnet without its hash by its id, "254" is part of the hash
+        assertThat(TransferMatching.uriIsTheTorrent(transfer, HosterTransfer("Alldebrid", remoteId = "254"))).isFalse()
+        assertThat(TransferMatching.uriIsTheTorrent(transfer, HosterTransfer("Alldebrid", remoteId = "9", magnetUri = "magnet:?xt=urn:btih:$hash"))).isTrue()
+        // the same torrent with its hash in base32
+        assertThat(TransferMatching.uriIsTheTorrent(transfer, HosterTransfer("Alldebrid", remoteId = "9", magnetUri = "magnet:?xt=urn:btih:YEX6DQDLXISUVHOJ6UM3GNNKPQJWPKEK"))).isTrue()
+        assertThat(TransferMatching.uriIsTheTorrent(transfer, HosterTransfer("Alldebrid", remoteId = "9", magnetUri = "magnet:?xt=urn:btih:${"0".repeat(40)}"))).isFalse()
+    }
+
+    @Test
+    fun shouldMatchADirectLinkWhichContainsTheIdOfTheTorrent() {
+        val transfer = Transfer(source = "Premiumize", uri = "https://example.com/files/abc123/Kapodo.mkv")
+
+        assertThat(TransferMatching.uriIsTheTorrent(transfer, HosterTransfer("Premiumize", remoteId = "abc123"))).isTrue()
+        assertThat(TransferMatching.uriIsTheTorrent(transfer, HosterTransfer("Premiumize", remoteId = "xyz"))).isFalse()
+        assertThat(TransferMatching.uriIsTheTorrent(Transfer(source = "Premiumize", uri = ""), HosterTransfer("Premiumize", remoteId = "xyz"))).isFalse()
+    }
 }

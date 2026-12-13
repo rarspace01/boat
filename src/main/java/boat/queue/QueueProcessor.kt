@@ -9,6 +9,7 @@ import boat.transfer.TransferStatus
 import boat.hoster.HosterGateway
 import boat.download.QueuedTorrentResult
 import boat.download.TransferCommands
+import boat.download.TransferMatching
 import boat.releases.SeasonRelease
 import boat.hoster.HosterTransfer
 import boat.releases.ReleaseNames
@@ -175,7 +176,7 @@ class QueueProcessor(
             transfers.any { transfer ->
                 transfer.transferStatus in listOf(TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.UPLOADING_TO_DRIVE) &&
                         ((transfer.remoteId != null && transfer.remoteId == torrent.remoteId) ||
-                                (torrent.torrentId.isNotEmpty() && transfer.uri.lowercase().contains(torrent.torrentId.lowercase())))
+                                TransferMatching.uriIsTheTorrent(transfer, torrent))
             }
 
         private fun isMatched(mediaItem: MediaItem) =

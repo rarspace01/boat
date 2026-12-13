@@ -93,6 +93,6 @@ class TransferCleanup(
         internal fun belongsTo(transfer: Transfer, torrent: HosterTransfer): Boolean =
             transfer.source == torrent.source &&
                     ((transfer.remoteId != null && transfer.remoteId == torrent.remoteId) ||
-                            (torrent.torrentId.isNotEmpty() && transfer.uri.lowercase().contains(torrent.torrentId.lowercase())))
+                            TransferMatching.uriIsTheTorrent(transfer, torrent))
     }
 }

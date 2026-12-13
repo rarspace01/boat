@@ -111,7 +111,7 @@ class DriveUploader(
             val hosterTransfers = hosters.hosterTransfers
             val remoteTorrent = hosterTransfers.firstOrNull {
                 TransferMatching.isAtTheHosterOf(transferToBeDownloaded, it) && (it.remoteId == transferToBeDownloaded.remoteId ||
-                        (transferToBeDownloaded.uri.isNotEmpty() && transferToBeDownloaded.uri.lowercase(Locale.ROOT).contains(it.torrentId.lowercase(Locale.ROOT))))
+                        TransferMatching.uriIsTheTorrent(transferToBeDownloaded, it))
             } ?: HosterTransfer.assumedFor(transferToBeDownloaded)
 
             var wasDownloadSuccessful = false
