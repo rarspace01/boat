@@ -58,16 +58,60 @@ class CloudFileService(
     }
 
     /** A file or folder found below a local folder, [path] is relative to it with `/` between the folders. */
-    private class LocalEntry(val path: String, val isDirectory: Boolean, val size: Long)
+    internal class LocalEntry(val path: String, val isDirectory: Boolean, val size: Long)
+
+    /**
+     * Collects the [entries] below [root] for [listLocal]. A folder or file which can't be read (on a mount an error of
+     * the remote, a rate limit, a timeout) stops the walk and is the [unreadable] one: what was found is not the whole
+     * folder, and a listing with gaps would count the titles in them as not in the library. One which is gone meanwhile
+     * (moved or deleted during the walk) is just not there.
+     */
+    internal class LocalListingVisitor(private val root: Path) : SimpleFileVisitor<Path>() {
+        val entries = ArrayList<LocalEntry>()
+
+        /** The first path which couldn't be read and why, null if the listing is complete. */
+        var unreadable: Pair<Path, IOException>? = null
+            private set
+
+        private fun relative(path: Path) = root.relativize(path).joinToString("/")
+
+        override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+            if (Thread.currentThread().isInterrupted) return FileVisitResult.TERMINATE
+            if (dir != root) entries += LocalEntry(relative(dir), true, -1)
+            return FileVisitResult.CONTINUE
+        }
+
+        override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+            // at maxDepth folders come here instead of to preVisitDirectory
+            when {
+                attrs.isDirectory -> entries += LocalEntry(relative(file), true, -1)
+                attrs.isRegularFile -> entries += LocalEntry(relative(file), false, attrs.size())
+            }
+            return FileVisitResult.CONTINUE
+        }
+
+        override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+            if (file == root) throw exc
+            if (exc is NoSuchFileException) return FileVisitResult.CONTINUE
+            unreadable = file to exc
+            return FileVisitResult.TERMINATE
+        }
+
+        override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+            if (exc == null) return FileVisitResult.CONTINUE
+            unreadable = dir to exc
+            return FileVisitResult.TERMINATE
+        }
+    }
 
     /** The base folder of a local listing doesn't exist. */
     private class LocalFolderMissing : Exception()
 
     /**
      * Lists the local folder [base] down to [maxDepth] (1 = only what is directly in it) like `rclone lsjson` would:
-     * files and folders, without symbolic links (rclone skips them too), sorted. A folder below it which can't be read
-     * is left out with a warning. Throws [LocalFolderMissing] if [base] doesn't exist; null if it can't be read or the
-     * listing takes longer than the rclone listings may (a hanging network mount).
+     * files and folders, without symbolic links (rclone skips them too), sorted. Throws [LocalFolderMissing] if [base]
+     * doesn't exist; null if it or anything below it can't be read (like rclone, which fails the whole listing then), or
+     * the listing takes longer than the rclone listings may (a hanging network mount).
      */
     private fun listLocal(base: String, maxDepth: Int = Int.MAX_VALUE): List<LocalEntry>? {
         val root = Path.of(base)
@@ -77,36 +121,13 @@ class CloudFileService(
             return null
         }
         val walk = CompletableFuture.supplyAsync({
-            val entries = ArrayList<LocalEntry>()
-            fun relative(path: Path) = root.relativize(path).joinToString("/")
-            Files.walkFileTree(root, emptySet(), maxDepth, object : SimpleFileVisitor<Path>() {
-                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    if (Thread.currentThread().isInterrupted) return FileVisitResult.TERMINATE
-                    if (dir != root) entries += LocalEntry(relative(dir), true, -1)
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    // at maxDepth folders come here instead of to preVisitDirectory
-                    when {
-                        attrs.isDirectory -> entries += LocalEntry(relative(file), true, -1)
-                        attrs.isRegularFile -> entries += LocalEntry(relative(file), false, attrs.size())
-                    }
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
-                    if (file == root) throw exc
-                    if (exc !is NoSuchFileException) logger.warn("can't list [{}]: {}", file, exc.toString())
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-                    if (exc != null) logger.warn("can't list all of [{}]: {}", dir, exc.toString())
-                    return FileVisitResult.CONTINUE
-                }
-            })
-            entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
+            val visitor = LocalListingVisitor(root)
+            Files.walkFileTree(root, emptySet(), maxDepth, visitor)
+            visitor.unreadable?.let { (path, exc) ->
+                logger.warn("can't list the local folder [{}], [{}] can't be read: {}", base, path, exc.toString())
+                return@supplyAsync null
+            }
+            visitor.entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
         }, localWalkers)
         return try {
             walk.get(listingTimeoutSeconds, TimeUnit.SECONDS)
