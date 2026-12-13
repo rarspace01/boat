@@ -44,4 +44,10 @@ internal class SecurityConfigurationTest {
         // the sha256 of AdminPages.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT as the browser computes it of the attribute (the apostrophe is escaped in the script), update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-Y+f6YwIoLKrOPsVgnoMfKv4QUiIfYlKeMyDMY2BsD2M='")
     }
+
+    @Test
+    fun shouldAllowTheScriptWhichShowsTheProgressOfTheRenameRun() {
+        // the sha256 of AdminPages.RENAME_PROGRESS_SCRIPT, the content of a script element, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-ZUnZ/F+s/sKL0QptiSRb9JeG/jZ6cWvEJead0ewU1cU='")
+    }
 }
