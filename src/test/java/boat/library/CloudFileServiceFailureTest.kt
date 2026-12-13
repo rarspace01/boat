@@ -37,6 +37,16 @@ internal class CloudFileServiceFailureTest {
     }
 
     @Test
+    fun `should not keep a listing of a letter folder which rclone could only read in part`() {
+        val partial = """echo '[{"Path":"A Movie/a.mkv"}]'; echo "ERROR : B Movie: error listing: couldn't list directory" >&2; exit 3"""
+        val missing = """echo '[]'; echo "ERROR : : error listing: directory not found" >&2; exit 3"""
+
+        assertThat(service(partial).getFilesInPath("remote:Library/Movies/A/")).isNull()
+        assertThat(service(missing).getFilesInPath("remote:Library/Movies/A/")).isEmpty()
+        assertThat(service("""echo '[{"Path":"a.mkv"}]'""").getFilesInPath("remote:Library/Movies/A/")).containsExactly("remote:Library/Movies/A/a.mkv")
+    }
+
+    @Test
     fun `should not list the files with their size if rclone fails`() {
         assertThat(service(failing).listFilesWithSizeRecursively("remote:Library")).isNull()
         assertThat(service("echo '{}'").listFilesWithSizeRecursively("remote:Library")).isNull()
