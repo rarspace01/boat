@@ -373,8 +373,10 @@ class CloudFileService(
             } else if (jsonElement.isJsonObject) {
                 fileList.add(destinationPath + jsonElement.asJsonObject["Path"].asString)
             }
-            if (fileList.isEmpty() && (result.exitCode != 0 || !jsonElement.isJsonArray)) {
-                logger.warn("rclone can't list [{}]: {}", destinationPath, error.trim())
+            // a listing rclone could only read in part (an error in a folder below) is no listing: kept, the files it
+            // lacks would count as not in the library
+            if (result.exitCode != 0 || (fileList.isEmpty() && !jsonElement.isJsonArray)) {
+                logger.warn("rclone can't list [{}] (exit code {}, {} files read): {}", destinationPath, result.exitCode, fileList.size, error.trim())
                 return null
             }
         } catch (e: Exception) {
