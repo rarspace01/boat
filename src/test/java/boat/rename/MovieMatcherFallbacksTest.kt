@@ -35,6 +35,32 @@ internal class MovieMatcherFallbacksTest {
     fun nothingFound() {
         every { mediaProxyService.search(anyNullable<String>(), anyNullable<MediaType>()) } returns emptyList()
         every { mediaProxyService.search(anyNullable<String>(), any<Int>(), anyNullable<MediaType>()) } returns emptyList()
+        every { mediaProxyService.isRereleasedIn(any(), any()) } returns false
+    }
+
+    @Test
+    fun shouldTakeTheMovieNamedByTheYearItWasInTheTheatersAgain() {
+        val original = movie("Kuvelo Darim", 1979)
+        byName("Kuvelo Darim", original)
+        every { mediaProxyService.isRereleasedIn(original, 2001) } returns true
+
+        assertThat(movieOf("Kuvelo Darim", 2001)).isEqualTo(original)
+    }
+
+    @Test
+    fun shouldNotTakeAMovieOfTheSameTitleWhichWasNotInTheTheatersInTheYear() {
+        byName("Kuvelo Darim", movie("Kuvelo Darim", 1979))
+
+        assertThat(movieOf("Kuvelo Darim", 2001)).isNull()
+    }
+
+    @Test
+    fun shouldNotTakeAnotherTitleWhichWasInTheTheatersInTheYear() {
+        val other = movie("Kuvelo Darim Returns", 1979)
+        byName("Kuvelo Darim", other)
+        every { mediaProxyService.isRereleasedIn(other, 2001) } returns true
+
+        assertThat(movieOf("Kuvelo Darim", 2001)).isNull()
     }
 
     @Test

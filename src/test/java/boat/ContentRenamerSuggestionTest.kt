@@ -42,6 +42,17 @@ class ContentRenamerSuggestionTest {
     }
 
     @Test
+    fun shouldFindAMovieNamedByTheYearItWasInTheTheatersAgain() {
+        val original = MediaItem("Mock Title", year = 1979, type = MediaType.Movie, id = "{tmdb-28}")
+        every { mediaProxyService.search("Mock Title", MediaType.Movie) } returns listOf(original)
+        every { mediaProxyService.isRereleasedIn(original, 2001) } returns true
+
+        val suggestion = contentRenamer.suggestRename("Movies/M/Mock.Title.2001.1080p.BluRay.x264.DL.mkv")
+
+        assertThat(suggestion.targetPath).isEqualTo("Movies/M/Mock Title (1979) {tmdb-28}.1080p.x264.mkv")
+    }
+
+    @Test
     fun shouldTellIfNothingIsFound() {
         val suggestion = contentRenamer.suggestRename("Movies/M/Mock Title (2001).mkv")
 
