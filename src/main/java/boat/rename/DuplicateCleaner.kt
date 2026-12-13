@@ -113,8 +113,18 @@ class DuplicateCleaner(
         ).joinToString(", ")
     }
 
-    /** [reasons] tells why a version of [remove] is not just the worse one: a broken or incomplete file. */
-    class DuplicateGroup(val key: String, val keep: Version, val remove: List<Version>, val reasons: Map<File, String> = emptyMap())
+    /**
+     * [reasons] tells why a version of [remove] is not just the worse one: a broken or incomplete file. [alsoKeep] are
+     * the other files of what is kept, the further parts of a movie which is kept in parts. Without [moveSubtitles] the
+     * subtitles of a deleted version go with it: those of a part don't fit the whole movie and the other way round.
+     */
+    class DuplicateGroup(
+        val key: String, val keep: Version, val remove: List<Version>, val reasons: Map<File, String> = emptyMap(),
+        val alsoKeep: List<Version> = emptyList(), val moveSubtitles: Boolean = true,
+    ) {
+        /** What stays, [keep] and [alsoKeep]. */
+        val kept: List<Version> get() = listOf(keep) + alsoKeep
+    }
 
     /** Files which are the same by name, but can't be decided: [reason] says why. Nothing of it is deleted. */
     class UnsureGroup(
@@ -185,8 +195,8 @@ class DuplicateCleaner(
             }
             result.groups.forEach { group ->
                 writer?.write("Duplicates of ${group.key}:\n")
-                writer?.write("KEEP '${group.keep.file.path}' (${group.keep.description()})\n")
-                group.remove.forEach { loser -> deleteVersion(group.keep, loser, group.reasons[loser.file], isTestRun, writer) }
+                group.kept.forEach { writer?.write("KEEP '${it.file.path}' (${it.description()})\n") }
+                group.remove.forEach { loser -> deleteVersion(group, loser, isTestRun, writer) }
             }
             writer?.write(
                 "${result.groups.size} duplicates found, ${result.groups.sumOf { it.remove.size }} worse versions" +
@@ -208,12 +218,12 @@ class DuplicateCleaner(
         val report = StringWriter()
         BufferedWriter(report).use { writer ->
             groups.forEach { group ->
-                val changed = (listOf(group.keep) + group.remove).firstOrNull { !it.file.isFile || it.file.length() != it.size }
+                val changed = (group.kept + group.remove).firstOrNull { !it.file.isFile || it.file.length() != it.size }
                 if (changed != null) {
                     writer.write("SKIPPED ${group.key}: '${changed.file.path}' changed since the analysis\n")
                 } else {
-                    writer.write("KEEP '${group.keep.file.path}' (${group.keep.description()})\n")
-                    group.remove.forEach { loser -> deleteVersion(group.keep, loser, group.reasons[loser.file], isTestRun = false, writer) }
+                    group.kept.forEach { writer.write("KEEP '${it.file.path}' (${it.description()})\n") }
+                    group.remove.forEach { loser -> deleteVersion(group, loser, isTestRun = false, writer) }
                 }
             }
         }
@@ -228,8 +238,11 @@ class DuplicateCleaner(
         val tvdbIdsOfTmdb = tvdbIdsOfTmdbSeries(keyed.map { it.first })
         val sameByName = keyed.groupBy({ withTvdbId(it.first, tvdbIdsOfTmdb) }, { it.second })
             .filter { it.value.size > 1 }
-        logger.info("{} groups of files which exist more than once, reading {} files", sameByName.size, sameByName.values.sumOf { it.size })
-        val (results, stats) = probeAll(sameByName.values.flatten())
+        // a movie which is there whole and in parts has different keys for them, it is compared as a whole afterwards
+        val wholeAndInParts = wholeAndInParts(keyed)
+        val toProbe = (sameByName.values.flatten() + wholeAndInParts.flatMap { it.files }).distinct()
+        logger.info("{} groups of files which exist more than once, {} movies whole and in parts, reading {} files", sameByName.size, wholeAndInParts.size, toProbe.size)
+        val (results, stats) = probeAll(toProbe)
         val infos = results.mapNotNull { (file, result) -> (result as? ProbeResult.Read)?.let { file to it.info } }.toMap()
         logger.info("{}", stats)
         logger.info("deciding {} groups of files which exist more than once", sameByName.size)
@@ -313,11 +326,66 @@ class DuplicateCleaner(
         }
         groups.clear()
         groups.addAll(consistent)
+        decideWholeAndInParts(wholeAndInParts, groups, unsure, infos)
         logger.info(
             "decided {} groups, {} not decided, in {} s ({} runtime lookups, {} s)", groups.size, unsure.size,
             (System.nanoTime() - decideStart) / 1_000_000_000, lookups, lookupMillis / 1000
         )
         return Result(groups, unsure, stats)
+    }
+
+    /**
+     * A movie which is there whole and in parts ("- pt1", "- pt2"): the parts together are another version of it. Only
+     * decided if the whole movie and each part have a decided version, the parts are complete (pt1 to ptN) and together
+     * as long as the whole movie ([MAX_LENGTH_DIFFERENCE]). The parts count with their lowest resolution and their
+     * quality bitrate weighted by their lengths; if they are not better, the whole movie stays (one file).
+     */
+    private fun decideWholeAndInParts(movies: List<WholeAndInParts<File>>, groups: MutableList<DuplicateGroup>, unsure: MutableList<UnsureGroup>, infos: Map<File, VideoInfo>) {
+        for (movie in movies) {
+            val files = movie.files
+            val versions = files.mapNotNull { file -> infos[file]?.let { Version(file, it) } }
+            val undecided = movie.keysByPart.values.filter { key -> unsure.any { it.key == key } }
+            // the version of the whole movie and of each part which stays, the better one of those there more than once
+            val kept = movie.filesByPart.mapValues { (part, partFiles) ->
+                groups.firstOrNull { it.key == movie.keysByPart.getValue(part) }?.keep
+                    ?: partFiles.singleOrNull()?.let { file -> infos[file]?.let { Version(file, it) } }
+            }
+            val partNumbers = kept.keys.filter { it > 0 }.sorted()
+            val whole = kept[0]
+            val parts = partNumbers.mapNotNull { kept[it] }
+            fun length(version: Version) = version.info.durationSeconds?.takeIf { it > 0 }
+            val reason = when {
+                undecided.isNotEmpty() -> "the movie is there whole and in parts, ${undecided.joinToString { "'$it'" }} is not decided"
+                whole == null || parts.size != partNumbers.size ->
+                    "ffprobe could not read ${kept.filterValues { it == null }.keys.flatMap { movie.filesByPart.getValue(it) }.joinToString { "'${it.name}'" }}"
+                partNumbers != (1..partNumbers.size).toList() -> "the movie is there whole and in parts, but not all parts are there (${partNumbers.joinToString { "pt$it" }})"
+                (parts + whole).any { length(it) == null } -> "the length of a version is not known"
+                (parts + whole).any { bitrateNeededByCodec(it.info.codec) == null } ->
+                    "the codec is not known (${(listOf(whole) + parts).joinToString { it.info.codec ?: "?" }})"
+                kotlin.math.abs(parts.sumOf { length(it)!! } - length(whole)!!) > length(whole)!! * MAX_LENGTH_DIFFERENCE ->
+                    "the whole movie (${formatDuration(length(whole)!!)}) and its parts (${parts.joinToString(" + ") { formatDuration(length(it)!!) }}) are not equally long"
+                else -> null
+            }
+            if (reason != null) {
+                unsure.add(UnsureGroup(movie.key, files, reason, versions))
+                continue
+            }
+            whole!!
+            val partsLength = parts.sumOf { length(it)!! }
+            val partsResolution = parts.minOf { it.resolutionClass }
+            val partsScore = parts.sumOf { it.score(codecWeightPercent, betterCodecMarginPercent) * length(it)!! } / partsLength
+            val partsAreBetter = partsResolution > whole.resolutionClass ||
+                    (partsResolution == whole.resolutionClass && partsScore > whole.score(codecWeightPercent, betterCodecMarginPercent))
+            groups.add(
+                if (partsAreBetter) DuplicateGroup(
+                    movie.key, parts.first(), listOf(whole),
+                    mapOf(whole.file to "the movie is also there in ${parts.size} parts of better quality, they stay"),
+                    alsoKeep = parts.drop(1), moveSubtitles = false,
+                ) else DuplicateGroup(
+                    movie.key, whole, parts, parts.associate { it.file to "a part of the movie, which is also there whole" }, moveSubtitles = false,
+                )
+            )
+        }
     }
 
     private val bestFirst: Comparator<Version> = compareByDescending<Version> { it.resolutionClass }
@@ -520,7 +588,9 @@ class DuplicateCleaner(
         is ProbeResult.Failed -> result.reason
     }
 
-    private fun deleteVersion(keep: Version, loser: Version, reason: String?, isTestRun: Boolean, writer: BufferedWriter?) {
+    private fun deleteVersion(group: DuplicateGroup, loser: Version, isTestRun: Boolean, writer: BufferedWriter?) {
+        val keep = group.keep
+        val reason = group.reasons[loser.file]
         val keepBaseName = keep.file.nameWithoutExtension
         val loserBaseName = loser.file.nameWithoutExtension
         // versions with the same name and another extension (X.mkv, X.avi) share their subtitles, they stay
@@ -536,7 +606,7 @@ class DuplicateCleaner(
             val rest = sidecar.name.removePrefix(loserBaseName)
             val target = File(keep.file.parentFile, keepBaseName + rest)
             val isSubtitle = sidecar.extension.lowercase() in subtitleExtensions
-            if (isSubtitle && !target.exists()) {
+            if (isSubtitle && group.moveSubtitles && !target.exists()) {
                 writer?.write("MOVE '${sidecar.path}' -> '${target.path}'${if (isTestRun) " [test run]" else ""}\n")
                 if (!isTestRun && !sidecar.renameTo(target)) {
                     logger.warn("could not move {} to {}", sidecar, target)
@@ -626,6 +696,28 @@ class DuplicateCleaner(
         private const val RUNTIME_LONGER = 0.30
 
         private val movieKeyPattern = "movie \\{?((?:tmdb|tvdb)-\\d+)}? pt(\\d+)".toRegex()
+
+        /** A movie which is there whole (part 0) and in parts, with the [keysByPart] and [filesByPart] of [duplicateKey]. */
+        class WholeAndInParts<T>(val key: String, val keysByPart: Map<Int, String>, val filesByPart: Map<Int, List<T>>) {
+            val files: List<T> get() = filesByPart.values.flatten()
+        }
+
+        /**
+         * The movies among the [keyed] files ([duplicateKey]) which are there whole and in parts ("- pt1", "- pt2"). Their
+         * keys differ, so they are not the same by name, but the parts together are another version of the whole movie.
+         */
+        internal fun <T> wholeAndInParts(keyed: List<Pair<String, T>>): List<WholeAndInParts<T>> =
+            keyed.mapNotNull { (key, file) -> movieKeyPattern.matchEntire(key)?.let { match -> Triple(match.groupValues[1], match.groupValues[2].toInt(), key to file) } }
+                .groupBy { it.first }
+                .filterValues { entries -> entries.any { it.second == 0 } && entries.any { it.second > 0 } }
+                .toSortedMap()
+                .map { (id, entries) ->
+                    WholeAndInParts(
+                        "movie {$id} whole and in parts",
+                        entries.associate { it.second to it.third.first }.toSortedMap(),
+                        entries.groupBy({ it.second }, { it.third.second }).toSortedMap(),
+                    )
+                }
         private val seriesKeyPattern = "series \\{?((?:tmdb|tvdb)-\\d+)}? S(\\d+)E(\\d+)".toRegex()
 
         /** A movie version shorter than this part of the longest one is an incomplete file (or another cut), it is deleted. */
