@@ -30,7 +30,10 @@ internal class BoundedExecutorTest {
     fun shouldCancelTheTasksWhichWaitWhenItIsShutDown() {
         val executor = BoundedExecutor(1)
         val blocking = CountDownLatch(1)
-        val first = executor.submit { blocking.await() }
+        val hasThePermit = CountDownLatch(1)
+        val first = executor.submit { hasThePermit.countDown(); blocking.await() }
+        // the tasks race for the permit on their own threads, the second one is only submitted once the first has it
+        assertThat(hasThePermit.await(5, TimeUnit.SECONDS)).isTrue()
         val waiting = executor.submit { }
 
         // the waiting task has a virtual thread which waits for the permit
