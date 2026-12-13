@@ -120,16 +120,36 @@ object LibraryFolders {
      * Packs of episodes and movies like "Ecuf of the Edaz 1-11+Movie 1-2 Complete" don't make their episodes movies.
      */
     fun isMovieInSeriesFolder(file: File): Boolean {
+        if (!hasNoEpisodeMarkers(file)) return false
+        val fileName = decodeIfEncoded(file.nameWithoutExtension)
+        // files in a show of the library were put there on purpose, e.g. "The Osugol (US) {tvdb-73244}/Season 7/Tipici Lozuk Macatadu The Movie.mkv"
+        if (remoteMediaIdPattern.containsMatchIn(decodeIfEncoded(file.absolutePath))) return false
+        val folders = foldersInTheShow(file)
+        return movieFileWordPattern.containsMatchIn(fileName) ||
+                folders.take(2).any { movieFolderWordPattern.containsMatchIn(it) && !episodesAndMoviesPackPattern.containsMatchIn(it) }
+    }
+
+    /**
+     * A file of a series folder which may be a movie put there by mistake, named like a movie release: a year in its
+     * name and nothing which makes it an episode or an extra ("Kapodo 2 1990 BluRay 720p.mkv"). It is only looked up as
+     * a movie if nothing is found as series, a show named with a year is found as series first.
+     */
+    fun mayBeMovieInSeriesFolder(file: File): Boolean =
+        hasNoEpisodeMarkers(file) && releaseYearPattern.containsMatchIn(decodeIfEncoded(file.nameWithoutExtension))
+
+    // a year between other words of the name, not the whole name
+    private val releaseYearPattern = "(?<=[\\s._(\\[-])(?:19|20)[0-9]{2}(?=$|[\\s._)\\]-])".toRegex()
+
+    /** Nothing in the name or the folders of [file] makes it an episode, an opening, an OVA or an extra. */
+    private fun hasNoEpisodeMarkers(file: File): Boolean {
         val fileName = decodeIfEncoded(file.nameWithoutExtension)
         if (isOpeningEndingOrOva(file) || pilotPattern.containsMatchIn(fileName) || isMovieExtra(file)) return false
         if (seasonEpisodeMarkerPattern.containsMatchIn(fileName) || seasonXEpisodeMarkerPattern.containsMatchIn(fileName) ||
             seasonInNamePattern.containsMatchIn(fileName)
         ) return false
-        // files in a show of the library were put there on purpose, e.g. "The Osugol (US) {tvdb-73244}/Season 7/Tipici Lozuk Macatadu The Movie.mkv"
-        if (remoteMediaIdPattern.containsMatchIn(decodeIfEncoded(file.absolutePath))) return false
-        val folders = generateSequence(file.parentFile) { it.parentFile }.takeWhile { !isLibraryGroupFolder(it) }.map { decodeIfEncoded(it.name) }.toList()
-        if (folders.any { isExtrasContainer(it) }) return false
-        return movieFileWordPattern.containsMatchIn(fileName) ||
-                folders.take(2).any { movieFolderWordPattern.containsMatchIn(it) && !episodesAndMoviesPackPattern.containsMatchIn(it) }
+        return foldersInTheShow(file).none { isExtrasContainer(it) }
     }
+
+    private fun foldersInTheShow(file: File): List<String> =
+        generateSequence(file.parentFile) { it.parentFile }.takeWhile { !isLibraryGroupFolder(it) }.map { decodeIfEncoded(it.name) }.toList()
 }
