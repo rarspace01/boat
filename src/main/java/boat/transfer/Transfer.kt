@@ -83,6 +83,10 @@ data class Transfer(
     internal val percentageString: String
         get() = String.format("%.2f%%", progressInPercentage * 100.0)
 
+    /** The size after the progress on the info page, empty if it is unknown (0). */
+    internal fun printSize(): String =
+        if (sizeInBytes > 0) ", " + humanReadableByteCountBinary(sizeInBytes) else ""
+
     internal fun printSpeed(): String =
         if (speedBytesPerSecond > 0) ", " + humanReadableByteCountBinary(speedBytesPerSecond) + "/s" else ""
 

@@ -14,7 +14,7 @@ fun FlowContent.transferEntry(transfer: Transfer) = with(transfer) {
     +"$name"
     // the remote media id (e.g. tmdb-27205) next to the name, so it can be checked on the info page
     remoteMediaId?.takeIf { it.isNotBlank() }?.let { +" "; small { +"($it)" } }
-    +",🏠${source.take(1)},${transferStatus.string},$type,$percentageString"
+    +(",🏠${source.take(1)},${transferStatus.string},$type,$percentageString" + printSize())
     sourceComment(" MSG: $feedbackMessage ")
     +(printDuration() + printSpeed())
     sourceComment(" ,$updated ")
