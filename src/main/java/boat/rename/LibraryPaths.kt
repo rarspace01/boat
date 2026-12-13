@@ -107,7 +107,7 @@ object LibraryPaths {
         val extension = file.extension.lowercase()
         val isSubtitle = extension in subtitleExtensions
         val subtitleLanguage = if (isSubtitle) extractSubtitleLanguage(file) else null
-        if (isMovieExtra(file) || (isSubtitle && subtitleLanguage == null)) {
+        if (isMovieExtra(file, mediaResult.title) || (isSubtitle && subtitleLanguage == null)) {
             return "$folder/${file.name}"
         }
         val yearPart = mediaResult.year?.let { " ($it)" } ?: ""

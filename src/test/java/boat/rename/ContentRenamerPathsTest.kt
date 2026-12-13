@@ -49,6 +49,23 @@ internal class ContentRenamerPathsTest {
         assertThat(suggestion.targetPath).isEqualTo("Movies/T/Tabopi Dedu (2004) {tmdb-7}.1080p.mkv")
     }
 
+    @Test
+    fun shouldRenameAMovieWhoseTitleHoldsTheWordOfAnExtra() {
+        found(MediaItem("The Bogabo Interview", year = 2014, type = MediaType.Movie, id = "{tmdb-3}"))
+
+        val suggestion = contentRenamer.suggestRename("Movies/B/The.Bogabo.Interview.1080p.mp4")
+
+        assertThat(suggestion.targetPath).isEqualTo("Movies/B/The Bogabo Interview (2014) {tmdb-3}.1080p.mp4")
+    }
+
+    @Test
+    fun shouldKeepTheNameOfAnExtraOfAMovieWhoseTitleHoldsTheWordOfAnotherExtra() {
+        val item = MediaItem("The Bogabo Interview", year = 2014, type = MediaType.Movie, id = "{tmdb-3}")
+
+        assertThat(LibraryPaths.getTargetFile(File("The.Bogabo.Interview.Trailer.mp4"), item, "The Bogabo Interview", null, null, "/Library"))
+            .isEqualTo("/Library/Movies/B/The.Bogabo.Interview.Trailer.mp4")
+    }
+
     /** A movie at the movie search only, nothing at the series search. */
     private fun foundOnlyAsMovie(item: MediaItem) {
         every { mediaProxyService.search(any(), any<MediaType>()) } answers { if (secondArg<MediaType?>() == MediaType.Movie) listOf(item) else emptyList() }
