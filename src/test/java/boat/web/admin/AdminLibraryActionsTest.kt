@@ -164,16 +164,16 @@ internal class AdminLibraryActionsTest {
     @Test
     fun shouldListTheLargeFilesOrTellThereAreNone() {
         every { cloudFileService.listFilesWithSizeRecursively("remote:Library") } returns null
-        assertThat(libraryCleanup.largeFilesPage()).contains("the library can't be listed")
+        assertThat(libraryCleanup.largeFilesPage()).contains("<h3>Files above 40 GB</h3>", "the library can't be listed")
 
         every { cloudFileService.listFilesWithSizeRecursively("remote:Library") } returns listOf(CloudFileService.RemoteFile("Movies/A/a.mkv", 1))
-        assertThat(libraryCleanup.largeFilesPage()).contains("No files above")
+        assertThat(libraryCleanup.largeFilesPage()).contains("<h3>Files above 40 GB [0]</h3>", "No files above")
 
         val huge = 50L * 1024 * 1024 * 1024
         every { cloudFileService.listFilesWithSizeRecursively("remote:Library") } returns listOf(
             CloudFileService.RemoteFile("Movies/A/a.mkv", huge), CloudFileService.RemoteFile("Movies/B/b.mkv", huge + 1)
         )
-        assertThat(libraryCleanup.largeFilesPage()).contains("50.0 GB Movies/B/b.mkv", "<br>50.0 GB Movies/A/a.mkv")
+        assertThat(libraryCleanup.largeFilesPage()).contains("<h3>Files above 40 GB [2]</h3>", "50.0 GB Movies/B/b.mkv", "<br>50.0 GB Movies/A/a.mkv")
     }
 
     @Test

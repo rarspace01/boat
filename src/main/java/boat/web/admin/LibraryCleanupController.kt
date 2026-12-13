@@ -225,10 +225,12 @@ class LibraryCleanupController(
     @GetMapping("/largeFiles")
     fun largeFilesPage(): String = adminPage {
         backToAdmin()
-        h3 { +"Files above $HUGE_SIZE_IN_GB GB" }
-        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
-        val files = cloudFileService.listFilesWithSizeRecursively(root) ?: return@adminPage run { +"the library can't be listed" }
+        val heading = "Files above $HUGE_SIZE_IN_GB GB"
+        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { h3 { +heading }; +"RCLONEDIR is not set" }
+        val files = cloudFileService.listFilesWithSizeRecursively(root) ?: return@adminPage run { h3 { +heading }; +"the library can't be listed" }
         val large = largeFiles(files)
+        // the count only once the library is listed, without a listing it isn't known
+        h3 { +"$heading [${large.size}]" }
         if (large.isEmpty()) return@adminPage run { +"No files above $HUGE_SIZE_IN_GB GB found." }
         +("Delete and queue deletes the file and queues the title, so the queue looks for another release. " +
                 "The buttons open in a new tab, this list stays.")
