@@ -116,4 +116,42 @@ internal class CloudFileServiceLocalListingTest {
 
         assertThat(CloudFileService(RcloneClient(rclone)).getFilesInPath("remote:Movies/a/")).containsExactly("remote:Movies/a/a.mkv")
     }
+
+    @Test
+    fun `should stop a local listing at a folder which can't be read`(@TempDir tempDir: Path) {
+        val root = library(tempDir).toPath()
+        val visitor = CloudFileService.LocalListingVisitor(root)
+        Files.walkFileTree(root, visitor)
+        assertThat(visitor.unreadable).isNull()
+        assertThat(visitor.entries.map { it.path }).contains("Movies/a/A Movie (2020)/A Movie (2020).mkv")
+
+        // on a mount an error of the remote (a rate limit, a timeout) comes as an I/O error of the folder
+        val unreadable = root.resolve("Movies/b")
+        assertThat(visitor.visitFileFailed(unreadable, java.nio.file.AccessDeniedException(unreadable.toString())))
+            .isEqualTo(java.nio.file.FileVisitResult.TERMINATE)
+        assertThat(visitor.unreadable?.first).isEqualTo(unreadable)
+    }
+
+    @Test
+    fun `should stop a local listing at a folder which can only be read in part`(@TempDir tempDir: Path) {
+        val root = library(tempDir).toPath()
+        val visitor = CloudFileService.LocalListingVisitor(root)
+        val folder = root.resolve("Movies/a")
+
+        assertThat(visitor.postVisitDirectory(folder, java.io.IOException("Input/output error")))
+            .isEqualTo(java.nio.file.FileVisitResult.TERMINATE)
+        assertThat(visitor.unreadable?.first).isEqualTo(folder)
+    }
+
+    @Test
+    fun `should go on with a local listing if a file is gone during it`(@TempDir tempDir: Path) {
+        val root = library(tempDir).toPath()
+        val visitor = CloudFileService.LocalListingVisitor(root)
+        val moved = root.resolve("Movies/a/moved.mkv")
+
+        assertThat(visitor.visitFileFailed(moved, java.nio.file.NoSuchFileException(moved.toString())))
+            .isEqualTo(java.nio.file.FileVisitResult.CONTINUE)
+        assertThat(visitor.postVisitDirectory(root.resolve("Movies/a"), null)).isEqualTo(java.nio.file.FileVisitResult.CONTINUE)
+        assertThat(visitor.unreadable).isNull()
+    }
 }
