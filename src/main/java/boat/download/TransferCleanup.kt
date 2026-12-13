@@ -26,8 +26,9 @@ class TransferCleanup(
         val hosterTransfers = hosters.hosterTransfers
         hosterTransfers
             .filter { torrent: HosterTransfer -> isTorrentStuckOnError(torrent) }
-            // the error stays visible at the hoster as long as it does at the transfer
-            .filter { torrent: HosterTransfer -> transfers.none { it.remoteId == torrent.remoteId && it.transferStatus.isError() && !isTransferObsolete(it) } }
+            // the error stays visible at the hoster as long as its transfer stays, also one the sync hasn't marked as
+            // error yet (it runs on its own schedule): it shows the error for a day once it is marked
+            .filter { torrent: HosterTransfer -> transfers.none { belongsTo(it, torrent) && !isTransferObsolete(it, atHoster = true) } }
             .forEach { torrent: HosterTransfer -> hosters.delete(torrent) }
         transfers.forEach { transfer ->
             val torrent = hosterTransfers.firstOrNull { belongsTo(transfer, it) }
