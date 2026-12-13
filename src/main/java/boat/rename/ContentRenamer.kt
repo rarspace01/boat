@@ -54,7 +54,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
     ): RunResult {
         val writer = logFile?.let { BufferedWriter(FileWriter(it, true)) }
         try {
-            processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), skipFilesWithRemoteId, result)
+            processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), HashMap(), skipFilesWithRemoteId, result)
             return result
         } finally {
             writer?.flush()
@@ -250,15 +250,18 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
     private fun isInExtrasReleaseFolder(file: File) = file.parentFile?.name?.let { extrasReleaseFolderPattern.containsMatchIn(it) } == true
 
     /**
-     * [assignedTargets] are the targets of this run, a test run reports the files which would collide as well. True if
-     * a file was moved out of [path] (or a folder below it); a folder which is empty afterwards is removed.
+     * [assignedTargets] are the targets of this run, a test run reports the files which would collide as well. [videoMarks]
+     * are the videos of this run by their unmarked target (without extension), with the number of their ".dupN" mark (0
+     * for none), so their subtitles get the same one. True if a file was moved out of [path] (or a folder below it); a
+     * folder which is empty afterwards is removed.
      */
     private fun processFilesFromDirectoryInternal(
         path: String, logWriter: BufferedWriter?, isTestRun: Boolean, basePath: String?, assignedTargets: MutableSet<String>,
-        skipFilesWithRemoteId: Boolean, result: RunResult
+        videoMarks: MutableMap<String, MutableList<VideoMark>>, skipFilesWithRemoteId: Boolean, result: RunResult
     ): Boolean {
         var movedAny = false
-        val files = File(path).listFiles()
+        // the videos first, a subtitle follows the mark its video got
+        val files = File(path).listFiles()?.sortedBy { it.extension.lowercase() !in videoExtensions }
         result.currentFolder = File(path)
         files?.let { fileList ->
             for (file in fileList) {
@@ -298,16 +301,29 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
                             (if (mediaResult.type == MediaType.Movie) FileAttributes.extractSubtitleLanguage(file) else FileAttributes.extractSeriesSubtitleLanguage(file))
                         } else null
                         val canBeMarked = file.extension.lowercase() in videoExtensions || subtitleLanguage != null
+                        val plain = newFile
+                        val isVideo = file.extension.lowercase() in videoExtensions
+                        fun isFree(candidate: File) = candidate.toPath() == file.toPath() || !(candidate.exists() || assignedTargets.contains(candidate.absolutePath))
+                        var markNumber = 0
                         if (isTargetTaken && canBeMarked) {
                             // a video gets the first free "name.dup1.ext", so it carries the id and the duplicate run can compare it,
                             // its subtitles follow as "name.dup1.en.srt"; the next rename run moves them back to the plain name once that is free again
-                            val plain = newFile
-                            newFile = generateSequence(1) { it + 1 }.map { duplicateTarget(plain, it, subtitleLanguage) }.first { candidate ->
-                                candidate.toPath() == file.toPath() || !(candidate.exists() || assignedTargets.contains(candidate.absolutePath))
+                            val numberOfVideo = if (subtitleLanguage != null) markOfVideo(videoMarks, file, plain, subtitleLanguage) else null
+                            markNumber = when {
+                                numberOfVideo == null -> generateSequence(1) { it + 1 }.first { isFree(duplicateTarget(plain, it, subtitleLanguage)) }
+                                // the video kept the plain name, or the subtitle with its mark is there already
+                                numberOfVideo == 0 || !isFree(duplicateTarget(plain, numberOfVideo, subtitleLanguage)) -> 0
+                                else -> numberOfVideo
                             }
-                            isSameFile = file.toPath().equals(newFile.toPath())
-                            assignedTargets.add(newFile.absolutePath)
-                            isTargetTaken = false
+                            if (markNumber > 0) {
+                                newFile = duplicateTarget(plain, markNumber, subtitleLanguage)
+                                isSameFile = file.toPath().equals(newFile.toPath())
+                                assignedTargets.add(newFile.absolutePath)
+                                isTargetTaken = false
+                            }
+                        }
+                        if (isVideo && !isTargetTaken) {
+                            videoMarks.getOrPut(File(plain.parentFile, plain.nameWithoutExtension).path) { mutableListOf() }.add(VideoMark(file, markNumber))
                         }
                         if (isTargetTaken) {
                             logWriter?.write("Not moved, target exists:\n'$file'\n'$newFile'\n")
@@ -333,7 +349,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
                     }
                     logWriter?.write(logLine + "\n")
                 } else {
-                    if (processFilesFromDirectoryInternal(file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, skipFilesWithRemoteId, result)) {
+                    if (processFilesFromDirectoryInternal(file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, videoMarks, skipFilesWithRemoteId, result)) {
                         movedAny = true
                         // only folders the run emptied, not the category and letter folders of the library ("Series-Shows/B")
                         if (!isCategoryOrLetterFolder(file, basePath) && file.listFiles()?.isEmpty() == true && file.delete()) logWriter?.write("Removed empty folder '$file'\n")
@@ -343,6 +359,20 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
             }
         }
         return movedAny
+    }
+
+    /** A video of a rename run and the number of the ".dupN" mark of its target, 0 for none. */
+    private class VideoMark(val source: File, val number: Int)
+
+    /**
+     * The mark of the video of the [subtitle] whose unmarked target is [plain], null if this run has not seen it: a video
+     * of the same folder with the same target, the one whose name the subtitle starts with if there are several.
+     */
+    private fun markOfVideo(videoMarks: Map<String, List<VideoMark>>, subtitle: File, plain: File, subtitleLanguage: String): Int? {
+        val videoTarget = File(plain.parentFile, plain.nameWithoutExtension.removeSuffix(".$subtitleLanguage")).path
+        val candidates = videoMarks[videoTarget].orEmpty().filter { it.source.parentFile == subtitle.parentFile }
+        val byName = candidates.filter { subtitle.name.startsWith(it.source.nameWithoutExtension + ".") }.maxByOrNull { it.source.name.length }
+        return (byName ?: candidates.singleOrNull())?.number
     }
 
     private fun duplicateTarget(target: File, number: Int, subtitleLanguage: String? = null): File {

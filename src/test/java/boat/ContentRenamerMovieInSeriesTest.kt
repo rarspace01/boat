@@ -150,4 +150,48 @@ class ContentRenamerMovieInSeriesTest {
         // a subtitle without language keeps its name, which is taken: it is reported
         assertThat(result.collisions.map { it.source.name }).containsExactly("Pupilemo (1993) 1080p.srt")
     }
+
+    @Test
+    fun marksASubtitleWithTheNumberOfItsVideoNotTheFirstFreeOne(@TempDir tempDir: File) {
+        val pupilemo = MediaItem("Pupilemo", year = 1993, type = MediaType.Movie, id = "{tmdb-14919}")
+        every { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) } returns listOf(pupilemo)
+        every { mediaProxyService.search(any(), MediaType.Movie) } returns listOf(pupilemo)
+        val library = File(tempDir, "Library")
+        val libraryFolder = File(library, "Movies/P").apply { mkdirs() }
+        // the marked copy has no subtitle, its number is free for subtitles but not the one of the new video
+        File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.mkv").writeText("library")
+        File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.dup1.mkv").writeText("library copy")
+        File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.en.srt").writeText("library")
+        val incoming = File(tempDir, "Movies/Pupilemo (1993)").apply { mkdirs() }
+        // the subtitle sorts before its video
+        File(incoming, "Pupilemo (1993) 1080p.en.srt").writeText("incoming")
+        File(incoming, "Pupilemo (1993) 1080p.mkv").writeText("incoming")
+
+        contentRenamer.processFilesFromDirectory(File(tempDir, "Movies").path, isTestRun = false, basePath = library.path)
+
+        assertThat(File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.dup2.mkv").readText()).isEqualTo("incoming")
+        assertThat(File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.dup2.en.srt").readText()).isEqualTo("incoming")
+        assertThat(File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.dup1.en.srt")).doesNotExist()
+    }
+
+    @Test
+    fun leavesASubtitleWhoseVideoKeptThePlainNameAsCollision(@TempDir tempDir: File) {
+        val pupilemo = MediaItem("Pupilemo", year = 1993, type = MediaType.Movie, id = "{tmdb-14919}")
+        every { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) } returns listOf(pupilemo)
+        every { mediaProxyService.search(any(), MediaType.Movie) } returns listOf(pupilemo)
+        val library = File(tempDir, "Library")
+        val libraryFolder = File(library, "Movies/P").apply { mkdirs() }
+        // a subtitle left behind without its video takes the name
+        File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.en.srt").writeText("library")
+        val incoming = File(tempDir, "Movies/Pupilemo (1993)").apply { mkdirs() }
+        File(incoming, "Pupilemo (1993) 1080p.mkv").writeText("incoming")
+        File(incoming, "Pupilemo (1993) 1080p.en.srt").writeText("incoming")
+
+        val result = contentRenamer.processFilesFromDirectory(File(tempDir, "Movies").path, isTestRun = false, basePath = library.path)
+
+        assertThat(File(libraryFolder, "Pupilemo (1993) {tmdb-14919}.1080p.mkv").readText()).isEqualTo("incoming")
+        // a ".dup1" subtitle would belong to no video
+        assertThat(result.collisions.map { it.source.name }).containsExactly("Pupilemo (1993) 1080p.en.srt")
+        assertThat(libraryFolder.list()).doesNotContain("Pupilemo (1993) {tmdb-14919}.1080p.dup1.en.srt")
+    }
 }
