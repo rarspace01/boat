@@ -48,6 +48,13 @@ object AdminPages {
     const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
     const val CONFIRM_RENAME_ALL_SCRIPT = "return confirm('Rename all files of the preview?')"
 
+    /**
+     * Shows the progress of the rename run which the hidden element in front of the script carries: the script is
+     * always the same, so the Content Security Policy allows it by its hash, the text is only data.
+     */
+    const val RENAME_PROGRESS_SCRIPT =
+        "document.getElementById('progress').textContent=document.currentScript.previousElementSibling.dataset.progress"
+
     /** The library as a local folder, e.g. a mount, null for an rclone remote like "remote:Library". */
     internal fun localLibrary(root: String): File? = File(root).takeIf { it.isAbsolute && it.isDirectory }
 

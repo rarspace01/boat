@@ -2,6 +2,7 @@ package boat.web.admin
 
 import boat.web.admin.AdminPages.CONFIRM_RENAME_ALL_SCRIPT
 import boat.web.admin.AdminPages.CONFIRM_RENAME_SCRIPT
+import boat.web.admin.AdminPages.RENAME_PROGRESS_SCRIPT
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.TIME_FORMAT
@@ -44,7 +45,7 @@ import kotlinx.html.pre
 import kotlinx.html.script
 import kotlinx.html.style
 import kotlinx.html.unsafe
-import org.springframework.web.util.JavaScriptUtils
+import kotlinx.html.span
 import java.io.File
 import java.io.PrintWriter
 
@@ -143,8 +144,10 @@ class RenameRunController(
         }
     }
 
+    // the text is an attribute of a hidden element, the script itself never changes (it is allowed by its hash)
     private fun FlowContent.progressScript(text: String) {
-        script { unsafe { raw("document.getElementById('progress').textContent='${JavaScriptUtils.javaScriptEscape(text)}'") } }
+        span { attributes["hidden"] = "hidden"; attributes["data-progress"] = text }
+        script { unsafe { raw(RENAME_PROGRESS_SCRIPT) } }
     }
 
     // "rename all" has a form of its own which only posts the id, its buttons are in the form of the preview

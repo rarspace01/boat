@@ -600,7 +600,7 @@ internal class AdminControllerTest {
         assertThat(html).contains(
             "<button type=\"submit\" disabled=\"disabled\">Preview</button>", "<p id=\"progress\">identifying the files since 2026-02-01 12:00 UTC",
             "name=\"move\" value=\"0\" checked=\"checked\"> Movies/A/Arapef.2009.mkv", "Movies/X/Xyzzy.mkv <i>(nothing found)</i>",
-            "done, checked 0 files", "1 file(s) to rename", "Rename the selected files", "name=\"id\" value=\"run-2\"",
+            "data-progress=\"done, checked 0 files\"", "<script>${AdminPages.RENAME_PROGRESS_SCRIPT}</script>", "1 file(s) to rename", "Rename the selected files", "name=\"id\" value=\"run-2\"",
         )
         // the button which renames comes after the files, when the preview is done
         assertThat(html.indexOf(">Rename the selected files</button>")).isGreaterThan(html.indexOf("Xyzzy.mkv"))
