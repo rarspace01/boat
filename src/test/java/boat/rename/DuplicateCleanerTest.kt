@@ -1044,4 +1044,104 @@ internal class DuplicateCleanerTest {
         assertThat(worse).doesNotExist()
         assertThat(second).exists()
     }
+
+    // ---- a movie whole and in parts
+
+    @Test
+    fun `should delete the parts of a movie which is there whole in better quality`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val whole = file(base, "Movies/K/Kuvelo (2010) {tmdb-7}.1080p.mkv", video(height = 1080, seconds = 6000.0))
+        val pt1 = file(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt1.mkv", video(height = 720, seconds = 3010.0))
+        val pt2 = file(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt2.mkv", video(height = 720, seconds = 2980.0))
+        val subtitleOfPart = File(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt1.en.srt").apply { writeText("1") }
+        val log = File(tempDir.toFile(), "log.txt")
+
+        val result = run(base, logFile = log)
+
+        val group = result.groups.single()
+        assertThat(group.key).isEqualTo("movie {tmdb-7} whole and in parts")
+        assertThat(group.keep.file).isEqualTo(whole)
+        assertThat(whole).exists()
+        assertThat(listOf(pt1, pt2)).noneMatch { it.exists() }
+        // the subtitle of a part doesn't fit the whole movie
+        assertThat(subtitleOfPart).doesNotExist()
+        assertThat(File(base, "Movies/K/Kuvelo (2010) {tmdb-7}.1080p.en.srt")).doesNotExist()
+        assertThat(log.readText()).contains("a part of the movie, which is also there whole")
+    }
+
+    @Test
+    fun `should delete the whole movie if its parts are better and keep all parts`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val whole = file(base, "Movies/K/Kuvelo (2010) {tmdb-7}.mkv", video(height = 480, codec = "mpeg4", seconds = 6000.0))
+        val pt1 = file(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt1.mkv", video(height = 1080, seconds = 3000.0))
+        val pt2 = file(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt2.mkv", video(height = 1080, seconds = 3000.0))
+        val subtitleOfWhole = File(base, "Movies/K/Kuvelo (2010) {tmdb-7}.en.srt").apply { writeText("1") }
+        val log = File(tempDir.toFile(), "log.txt")
+
+        val result = run(base, logFile = log)
+
+        val group = result.groups.single()
+        assertThat(group.kept.map { it.file }).containsExactly(pt1, pt2)
+        assertThat(whole).doesNotExist()
+        assertThat(listOf(pt1, pt2)).allMatch { it.exists() }
+        assertThat(subtitleOfWhole).doesNotExist()
+        assertThat(File(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt1.en.srt")).doesNotExist()
+        assertThat(log.readText()).contains("KEEP '${pt1.path}'").contains("KEEP '${pt2.path}'")
+    }
+
+    @Test
+    fun `should compare the better of several whole versions with the parts`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val whole = file(base, "Movies/K/Kuvelo (2010) {tmdb-7}.1080p.mkv", video(height = 1080, seconds = 6000.0))
+        val worseWhole = file(base, "Movies/K/Kuvelo (2010) {tmdb-7}.480p.mkv", video(height = 480, seconds = 6000.0))
+        val pt1 = file(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt1.mkv", video(height = 720, seconds = 3000.0))
+        val pt2 = file(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt2.mkv", video(height = 720, seconds = 3000.0))
+
+        val result = run(base)
+
+        assertThat(result.groups.map { it.keep.file }).containsOnly(whole)
+        assertThat(whole).exists()
+        assertThat(listOf(worseWhole, pt1, pt2)).noneMatch { it.exists() }
+    }
+
+    @Test
+    fun `should not decide a movie whole and in parts if a part is missing or the lengths differ`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        // pt2 is missing
+        val files = listOf(
+            file(base, "Movies/K/Kuvelo (2010) {tmdb-7}.mkv", video(height = 480, seconds = 6000.0)),
+            file(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt1.mkv", video(height = 1080, seconds = 3000.0)),
+            file(base, "Movies/K/Kuvelo (2010) {tmdb-7} - pt3.mkv", video(height = 1080, seconds = 3000.0)),
+            // only one part of two is there, it is half of the movie
+            file(base, "Movies/D/Daca (2021) {tmdb-8}.mkv", video(height = 480, seconds = 6000.0)),
+            file(base, "Movies/D/Daca (2021) {tmdb-8} - pt1.mkv", video(height = 1080, seconds = 3000.0)),
+        )
+
+        val result = run(base)
+
+        assertThat(result.groups).isEmpty()
+        assertThat(result.unsureGroups.map { it.key to it.reason }).containsExactlyInAnyOrder(
+            "movie {tmdb-7} whole and in parts" to "the movie is there whole and in parts, but not all parts are there (pt1, pt3)",
+            "movie {tmdb-8} whole and in parts" to "the whole movie (1:40:00) and its parts (0:50:00) are not equally long",
+        )
+        assertThat(files).allMatch { it.exists() }
+    }
+
+    @Test
+    fun `should list a movie whole and in parts`() {
+        val keyed = listOf(
+            "movie {tmdb-7} pt0" to "a",
+            "movie {tmdb-7} pt1" to "b",
+            "movie {tmdb-7} pt2" to "c",
+            // only parts, or only whole: nothing to compare
+            "movie {tmdb-8} pt1" to "d",
+            "movie {tmdb-8} pt2" to "e",
+            "movie {tmdb-9} pt0" to "f",
+            "series {tvdb-1} S01E01" to "g",
+        )
+
+        val movies = DuplicateCleaner.wholeAndInParts(keyed)
+
+        assertThat(movies.map { it.key to it.files }).containsExactly("movie {tmdb-7} whole and in parts" to listOf("a", "b", "c"))
+    }
 }

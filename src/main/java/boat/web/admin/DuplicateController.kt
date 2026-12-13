@@ -92,10 +92,11 @@ class DuplicateController(
                 // keeps the connection busy while the folders are listed
                 sourceComment(" listed ")
             }
-            val groups = files.distinct()
+            val keyed = files.distinct()
                 .mapNotNull { path -> DuplicateCleaner.duplicateKey(File(path))?.let { key -> key to path } }
-                .groupBy({ it.first }, { it.second })
-                .filterValues { it.size > 1 }
+            // a movie there whole and in parts has other keys for them, the parts together are another version
+            val groups = (keyed.groupBy({ it.first }, { it.second }).filterValues { it.size > 1 }.toList() +
+                    DuplicateCleaner.wholeAndInParts(keyed).map { it.key to it.files })
                 .map { (key, paths) -> key to paths.map { it.removePrefix("$root/") }.sorted() }
                 .sortedBy { (_, paths) -> paths.first().lowercase() }
             groups.forEach { (key, paths) -> duplicateGroup(key, paths) }
@@ -174,8 +175,10 @@ class DuplicateController(
                             b { +group.key }
                         }
                         br()
-                        +"KEEP ${name(group.keep.file)} (${group.keep.description()})"
-                        br()
+                        group.kept.forEach { kept ->
+                            +"KEEP ${name(kept.file)} (${kept.description()})"
+                            br()
+                        }
                         group.remove.forEach { loser ->
                             +("DELETE ${name(loser.file)} (${loser.description()})" + (group.reasons[loser.file]?.let { " - $it" } ?: ""))
                             br()
