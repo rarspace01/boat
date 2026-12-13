@@ -138,7 +138,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
             val currentYear = java.time.Year.now().value
             Pair(seriesName, MediaNameParser.extractYear(fullName)?.takeIf { it <= currentYear })
         }
-        val extractedName = nameAndYear.first
+        var extractedName = nameAndYear.first
         var year = nameAndYear.second
 
         val skipReason = getSkipReason(file)
@@ -153,6 +153,22 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
         var mediaResult = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, extractedName, mediaIndicator) }
             ?: if (isMovieInSeriesPath && year == null) movieMatcher.searchMovieByTitle(extractedName)
             else movieMatcher.searchMediaForFile(extractedName, year, mediaIndicator, (isSeriesPath && !isMovieInSeriesPath) || isSeriesInMoviePath)
+        // a movie put into a series folder by mistake, named like a movie release ("Kapodo 2 1990 BluRay 720p.mkv"): no
+        // show is called like it, so it is looked for as movie
+        if (mediaResult == null && remoteMediaId == null && mediaIndicator == MediaType.Series && isSeriesPath && !isMoviePath &&
+            LibraryFolders.mayBeMovieInSeriesFolder(file)
+        ) {
+            val (movieName, movieYear) = MovieNameParser.extractMovieInSeriesNameAndYear(file)
+            if (movieYear != null) {
+                movieMatcher.searchMediaForFile(movieName, movieYear, MediaType.Movie, isSeriesPath = false)?.takeIf { it.type == MediaType.Movie }?.let { movie ->
+                    mediaResult = movie
+                    extractedName = movieName
+                    year = movieYear
+                    season = null
+                    episode = null
+                }
+            }
+        }
 
         if (mediaResult != null) {
             val seasonAndEpisode = EpisodeParser.extractSeasonAndEpisode(file, mediaResult)

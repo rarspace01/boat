@@ -49,6 +49,42 @@ internal class ContentRenamerPathsTest {
         assertThat(suggestion.targetPath).isEqualTo("Movies/T/Tabopi Dedu (2004) {tmdb-7}.1080p.mkv")
     }
 
+    /** A movie at the movie search only, nothing at the series search. */
+    private fun foundOnlyAsMovie(item: MediaItem) {
+        every { mediaProxyService.search(any(), any<MediaType>()) } answers { if (secondArg<MediaType?>() == MediaType.Movie) listOf(item) else emptyList() }
+        every { mediaProxyService.search(any(), any<Int>(), any()) } answers { if (thirdArg<MediaType?>() == MediaType.Movie) listOf(item) else emptyList() }
+    }
+
+    @Test
+    fun shouldFindAMovieReleasePutIntoTheFolderOfAShow() {
+        foundOnlyAsMovie(MediaItem("Kapodo 2", year = 1990, type = MediaType.Movie, id = "{tmdb-9}"))
+
+        val suggestion = contentRenamer.suggestRename(
+            "Series-Shows/L/Lapa Vemu/Kapodo 2 1990 BluRay 720p DTS x264-MgB [ETRG].mkv", listOf("Lapa Vemu S01E01.mkv")
+        )
+
+        assertThat(suggestion.targetPath).isEqualTo("Movies/K/Kapodo 2 (1990) {tmdb-9}.720p.x264.mkv")
+    }
+
+    @Test
+    fun shouldNotLookForAnEpisodeOrAFileWithoutYearAsMovie() {
+        foundOnlyAsMovie(MediaItem("Kapodo 2", year = 1990, type = MediaType.Movie, id = "{tmdb-9}"))
+
+        assertThat(contentRenamer.suggestRename("Series-Shows/L/Lapa Vemu/Kapodo 2 1990.S01E02.720p.mkv").targetPath).isNull()
+        assertThat(contentRenamer.suggestRename("Series-Shows/L/Lapa Vemu/Kapodo 2 BluRay 720p.mkv").targetPath).isNull()
+        io.mockk.verify(exactly = 0) { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) }
+    }
+
+    @Test
+    fun shouldKeepAShowNamedWithAYearASeries() {
+        found(MediaItem("Lapa Vemu", year = 1990, type = MediaType.Series, id = "{tvdb-8}"))
+
+        val suggestion = contentRenamer.suggestRename("Series-Shows/L/Lapa Vemu/Lapa Vemu 1990 720p.mkv")
+
+        assertThat(suggestion.mediaItem?.type).isEqualTo(MediaType.Series)
+        io.mockk.verify(exactly = 0) { mediaProxyService.search(any(), any<Int>(), MediaType.Movie) }
+    }
+
     @Test
     fun shouldTakeAFileWithAnEpisodeOutsideOfTheLibraryFoldersAsEpisode() {
         found(show)
