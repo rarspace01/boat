@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.media.MediaType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -67,13 +68,21 @@ internal class EpisodeCompletenessTest {
     }
 
     @Test
-    fun `should read single and double episodes from the file name`() {
-        assertThat(EpisodeCompleteness.episodesOf("Dobi.S01E02.mkv")).containsExactly(1 to 2)
-        assertThat(EpisodeCompleteness.episodesOf("Dobi.S01E02-E03.1080p.mkv")).containsExactly(1 to 2, 1 to 3)
-        assertThat(EpisodeCompleteness.episodesOf("Dobi.s02e05e06.mkv")).containsExactly(2 to 5, 2 to 6)
-        assertThat(EpisodeCompleteness.episodesOf("Dobi.S01E01-E99.mkv")).containsExactly(1 to 1)
-        assertThat(EpisodeCompleteness.episodesOf("Dobi.S00E01.mkv")).isEmpty()
-        assertThat(EpisodeCompleteness.episodesOf("Dobi.2009.mkv")).isEmpty()
+    fun `should queue a missing season which is over as a pack and the other missing episodes one by one`(@TempDir base: Path) {
+        val show = show(base, "Dobi {tvdb-1}", "Season 1/Dobi.S01E01.mkv")
+        val threeSeasons = aired + (1..2).map { 3 to it }
+
+        val items = completeness(threeSeasons).check(show).missingMediaItems()
+
+        assertThat(items.map { Triple(it.title, it.season, it.episode) }).containsExactly(
+            Triple("Dobi", 1, 2), Triple("Dobi", 1, 3), Triple("Dobi", 1, 4), Triple("Dobi", 2, null), Triple("Dobi", 3, 1), Triple("Dobi", 3, 2),
+        )
+        assertThat(items).allMatch { it.id == "{tvdb-1}" && it.type == MediaType.Series }
+    }
+
+    @Test
+    fun `should queue nothing for a show which wasn't checked`(@TempDir base: Path) {
+        assertThat(completeness().check(show(base, "Dobi", "Dobi.S01E01.mkv")).missingMediaItems()).isEmpty()
     }
 
     @Test

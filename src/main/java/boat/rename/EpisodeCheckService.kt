@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.io.File
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -41,7 +42,13 @@ class EpisodeCheckService internal constructor(
                 internal set
         }
 
-        class Checked(val libraryFolder: File, val shows: List<EpisodeCompleteness.ShowCheck>, val finishedAt: Instant) : State
+        /** [id] tells which result was shown, so nothing else is queued than what was seen. */
+        class Checked(
+            val libraryFolder: File,
+            val shows: List<EpisodeCompleteness.ShowCheck>,
+            val finishedAt: Instant,
+            val id: String = UUID.randomUUID().toString(),
+        ) : State
         class Failed(val message: String) : State
     }
 

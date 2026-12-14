@@ -2,6 +2,7 @@ package boat.web.admin
 
 import boat.core.BoatSettings
 import boat.core.LoggerDelegate
+import boat.queue.QueueService
 import boat.rename.EpisodeCheckService
 import boat.rename.EpisodeCompleteness
 import boat.rename.EpisodeCompleteness.Companion.episodeRanges
@@ -11,12 +12,17 @@ import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.folderLink
 import boat.web.admin.AdminPages.localLibrary
 import boat.web.admin.AdminPages.seeOther
+import boat.web.admin.AdminPages.urlEncode
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
 import kotlinx.html.b
 import kotlinx.html.br
 import kotlinx.html.button
+import kotlinx.html.label
+import kotlinx.html.id
+import kotlinx.html.hiddenInput
+import kotlinx.html.checkBoxInput
 import kotlinx.html.details
 import kotlinx.html.form
 import kotlinx.html.h3
@@ -28,6 +34,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.io.File
 
@@ -39,6 +46,7 @@ import java.io.File
 @RequestMapping("/boat/admin")
 class EpisodeCheckController(
     private val episodeCheck: EpisodeCheckService,
+    private val queueService: QueueService,
     private val settings: BoatSettings,
 ) {
     companion object {
@@ -47,9 +55,10 @@ class EpisodeCheckController(
 
     /** The button which starts the check, its progress or the shows with missing episodes. */
     @GetMapping("/episodeCheck")
-    fun episodeCheckPage(): String = adminPage {
+    fun episodeCheckPage(@RequestParam(value = "message", required = false) message: String? = null): String = adminPage {
         backToAdmin()
         h3 { +"Missing episodes" }
+        message?.takeIf { it.isNotBlank() }?.let { b { +it }; br(); br() }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
         val isLocal = localLibrary(root) != null
         val state = episodeCheck.state
@@ -85,7 +94,22 @@ class EpisodeCheckController(
         }
         h3 { +"Missing episodes [${incomplete.size}]" }
         if (incomplete.isEmpty()) +"No show misses an aired episode."
-        incomplete.forEach { show -> p { incompleteShow(show, name(show.folder)) } }
+        else {
+            // "queue all" only posts the id, its button is in the form of the shows (form="queueAll")
+            form(action = "./queueMissingEpisodes", method = FormMethod.post) {
+                id = "queueAll"
+                hiddenInput(name = "id") { value = result.id }
+                hiddenInput(name = "all") { value = "true" }
+            }
+            form(action = "./queueMissingEpisodes", method = FormMethod.post) {
+                hiddenInput(name = "id") { value = result.id }
+                queueButtons(incomplete)
+                incomplete.forEach { show ->
+                    p { incompleteShow(show, result.shows.indexOf(show), name(show.folder)) }
+                }
+                queueButtons(incomplete)
+            }
+        }
         h3 { +"Not checked [${unchecked.size}]" }
         unchecked.forEach { show ->
             +"${name(show.folder)} "
@@ -99,8 +123,25 @@ class EpisodeCheckController(
         }
     }
 
-    private fun FlowContent.incompleteShow(show: EpisodeCompleteness.ShowCheck, name: String) {
-        b { +name }
+    private fun FlowContent.queueButtons(incomplete: List<EpisodeCompleteness.ShowCheck>) {
+        p {
+            +"Queues the missing episodes, a missing season which is over as one season pack. The queue checks each against the library first."
+            br()
+            button(type = ButtonType.submit) { +"Queue the missing episodes of the selected shows" }
+            +" "
+            button(type = ButtonType.submit) {
+                attributes["form"] = "queueAll"
+                +"Queue the missing episodes of all ${incomplete.size} shows"
+            }
+        }
+    }
+
+    private fun FlowContent.incompleteShow(show: EpisodeCompleteness.ShowCheck, index: Int, name: String) {
+        label {
+            checkBoxInput(name = "show") { value = "$index" }
+            +" "
+            b { +name }
+        }
         +" "
         folderLink(name)
         br()
@@ -111,6 +152,28 @@ class EpisodeCheckController(
             br()
         }
     }
+
+    /**
+     * Queues the missing episodes of the [selected] shows (their indexes in the result), with [all] those of every show.
+     * Nothing is queued if [id] is not the result on the page any more.
+     */
+    @PostMapping("/queueMissingEpisodes")
+    fun queueMissingEpisodes(
+        @RequestParam("id") id: String,
+        @RequestParam(value = "show", required = false) selected: List<Int>?,
+        @RequestParam(value = "all", required = false) all: Boolean?,
+        authentication: Authentication?,
+    ): ResponseEntity<Void> {
+        val result = episodeCheck.state as? EpisodeCheckService.State.Checked
+        if (result == null || result.id != id) return redirectToCheck("the check changed meanwhile, nothing was queued")
+        val shows = if (all == true) result.shows else selected.orEmpty().toSet().mapNotNull { result.shows.getOrNull(it) }
+        val items = shows.flatMap { it.missingMediaItems() }
+        queueService.addAll(items)
+        logger.info("queued {} missing episodes or seasons of {} shows (admin {})", items.size, shows.count { it.missingCount > 0 }, authentication?.name)
+        return redirectToCheck("queued ${items.size} missing episode(s) or season(s)")
+    }
+
+    private fun redirectToCheck(message: String): ResponseEntity<Void> = seeOther("./episodeCheck?message=" + urlEncode(message))
 
     /** Starts the check, nothing changes. */
     @PostMapping("/checkEpisodes")

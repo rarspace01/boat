@@ -1,7 +1,10 @@
 package boat.rename
 
+import boat.media.MediaItem
+import boat.media.MediaType
 import boat.media.TheMovieDataBaseService
 import boat.media.TheTVDBService
+import boat.releases.SeasonRelease
 import boat.rename.FileAttributes.videoExtensions
 import java.io.File
 import java.time.LocalDate
@@ -65,6 +68,22 @@ class EpisodeCompleteness(private val airedEpisodes: AiredEpisodes, private val 
 
         /** Whether no aired episode of the [season] has a file. */
         fun missesWholeSeason(season: Int) = missing[season].orEmpty().size == airedBySeason[season]
+
+        /**
+         * The missing episodes as entries of the queue, with the id of the folder so the queue checks the library for
+         * the episode and not for the series. A whole season which is missing and over (a later season has aired) is one
+         * entry, for a season pack; the episodes of the others each one, a season still airing has no pack yet.
+         */
+        fun missingMediaItems(): List<MediaItem> {
+            val id = remoteMediaId?.let { "{$it}" } ?: return emptyList()
+            val title = remoteMediaIdPattern.replace(folder.name, "").trim().ifEmpty { return emptyList() }
+            val lastSeason = airedBySeason.keys.maxOrNull()
+            fun item(season: Int, episode: Int?) = MediaItem(title, type = MediaType.Series, id = id, season = season, episode = episode)
+            return missing.flatMap { (season, episodes) ->
+                if (missesWholeSeason(season) && lastSeason != null && season < lastSeason) listOf(item(season, null))
+                else episodes.map { item(season, it) }
+            }
+        }
     }
 
     fun check(folder: File): ShowCheck {
@@ -87,30 +106,13 @@ class EpisodeCompleteness(private val airedEpisodes: AiredEpisodes, private val 
         episodes.groupBy({ it.first }, { it.second }).mapValues { it.value.sorted() }.toSortedMap()
 
     companion object {
-        private val episodePattern = "(?i)(?<![a-z0-9])S(\\d{1,2})E(\\d{1,4})((?:-?E\\d{1,4})*)(?![0-9])".toRegex()
-        private val furtherEpisodePattern = "(?i)E(\\d{1,4})".toRegex()
-
-        /** A double episode is at most this long, "S01E01-E99" is no range of 99 episodes. */
-        private const val MAX_EPISODES_IN_ONE_FILE = 4
-
         /** The episodes (season to episode) of the video files below the show [folder], specials and extras left out. */
         fun episodesOnDisk(folder: File): Set<Pair<Int, Int>> =
             folder.walkTopDown()
                 .onEnter { it == folder || !LibraryFolders.isExtrasContainer(it.name) }
                 .filter { it.isFile && it.extension.lowercase() in videoExtensions }
-                .flatMap { episodesOf(it.name) }
+                .flatMap { SeasonRelease.episodesOf(it.name) }
                 .toSet()
-
-        /** The episodes a file name holds: "S01E02" one, "S01E02-E03" and "S01E02E03" two, nothing for season 0. */
-        internal fun episodesOf(fileName: String): List<Pair<Int, Int>> {
-            val match = episodePattern.find(fileName) ?: return emptyList()
-            val season = match.groupValues[1].toInt()
-            if (season == 0) return emptyList()
-            val first = match.groupValues[2].toInt()
-            val last = furtherEpisodePattern.findAll(match.groupValues[3]).lastOrNull()?.groupValues?.get(1)?.toInt()
-            val episodes = if (last != null && last > first && last - first < MAX_EPISODES_IN_ONE_FILE) first..last else first..first
-            return episodes.map { season to it }
-        }
 
         /** "E01-E03, E07" for the episodes 1, 2, 3 and 7. */
         fun episodeRanges(episodes: List<Int>): String {

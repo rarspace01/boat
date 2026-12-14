@@ -173,16 +173,18 @@ class LibraryIndex internal constructor(
 
     /**
      * The files of the library of a title, [findExistingFiles] by its [title] and [remoteMediaId]. With a [season] only
-     * the files in the folder of that season count (other seasons of the show don't), with an [episode] as well only
-     * that episode. Then only the id is looked for if there is one, the title of a series is often part of others.
+     * the files in the folder of that season count (other seasons of the show don't), with an [episode] only the files
+     * which hold that episode (the series or other episodes of it existing doesn't count), in any folder of the show and
+     * also in a double episode ("S01E02-E03"). Then only the id is looked for if there is one, the title of a series is
+     * often part of others.
      */
     fun findExistingFilesOf(title: String, remoteMediaId: String?, season: Int? = null, episode: Int? = null): List<String> =
-        if (season == null) {
-            findExistingFiles(listOfNotNull(title, remoteMediaId))
-        } else {
-            findExistingFiles(listOf(remoteMediaId ?: title))
-                .filter { it.contains("/Season $season/") }
-                .filter { episode == null || SeasonRelease.isEpisode(it.substringAfterLast('/'), season, episode) }
+        when {
+            season == null -> findExistingFiles(listOfNotNull(title, remoteMediaId))
+            // the name of the file tells the episode, wherever it is in the show, also as part of a double episode
+            episode != null -> findExistingFiles(listOf(remoteMediaId ?: title))
+                .filter { SeasonRelease.holdsEpisode(it.substringAfterLast('/'), season, episode) }
+            else -> findExistingFiles(listOf(remoteMediaId ?: title)).filter { it.contains("/Season $season/") }
         }
 
     /** All files of the library. */
