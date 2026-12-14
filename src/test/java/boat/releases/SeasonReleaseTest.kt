@@ -20,4 +20,22 @@ internal class SeasonReleaseTest {
             "Bogabo S01-S07", "Bogabo Seasons 1 to 7", "Bogabo Season 1-7", "Bogabo S06 S07",
         ).forEach { assertThat(SeasonRelease.isSeason(it, 7)).`as`(it).isFalse() }
     }
+
+    @Test
+    fun shouldReadSingleAndDoubleEpisodesFromAFileName() {
+        assertThat(SeasonRelease.episodesOf("Bogabo.S01E02.mkv")).containsExactly(1 to 2)
+        assertThat(SeasonRelease.episodesOf("Bogabo.S01E02-E03.1080p.mkv")).containsExactly(1 to 2, 1 to 3)
+        assertThat(SeasonRelease.episodesOf("Bogabo.s02e05e06.mkv")).containsExactly(2 to 5, 2 to 6)
+        assertThat(SeasonRelease.episodesOf("Bogabo.S01E01-E99.mkv")).containsExactly(1 to 1)
+        assertThat(SeasonRelease.episodesOf("Bogabo.S00E01.mkv")).isEmpty()
+        assertThat(SeasonRelease.episodesOf("Bogabo.2009.mkv")).isEmpty()
+    }
+
+    @Test
+    fun shouldFindAnEpisodeInADoubleEpisode() {
+        assertThat(SeasonRelease.holdsEpisode("Bogabo.S07E02-E03.mkv", 7, 3)).isTrue()
+        assertThat(SeasonRelease.holdsEpisode("Bogabo.S07E03.mkv", 7, 3)).isTrue()
+        assertThat(SeasonRelease.holdsEpisode("Bogabo.S07E02-E03.mkv", 7, 4)).isFalse()
+        assertThat(SeasonRelease.holdsEpisode("Bogabo.S07E13.mkv", 7, 3)).isFalse()
+    }
 }

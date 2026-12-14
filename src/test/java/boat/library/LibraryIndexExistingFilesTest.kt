@@ -108,4 +108,24 @@ internal class LibraryIndexExistingFilesTest {
 
         assertThat(libraryIndex.findExistingFiles(listOf("Opave's Etifan")).single()).endsWith("/Movies/O/Opaves Etifan.2012.mkv")
     }
+
+    @Test
+    fun shouldCheckAQueuedEpisodeForTheEpisodeNotForTheSeries() {
+        val seriesPath = libraryIndex.letterFolderOf("D", TorrentType.SERIES_SHOWS)
+        every { cloudFileService.getFilesInPath(seriesPath) } returns listOf(
+            "Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv",
+            "Dobi {tvdb-1}/Season 1/Dobi.S01E02-E03.mkv",
+            "Dobi {tvdb-1}/Dobi.S02E01.mkv",
+        ).map { seriesPath + it }
+
+        fun episode(season: Int, episode: Int?) = libraryIndex.findExistingFilesOf("Dobi", "{tvdb-1}", season, episode)
+
+        assertThat(episode(1, 1)).hasSize(1)
+        assertThat(episode(1, 3)).hasSize(1)
+        assertThat(episode(1, 4)).isEmpty()
+        assertThat(episode(2, 1)).hasSize(1)
+        assertThat(episode(2, 2)).isEmpty()
+        assertThat(episode(1, null)).hasSize(2)
+        assertThat(episode(3, null)).isEmpty()
+    }
 }
