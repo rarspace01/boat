@@ -125,7 +125,7 @@ class EpisodeCheckController(
 
     private fun FlowContent.queueButtons(incomplete: List<EpisodeCompleteness.ShowCheck>) {
         p {
-            +"Queues the missing episodes, a missing season which is over as one season pack. The queue checks each against the library first."
+            +"Queues each missing episode on its own, the queue checks it against the library first."
             br()
             button(type = ButtonType.submit) { +"Queue the missing episodes of the selected shows" }
             +" "
@@ -169,8 +169,8 @@ class EpisodeCheckController(
         val shows = if (all == true) result.shows else selected.orEmpty().toSet().mapNotNull { result.shows.getOrNull(it) }
         val items = shows.flatMap { it.missingMediaItems() }
         queueService.addAll(items)
-        logger.info("queued {} missing episodes or seasons of {} shows (admin {})", items.size, shows.count { it.missingCount > 0 }, authentication?.name)
-        return redirectToCheck("queued ${items.size} missing episode(s) or season(s)")
+        logger.info("queued {} missing episodes of {} shows (admin {})", items.size, shows.count { it.missingCount > 0 }, authentication?.name)
+        return redirectToCheck("queued ${items.size} missing episode(s)")
     }
 
     private fun redirectToCheck(message: String): ResponseEntity<Void> = seeOther("./episodeCheck?message=" + urlEncode(message))

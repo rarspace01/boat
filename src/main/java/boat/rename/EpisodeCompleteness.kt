@@ -70,18 +70,15 @@ class EpisodeCompleteness(private val airedEpisodes: AiredEpisodes, private val 
         fun missesWholeSeason(season: Int) = missing[season].orEmpty().size == airedBySeason[season]
 
         /**
-         * The missing episodes as entries of the queue, with the id of the folder so the queue checks the library for
-         * the episode and not for the series. A whole season which is missing and over (a later season has aired) is one
-         * entry, for a season pack; the episodes of the others each one, a season still airing has no pack yet.
+         * The missing episodes as entries of the queue, one per episode (also of a season which is missing as a whole,
+         * a season pack isn't always found), with the id of the folder so the queue checks the library for the episode
+         * and not for the series.
          */
         fun missingMediaItems(): List<MediaItem> {
             val id = remoteMediaId?.let { "{$it}" } ?: return emptyList()
             val title = remoteMediaIdPattern.replace(folder.name, "").trim().ifEmpty { return emptyList() }
-            val lastSeason = airedBySeason.keys.maxOrNull()
-            fun item(season: Int, episode: Int?) = MediaItem(title, type = MediaType.Series, id = id, season = season, episode = episode)
             return missing.flatMap { (season, episodes) ->
-                if (missesWholeSeason(season) && lastSeason != null && season < lastSeason) listOf(item(season, null))
-                else episodes.map { item(season, it) }
+                episodes.map { MediaItem(title, type = MediaType.Series, id = id, season = season, episode = it) }
             }
         }
     }
