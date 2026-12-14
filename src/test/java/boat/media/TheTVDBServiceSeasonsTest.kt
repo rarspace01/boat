@@ -59,4 +59,14 @@ internal class TheTVDBServiceSeasonsTest {
         assertThat(service.parseEpisodeTable("""{"data":{"episodes":[]},"links":{"next":null}}""")).isEqualTo(emptyList<TheTVDBService.EpisodeNumbers>() to false)
         assertThat(service.parseEpisodeTable("""{"status":"failure"}""")).isNull()
     }
+
+    @Test
+    fun shouldReadTheAirDateOfAnEpisode() {
+        val page = """{"data":{"episodes":[{"seasonNumber":1,"number":1,"aired":"2009-03-01"},{"seasonNumber":1,"number":2,"aired":null},
+            {"seasonNumber":1,"number":3,"aired":"soon"}]},"links":{"next":null}}"""
+
+        val (episodes, _) = service.parseEpisodeTable(page)!!
+
+        assertThat(episodes.map { it.aired }).containsExactly(java.time.LocalDate.of(2009, 3, 1), null, null)
+    }
 }

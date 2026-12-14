@@ -41,7 +41,7 @@ import java.time.Instant
 /**
  * The admin page (only for users with the role ADMIN, see [boat.SecurityConfiguration]): the users, the status of the
  * search engines and caches, and the links to the other admin pages ([FileBrowserController],
- * [LibraryCleanupController], [DuplicateController], [RenameRunController]).
+ * [LibraryCleanupController], [DuplicateController], [RenameRunController], [EpisodeCheckController]).
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -113,6 +113,7 @@ class AdminController(
             "./admin/missingIds" to "Check for missing IDs",
             "./admin/duplicates" to "Check for duplicates",
             "./admin/renameRun" to "Rename run",
+            "./admin/episodeCheck" to "Missing episodes",
             "./admin/emptyFolders" to "Empty folders",
             "./admin/largeFiles" to "Large files",
             "./admin/orphanSubtitles" to "Orphan subtitles",
