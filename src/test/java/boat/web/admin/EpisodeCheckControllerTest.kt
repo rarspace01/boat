@@ -116,7 +116,6 @@ internal class EpisodeCheckControllerTest {
 
         controller.queueMissingEpisodes("check-1", null, true, null)
 
-        // season 2 of Dobi is the last one, it may still be airing, so its episodes are queued one by one
         assertThat(queued.captured.map { Triple(it.title, it.season, it.episode) }).containsExactly(
             Triple("Dobi", 1, 2), Triple("Dobi", 1, 3), Triple("Dobi", 2, 1), Triple("Dobi", 2, 2), Triple("Dobi", 2, 3), Triple("Dabo", 1, 2),
         )
