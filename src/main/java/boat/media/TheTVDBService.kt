@@ -9,6 +9,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
+import java.time.LocalDate
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
@@ -183,8 +184,11 @@ class TheTVDBService internal constructor(
         return parseEpisodeRuntimes(resetTokenIfEmpty(httpHelper.getPage(url, null, headers)), season)
     }
 
-    /** An episode of the aired order with its number within the season and its absolute number counted over all seasons, if TVDB has one. */
-    data class EpisodeNumbers(val season: Int, val episode: Int, val absolute: Int?)
+    /**
+     * An episode of the aired order with its number within the season, its absolute number counted over all seasons and
+     * the day it first aired, if TVDB has them.
+     */
+    data class EpisodeNumbers(val season: Int, val episode: Int, val absolute: Int?, val aired: LocalDate? = null)
 
     /** All episodes of the aired order (no specials) of a series with their absolute numbers, empty if TVDB doesn't know them. */
     fun episodeNumberTable(id: String): List<EpisodeNumbers> {
@@ -209,7 +213,8 @@ class TheTVDBService internal constructor(
                 val episode = element.asJsonObject
                 val season = episode["seasonNumber"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 } ?: return@mapNotNull null
                 val number = episode["number"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 } ?: return@mapNotNull null
-                EpisodeNumbers(season, number, episode["absoluteNumber"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 })
+                val aired = episode["aired"]?.takeIf { !it.isJsonNull }?.asString?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                EpisodeNumbers(season, number, episode["absoluteNumber"]?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it > 0 }, aired)
             }
             val hasNext = root["links"]?.takeIf { it.isJsonObject }?.asJsonObject?.get("next")?.let { !it.isJsonNull } ?: false
             episodes to hasNext
