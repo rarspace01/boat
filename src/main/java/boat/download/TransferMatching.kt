@@ -38,7 +38,13 @@ object TransferMatching {
         return Strings.isNotEmpty(transfer.uri) && transfer.uri == torrent.magnetUri
     }
 
+    /**
+     * The last resort for a torrent whose hash can't tell: the uri of the transfer isn't a magnet (a direct link) or
+     * the hoster lists none. Two different hashes are two torrents, however alike their names, e.g. another release
+     * of the same title the user added at the hoster, or a magnet of the AllDebrid cache check.
+     */
     fun transferMatchedTorrentByName(transfer: Transfer, torrent: HosterTransfer, maxDiff: Int = 0): Boolean {
+        if (hashesDiffer(transfer, torrent)) return false
         val transferName = ReleaseNames.getNormalizedTorrentStringWithSpaces(transfer.hosterName).lowercase()
         val torrentName = ReleaseNames.getNormalizedTorrentStringWithSpaces(torrent.name).lowercase()
         // an empty name would match any other empty one
@@ -59,6 +65,12 @@ object TransferMatching {
                             (torrentInTransferCount.toDouble() / torrentWordList.count().toDouble() > 0.75) && torrentDiffCount <= maxDiff
                     ) && !namesOtherRelease(transfer.hosterName, torrent.name)
         }
+    }
+
+    private fun hashesDiffer(transfer: Transfer, torrent: HosterTransfer): Boolean {
+        val transferHash = MagnetUris.infoHash(transfer.uri) ?: return false
+        val torrentHash = torrent.infoHash ?: return false
+        return transferHash != torrentHash
     }
 
     // "s01e02", "s01", "e05", "season 2", "staffel 2" as words of their own

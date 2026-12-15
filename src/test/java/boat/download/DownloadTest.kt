@@ -993,9 +993,10 @@ internal class DownloadTest {
         verify(exactly = 1) { transferService.save(transfer) }
     }
 
-    private fun remoteTransfer(id: String, name: String, hash: String, status: String = "running", progress: Double = 0.5) =
+    /** Without a [hash] the source is a link to a torrent file, the transfer is then only known by its name. */
+    private fun remoteTransfer(id: String, name: String, hash: String?, status: String = "running", progress: Double = 0.5) =
         "{\"id\":\"$id\",\"name\":\"$name\",\"status\":\"$status\",\"folder_id\":null,\"file_id\":null," +
-                "\"src\":\"magnet:?xt=urn:btih:$hash\",\"message\":\"\",\"progress\":$progress}"
+                "\"src\":\"${hash?.let { "magnet:?xt=urn:btih:$it" } ?: "https://example.test/$id.torrent"}\",\"message\":\"\",\"progress\":$progress}"
 
     private fun stubRemoteTransfers(vararg transfers: String) {
         every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns
@@ -1006,10 +1007,10 @@ internal class DownloadTest {
         Transfer(hosterName = name, transferStatus = TransferStatus.ADDED, uri = "magnet:?xt=urn:btih:" + "a".repeat(40), source = "Premiumize")
 
     @Test
-    fun shouldMatchATransferToItsTorrentByNameIfTheHashDiffers() {
+    fun shouldMatchATransferToItsTorrentByNameIfTheHosterListsNoHash() {
         val transfer = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel")
         stubTransfers(listOf(transfer))
-        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "b".repeat(40)))
+        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", null))
 
         download.sync.updateTransferStatus()
 
@@ -1018,11 +1019,24 @@ internal class DownloadTest {
     }
 
     @Test
+    fun shouldNotMatchATransferByNameToATorrentWithAnotherHash() {
+        val transfer = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel")
+        stubTransfers(listOf(transfer))
+        // the same title added at the hoster by the user, another release
+        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "b".repeat(40)))
+
+        download.sync.updateTransferStatus()
+
+        assertThat(transfer.remoteId).isNull()
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED)
+    }
+
+    @Test
     fun shouldPreferTheTransferWithTheSameNameOverOneWithAnotherWord() {
         val similar = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India")
         val same = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel")
         stubTransfers(listOf(similar, same))
-        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "b".repeat(40)))
+        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", null))
 
         download.sync.updateTransferStatus()
 
@@ -1034,7 +1048,7 @@ internal class DownloadTest {
     fun shouldMatchByNameWithTwoDifferentWordsIfNothingMatchesExactly() {
         val transfer = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet")
         stubTransfers(listOf(transfer))
-        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", "b".repeat(40)))
+        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", null))
 
         download.sync.updateTransferStatus()
 
