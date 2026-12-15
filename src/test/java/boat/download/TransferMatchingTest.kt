@@ -28,6 +28,17 @@ internal class TransferMatchingTest {
     }
 
     @Test
+    fun shouldNotMatchByTheNameATorrentWithAnotherHash() {
+        val other = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+        // another release of the same title the user added at the hoster
+        assertThat(TransferMatching.transferMatchedTorrentByName(transfer("Dobi.2011.1080p.WEB", magnet), atHoster("Dobi 2011 1080p WEB", other))).isFalse()
+        assertThat(TransferMatching.transferMatchedTorrentByName(transfer("Dobi.2011.1080p.WEB", magnet), atHoster("Dobi 2011 1080p WEB", other), maxDiff = 2)).isFalse()
+        // without a hash on one side the name is all there is
+        assertThat(TransferMatching.transferMatchedTorrentByName(transfer("Dobi.2011.1080p.WEB", magnet), atHoster("Dobi 2011 1080p WEB"))).isTrue()
+        assertThat(TransferMatching.transferMatchedTorrentByName(transfer("Dobi.2011.1080p.WEB", "https://example.test/dobi.mkv"), atHoster("Dobi 2011 1080p WEB", other))).isTrue()
+    }
+
+    @Test
     fun shouldMatchByTheNameWhateverItsSeparators() {
         assertThat(TransferMatching.transferMatchedTorrentByName(transfer("Dobi.2011.1080p.WEB"), atHoster("dobi 2011 1080p web"))).isTrue()
     }

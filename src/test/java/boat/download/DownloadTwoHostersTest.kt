@@ -94,6 +94,23 @@ internal class DownloadTwoHostersTest {
     }
 
     @Test
+    fun shouldNotTakeAnotherReleaseTheUserAddedAtTheHosterForATransfer() {
+        // boat's transfer isn't listed yet, the user's own magnet of the same title is
+        alldebrid(
+            "v4.1/magnet/status",
+            """{"status":"success","data":{"magnets":[{"id":555,"filename":"Ivakisaka.2010.1080p","hash":"0123456789abcdef0123456789abcdef01234567","size":1000,
+               "status":"Ready","statusCode":4}]}}"""
+        )
+        val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", source = "Alldebrid", uri = magnet, remoteId = "777", transferStatus = TransferStatus.ADDED_TO_MULTIHOSTER)
+        stubTransfers(transfer)
+
+        download.sync.updateTransferStatus()
+
+        assertThat(transfer.remoteId).isEqualTo("777")
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED_TO_MULTIHOSTER)
+    }
+
+    @Test
     fun shouldDownloadATransferFromItsOwnHoster() {
         premiumizeHasTheTorrentToo()
         alldebridHasTheTorrent(statusCode = 4)
