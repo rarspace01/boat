@@ -49,7 +49,7 @@ internal class DownloadTwoHostersTest {
     }
 
     private fun alldebrid(endpoint: String, json: String) {
-        every { httpHelper.getPage("https://api.alldebrid.com/$endpoint", any<String>(), any()) } returns json
+        every { httpHelper.postPageResponse("https://api.alldebrid.com/$endpoint", any(), any()) } returns HttpHelper.PageResponse(200, json)
     }
 
     private fun stubTransfers(vararg transfers: Transfer) {
@@ -102,7 +102,7 @@ internal class DownloadTwoHostersTest {
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
-        verify { httpHelper.getPage("https://api.alldebrid.com/v4/magnet/files", "id%5B%5D=777", any()) }
+        verify { httpHelper.postPageResponse("https://api.alldebrid.com/v4/magnet/files", "id%5B%5D=777", any()) }
         verify(exactly = 0) { httpHelper.getPage(match { it.contains("folder/list") || it.contains("item/details") }) }
     }
 

@@ -51,6 +51,9 @@ class FakeWeb : HttpHelper() {
 
     override fun getPageResponse(url: String): PageResponse = answer(Request(url))
 
+    override fun postPageResponse(url: String, body: String, headers: Map<String, String>): PageResponse =
+        answer(Request(url, body, headers))
+
     override fun getBinary(url: String, timeout: Int, headers: Map<String, String>): BinaryResponse =
         answer(Request(url, headers = headers)).let { BinaryResponse(it.status, it.page.toByteArray()) }
 
