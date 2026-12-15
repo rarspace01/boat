@@ -16,9 +16,10 @@ internal class AlldebridCacheProbeTest {
 
     private val httpHelper: HttpHelper = mockk()
     private val pauses = mutableListOf<Duration>()
+    private val background = mutableListOf<() -> Unit>()
     private val alldebrid = Alldebrid(
         httpHelper, apiKey = { "key" }, maxCacheProbes = 3,
-        rateLimiter = RateLimiter.ofDefaults("alldebrid-test"), pause = { pauses += it },
+        rateLimiter = RateLimiter.ofDefaults("alldebrid-test"), pause = { pauses += it }, inBackground = { background += it },
     )
 
     private fun hash(n: Int) = n.toString().padStart(40, 'a')
@@ -68,6 +69,9 @@ internal class AlldebridCacheProbeTest {
         assertThat(uploaded).singleElement().isEqualTo(
             listOf(2, 3, 4).joinToString("&") { "magnets%5B%5D=magnet%3A%3Fxt%3Durn%3Abtih%3A${hash(it)}" }
         )
+        // the search doesn't wait for the deletes
+        verify(exactly = 0) { httpHelper.postPageResponse(url("v4/magnet/delete"), any(), any()) }
+        background.single()()
         // cached or not, nothing of the check stays in the account
         listOf(2, 3, 4).forEach { verify { httpHelper.postPageResponse(url("v4/magnet/delete"), "id=$it", any()) } }
         verify(exactly = 3) { httpHelper.postPageResponse(url("v4/magnet/delete"), any(), any()) }
@@ -84,6 +88,7 @@ internal class AlldebridCacheProbeTest {
 
         assertThat(cached).containsExactlyInAnyOrder(hash(1), hash(3))
         assertThat(uploaded).singleElement().asString().contains(hash(3)).doesNotContain(hash(1)).doesNotContain(hash(2))
+        background.forEach { it() }
         verify(exactly = 1) { httpHelper.postPageResponse(url("v4/magnet/delete"), "id=3", any()) }
         verify(exactly = 1) { httpHelper.postPageResponse(url("v4/magnet/delete"), any(), any()) }
     }
@@ -102,7 +107,7 @@ internal class AlldebridCacheProbeTest {
 
     @Test
     fun shouldUploadAsManyAsTheAccountHasActiveMagnetsByDefault() {
-        val unlimited = Alldebrid(httpHelper, apiKey = { "key" }, rateLimiter = RateLimiter.ofDefaults("alldebrid-test"), pause = {})
+        val unlimited = Alldebrid(httpHelper, apiKey = { "key" }, rateLimiter = RateLimiter.ofDefaults("alldebrid-test"), pause = {}, inBackground = {})
         accountHolds()
         val uploaded = mutableListOf<String>()
         uploadAnswers(uploaded = uploaded)

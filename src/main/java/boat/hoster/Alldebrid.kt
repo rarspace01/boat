@@ -43,6 +43,8 @@ class Alldebrid(
             .build()
     ),
     private val pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) },
+    /** Runs the deletes of the cache check, so the search doesn't wait for them. */
+    private val inBackground: (() -> Unit) -> Unit = { work -> Thread.ofVirtual().name("alldebrid-cache-check").start(work) },
 ) : HttpUser(httpHelper), MultifileHoster {
     private val jsonMapper = JsonMapper.builder().build()
 
@@ -182,7 +184,10 @@ class Alldebrid(
         return (cached + probe(probes, heldIds)).toSet()
     }
 
-    /** Uploads the [probes] at once, the torrent ids of those which are ready, deletes every upload except [heldIds]. */
+    /**
+     * Uploads the [probes] at once, the torrent ids of those which are ready. Every upload except [heldIds] is deleted
+     * [inBackground]; until then the next check counts it as held, and a ready one as cached.
+     */
     private fun probe(probes: List<Pair<String, SearchHit>>, heldIds: Set<String>): List<String> {
         val magnets = probes.map { (hash, _) -> "magnet:?xt=urn:btih:$hash" }
         val uploaded = data(call("v4/magnet/upload", *magnets.map { "magnets[]" to it }.toTypedArray()))
@@ -197,8 +202,11 @@ class Alldebrid(
             val hit = probes.firstOrNull { (probeHash, _) -> probeHash == hash }?.second
             if (hit != null && magnet.path("ready").asBoolean() && magnet.path("error").isMissingNode) cached += hit.torrentId
         }
-        uploadedIds.forEach { id ->
-            if (data(call("v4/magnet/delete", "id" to id)) == null) log.error("the cache check left magnet {} at AllDebrid", id)
+        // one by one in turns, the search shows its results meanwhile
+        if (uploadedIds.isNotEmpty()) inBackground {
+            uploadedIds.forEach { id ->
+                if (data(call("v4/magnet/delete", "id" to id)) == null) log.error("the cache check left magnet {} at AllDebrid", id)
+            }
         }
         log.info("AllDebrid has {} of {} checked torrents cached", cached.size, probes.size)
         return cached
