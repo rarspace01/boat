@@ -26,6 +26,14 @@ internal class AlldebridCacheProbeTest {
     private fun url(endpoint: String) = "https://api.alldebrid.com/$endpoint"
     private fun ok(json: String) = HttpHelper.PageResponse(200, json)
 
+    private fun user(json: String) {
+        every { httpHelper.postPageResponse(url("v4/user"), any(), any()) } returns ok("""{"status":"success","data":{"user":$json}}""")
+    }
+
+    init {
+        user("""{"isPremium":true,"isTrial":false}""")
+    }
+
     private fun accountHolds(vararg magnets: Pair<Int, Int>) {
         val list = magnets.joinToString(",") { (n, statusCode) -> """{"id":${900 + n},"filename":"held","hash":"${hash(n)}","size":1,"statusCode":$statusCode}""" }
         every { httpHelper.postPageResponse(url("v4.1/magnet/status"), any(), any()) } returns ok("""{"status":"success","data":{"magnets":[$list]}}""")
@@ -90,6 +98,51 @@ internal class AlldebridCacheProbeTest {
         alldebrid.cachedTorrentIds(listOf(hit(1, 3.0), hit(2, 2.0), hit(3, 1.0)))
 
         assertThat(uploaded).singleElement().asString().contains(hash(1)).doesNotContain(hash(2)).doesNotContain(hash(3))
+    }
+
+    @Test
+    fun shouldUploadAsManyAsTheAccountHasActiveMagnetsByDefault() {
+        val unlimited = Alldebrid(httpHelper, apiKey = { "key" }, rateLimiter = RateLimiter.ofDefaults("alldebrid-test"), pause = {})
+        accountHolds()
+        val uploaded = mutableListOf<String>()
+        uploadAnswers(uploaded = uploaded)
+
+        unlimited.cachedTorrentIds((1..35).map { hit(it, it.toDouble()) })
+
+        assertThat(uploaded.single().split("&")).hasSize(30)
+        // the worst rated are left out
+        assertThat(uploaded.single()).doesNotContain(hash(5)).contains(hash(6)).contains(hash(35))
+    }
+
+    @Test
+    fun shouldCheckNothingWithoutASubscription() {
+        user("""{"isPremium":false,"isTrial":false,"premiumUntil":0}""")
+
+        assertThat(alldebrid.cachedTorrentIds(listOf(hit(1, 1.0)))).isEmpty()
+
+        verify(exactly = 0) { httpHelper.postPageResponse(url("v4.1/magnet/status"), any(), any()) }
+        verify(exactly = 0) { httpHelper.postPageResponse(url("v4/magnet/upload"), any(), any()) }
+    }
+
+    @Test
+    fun shouldCheckNothingWhenTheTrialIsUsedUp() {
+        user("""{"isPremium":true,"isTrial":true,"remainingTrialQuota":0}""")
+
+        assertThat(alldebrid.cachedTorrentIds(listOf(hit(1, 1.0)))).isEmpty()
+
+        verify(exactly = 0) { httpHelper.postPageResponse(url("v4/magnet/upload"), any(), any()) }
+    }
+
+    @Test
+    fun shouldAskForTheTrafficOnlyOnceForSearchesInARow() {
+        accountHolds()
+        uploadAnswers()
+
+        alldebrid.cachedTorrentIds(listOf(hit(1, 1.0)))
+        alldebrid.cachedTorrentIds(listOf(hit(2, 1.0)))
+
+        verify(exactly = 1) { httpHelper.postPageResponse(url("v4/user"), any(), any()) }
+        verify(exactly = 2) { httpHelper.postPageResponse(url("v4/magnet/upload"), any(), any()) }
     }
 
     @Test

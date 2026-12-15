@@ -5,6 +5,8 @@ import boat.transfer.TransferStatus
 import boat.core.HttpUser
 import boat.search.SearchHit
 import boat.core.TorrentFile
+import boat.core.Caches
+import boat.core.Expiring
 import boat.core.Formatting
 import boat.releases.MagnetUris
 import boat.releases.ReleaseNames
@@ -31,7 +33,7 @@ class Alldebrid(
     private val delayedLinkPollMillis: Long = 5_000,
     private val delayedLinkMaxPolls: Int = 24,
     /** How many hits of a search [cachedTorrentIds] checks at most, the best rated ones. */
-    private val maxCacheProbes: Int = 10,
+    private val maxCacheProbes: Int = MAX_ACTIVE_MAGNETS,
     private val rateLimiter: RateLimiter = RateLimiter.of(
         "alldebrid",
         RateLimiterConfig.custom()
@@ -43,6 +45,9 @@ class Alldebrid(
     private val pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) },
 ) : HttpUser(httpHelper), MultifileHoster {
     private val jsonMapper = JsonMapper.builder().build()
+
+    /** The traffic left for [cachedTorrentIds], so a search doesn't ask for it each time. */
+    private val trafficForCacheCheck = Expiring<Double>(Caches.HOSTER_TRAFFIC)
 
     override fun addToDownloadQueue(uri: String): AddTransferResult {
         val response = call("v4/magnet/upload", "magnets[]" to uri)
@@ -152,9 +157,15 @@ class Alldebrid(
      *
      * A magnet the account holds already is never uploaded nor deleted: it is cached if it is ready. Every not cached
      * upload downloads until it is deleted, and AllDebrid refuses more than [getMaximumActiveTransfers] of those, so
-     * only as many are uploaded as there are free. Without the list of the account nothing is uploaded.
+     * only as many are uploaded as there are free. Nothing is uploaded without the list of the account, nor without a
+     * subscription or traffic left: a torrent that is cached there couldn't be downloaded anyway.
      */
     override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> {
+        if (torrents.none { it.infoHash != null }) return emptySet()
+        if (trafficForCacheCheck.get { getRemainingTrafficInMB() } <= 0.0) {
+            log.debug("no subscription or traffic left at AllDebrid, its cache isn't checked")
+            return emptySet()
+        }
         val candidates = torrents.mapNotNull { hit -> hit.infoHash?.let { it to hit } }
             .distinctBy { (hash, _) -> hash }
             .sortedByDescending { (_, hit) -> hit.searchRating }
@@ -219,7 +230,7 @@ class Alldebrid(
 
     /** AllDebrid refuses more (MAGNET_TOO_MANY_ACTIVE). */
     override fun getMaximumActiveTransfers(): Int {
-        return 30
+        return MAX_ACTIVE_MAGNETS
     }
 
     override fun getName(): String {
@@ -278,6 +289,7 @@ class Alldebrid(
         private const val DELAYED_LINK_READY = 2
         private const val DELAYED_LINK_FAILED = 3
         private const val STATUS_READY = 4
+        private const val MAX_ACTIVE_MAGNETS = 30
         /** Queued, downloading, compressing and uploading: what counts against the active magnets. */
         private val ACTIVE_STATUSES = 0..3
 
