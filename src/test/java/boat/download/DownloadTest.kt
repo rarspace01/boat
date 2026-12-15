@@ -221,39 +221,6 @@ internal class DownloadTest {
     }
 
     @Test
-    fun transferMatchedTorrentByName() {
-        // Given
-        val transfer = Transfer()
-        transfer.hosterName = "the adventures of buferire bafote across the 8th dimension (1984) (1080p bluray .."
-        val torrent = HosterTransfer(
-            "Test",
-            name = "The Adventures of Buferire Bafote Across the 8th Dimension (1984) (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole)",
-            remoteId = "remoteId",
-        )
-        // When
-
-        val matched =
-            TransferMatching.transferMatchedTorrentByName(transfer, torrent, 2)
-        // Then
-        assertThat(matched).isTrue
-    }
-
-    @Test
-    fun shouldNotMatchNearlyTheSameNameOfAnotherSeasonEpisodeOrYear() {
-        fun matches(transferName: String, torrentName: String) =
-            TransferMatching.transferMatchedTorrentByName(Transfer(hosterName = transferName), HosterTransfer("Test", name = torrentName), 2)
-
-        assertThat(matches("Dobi.S01.1080p.WEB.x264-GRP", "Dobi.S02.1080p.WEB.x264-GRP")).isFalse
-        assertThat(matches("Dobi.S01E04.1080p.WEB.x264-GRP", "Dobi.S01E05.1080p.WEB.x264-GRP")).isFalse
-        assertThat(matches("Dobi Season 1 Complete 1080p", "Dobi Season 2 Complete 1080p")).isFalse
-        assertThat(matches("Daca.1984.1080p.BluRay.x264-GRP", "Daca.2021.1080p.BluRay.x264-GRP")).isFalse
-        // the same release named a bit differently still matches, a name cut short too
-        assertThat(matches("Dobi.S01.1080p.WEB.x264-GRP", "Dobi S01 1080p WEB x264 [rarbg]")).isTrue
-        assertThat(matches("Dobi.S01E04.1080p.WEB", "Dobi.S01E04.1080p.WEB.x264-GRP")).isTrue
-        assertThat(TransferMatching.seasonsAndEpisodes("Dobi.S01E04.Staffel 1")).containsExactlyInAnyOrder("s1e4", "s1")
-    }
-
-    @Test
     fun shouldGetETABeforeFirstFile() {
         // Given
         val torrentFile = TorrentFile(
@@ -391,14 +358,6 @@ internal class DownloadTest {
         download.commands.addTorrentToTransfer(torrent, "{tmdb-27205}")
         // Then
         assertThat(savedTransfer.captured.name).isEqualTo("Ivakisaka.2010.1080p")
-    }
-
-    @Test
-    fun shouldMatchTorrentByNameIgnoringMediaTitlePrefix() {
-        val transfer = Transfer(hosterName = "Ivakisaka.2010.1080p", mediaTitle = "Ivakisaka", remoteMediaId = "{tmdb-27205}")
-        val torrent = HosterTransfer("Premiumize", name = "Ivakisaka.2010.1080p")
-
-        assertThat(TransferMatching.transferMatchedTorrentByName(transfer, torrent)).isTrue()
     }
 
     @Test
@@ -1007,15 +966,16 @@ internal class DownloadTest {
         Transfer(hosterName = name, transferStatus = TransferStatus.ADDED, uri = "magnet:?xt=urn:btih:" + "a".repeat(40), source = "Premiumize")
 
     @Test
-    fun shouldMatchATransferToItsTorrentByNameIfTheHosterListsNoHash() {
+    fun shouldNotMatchATransferByItsNameOnly() {
         val transfer = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel")
         stubTransfers(listOf(transfer))
+        // neither a hash nor the id of the transfer, only the same name
         stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", null))
 
         download.sync.updateTransferStatus()
 
-        assertThat(transfer.remoteId).isEqualTo("remote-1")
-        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
+        assertThat(transfer.remoteId).isNull()
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED)
     }
 
     @Test
@@ -1029,30 +989,6 @@ internal class DownloadTest {
 
         assertThat(transfer.remoteId).isNull()
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED)
-    }
-
-    @Test
-    fun shouldPreferTheTransferWithTheSameNameOverOneWithAnotherWord() {
-        val similar = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India")
-        val same = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel")
-        stubTransfers(listOf(similar, same))
-        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", null))
-
-        download.sync.updateTransferStatus()
-
-        assertThat(same.remoteId).isEqualTo("remote-1")
-        assertThat(similar.remoteId).isNull()
-    }
-
-    @Test
-    fun shouldMatchByNameWithTwoDifferentWordsIfNothingMatchesExactly() {
-        val transfer = waitingTransfer("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet")
-        stubTransfers(listOf(transfer))
-        stubRemoteTransfers(remoteTransfer("remote-1", "Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel", null))
-
-        download.sync.updateTransferStatus()
-
-        assertThat(transfer.remoteId).isEqualTo("remote-1")
     }
 
     @Test
