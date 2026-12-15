@@ -1,6 +1,7 @@
 package boat.hoster
 
 import boat.core.HttpHelper
+import boat.expectedErrors
 import boat.search.SearchHit
 import io.github.resilience4j.ratelimiter.RateLimiter
 import io.mockk.every
@@ -45,7 +46,7 @@ internal class AlldebridCacheProbeTest {
         val body = slot<String>()
         every { httpHelper.postPageResponse(url("v4/magnet/upload"), capture(body), any()) } answers {
             uploaded += body.captured
-            val hashes = Regex("btih%3A([0-9a-f]{40})").findAll(body.captured).map { it.groupValues[1] }.toList()
+            val hashes = Regex("btih%3A([0-9a-fA-F]{40})").findAll(body.captured).map { it.groupValues[1].lowercase() }.toList()
             val magnets = hashes.joinToString(",") { h ->
                 val n = h.trimStart('a').toInt()
                 """{"magnet":"magnet:?xt=urn:btih:$h","hash":"$h","name":"x","size":1,"id":$n,"ready":${n in ready}}"""
@@ -75,6 +76,41 @@ internal class AlldebridCacheProbeTest {
         // cached or not, nothing of the check stays in the account
         listOf(2, 3, 4).forEach { verify { httpHelper.postPageResponse(url("v4/magnet/delete"), "id=$it", any()) } }
         verify(exactly = 3) { httpHelper.postPageResponse(url("v4/magnet/delete"), any(), any()) }
+    }
+
+    @Test
+    fun shouldKeepAProbeThatIsAddedBeforeItsDelete() {
+        accountHolds()
+        uploadAnswers(2)
+        alldebrid.cachedTorrentIds(listOf(hit(1, 2.0), hit(2, 1.0)))
+
+        // the queue picks the cached one right after the search, AllDebrid answers with the id of the probe
+        assertThat(alldebrid.addToDownloadQueue(hit(2, 1.0).magnetUri).remoteId).isEqualTo("2")
+        background.single()()
+
+        verify(exactly = 1) { httpHelper.postPageResponse(url("v4/magnet/delete"), "id=1", any()) }
+        verify(exactly = 0) { httpHelper.postPageResponse(url("v4/magnet/delete"), "id=2", any()) }
+    }
+
+    @Test
+    fun shouldListNoProbeAsTransferUntilItIsDeleted() {
+        accountHolds()
+        uploadAnswers()
+        alldebrid.cachedTorrentIds(listOf(hit(1, 2.0), hit(2, 1.0)))
+        alldebrid.addToDownloadQueue(hit(2, 1.0).magnetUri)
+        // AllDebrid lists both uploads and one magnet of the user
+        every { httpHelper.postPageResponse(url("v4.1/magnet/status"), any(), any()) } returns ok(
+            """{"status":"success","data":{"magnets":[""" +
+                listOf(1, 2, 7).joinToString(",") { """{"id":$it,"filename":"m$it","hash":"${hash(it)}","size":1,"statusCode":1}""" } + "]}}"
+        )
+
+        // the probe 1 isn't the sync's business, the added 2 is
+        assertThat(alldebrid.getTransfers().map { it.remoteId }).containsExactly("2", "7")
+
+        // a probe whose delete failed is left like any magnet boat didn't add
+        every { httpHelper.postPageResponse(url("v4/magnet/delete"), any(), any()) } returns HttpHelper.PageResponse(500, "")
+        expectedErrors(Alldebrid::class.java) { background.single()() }
+        assertThat(alldebrid.getTransfers().map { it.remoteId }).containsExactly("1", "2", "7")
     }
 
     @Test

@@ -17,6 +17,9 @@ import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * AllDebrid, API v4 and v4.1 (https://docs.alldebrid.com). The api key goes in the `Authorization` header, so it is
@@ -51,7 +54,18 @@ class Alldebrid(
     /** The traffic left for [cachedTorrentIds], so a search doesn't ask for it each time. */
     private val trafficForCacheCheck = Expiring<Double>(Caches.HOSTER_TRAFFIC)
 
-    override fun addToDownloadQueue(uri: String): AddTransferResult {
+    /**
+     * The magnets of the cache check which wait for their delete, their hash by their id. [getTransfers] leaves them
+     * out, so the sync never takes one for a transfer, and [addToDownloadQueue] keeps the one it adds.
+     */
+    private val probesToDelete = ConcurrentHashMap<String, String>()
+
+    /** An add and a delete of the cache check don't run at the same time, AllDebrid answers both with the same id. */
+    private val probeLock = ReentrantLock()
+
+    /** A magnet the cache check uploaded a moment ago gets the same id, so it is no longer deleted. */
+    override fun addToDownloadQueue(uri: String): AddTransferResult = probeLock.withLock {
+        MagnetUris.infoHash(uri)?.let { hash -> probesToDelete.values.removeIf { it == hash } }
         val response = call("v4/magnet/upload", "magnets[]" to uri)
         // the service treats a message with "error" in it as failed
         if (response.isEmpty()) return AddTransferResult("error: no answer from AllDebrid")
@@ -66,7 +80,7 @@ class Alldebrid(
 
     override fun getTransfers(): List<HosterTransfer> {
         val magnets = data(call("v4.1/magnet/status"))?.path("magnets") ?: return emptyList()
-        return magnets.mapNotNull { magnet ->
+        return magnets.filterNot { probesToDelete.containsKey(it.path("id").asString()) }.mapNotNull { magnet ->
             try {
                 parseMagnet(magnet)
             } catch (e: Exception) {
@@ -186,7 +200,7 @@ class Alldebrid(
 
     /**
      * Uploads the [probes] at once, the torrent ids of those which are ready. Every upload except [heldIds] is deleted
-     * [inBackground]; until then the next check counts it as held, and a ready one as cached.
+     * [inBackground], unless it is added meanwhile. Until then the next check counts it as held, and a ready one as cached.
      */
     private fun probe(probes: List<Pair<String, SearchHit>>, heldIds: Set<String>): List<String> {
         val magnets = probes.map { (hash, _) -> "magnet:?xt=urn:btih:$hash" }
@@ -196,20 +210,25 @@ class Alldebrid(
         val uploadedIds = mutableListOf<String>()
         uploaded.forEach { magnet ->
             val id = magnet.path("id").takeIf { it.isNumber }?.asString()
-            if (id != null && id !in heldIds) uploadedIds += id
             val hash = magnet.path("hash").asString().lowercase().ifBlank { null }
                 ?: MagnetUris.infoHash(magnet.path("magnet").asString())
+            if (id != null && id !in heldIds) {
+                uploadedIds += id
+                probesToDelete[id] = hash.orEmpty()
+            }
             val hit = probes.firstOrNull { (probeHash, _) -> probeHash == hash }?.second
             if (hit != null && magnet.path("ready").asBoolean() && magnet.path("error").isMissingNode) cached += hit.torrentId
         }
         // one by one in turns, the search shows its results meanwhile
-        if (uploadedIds.isNotEmpty()) inBackground {
-            uploadedIds.forEach { id ->
-                if (data(call("v4/magnet/delete", "id" to id)) == null) log.error("the cache check left magnet {} at AllDebrid", id)
-            }
-        }
+        if (uploadedIds.isNotEmpty()) inBackground { uploadedIds.forEach { deleteProbe(it) } }
         log.info("AllDebrid has {} of {} checked torrents cached", cached.size, probes.size)
         return cached
+    }
+
+    /** Unless it was added meanwhile. Forgotten if the delete fails: it is then left like any magnet boat didn't add. */
+    private fun deleteProbe(id: String) = probeLock.withLock {
+        if (probesToDelete.remove(id) == null) return@withLock
+        if (data(call("v4/magnet/delete", "id" to id)) == null) log.error("the cache check left magnet {} at AllDebrid", id)
     }
 
     override fun delete(transfer: HosterTransfer) {
