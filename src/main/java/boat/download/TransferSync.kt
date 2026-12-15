@@ -103,22 +103,6 @@ class TransferSync(
             return torrentsForDownload.filter { it.torrentId !in matchedIds }
         }
 
-        // the names must be the same first, then up to two words may differ
-        for (maxDiff in listOf(0, 2)) {
-            if (unmatchedTorrents().isEmpty() || unmatchedTransfers().isEmpty()) break
-            unmatchedTorrents().forEach { torrent ->
-                transfers.find { transfer ->
-                    matchedTransfers.none { it.id == transfer.id } && TransferMatching.isAtTheHosterOf(transfer, torrent) &&
-                            TransferMatching.transferMatchedTorrentByName(transfer, torrent, maxDiff)
-                }?.also { transfer ->
-                    updateTransferFromTorrent(transfer, torrent)
-                    matchedTransfers.add(transfer)
-                    matchedTorrents.add(torrent)
-                } ?: also {
-                    log.warn("no transfer for torrent found after name match: {}", torrent)
-                }
-            }
-        }
         unmatchedTorrents().forEach { torrent ->
             // the transfers which are left out on purpose, so the log tells why a torrent has none
             allTransfers.filter { it !in transfers && it.remoteId != null && it.remoteId == torrent.remoteId && TransferMatching.isAtTheHosterOf(it, torrent) }.forEach {
