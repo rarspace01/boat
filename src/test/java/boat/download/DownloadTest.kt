@@ -176,7 +176,7 @@ internal class DownloadTest {
         download.sync.addTransfersToDownloadQueue()
 
         // the status update asks each hoster for its whole list once (Premiumize lists its transfers for each add as well)
-        verify(exactly = 1) { httpHelper.getPage(match { it.contains("alldebrid.com/v4.1/magnet/status") }, any(), any()) }
+        verify(exactly = 1) { httpHelper.postPageResponse(match { it.contains("alldebrid.com/v4.1/magnet/status") }, any(), any()) }
     }
 
     @Test

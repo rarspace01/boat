@@ -3,6 +3,7 @@ package boat.hoster
 import boat.expectedErrors
 import boat.transfer.TransferStatus
 import boat.core.HttpHelper
+import io.github.resilience4j.ratelimiter.RateLimiter
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -15,14 +16,19 @@ import java.time.Duration
 internal class AlldebridTest {
 
     private val httpHelper: HttpHelper = mockk()
-    private val alldebrid = Alldebrid(httpHelper, apiKey = { "secret-key" }, delayedLinkPollMillis = 1, delayedLinkMaxPolls = 3)
+    private val alldebrid = Alldebrid(
+        httpHelper, apiKey = { "secret-key" }, delayedLinkPollMillis = 1, delayedLinkMaxPolls = 3,
+        rateLimiter = RateLimiter.ofDefaults("alldebrid-test"), pause = {},
+    )
+
+    private fun ok(json: String) = HttpHelper.PageResponse(200, json)
 
     private fun answer(endpoint: String, json: String) {
-        every { httpHelper.getPage("https://api.alldebrid.com/$endpoint", any<String>(), any()) } returns json
+        every { httpHelper.postPageResponse("https://api.alldebrid.com/$endpoint", any(), any()) } returns ok(json)
     }
 
     private fun answer(endpoint: String, body: String, json: String) {
-        every { httpHelper.getPage("https://api.alldebrid.com/$endpoint", body, any()) } returns json
+        every { httpHelper.postPageResponse("https://api.alldebrid.com/$endpoint", body, any()) } returns ok(json)
     }
 
     private val statusAnswer = """{"status":"success","data":{"magnets":[
@@ -38,7 +44,7 @@ internal class AlldebridTest {
     fun shouldSendTheApiKeyInTheHeaderNotInTheUrl() {
         val url = slot<String>()
         val headers = slot<Map<String, String>>()
-        every { httpHelper.getPage(capture(url), any<String>(), capture(headers)) } returns statusAnswer
+        every { httpHelper.postPageResponse(capture(url), any(), capture(headers)) } returns ok(statusAnswer)
 
         // the answer has a broken magnet
         expectedErrors(Alldebrid::class.java) { alldebrid.getTransfers() }
@@ -78,8 +84,8 @@ internal class AlldebridTest {
     fun shouldReturnTheIdOfAnUploadedMagnet() {
         val magnet = "magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2&dn=test"
         val body = slot<String>()
-        every { httpHelper.getPage("https://api.alldebrid.com/v4/magnet/upload", capture(body), any()) } returns
-                """{"status":"success","data":{"magnets":[{"magnet":"$magnet","hash":"10e93389d579ba4538c68b8d297268a81620fae2","name":"test","size":48216647,"id":123456,"ready":false}]}}"""
+        every { httpHelper.postPageResponse("https://api.alldebrid.com/v4/magnet/upload", capture(body), any()) } returns ok(
+                """{"status":"success","data":{"magnets":[{"magnet":"$magnet","hash":"10e93389d579ba4538c68b8d297268a81620fae2","name":"test","size":48216647,"id":123456,"ready":false}]}}""")
 
         val result = alldebrid.addToDownloadQueue(magnet)
 
@@ -137,9 +143,9 @@ internal class AlldebridTest {
     @Test
     fun shouldWaitForADelayedLink() {
         answer("v4/link/unlock", """{"status":"success","data":{"filename":"a.mkv","host":"magnet","filesize":1,"delayed":42}}""")
-        every { httpHelper.getPage("https://api.alldebrid.com/v4/link/delayed", "id=42", any()) } returnsMany listOf(
-            """{"status":"success","data":{"status":1,"time_left":10}}""",
-            """{"status":"success","data":{"status":2,"time_left":0,"link":"https://cdn.alldebrid.test/dl/a.mkv"}}"""
+        every { httpHelper.postPageResponse("https://api.alldebrid.com/v4/link/delayed", "id=42", any()) } returnsMany listOf(
+            ok("""{"status":"success","data":{"status":1,"time_left":10}}"""),
+            ok("""{"status":"success","data":{"status":2,"time_left":0,"link":"https://cdn.alldebrid.test/dl/a.mkv"}}"""),
         )
 
         assertThat(alldebrid.unlock("https://alldebrid.com/f/a")).isEqualTo("https://cdn.alldebrid.test/dl/a.mkv")
@@ -153,7 +159,7 @@ internal class AlldebridTest {
 
         answer("v4/link/delayed", """{"status":"success","data":{"status":1,"time_left":10}}""")
         assertThat(alldebrid.unlock("https://alldebrid.com/f/a")).isNull()
-        verify(exactly = 1 + 3) { httpHelper.getPage("https://api.alldebrid.com/v4/link/delayed", any<String>(), any()) }
+        verify(exactly = 1 + 3) { httpHelper.postPageResponse("https://api.alldebrid.com/v4/link/delayed", any(), any()) }
     }
 
     @Test
@@ -162,7 +168,7 @@ internal class AlldebridTest {
 
         alldebrid.delete(HosterTransfer("Alldebrid", remoteId = "56789"))
 
-        verify { httpHelper.getPage("https://api.alldebrid.com/v4/magnet/delete", "id=56789", any()) }
+        verify { httpHelper.postPageResponse("https://api.alldebrid.com/v4/magnet/delete", "id=56789", any()) }
     }
 
     @Test

@@ -66,9 +66,15 @@ class HttpHelper(settings: BoatSettings = BoatSettings()) {
      * Like [getPage] for callers which need the status, e.g. to tell a rate limit apart. Certificates are verified,
      * there is no fallback.
      */
-    fun getPageResponse(url: String): PageResponse {
+    fun getPageResponse(url: String): PageResponse = pageResponse(url, null, null, DEFAULT_TIMEOUT)
+
+    /** Like [getPageResponse], sends [body] as POST with [headers]. */
+    fun postPageResponse(url: String, body: String, headers: Map<String, String>): PageResponse =
+        pageResponse(url, body, headers, SHORT_TIMEOUT)
+
+    private fun pageResponse(url: String, body: String?, headers: Map<String, String>?, timeout: Int): PageResponse {
         return try {
-            val response = sendFollowingRedirects(url, null, null, DEFAULT_TIMEOUT, null, verified = true)
+            val response = sendFollowingRedirects(url, null, body, timeout, headers, verified = true)
             val retryAfter = response.headers().firstValue("Retry-After").orElse(null)?.trim()?.toLongOrNull()
             PageResponse(response.statusCode(), readPage(url, response), retryAfter)
         } catch (exception: InterruptedException) {

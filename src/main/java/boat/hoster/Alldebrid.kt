@@ -6,8 +6,11 @@ import boat.core.HttpUser
 import boat.search.SearchHit
 import boat.core.TorrentFile
 import boat.core.Formatting
+import boat.releases.MagnetUris
 import boat.releases.ReleaseNames
 import boat.core.HttpHelper
+import io.github.resilience4j.ratelimiter.RateLimiter
+import io.github.resilience4j.ratelimiter.RateLimiterConfig
 import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -17,6 +20,9 @@ import java.time.Duration
  * AllDebrid, API v4 and v4.1 (https://docs.alldebrid.com). The api key goes in the `Authorization` header, so it is
  * never part of an url (and a log), the parameters are sent as POST form. Errors come as HTTP 200 with
  * `"status": "error"`. Used by [HosterGateway] if `ALLDEBRID_APIKEY` is set.
+ *
+ * AllDebrid allows 12 requests a second and 600 a minute and answers more with 429 or 503, so the requests take turns
+ * ([rateLimiter]) and one refused that way is tried again after a pause.
  */
 class Alldebrid(
     httpHelper: HttpHelper,
@@ -24,6 +30,17 @@ class Alldebrid(
     /** How often and how long to wait for a link that AllDebrid has to prepare first (`delayed`). */
     private val delayedLinkPollMillis: Long = 5_000,
     private val delayedLinkMaxPolls: Int = 24,
+    /** How many hits of a search [cachedTorrentIds] checks at most, the best rated ones. */
+    private val maxCacheProbes: Int = 10,
+    private val rateLimiter: RateLimiter = RateLimiter.of(
+        "alldebrid",
+        RateLimiterConfig.custom()
+            .limitForPeriod(1)
+            .limitRefreshPeriod(Duration.ofSeconds(1).dividedBy(REQUESTS_PER_SECOND))
+            .timeoutDuration(MAX_WAIT_FOR_TURN)
+            .build()
+    ),
+    private val pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) },
 ) : HttpUser(httpHelper), MultifileHoster {
     private val jsonMapper = JsonMapper.builder().build()
 
@@ -130,10 +147,51 @@ class Alldebrid(
     }
 
     /**
-     * There is no cache check anymore (`/v4/magnet/instant` doesn't exist), a magnet AllDebrid has already is `ready`
-     * right after the upload.
+     * There is no cache check anymore (`/v4/magnet/instant` answers 404), but a magnet AllDebrid has already is `ready`
+     * right after the upload. So the best rated [maxCacheProbes] hits are uploaded and deleted again right away.
+     *
+     * A magnet the account holds already is never uploaded nor deleted: it is cached if it is ready. Every not cached
+     * upload downloads until it is deleted, and AllDebrid refuses more than [getMaximumActiveTransfers] of those, so
+     * only as many are uploaded as there are free. Without the list of the account nothing is uploaded.
      */
-    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> = emptySet()
+    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> {
+        val candidates = torrents.mapNotNull { hit -> hit.infoHash?.let { it to hit } }
+            .distinctBy { (hash, _) -> hash }
+            .sortedByDescending { (_, hit) -> hit.searchRating }
+            .take(maxCacheProbes)
+        if (candidates.isEmpty()) return emptySet()
+        val held = data(call("v4.1/magnet/status"))?.path("magnets")?.takeIf { it.isArray }?.toList() ?: return emptySet()
+        val heldStatusByHash = held.filter { it.path("hash").asString().isNotBlank() }
+            .associate { it.path("hash").asString().lowercase() to it.path("statusCode").asInt(-1) }
+        val heldIds = held.mapNotNull { it.path("id").takeIf { id -> id.isNumber }?.asString() }.toSet()
+        val cached = candidates.filter { (hash, _) -> heldStatusByHash[hash] == STATUS_READY }.map { (_, hit) -> hit.torrentId }
+        val freeSlots = getMaximumActiveTransfers() - heldStatusByHash.values.count { it in ACTIVE_STATUSES }
+        val probes = candidates.filter { (hash, _) -> hash !in heldStatusByHash }.take(freeSlots.coerceAtLeast(0))
+        if (probes.isEmpty()) return cached.toSet()
+        return (cached + probe(probes, heldIds)).toSet()
+    }
+
+    /** Uploads the [probes] at once, the torrent ids of those which are ready, deletes every upload except [heldIds]. */
+    private fun probe(probes: List<Pair<String, SearchHit>>, heldIds: Set<String>): List<String> {
+        val magnets = probes.map { (hash, _) -> "magnet:?xt=urn:btih:$hash" }
+        val uploaded = data(call("v4/magnet/upload", *magnets.map { "magnets[]" to it }.toTypedArray()))
+            ?.path("magnets")?.takeIf { it.isArray }?.toList() ?: return emptyList()
+        val cached = mutableListOf<String>()
+        val uploadedIds = mutableListOf<String>()
+        uploaded.forEach { magnet ->
+            val id = magnet.path("id").takeIf { it.isNumber }?.asString()
+            if (id != null && id !in heldIds) uploadedIds += id
+            val hash = magnet.path("hash").asString().lowercase().ifBlank { null }
+                ?: MagnetUris.infoHash(magnet.path("magnet").asString())
+            val hit = probes.firstOrNull { (probeHash, _) -> probeHash == hash }?.second
+            if (hit != null && magnet.path("ready").asBoolean() && magnet.path("error").isMissingNode) cached += hit.torrentId
+        }
+        uploadedIds.forEach { id ->
+            if (data(call("v4/magnet/delete", "id" to id)) == null) log.error("the cache check left magnet {} at AllDebrid", id)
+        }
+        log.info("AllDebrid has {} of {} checked torrents cached", cached.size, probes.size)
+        return cached
+    }
 
     override fun delete(transfer: HosterTransfer) {
         if (data(call("v4/magnet/delete", "id" to transfer.remoteId)) == null) {
@@ -172,10 +230,24 @@ class Alldebrid(
         return getName()
     }
 
+    /** The answer, empty without one. A request refused as one too many (429, 503) is tried [MAX_RETRIES] times more. */
     private fun call(endpoint: String, vararg parameters: Pair<String, String>): String {
         val body = parameters.joinToString("&") { (name, value) -> Formatting.urlEncode(name) + "=" + Formatting.urlEncode(value) }
         val headers = mapOf("Authorization" to "Bearer ${apiKey()}", "Content-Type" to "application/x-www-form-urlencoded")
-        return httpHelper.getPage(API_URL + endpoint, body, headers)
+        var retries = 0
+        while (true) {
+            if (!rateLimiter.acquirePermission()) {
+                log.warn("gave up waiting for the turn of an AllDebrid request to {}", endpoint)
+                return ""
+            }
+            val response = httpHelper.postPageResponse(API_URL + endpoint, body, headers)
+            if (response.status !in TOO_MANY_REQUESTS_STATUSES || retries >= MAX_RETRIES) return response.page
+            // 1, 2, 4 seconds unless AllDebrid says how long
+            val wait = Duration.ofSeconds((response.retryAfterSeconds ?: (1L shl retries)).coerceIn(1, MAX_RETRY_WAIT_SECONDS))
+            log.warn("AllDebrid refused a request to {} with {}, trying again in {}s", endpoint, response.status, wait.toSeconds())
+            pause(wait)
+            retries++
+        }
     }
 
     /** The `data` of a successful answer, null (and logged) for an error or an answer that can't be read. */
@@ -205,6 +277,16 @@ class Alldebrid(
         private const val API_URL = "https://api.alldebrid.com/"
         private const val DELAYED_LINK_READY = 2
         private const val DELAYED_LINK_FAILED = 3
+        private const val STATUS_READY = 4
+        /** Queued, downloading, compressing and uploading: what counts against the active magnets. */
+        private val ACTIVE_STATUSES = 0..3
+
+        /** Below the documented 12 a second and 600 a minute, one every 125 ms (480 a minute). */
+        private const val REQUESTS_PER_SECOND = 8L
+        private val MAX_WAIT_FOR_TURN: Duration = Duration.ofSeconds(30)
+        private val TOO_MANY_REQUESTS_STATUSES = setOf(429, 503)
+        private const val MAX_RETRIES = 3
+        private const val MAX_RETRY_WAIT_SECONDS = 30L
 
         /** 10 TB, more than any download; premium has no traffic limit for magnets. */
         const val UNLIMITED_TRAFFIC_MB = 10.0 * 1024 * 1024
