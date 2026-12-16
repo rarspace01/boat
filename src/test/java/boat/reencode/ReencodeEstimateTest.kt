@@ -21,8 +21,8 @@ internal class ReencodeEstimateTest {
 
         val estimate = ReencodeEstimate.estimate(size, streams(), ReencodeOptions())!!
 
-        // 2 Mbit/s video, 256 kbit/s Opus 5.1
-        assertThat(estimate.estimatedBytes.toDouble()).isCloseTo(bytes(2_000_000 + 256_000, minutes45).toDouble(), within(size * 0.01))
+        // 3 Mbit/s video, 256 kbit/s Opus 5.1
+        assertThat(estimate.estimatedBytes.toDouble()).isCloseTo(bytes(3_000_000 + 256_000, minutes45).toDouble(), within(size * 0.01))
         assertThat(estimate.isWorthIt).isTrue()
         assertThat(estimate.bytesAfter).isEqualTo(estimate.estimatedBytes)
     }
@@ -77,7 +77,7 @@ internal class ReencodeEstimateTest {
         val streams = streams(audio = audio)
         val size = bytes(8_000_000 + 1_701_000, minutes45)
         fun audioOf(target: AudioTarget) =
-            ReencodeEstimate.estimate(size, streams, ReencodeOptions(audio = target))!!.estimatedBytes - bytes(2_000_000, minutes45)
+            ReencodeEstimate.estimate(size, streams, ReencodeOptions(audio = target))!!.estimatedBytes - bytes(3_000_000, minutes45)
 
         assertThat(audioOf(AudioTarget.KEEP).toDouble()).isCloseTo(bytes(1_701_000, minutes45).toDouble(), within(1_000_000.0))
         assertThat(audioOf(AudioTarget.OPUS).toDouble()).isCloseTo(bytes(256_000 + 128_000, minutes45).toDouble(), within(1_000_000.0))
