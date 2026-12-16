@@ -28,6 +28,13 @@ internal class ReencodeEstimateTest {
     }
 
     @Test
+    fun `should mix 7_1 down to the Opus bitrate of 5_1`() {
+        assertThat(ReencodeEstimate.opusBitrate(2)).isEqualTo(128_000)
+        assertThat(ReencodeEstimate.opusBitrate(6)).isEqualTo(256_000)
+        assertThat(ReencodeEstimate.opusBitrate(8)).isEqualTo(256_000)
+    }
+
+    @Test
     fun `should need more for x265 and for a higher quality`() {
         val size = bytes(8_448_000, minutes45)
         fun estimate(options: ReencodeOptions) = ReencodeEstimate.estimate(size, streams(), options)!!.estimatedBytes
