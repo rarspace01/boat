@@ -25,7 +25,8 @@ fun FlowContent.searchHitEntry(hit: SearchHit, remoteMediaId: String? = null, me
     sourceComment(" ][$leecher/$seeder][ ")
     +String.format("%.2f]", seedRatio)
     sourceComment(String.format(" R: %.2f ", searchRating))
-    if (cached.isNotEmpty()) +"⚡"
+    // the first letter of each hoster which has it cached, "⚡[P, A]" for Premiumize and Alldebrid
+    if (cached.isNotEmpty()) +"⚡[${cached.joinToString(", ") { it.take(1) }}]"
     if (isVerified) +"✅"
     if (magnetUri.isNotEmpty()) {
         // a form, downloads only take POST (see CrossSiteRequestFilter)

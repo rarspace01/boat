@@ -35,6 +35,13 @@ internal class SearchHitHtmlEscapeTest {
     }
 
     @Test
+    fun shouldShowTheHostersWhichHaveTheTorrentCached() {
+        assertThat(html { searchHitEntry(SearchHit("name", cached = listOf("Premiumize", "Alldebrid"))) }).contains("⚡[P, A]")
+        assertThat(html { searchHitEntry(SearchHit("name", cached = listOf("Alldebrid"))) }).contains("⚡[A]")
+        assertThat(html { searchHitEntry(SearchHit("name")) }).doesNotContain("⚡")
+    }
+
+    @Test
     fun shouldEscapeTheSizeFromTheSearchSites() {
         val html = html { searchHitEntry(SearchHit("name", size = evil)) }
 
