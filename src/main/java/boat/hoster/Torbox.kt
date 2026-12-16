@@ -42,7 +42,8 @@ class Torbox(
 
     /**
      * Adds a magnet. TorBox's torrent endpoint takes no direct download urls. A torrent TorBox only queues (its active
-     * limit) is answered with a `queued_id` and no `torrent_id`, it is found again by its hash in the list.
+     * limit) is answered with a `queued_id` and no `torrent_id`. TorBox lists it under `queued/getqueued`, not in
+     * `torrents/mylist`, until a slot is free; boat then finds it by its hash.
      */
     override fun addToDownloadQueue(uri: String): AddTransferResult {
         if (!uri.startsWith("magnet:", ignoreCase = true)) return AddTransferResult("error: TorBox only takes magnet uris")
@@ -57,7 +58,8 @@ class Torbox(
         }
         val data = root.path("data")
         val remoteId = data.path("torrent_id").takeIf { it.isNumber }?.asString()
-        return AddTransferResult("added: " + root.path("detail").asString(), remoteId)
+        val queued = remoteId == null && data.path("queued_id").isNumber
+        return AddTransferResult((if (queued) "queued: " else "added: ") + root.path("detail").asString(), remoteId)
     }
 
     override fun getTransfers(): List<HosterTransfer> {
@@ -80,9 +82,8 @@ class Torbox(
         val status = HosterStatus.ofTorbox(
             torrent.path("download_state").asString(), torrent.path("download_finished").asBoolean(), torrent.path("download_present").asBoolean()
         )
-        // documented without a range, seen as 0-1; 0-100 is taken as percent
-        val rawProgress = torrent.path("progress").asDouble()
-        val progress = if (status == TransferStatus.READY_TO_BE_DOWNLOADED) 1.0 else (if (rawProgress > 1.0) rawProgress / 100 else rawProgress)
+        // documented "from 0 to 1"; the speed is in bytes a second, the eta in seconds
+        val progress = if (status == TransferStatus.READY_TO_BE_DOWNLOADED) 1.0 else torrent.path("progress").asDouble().coerceIn(0.0, 1.0)
         val downloadSpeed = torrent.path("download_speed").asLong()
         val eta = torrent.path("eta").asLong()
         return HosterTransfer(
@@ -173,12 +174,21 @@ class Torbox(
      */
     override fun getRemainingTrafficInMB(): Double {
         val user = data(call("user/me")) ?: return 0.0
-        return if (user.path("plan").asInt(FREE_PLAN) != FREE_PLAN) UNLIMITED_TRAFFIC_MB else 0.0
+        val plan = user.path("plan").asInt(FREE_PLAN)
+        maximumActiveTransfers = (ACTIVE_TORRENTS_BY_PLAN[plan] ?: DEFAULT_ACTIVE_TORRENTS) + user.path("additional_concurrent_slots").asInt(0)
+        return if (plan != FREE_PLAN) UNLIMITED_TRAFFIC_MB else 0.0
     }
 
-    /** The active limit of the smallest paid plan, the larger plans take more (the admin panel can probe it). */
+    /** The plan's active slots and bought extra ones, as of the last [getRemainingTrafficInMB]. */
+    @Volatile
+    private var maximumActiveTransfers = DEFAULT_ACTIVE_TORRENTS
+
+    /**
+     * How many torrents TorBox downloads at once for the plan (more are queued or refused with `ACTIVE_LIMIT`).
+     * Cached torrents don't take a slot, except on the free plan.
+     */
     override fun getMaximumActiveTransfers(): Int {
-        return MAX_ACTIVE_TORRENTS
+        return maximumActiveTransfers
     }
 
     override fun getName(): String {
@@ -247,7 +257,15 @@ class Torbox(
         private val log = LoggerFactory.getLogger(Torbox::class.java)
         private const val API_URL = "https://api.torbox.app/v1/api/"
         private const val FREE_PLAN = 0
-        private const val MAX_ACTIVE_TORRENTS = 3
+
+        /**
+         * The `plan` of `user/me`: 0 Free, 1 Essential, 2 Pro, 3 Standard (API docs). The slots are those TorBox names
+         * for its plans, they aren't in the API.
+         */
+        private val ACTIVE_TORRENTS_BY_PLAN = mapOf(0 to 1, 1 to 3, 2 to 10, 3 to 5)
+
+        /** The smallest paid plan, until the plan is known. */
+        private const val DEFAULT_ACTIVE_TORRENTS = 3
 
         /** The docs name "around 100" as what fits in the url. */
         internal const val MAX_HASHES_PER_CHECK = 100
