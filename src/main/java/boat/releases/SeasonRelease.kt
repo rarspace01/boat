@@ -44,28 +44,62 @@ object SeasonRelease {
     // where the title of a release ends: "S05", "S05E11", "5x11", "Season", "Staffel"
     private val titleEndPattern = "(?i)(?<![a-z0-9])(?:S[0-9]{1,2}(?:[ ._-]?E[0-9]{1,4})?|[0-9]{1,2}x[0-9]{2,4}|Seasons?|Staffel)(?![a-z0-9])".toRegex()
 
-    // "[Group] Title - S01E01", the group in front is no part of the title
-    private val leadingTagPattern = "^\\s*\\[[^\\]]*]".toRegex()
+    // what isn't the title: "[Group] Title (2019) [1080p] S01E01", "www.site.tld - Title S01E01"
+    private val bracketPattern = "\\[[^\\]]*]|\\([^)]*\\)|\\{[^}]*}".toRegex()
+    private val sitePrefixPattern = "(?i)^\\s*www\\.\\S+\\s+-\\s+".toRegex()
 
     // the releases and the databases differ in these: a year, the country of a remake, "and" for "&"
-    private val optionalTitleWordPattern = "(?:19|20)[0-9]{2}|us|uk|au|nz|ca|and".toRegex()
+    private val optionalTitleWordPattern = "(?:19|20)[0-9]{2}|us|uk|au|nz|ca|and|[0-9]{3,4}[pi]".toRegex()
+
+    /** Tags a release names after its title, besides those of `releasetags.txt`. */
+    private val moreTagWords = setOf(
+        "dubbed", "dub", "subbed", "sub", "subs", "multi", "dual", "repack", "rerip", "internal", "real", "uncut", "uncensored",
+        "extended", "remux", "web", "hdtv", "x264", "x265", "hevc", "10bit", "hdr", "dv", "sdr", "eng", "english", "spanish", "japanese", "jap",
+    )
 
     /**
-     * True if the title of the release [name], the words in front of its season or episode, is the series [title].
-     * A release of a sister series with a longer title ("Dobi Fana S05E11" for "Dobi") also has the season and episode,
-     * and every word of the title, but is another series. Years, countries ("US", "UK") and "and" don't count, the
-     * releases name them differently than the databases. A name without a season or episode is not accepted.
+     * The words of the tags (`releasetags.txt` and [moreTagWords]), "WEB-DL" is "web" and "dl". Only words with a letter:
+     * "5.1" would make any number of a title a tag.
      */
-    fun isOfSeries(name: String, title: String): Boolean {
-        val withoutTag = name.replace(leadingTagPattern, "")
-        val titleEnd = titleEndPattern.find(withoutTag) ?: return false
-        val titleWords = titleWordsOf(title)
-        return titleWords.isNotEmpty() && titleWordsOf(withoutTag.substring(0, titleEnd.range.first)) == titleWords
+    private val tagWords: Set<String> by lazy {
+        (ReleaseTags.all.flatMap { words(it) } + moreTagWords).filter { word -> word.any { it.isLetter() } }.toSet()
     }
 
+    /**
+     * The words of the title of the release [name] which count, the ones in front of its season or episode. What a
+     * release adds to a title doesn't count: tags ("1080p", "DUBBED", "WEB-DL", "German"), years, countries ("US",
+     * "UK"), "and", anything in brackets and a site in front. Null for a name without a season or episode.
+     */
+    fun titleWordsOfRelease(name: String): List<String>? {
+        val withoutSite = name.replace(sitePrefixPattern, "")
+        val titleEnd = titleEndPattern.find(withoutSite) ?: return null
+        return titleWordsOf(withoutSite.substring(0, titleEnd.range.first).replace(bracketPattern, " "))
+    }
+
+    /** True if the title of the release [name] ([titleWordsOfRelease]) is the series [title], no more and no less. */
+    fun isOfSeries(name: String, title: String): Boolean {
+        val titleWords = titleWordsOf(title)
+        return titleWords.isNotEmpty() && titleWordsOfRelease(name) == titleWords
+    }
+
+    /**
+     * The title of the release [name] if it starts with the series [title] and goes on, null otherwise. That is a
+     * tagline ("Dobi A Nice Tagline 2022 S01E01") or a sister series with a longer title ("Dobi Fana S05E11"), which
+     * has the same seasons and episodes: only the databases can tell, see `QueueProcessor`.
+     */
+    fun longerTitleOf(name: String, title: String): String? {
+        val titleWords = titleWordsOf(title)
+        val releaseWords = titleWordsOfRelease(name) ?: return null
+        if (titleWords.isEmpty() || releaseWords.size <= titleWords.size || releaseWords.take(titleWords.size) != titleWords) return null
+        return releaseWords.joinToString(" ")
+    }
+
+    private fun words(text: String): List<String> =
+        ReleaseNames.removeSpecialCharacters(text.lowercase()).split(" ").filter { it.isNotEmpty() }
+
+    /** On both sides, so a title which has a tag word ("Dobi HD") still matches its releases. */
     private fun titleWordsOf(text: String): List<String> =
-        ReleaseNames.removeSpecialCharacters(text.lowercase()).split(" ")
-            .filter { it.isNotEmpty() && !optionalTitleWordPattern.matches(it) }
+        words(text).filter { !optionalTitleWordPattern.matches(it) && it !in tagWords }
 
     /** Single episodes, several seasons and releases which don't name a season are not accepted. */
     fun isSeason(name: String, season: Int): Boolean {

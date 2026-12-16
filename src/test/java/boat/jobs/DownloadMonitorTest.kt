@@ -203,20 +203,136 @@ internal class DownloadMonitorTest {
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
-    @Test
-    fun shouldNotTakeTheSameEpisodeOfASisterSeries() {
-        val queueItem = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 5, episode = 12)
+    private val dobiEpisode = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 5, episode = 12)
 
-        every { queueService.getQueue() } returns listOf(queueItem)
+    /** The queue has the episode, the library the one before, the search finds [hits]. */
+    private fun searchingTheEpisodeFinds(vararg hits: SearchHit) {
+        every { queueService.getQueue() } returns listOf(dobiEpisode)
         every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns
                 listOf("/Series-Shows/D/Dobi {tvdb-1}/Season 5/Dobi.S05E11.mkv")
+        every { torrentSearchEngineService.search("Dobi S05E12", any()) } returns found(hits.toList())
+    }
+
+    private fun theDatabasesKnow(title: String, item: MediaItem?, complete: Boolean = true) {
+        every { mediaProxyService.lookUpExactMatch(title, null) } returns ExactMatch(item, complete)
+    }
+
+    @Test
+    fun shouldNotTakeTheSameEpisodeOfASisterSeries() {
         // the search finds every name with the words of the title, the sister series too
-        every { torrentSearchEngineService.search("Dobi S05E12", any()) } returns
-                found(listOf(SearchHit(name = "Dobi Fana S05E12 HDTV x264"), SearchHit(name = "Dobi.Z.Kevu.S05E12.720p")))
+        searchingTheEpisodeFinds(SearchHit(name = "Dobi Fana S05E12 DUBBED HDTV x264-GRP[site]"), SearchHit(name = "Dobi.Z.Kevu.S05E12.720p"))
+        theDatabasesKnow("dobi fana", MediaItem(title = "Dobi Fana", type = MediaType.Series, id = "{tvdb-2}"))
+        theDatabasesKnow("dobi z kevu", MediaItem(title = "Dobi Z Kevu", type = MediaType.Series, id = "{tvdb-3}"))
 
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 1) { commands.addQueuedTorrentToTransfer(emptyList(), "{tvdb-1}", MediaType.Series, 5) }
+        verify(exactly = 1) { queueService.remove(dobiEpisode) }
+    }
+
+    @Test
+    fun shouldTakeAnEpisodeWithATaglineAfterTheTitle() {
+        val tagline = SearchHit(name = "Dobi A Nice Tagline 2022 S05E12 1080p")
+        searchingTheEpisodeFinds(tagline)
+        // no series is called like this
+        theDatabasesKnow("dobi a nice tagline", null)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(tagline), "{tvdb-1}", MediaType.Series, 5) }
+    }
+
+    @Test
+    fun shouldTakeTheTitleAndTaglinesButNotASisterSeriesInTheirOrder() {
+        val tagline = SearchHit(name = "Dobi.A.Nice.Tagline.S05E12.WEB-DL")
+        val sister = SearchHit(name = "Dobi.Fana.S05E12.1080p")
+        val plain = SearchHit(name = "Dobi.S05E12.720p.HDTV")
+        val withTags = SearchHit(name = "[Group] Dobi (2019) DUBBED S05E12 [1080p]")
+        searchingTheEpisodeFinds(tagline, sister, plain, SearchHit(name = "Dobi.S05E13"), withTags, SearchHit(name = "Kevu Dobi S05E12"))
+        theDatabasesKnow("dobi a nice tagline", null)
+        theDatabasesKnow("dobi fana", MediaItem(title = "Dobi Fana", type = MediaType.Series, id = "{tvdb-2}"))
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(tagline, plain, withTags), "{tvdb-1}", MediaType.Series, 5) }
+    }
+
+    @Test
+    fun shouldAskTheDatabasesOnlyOnceForTheSameLongerTitle() {
+        searchingTheEpisodeFinds(SearchHit(name = "Dobi.Fana.S05E12.1080p"), SearchHit(name = "Dobi Fana S05E12 720p"), SearchHit(name = "Dobi.S05E12"))
+        theDatabasesKnow("dobi fana", MediaItem(title = "Dobi Fana", type = MediaType.Series, id = "{tvdb-2}"))
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { mediaProxyService.lookUpExactMatch("dobi fana", null) }
+        verify(exactly = 0) { mediaProxyService.lookUpExactMatch("dobi", null) }
+    }
+
+    @Test
+    fun shouldTakeALongerTitleWhichTheDatabasesKnowAsTheSameSeriesOrAsAMovie() {
+        val sameSeries = SearchHit(name = "Dobi.Kevu.S05E12")
+        val movieTitle = SearchHit(name = "Dobi.Fana.S05E12")
+        searchingTheEpisodeFinds(sameSeries, movieTitle)
+        // e.g. the full title of the queued series
+        theDatabasesKnow("dobi kevu", MediaItem(title = "Dobi Kevu", type = MediaType.Series, id = "{tvdb-1}"))
+        // a movie of the series, the release with an episode isn't it
+        theDatabasesKnow("dobi fana", MediaItem(title = "Dobi Fana", type = MediaType.Movie, id = "{tmdb-9}"))
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(sameSeries, movieTitle), "{tvdb-1}", MediaType.Series, 5) }
+    }
+
+    @Test
+    fun shouldWaitIfTheDatabasesCannotTellATaglineFromASisterSeries() {
+        searchingTheEpisodeFinds(SearchHit(name = "Dobi.Fana.S05E12.1080p"))
+        theDatabasesKnow("dobi fana", null, complete = false)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 0) { commands.addQueuedTorrentToTransfer(any(), any(), any(), any()) }
+        verify(exactly = 0) { queueService.remove(any()) }
+    }
+
+    @Test
+    fun shouldNotWaitForTheDatabasesIfAReleaseOfTheTitleIsFound() {
+        val plain = SearchHit(name = "Dobi.S05E12.720p")
+        searchingTheEpisodeFinds(SearchHit(name = "Dobi.Fana.S05E12.1080p"), plain)
+        theDatabasesKnow("dobi fana", null, complete = false)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(plain), "{tvdb-1}", MediaType.Series, 5) }
+        verify(exactly = 1) { queueService.remove(dobiEpisode) }
+    }
+
+    @Test
+    fun shouldNotTakeTheSeasonOfASisterSeriesButOneWithATagline() {
+        val queueItem = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2)
+        val tagline = SearchHit(name = "Dobi A Nice Tagline S02 Complete 1080p")
+        every { queueService.getQueue() } returns listOf(queueItem)
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns
+                listOf("/Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv")
+        every { torrentSearchEngineService.search("Dobi S02", any()) } returns found(listOf(SearchHit(name = "Dobi.Fana.S02.1080p"), tagline))
+        theDatabasesKnow("dobi fana", MediaItem(title = "Dobi Fana", type = MediaType.Series, id = "{tvdb-2}"))
+        theDatabasesKnow("dobi a nice tagline", null)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(tagline), "{tvdb-1}", MediaType.Series, 2) }
+    }
+
+    @Test
+    fun shouldNotCheckTheTitleOfAMovie() {
+        val queueItem = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
+        val torrent = SearchHit("Arapef A Nice Tagline 2009 1080p")
+        every { queueService.getQueue() } returns listOf(queueItem)
+        every { libraryIndex.findExistingFiles(listOf("Arapef", "{tmdb-19995}")) } returns emptyList()
+        every { torrentSearchEngineService.search("Arapef 2009") } returns found(listOf(torrent))
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(torrent), "{tmdb-19995}", MediaType.Movie) }
     }
 
     @Test
