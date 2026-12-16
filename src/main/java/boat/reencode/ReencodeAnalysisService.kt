@@ -38,11 +38,16 @@ class ReencodeAnalysisService internal constructor(
     sealed interface State {
         data object Idle : State
 
-        /** [files] fills while the videos are read, [total] is null while they are still listed. */
+        /**
+         * [files] fills while the videos are read, which starts with the first video found, not after the whole library
+         * is listed. [found] counts the videos listed so far, [total] is null until the listing is done.
+         */
         class Running(val since: Instant, val includesMovies: Boolean) : State {
             val files = ConcurrentLinkedQueue<AnalysedFile>()
             internal val fromCacheCount = AtomicInteger()
+            internal val foundCount = AtomicInteger()
             val fromCache: Int get() = fromCacheCount.get()
+            val found: Int get() = foundCount.get()
 
             @Volatile
             var total: Int? = null
@@ -51,6 +56,20 @@ class ReencodeAnalysisService internal constructor(
             @Volatile
             var stopRequested = false
                 internal set
+
+            /** Files read by ffprobe (not from the cache) per second since the start, null before the first. */
+            fun probeRate(now: Instant = Instant.now()): Double? {
+                val probed = files.size - fromCache
+                val seconds = java.time.Duration.between(since, now).toMillis() / 1000.0
+                return if (probed > 0 && seconds > 0) probed / seconds else null
+            }
+
+            /** How long reading the rest takes at [probeRate], null while the videos are still listed. */
+            fun remaining(now: Instant = Instant.now()): java.time.Duration? {
+                val total = total ?: return null
+                val rate = probeRate(now) ?: return null
+                return java.time.Duration.ofSeconds(((total - files.size).coerceAtLeast(0) / rate).toLong())
+            }
         }
 
         /** [stopped] if it was stopped before every file was read, [fromCache] files weren't read again. */
@@ -98,30 +117,34 @@ class ReencodeAnalysisService internal constructor(
     private fun run(libraryFolder: File, running: State.Running): State {
         val folders = categories(running.includesMovies).map { File(libraryFolder, it) }.filter { it.isDirectory }
         check(folders.isNotEmpty()) { "no ${categories(running.includesMovies).joinToString(" or ")} folder in $libraryFolder" }
-        val videos = folders.flatMap { folder ->
-            folder.walk().onEnter { !running.stopRequested }
-                .filter { it.isFile && it.extension.lowercase() in FileAttributes.videoExtensions }.toList()
-        }.sortedBy { it.path.lowercase() }
-        running.total = videos.size
         val prefix = libraryFolder.path.trimEnd('/') + "/"
+        val listed = HashSet<String>()
         val pool = Executors.newFixedThreadPool(threads().coerceIn(1, 64))
         try {
-            pool.invokeAll(videos.map { file ->
-                java.util.concurrent.Callable {
-                    if (!running.stopRequested) running.files += read(file, file.path.removePrefix(prefix), running)
-                }
-            })
+            // each video is read as soon as it is found: listing a large library on a mount takes long by itself
+            val reads = folders.flatMap { folder ->
+                folder.walk().onEnter { !running.stopRequested }
+                    .filter { it.isFile && it.extension.lowercase() in FileAttributes.videoExtensions }
+                    .map { file ->
+                        val relativePath = file.path.removePrefix(prefix)
+                        listed += relativePath
+                        running.foundCount.incrementAndGet()
+                        pool.submit { if (!running.stopRequested) running.files += read(file, relativePath, running) }
+                    }.toList()
+            }
+            running.total = listed.size
+            reads.forEach { it.get() }
         } finally {
-            pool.shutdown()
+            pool.shutdownNow()
         }
         val stopped = running.stopRequested
         // what was read is kept even if it was stopped, files which are gone only leave after a whole run
-        if (!stopped) cache.retainOnly(categories(running.includesMovies), videos.map { it.path.removePrefix(prefix) }.toSet())
+        if (!stopped) cache.retainOnly(categories(running.includesMovies), listed)
         cache.save()
         val files = running.files.sortedBy { it.relativePath.lowercase() }
         logger.info(
             "re-encode analysis: {} of {} videos, {} from the cache, {} unreadable{}",
-            files.size, videos.size, running.fromCache, files.count { it.streams == null }, if (stopped) ", stopped" else ""
+            files.size, listed.size, running.fromCache, files.count { it.streams == null }, if (stopped) ", stopped" else ""
         )
         return State.Analysed(running.since, Instant.now(), files, running.includesMovies, stopped, running.fromCache)
     }
