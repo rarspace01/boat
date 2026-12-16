@@ -13,6 +13,7 @@ import boat.reencode.TargetQuality
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.backToAdmin
+import boat.web.admin.AdminPages.durationText
 import boat.web.admin.AdminPages.folderLink
 import boat.web.admin.AdminPages.localLibrary
 import boat.web.admin.AdminPages.seeOther
@@ -38,6 +39,7 @@ import kotlinx.html.style
 import kotlinx.html.summary
 import kotlinx.html.table
 import kotlinx.html.td
+import kotlinx.html.unsafe
 import kotlinx.html.th
 import kotlinx.html.tr
 import org.springframework.http.ResponseEntity
@@ -47,6 +49,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Instant
 import java.util.Locale
 
 /**
@@ -65,8 +68,22 @@ class ReencodeController(
 
         private val MAX_HEIGHTS = listOf(0 to "keep", 2160 to "2160p", 1080 to "1080p", 720 to "720p", 576 to "576p")
         private val MIN_SAVINGS = listOf(10, 25, 40, 60)
-        private const val CELL_STYLE = "padding:0 0.6em 0 0;vertical-align:top"
-        private const val NUMBER_STYLE = "$CELL_STYLE;text-align:right;white-space:nowrap"
+        // once for the table, not on each of its cells: a library has thousands of shows
+        private const val TABLE_CSS = "table.estimate td, table.estimate th { padding: 0 0.6em 0 0; vertical-align: top; } " +
+                "table.estimate td.number { text-align: right; white-space: nowrap; }"
+
+        /** The shows of a category listed while it runs, the page reloads every 10 seconds. */
+        internal const val RUNNING_ROWS = 100
+
+        internal fun progress(running: ReencodeAnalysisService.State.Running, read: Int, now: Instant): String {
+            val total = running.total
+            val count = if (total == null) "read $read of ${running.found} videos found so far, still listing"
+            else "read $read of $total videos"
+            val rate = running.probeRate(now)?.let { String.format(Locale.ROOT, ", %.1f files/s", it) } ?: ""
+            val remaining = running.remaining(now)?.let { ", about ${durationText(it)} to go" } ?: ""
+            return "$count (${running.fromCache} from the cache$rate$remaining) since ${TIME_FORMAT.format(running.since)}, " +
+                    "this page reloads itself. The estimate of the videos read so far:"
+        }
 
         internal fun options(codec: String?, quality: String?, maxHeight: Int?, audio: String?, minSaving: Int?): ReencodeOptions {
             val defaults = ReencodeOptions()
@@ -126,11 +143,8 @@ class ReencodeController(
             is ReencodeAnalysisService.State.Running -> {
                 meta { httpEquiv = "refresh"; content = "10" }
                 val read = state.files.toList()
-                p {
-                    +(state.total?.let { "read ${read.size} of $it videos (${state.fromCache} from the cache)" } ?: "listing the videos")
-                    +" since ${TIME_FORMAT.format(state.since)}, this page reloads itself. The estimate of the videos read so far:"
-                }
-                estimate(read, options)
+                p { +progress(state, read.size, Instant.now()) }
+                estimate(read, options, maxRows = RUNNING_ROWS)
             }
             is ReencodeAnalysisService.State.Failed -> +state.message
             is ReencodeAnalysisService.State.Analysed -> {
@@ -188,7 +202,7 @@ class ReencodeController(
         }
     }
 
-    private fun FlowContent.estimate(files: List<AnalysedFile>, options: ReencodeOptions) {
+    private fun FlowContent.estimate(files: List<AnalysedFile>, options: ReencodeOptions, maxRows: Int = Int.MAX_VALUE) {
         if (files.isEmpty()) return
         val groups = ReencodeEstimate.groups(files, options)
         val size = groups.sumOf { it.sizeBytes }
@@ -201,30 +215,31 @@ class ReencodeController(
                     "A rough guess from codec, resolution and bitrate: grainy film needs more, animation far less. " +
                     "Try a few episodes before re-encoding a whole show.")
         }
+        style { unsafe { raw(TABLE_CSS) } }
         groups.groupBy { it.category }.forEach { (category, categoryGroups) ->
             val categorySize = categoryGroups.sumOf { it.sizeBytes }
             val categoryAfter = categoryGroups.sumOf { it.bytesAfter }
             h4 { +"$category: saves about ${size(categorySize - categoryAfter)} of ${size(categorySize)}" }
-            table {
+            table(classes = "estimate") {
                 tr {
-                    listOf("show / movie", "videos", "now", "after", "saves", "video now", "audio now").forEach { th { style = CELL_STYLE; +it } }
+                    listOf("show / movie", "videos", "now", "after", "saves", "video now", "audio now").forEach { th { +it } }
                 }
-                categoryGroups.forEach { group ->
+                categoryGroups.take(maxRows).forEach { group ->
                     tr {
-                        td { style = CELL_STYLE; +"${group.name} "; folderLink(group.folder) }
-                        td {
-                            style = NUMBER_STYLE
+                        td { +"${group.name} "; folderLink(group.folder) }
+                        td(classes = "number") {
                             +"${group.worthIt}/${group.files}"
                             if (group.unread > 0) +" (${group.unread} unread)"
                         }
-                        td { style = NUMBER_STYLE; +size(group.sizeBytes) }
-                        td { style = NUMBER_STYLE; +size(group.bytesAfter) }
-                        td { style = NUMBER_STYLE; +"${size(group.savedBytes)} (${percent(group.savedBytes, group.sizeBytes)})" }
-                        td { style = CELL_STYLE; +group.video }
-                        td { style = CELL_STYLE; +group.audio }
+                        td(classes = "number") { +size(group.sizeBytes) }
+                        td(classes = "number") { +size(group.bytesAfter) }
+                        td(classes = "number") { +"${size(group.savedBytes)} (${percent(group.savedBytes, group.sizeBytes)})" }
+                        td { +group.video }
+                        td { +group.audio }
                     }
                 }
             }
+            if (categoryGroups.size > maxRows) p { +"… and ${categoryGroups.size - maxRows} more, all are listed when it is done." }
         }
         val unreadable = files.filter { it.streams == null }
         if (unreadable.isNotEmpty()) {

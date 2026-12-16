@@ -69,7 +69,32 @@ internal class ReencodeControllerTest {
 
         val page = controller.reencodePage()
 
-        assertThat(page).contains("listing the videos", "refresh", "stopReencodeAnalysis", "Dobi", "h264 1080p 8.0 Mbit/s", "ac3 5.1 eng")
+        assertThat(page).contains("read 1 of 0 videos found so far, still listing", "refresh", "stopReencodeAnalysis", "Dobi", "h264 1080p 8.0 Mbit/s", "ac3 5.1 eng")
+    }
+
+    @Test
+    fun `should tell how fast it reads and how long the rest takes`() {
+        val since = Instant.parse("2026-12-16T10:00:00Z")
+        val running = ReencodeAnalysisService.State.Running(since, includesMovies = false)
+        repeat(600) { running.files += AnalysedFile("Series-Shows/D/Dobi/Dobi.S01E$it.mkv", episodeSize, episode) }
+        running.fromCacheCount.set(100)
+        val now = since.plusSeconds(100)
+
+        // still listing: no end known yet
+        assertThat(ReencodeController.progress(running, 600, now)).startsWith("read 600 of 0 videos found so far, still listing (100 from the cache, 5.0 files/s)")
+
+        running.total = 50_600
+        assertThat(ReencodeController.progress(running, 600, now)).startsWith("read 600 of 50600 videos (100 from the cache, 5.0 files/s, about 2 h 46 min to go)")
+    }
+
+    @Test
+    fun `should list only the shows which save most while it runs`(@TempDir base: File) {
+        libraryRoot = base.path
+        val running = ReencodeAnalysisService.State.Running(Instant.now(), includesMovies = false)
+        repeat(ReencodeController.RUNNING_ROWS + 5) { running.files += AnalysedFile("Series-Shows/D/Dobi $it/Dobi.S01E01.mkv", episodeSize, episode) }
+        every { analysis.state } returns running
+
+        assertThat(controller.reencodePage()).contains("… and 5 more, all are listed when it is done.")
     }
 
     @Test
