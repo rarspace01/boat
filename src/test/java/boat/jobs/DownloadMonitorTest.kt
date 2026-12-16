@@ -153,6 +153,114 @@ internal class DownloadMonitorTest {
         verify(exactly = 1) { queueService.remove(queueItem) }
     }
 
+    private val inTheLibrary = MediaItem(title = "Kevu", year = 2011, type = MediaType.Movie, id = "{tmdb-1}")
+    private val alsoInTheLibrary = MediaItem(title = "Fana", year = 2012, type = MediaType.Movie, id = "{tmdb-2}")
+    private val missing = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
+    private val alsoMissing = MediaItem(title = "Bogabo", year = 2015, type = MediaType.Movie, id = "{tmdb-3}")
+
+    private fun libraryHas(vararg items: MediaItem) {
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
+        items.forEach { every { libraryIndex.findExistingFiles(listOf(it.title, it.id!!)) } returns listOf("${it.title} ${it.id}.mkv") }
+    }
+
+    @Test
+    fun shouldTakeTheNextEntryInTheSamePassIfTheLibraryHasTheFirst() {
+        val torrent = SearchHit("Arapef 2009 1080p")
+        every { queueService.getQueue() } returns listOf(inTheLibrary, alsoInTheLibrary, missing)
+        libraryHas(inTheLibrary, alsoInTheLibrary)
+        every { torrentSearchEngineService.search("Arapef 2009", any()) } returns found(listOf(torrent))
+        every { commands.addQueuedTorrentToTransfer(listOf(torrent), "{tmdb-19995}", MediaType.Movie, null) } returns
+                QueuedTorrentResult.Added(torrent, "Premiumize")
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { queueService.remove(inTheLibrary) }
+        verify(exactly = 1) { queueService.remove(alsoInTheLibrary) }
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(torrent), "{tmdb-19995}", MediaType.Movie, null) }
+        verify(exactly = 1) { queueService.remove(missing) }
+        verify(exactly = 1) { torrentSearchEngineService.search(any(), any()) }
+    }
+
+    @Test
+    fun shouldSearchOnlyOneEntryPerPass() {
+        every { queueService.getQueue() } returns listOf(missing, alsoMissing)
+        libraryHas()
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { torrentSearchEngineService.search("Arapef 2009", any()) }
+        verify(exactly = 0) { torrentSearchEngineService.search("Bogabo 2015", any()) }
+        verify(exactly = 0) { queueService.remove(alsoMissing) }
+    }
+
+    @Test
+    fun shouldNotTakeTheNextEntryAfterOneWasAdded() {
+        val torrent = SearchHit("Arapef 2009 1080p")
+        every { queueService.getQueue() } returns listOf(missing, inTheLibrary)
+        libraryHas(inTheLibrary)
+        every { torrentSearchEngineService.search("Arapef 2009", any()) } returns found(listOf(torrent))
+        every { commands.addQueuedTorrentToTransfer(any(), any(), any(), any()) } returns QueuedTorrentResult.Added(torrent, "Premiumize")
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { queueService.remove(missing) }
+        verify(exactly = 0) { queueService.remove(inTheLibrary) }
+    }
+
+    @Test
+    fun shouldNotTakeTheNextEntryAfterOneWasDeferred() {
+        every { queueService.getQueue() } returns listOf(missing, inTheLibrary)
+        libraryHas(inTheLibrary)
+        every { torrentSearchEngineService.search("Arapef 2009", any()) } returns SearchResult(emptyList(), couldSearch = false)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 0) { queueService.remove(missing) }
+        verify(exactly = 0) { queueService.remove(inTheLibrary) }
+    }
+
+    @Test
+    fun shouldSkipADeferredEntryAndTheEntriesTheLibraryHasInOnePass() {
+        every { queueService.getQueue() } returns listOf(missing, inTheLibrary, alsoMissing)
+        libraryHas(inTheLibrary)
+        every { torrentSearchEngineService.search("Arapef 2009", any()) } returns SearchResult(emptyList(), couldSearch = false)
+
+        // the first pass ends with the deferred entry
+        downloadMonitor.checkForQueueEntries()
+        verify(exactly = 0) { queueService.remove(inTheLibrary) }
+
+        // the next one passes it by, the one the library has doesn't use up the pass
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { torrentSearchEngineService.search("Arapef 2009", any()) }
+        verify(exactly = 1) { torrentSearchEngineService.search("Bogabo 2015", any()) }
+        verify(exactly = 1) { queueService.remove(inTheLibrary) }
+    }
+
+    @Test
+    fun shouldTakeTheNextEntryInTheSamePassIfThereIsNoSuchTitle() {
+        val unknown = MediaItem(title = "Zuvoka Tem", year = 1999)
+        every { queueService.getQueue() } returns listOf(unknown, missing)
+        libraryHas()
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { queueService.remove(unknown) }
+        verify(exactly = 1) { torrentSearchEngineService.search("Arapef 2009", any()) }
+    }
+
+    @Test
+    fun shouldEmptyAQueueTheLibraryHasCompletelyInOnePass() {
+        every { queueService.getQueue() } returns listOf(inTheLibrary, alsoInTheLibrary)
+        libraryHas(inTheLibrary, alsoInTheLibrary)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { queueService.remove(inTheLibrary) }
+        verify(exactly = 1) { queueService.remove(alsoInTheLibrary) }
+        verify(exactly = 0) { torrentSearchEngineService.search(any(), any()) }
+    }
+
     @Test
     fun shouldUseAlreadyMatchedQueueItemWithoutSearchingTheMediaProxy() {
         val queueItem = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-19995}")
