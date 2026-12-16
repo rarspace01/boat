@@ -14,6 +14,7 @@ import boat.releases.SeasonRelease
 import boat.hoster.HosterTransfer
 import boat.releases.ReleaseNames
 import boat.releases.ReleaseNames.removeSpecialCharacters
+import boat.search.SearchHit
 import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
 import org.springframework.stereotype.Component
@@ -136,11 +137,17 @@ class QueueProcessor(
                         return
                     }
                     val found = search.torrents
-                    // of this series: a sister series with a longer title has the same episodes
-                    val torrents = when {
+                    val ofTheEntry = when {
                         season == null -> found
-                        episode != null -> found.filter { SeasonRelease.isEpisode(it.releaseName, season, episode) && SeasonRelease.isOfSeries(it.releaseName, cleanedTitle) }
-                        else -> found.filter { SeasonRelease.isSeason(it.releaseName, season) && SeasonRelease.isOfSeries(it.releaseName, cleanedTitle) }
+                        episode != null -> found.filter { SeasonRelease.isEpisode(it.releaseName, season, episode) }
+                        else -> found.filter { SeasonRelease.isSeason(it.releaseName, season) }
+                    }
+                    val torrents = if (season == null) ofTheEntry else ofTheSeries(ofTheEntry, cleanedTitle, remoteMediaId)
+                    if (torrents == null) {
+                        logger.warn("TMDB/TVDB couldn't tell if the torrents of [{}] are of another series, {} stays in the queue and is tried again in {} min",
+                            torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                        defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                        return
                     }
                     when (val result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)) {
                         is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
@@ -159,6 +166,35 @@ class QueueProcessor(
                 removeFromQueue(mediaItem)
             }
         }
+    }
+
+    /**
+     * The [torrents] of the series [title] ([SeasonRelease.isOfSeries]), in their order. One whose title goes on after
+     * the series title ([SeasonRelease.longerTitleOf]) is a tagline, unless TMDB/TVDB has a series of that title with
+     * another id than [remoteMediaId]: a sister series has the same seasons and episodes. Null if none is left and
+     * the databases couldn't be asked about some of them.
+     */
+    private fun ofTheSeries(torrents: List<SearchHit>, title: String, remoteMediaId: String?): List<SearchHit>? {
+        val lookups = HashMap<String, MediaProxyService.ExactMatch>()
+        var unknown = false
+        val ofTheSeries = torrents.filter { torrent ->
+            if (SeasonRelease.isOfSeries(torrent.releaseName, title)) return@filter true
+            val longerTitle = SeasonRelease.longerTitleOf(torrent.releaseName, title) ?: return@filter false
+            val match = lookups.getOrPut(longerTitle) { mediaProxyService.lookUpExactMatch(longerTitle, null) }
+            val otherSeries = match.item?.takeIf { it.type == MediaType.Series && it.id != remoteMediaId }
+            when {
+                otherSeries != null -> {
+                    logger.info("[{}] is of the series {}, not of [{}]", torrent.name, otherSeries, title)
+                    false
+                }
+                !match.complete -> {
+                    unknown = true
+                    false
+                }
+                else -> true
+            }
+        }
+        return if (ofTheSeries.isEmpty() && unknown) null else ofTheSeries
     }
 
     private fun removeFromQueue(mediaItem: MediaItem) {
