@@ -44,4 +44,30 @@ internal class HosterStatusTest {
         assertThat(HosterStatus.of("")).isEqualTo(TransferStatus.UNKNOWN)
         assertThat(HosterStatus.of(null as String?)).isEqualTo(TransferStatus.UNKNOWN)
     }
+
+    @Test
+    fun shouldMapTorboxStates() {
+        mapOf(
+            "metaDL" to TransferStatus.ADDED_TO_MULTIHOSTER,
+            "checkingResumeData" to TransferStatus.ADDED_TO_MULTIHOSTER,
+            "queuedDL" to TransferStatus.ADDED_TO_MULTIHOSTER,
+            "paused" to TransferStatus.ADDED_TO_MULTIHOSTER,
+            "downloading" to TransferStatus.DOWNLOADING_TO_MULTIHOSTER,
+            "stalled (no seeds)" to TransferStatus.DOWNLOADING_TO_MULTIHOSTER,
+            "uploading" to TransferStatus.UPLOADING_TO_MULTIHOSTER,
+            "completed" to TransferStatus.UPLOADING_TO_MULTIHOSTER,
+            "error" to TransferStatus.ERROR,
+            "missingFiles" to TransferStatus.ERROR,
+            "something new" to TransferStatus.UNKNOWN,
+        ).forEach { (state, expected) -> assertThat(HosterStatus.ofTorbox(state, false, false)).`as`(state).isEqualTo(expected) }
+    }
+
+    @Test
+    fun shouldTakeATorboxTorrentAsReadyOnlyWhenItsFilesArePresent() {
+        assertThat(HosterStatus.ofTorbox("completed", true, true)).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+        assertThat(HosterStatus.ofTorbox("cached", true, true)).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+        // finished, but not yet on the servers TorBox downloads from
+        assertThat(HosterStatus.ofTorbox("completed", true, false)).isEqualTo(TransferStatus.UPLOADING_TO_MULTIHOSTER)
+        assertThat(HosterStatus.ofTorbox(null, true, false)).isEqualTo(TransferStatus.UPLOADING_TO_MULTIHOSTER)
+    }
 }

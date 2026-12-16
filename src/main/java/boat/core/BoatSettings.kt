@@ -43,6 +43,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
 
     val premiumizeApiKey: String? get() = value(PREMIUMIZE_APIKEY)
     val alldebridApiKey: String? get() = value(ALLDEBRID_APIKEY)
+    val torboxApiKey: String? get() = value(TORBOX_APIKEY)
     val tmdbApiKey: String? get() = value(TMDB_APIKEY)
     val tvdbApiKey: String? get() = value(TVDB_APIKEY)
 
@@ -94,6 +95,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val RCLONE_DIR = "RCLONEDIR"
         const val PREMIUMIZE_APIKEY = "PREMIUMIZE_APIKEY"
         const val ALLDEBRID_APIKEY = "ALLDEBRID_APIKEY"
+        const val TORBOX_APIKEY = "TORBOX_APIKEY"
         const val TMDB_APIKEY = "TMDB_APIKEY"
         const val TVDB_APIKEY = "TVDB_APIKEY"
         const val MODE = "MODE"

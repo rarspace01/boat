@@ -68,6 +68,9 @@ class HttpHelper(settings: BoatSettings = BoatSettings()) {
      */
     fun getPageResponse(url: String): PageResponse = pageResponse(url, null, null, DEFAULT_TIMEOUT)
 
+    /** Like [getPageResponse] with [headers] (e.g. an api key), which only go to the host of [url]. */
+    fun getPageResponse(url: String, headers: Map<String, String>): PageResponse = pageResponse(url, null, headers, SHORT_TIMEOUT)
+
     /** Like [getPageResponse], sends [body] as POST with [headers]. */
     fun postPageResponse(url: String, body: String, headers: Map<String, String>): PageResponse =
         pageResponse(url, body, headers, SHORT_TIMEOUT)
@@ -264,7 +267,7 @@ class HttpHelper(settings: BoatSettings = BoatSettings()) {
 
         // Calls to these hosts carry API keys or deliver the data we act on, they are never made without verification.
         private val VERIFIED_HOST_SUFFIXES = listOf(
-            "premiumize.me", "alldebrid.com", "themoviedb.org", "thetvdb.com", "github.com", "githubusercontent.com"
+            "premiumize.me", "alldebrid.com", "torbox.app", "themoviedb.org", "thetvdb.com", "github.com", "githubusercontent.com"
         )
 
         private val secretPattern = Regex("(api_?key|token|password|passwd)=[^&\\s\"']+", RegexOption.IGNORE_CASE)

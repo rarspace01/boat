@@ -37,7 +37,7 @@ class StartupConfigurationCheck(private val settings: BoatSettings) {
     companion object {
         private val logger by LoggerDelegate()
         private val REQUIRED = listOf(BoatSettings.MONGO_URI, BoatSettings.RCLONE_DIR)
-        private val HOSTER_API_KEYS = listOf(BoatSettings.PREMIUMIZE_APIKEY, BoatSettings.ALLDEBRID_APIKEY)
+        private val HOSTER_API_KEYS = listOf(BoatSettings.PREMIUMIZE_APIKEY, BoatSettings.ALLDEBRID_APIKEY, BoatSettings.TORBOX_APIKEY)
         private val API_KEYS = listOf(BoatSettings.TMDB_APIKEY, BoatSettings.TVDB_APIKEY)
     }
 }
