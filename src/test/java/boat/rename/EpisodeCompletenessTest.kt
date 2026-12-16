@@ -68,15 +68,14 @@ internal class EpisodeCompletenessTest {
     }
 
     @Test
-    fun `should queue every missing episode on its own, also of a season missing as a whole`(@TempDir base: Path) {
+    fun `should queue a season missing as a whole as one entry and the other missing episodes on their own`(@TempDir base: Path) {
         val show = show(base, "Dobi {tvdb-1}", "Season 1/Dobi.S01E01.mkv")
         val threeSeasons = aired + (1..2).map { 3 to it }
 
         val items = completeness(threeSeasons).check(show).missingMediaItems()
 
         assertThat(items.map { Triple(it.title, it.season, it.episode) }).containsExactly(
-            Triple("Dobi", 1, 2), Triple("Dobi", 1, 3), Triple("Dobi", 1, 4),
-            Triple("Dobi", 2, 1), Triple("Dobi", 2, 2), Triple("Dobi", 2, 3), Triple("Dobi", 3, 1), Triple("Dobi", 3, 2),
+            Triple("Dobi", 1, 2), Triple("Dobi", 1, 3), Triple("Dobi", 1, 4), Triple("Dobi", 2, null), Triple("Dobi", 3, null),
         )
         assertThat(items).allMatch { it.id == "{tvdb-1}" && it.type == MediaType.Series }
     }

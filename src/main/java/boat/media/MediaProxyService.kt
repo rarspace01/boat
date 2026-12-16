@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import java.util.concurrent.TimeUnit
+import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -40,7 +41,28 @@ class MediaProxyService(
         private val TRAILING_YEAR_PATTERN = "^(.*\\S)\\s+\\(?((?:19|20)\\d{2})\\)?$".toRegex()
         private const val SAVE_INTERVAL_MINUTES = 10L
         const val REFRESH_ENTRIES_PER_SECOND = 10
+
+        /**
+         * The episodes (season to episode, no specials) of the series [remoteMediaId] (`{tvdb-123}` or `tmdb-123`) which
+         * have aired by [today], null if the database doesn't know the series. The aired order of TVDB, which the
+         * renaming follows: a TMDB series is looked up by its TVDB id, TMDB numbers the seasons of some series
+         * differently. An episode without an air date is not out yet (TBA).
+         */
+        fun airedEpisodes(
+            theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService, remoteMediaId: String, today: LocalDate,
+        ): Set<Pair<Int, Int>>? {
+            val (provider, id) = REMOTE_MEDIA_ID_PATTERN.matchEntire(remoteMediaId.trim())?.destructured ?: return null
+            val tvdbId = if (provider.lowercase() == "tvdb") id else theMovieDataBaseService.tvdbIdOfSeries(id) ?: return null
+            return theTVDBService.episodeNumberTable(tvdbId)
+                .filter { episode -> episode.aired?.let { !it.isAfter(today) } == true }
+                .map { it.season to it.episode }.toSet()
+                .ifEmpty { null }
+        }
     }
+
+    /** The aired episodes of the series [remoteMediaId], see [Companion.airedEpisodes]. */
+    fun airedEpisodes(remoteMediaId: String, today: LocalDate = LocalDate.now()): Set<Pair<Int, Int>>? =
+        airedEpisodes(theMovieDataBaseService, theTVDBService, remoteMediaId, today)
 
     private val logger by LoggerDelegate()
 

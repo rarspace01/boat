@@ -1,6 +1,7 @@
 package boat.rename
 
 import boat.media.MediaItem
+import boat.media.MediaProxyService
 import boat.media.MediaType
 import boat.media.TheMovieDataBaseService
 import boat.media.TheTVDBService
@@ -18,26 +19,13 @@ fun interface AiredEpisodes {
     fun of(remoteMediaId: String, today: LocalDate): Set<Pair<Int, Int>>?
 }
 
-/**
- * The aired order of TVDB, which the renaming follows. A TMDB series is looked up by its TVDB id, TMDB numbers the
- * seasons of some series differently. An episode without an air date is not out yet (TBA).
- */
+/** The aired order of TVDB, which the renaming follows, see [MediaProxyService.airedEpisodes]. */
 class OnlineAiredEpisodes(
     private val theMovieDataBaseService: TheMovieDataBaseService,
     private val theTVDBService: TheTVDBService,
 ) : AiredEpisodes {
-    override fun of(remoteMediaId: String, today: LocalDate): Set<Pair<Int, Int>>? {
-        val (provider, id) = idPattern.matchEntire(remoteMediaId.trim())?.destructured ?: return null
-        val tvdbId = if (provider.lowercase() == "tvdb") id else theMovieDataBaseService.tvdbIdOfSeries(id) ?: return null
-        return theTVDBService.episodeNumberTable(tvdbId)
-            .filter { episode -> episode.aired?.let { !it.isAfter(today) } == true }
-            .map { it.season to it.episode }.toSet()
-            .ifEmpty { null }
-    }
-
-    private companion object {
-        val idPattern = "\\{?(tmdb|tvdb)-(\\d+)}?".toRegex(RegexOption.IGNORE_CASE)
-    }
+    override fun of(remoteMediaId: String, today: LocalDate): Set<Pair<Int, Int>>? =
+        MediaProxyService.airedEpisodes(theMovieDataBaseService, theTVDBService, remoteMediaId, today)
 }
 
 /**
@@ -70,15 +58,16 @@ class EpisodeCompleteness(private val airedEpisodes: AiredEpisodes, private val 
         fun missesWholeSeason(season: Int) = missing[season].orEmpty().size == airedBySeason[season]
 
         /**
-         * The missing episodes as entries of the queue, one per episode (also of a season which is missing as a whole,
-         * a season pack isn't always found), with the id of the folder so the queue checks the library for the episode
-         * and not for the series.
+         * The missing episodes as entries of the queue, with the id of the folder so the queue checks the library for
+         * the episode and not for the series. A season which is missing as a whole is one entry, so the queue takes a
+         * season pack for it (one download instead of one per episode); if it finds none, it queues the episodes.
          */
         fun missingMediaItems(): List<MediaItem> {
             val id = remoteMediaId?.let { "{$it}" } ?: return emptyList()
             val title = remoteMediaIdPattern.replace(folder.name, "").trim().ifEmpty { return emptyList() }
             return missing.flatMap { (season, episodes) ->
-                episodes.map { MediaItem(title, type = MediaType.Series, id = id, season = season, episode = it) }
+                if (missesWholeSeason(season)) listOf(MediaItem(title, type = MediaType.Series, id = id, season = season))
+                else episodes.map { MediaItem(title, type = MediaType.Series, id = id, season = season, episode = it) }
             }
         }
     }

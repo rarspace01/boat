@@ -180,6 +180,17 @@ class QueueProcessor(
                     removeOtherEpisodesOfTheSeason(mediaItem, season)
                 }
             }
+            if (result == QueuedTorrentResult.NothingDownloadable && season != null && episode == null) {
+                // no season pack: the aired episodes of the season one by one, each of them is searched on its own
+                val episodes = airedEpisodesOf(remoteMediaId, season)
+                if (!episodes.isNullOrEmpty()) {
+                    queueService.addAll(episodes.map { mediaItem.copy(season = season, episode = it) })
+                    logger.info("no season pack found for [{}], queued its {} aired episodes instead", torrentSearchString, episodes.size)
+                    removeFromQueue(mediaItem)
+                    return false
+                }
+            }
+            if (result is QueuedTorrentResult.Added && season != null && episode == null) removeOtherEpisodesOfTheSeason(mediaItem, season)
             when (result) {
                 is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
                 QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
@@ -239,7 +250,18 @@ class QueueProcessor(
         return ofTheSeries(search.torrents.filter { SeasonRelease.isSeason(it.releaseName, season) }, title, remoteMediaId)
     }
 
-    /** The season pack added for one queued episode has the other episodes of the season too. */
+    /** The aired episodes of [season] of the series [remoteMediaId], null if TMDB/TVDB don't know them or can't be asked. */
+    private fun airedEpisodesOf(remoteMediaId: String?, season: Int): List<Int>? {
+        if (remoteMediaId.isNullOrBlank()) return null
+        return try {
+            mediaProxyService.airedEpisodes(remoteMediaId)?.filter { it.first == season }?.map { it.second }?.sorted()
+        } catch (e: Exception) {
+            logger.warn("couldn't get the episodes of {}: {}", remoteMediaId, e.message)
+            null
+        }
+    }
+
+    /** The season pack added for one queued episode (or for the season) has the other episodes of the season too. */
     private fun removeOtherEpisodesOfTheSeason(mediaItem: MediaItem, season: Int) {
         val others = queueService.getQueue().filter { other ->
             other.season == season && other.episode != null && other.episode != mediaItem.episode &&
