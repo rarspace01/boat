@@ -149,7 +149,24 @@ class QueueProcessor(
                         defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                         return
                     }
-                    when (val result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)) {
+                    var result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)
+                    if (result == QueuedTorrentResult.NothingDownloadable && season != null && episode != null) {
+                        // the season pack has the episode too, the upload leaves out the episodes the library has
+                        val packSearchString = cleanedTitle + " S%02d".format(season)
+                        val packs = seasonPacks(packSearchString, imdbId, season, cleanedTitle, remoteMediaId)
+                        if (packs == null) {
+                            logger.warn("no torrent found for [{}] and [{}] couldn't be searched, {} stays in the queue and is tried again in {} min",
+                                torrentSearchString, packSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                            defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                            return
+                        }
+                        result = commands.addQueuedTorrentToTransfer(packs, remoteMediaId, mediaType, season)
+                        if (result is QueuedTorrentResult.Added) {
+                            logger.info("no torrent found for [{}], took the season pack [{}] instead", torrentSearchString, result.torrent.name)
+                            removeOtherEpisodesOfTheSeason(mediaItem, season)
+                        }
+                    }
+                    when (result) {
                         is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
                         QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
                             logger.info("[{}] is only cached without seeders, at hosters without enough traffic, it stays in the queue for {}h",
@@ -195,6 +212,27 @@ class QueueProcessor(
             }
         }
         return if (ofTheSeries.isEmpty() && unknown) null else ofTheSeries
+    }
+
+    /**
+     * The season packs [searchString] finds of the series [title], like the queue takes a season. Null if it couldn't
+     * be searched, or TMDB/TVDB couldn't tell if the packs are of another series ([ofTheSeries]).
+     */
+    private fun seasonPacks(searchString: String, imdbId: String?, season: Int, title: String, remoteMediaId: String?): List<SearchHit>? {
+        val search = torrentSearchEngineService.search(searchString, imdbId)
+        if (!search.couldSearch) return null
+        return ofTheSeries(search.torrents.filter { SeasonRelease.isSeason(it.releaseName, season) }, title, remoteMediaId)
+    }
+
+    /** The season pack added for one queued episode has the other episodes of the season too. */
+    private fun removeOtherEpisodesOfTheSeason(mediaItem: MediaItem, season: Int) {
+        val others = queueService.getQueue().filter { other ->
+            other.season == season && other.episode != null && other.episode != mediaItem.episode &&
+                (if (mediaItem.id.isNullOrBlank()) other.title == mediaItem.title else other.id == mediaItem.id)
+        }
+        if (others.isEmpty()) return
+        logger.info("the season pack has {} more queued episodes of season {}, removed them from the queue", others.size, season)
+        others.forEach { removeFromQueue(it) }
     }
 
     private fun removeFromQueue(mediaItem: MediaItem) {
