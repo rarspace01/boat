@@ -12,6 +12,23 @@ internal class SeasonReleaseTest {
     }
 
     @Test
+    fun shouldAcceptOnlyAReleaseOfTheSeriesNotOfASisterSeries() {
+        listOf(
+            "Bogabo S07E03 1080p", "Bogabo.S07E03.x265", "bogabo 7x03", "Bogabo Season 7 (720p)", "Bogabo.2019.S07E03",
+            "Bogabo.US.S07E03", "[Group] Bogabo - S07E03 [1080p]", "Bogabo.S07.COMPLETE",
+        ).forEach { assertThat(SeasonRelease.isOfSeries(it, "Bogabo")).`as`(it).isTrue() }
+        listOf(
+            "Bogabo Fana S07E03 1080p", "Bogabo.Z.Kevu.S07E03", "Bogabo.Fana.S07", "Other Bogabo S07E03", "Bogabo 1080p", "Bogabo.2019",
+        ).forEach { assertThat(SeasonRelease.isOfSeries(it, "Bogabo")).`as`(it).isFalse() }
+        // the database writes the year of the series in its title, a release doesn't need it
+        assertThat(SeasonRelease.isOfSeries("Bogabo.S07E03", "Bogabo 2005")).isTrue()
+        assertThat(SeasonRelease.isOfSeries("Kevu.and.Fana.S01E02", "Kevu Fana")).isTrue()
+        assertThat(SeasonRelease.isOfSeries("Kevus.S01E02", "Kevu's")).isTrue()
+        assertThat(SeasonRelease.isOfSeries("Bogabo.Fana.S07E03", "Bogabo Fana")).isTrue()
+        assertThat(SeasonRelease.isOfSeries("Bogabo.S07E03", "Bogabo Fana")).isFalse()
+    }
+
+    @Test
     fun shouldAcceptOnlyTheWholeSeason() {
         listOf("Bogabo S07 1080p", "Bogabo.S07.COMPLETE.x265", "Bogabo Season 7 (720p)", "Bogabo (Season 07) - 1080p")
             .forEach { assertThat(SeasonRelease.isSeason(it, 7)).`as`(it).isTrue() }

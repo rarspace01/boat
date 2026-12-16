@@ -204,6 +204,22 @@ internal class DownloadMonitorTest {
     }
 
     @Test
+    fun shouldNotTakeTheSameEpisodeOfASisterSeries() {
+        val queueItem = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 5, episode = 12)
+
+        every { queueService.getQueue() } returns listOf(queueItem)
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns
+                listOf("/Series-Shows/D/Dobi {tvdb-1}/Season 5/Dobi.S05E11.mkv")
+        // the search finds every name with the words of the title, the sister series too
+        every { torrentSearchEngineService.search("Dobi S05E12", any()) } returns
+                found(listOf(SearchHit(name = "Dobi Fana S05E12 HDTV x264"), SearchHit(name = "Dobi.Z.Kevu.S05E12.720p")))
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(emptyList(), "{tvdb-1}", MediaType.Series, 5) }
+    }
+
+    @Test
     fun shouldFallbackWhenMediaProxyReturnsNoResults() {
         val queueItem = MediaItem(title = "Custom Show!", year = 2021, id = "{custom-id}")
         val torrent = SearchHit("Custom Show 2021")

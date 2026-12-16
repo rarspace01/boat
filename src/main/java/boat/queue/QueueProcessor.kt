@@ -136,10 +136,11 @@ class QueueProcessor(
                         return
                     }
                     val found = search.torrents
+                    // of this series: a sister series with a longer title has the same episodes
                     val torrents = when {
                         season == null -> found
-                        episode != null -> found.filter { SeasonRelease.isEpisode(it.releaseName, season, episode) }
-                        else -> found.filter { SeasonRelease.isSeason(it.releaseName, season) }
+                        episode != null -> found.filter { SeasonRelease.isEpisode(it.releaseName, season, episode) && SeasonRelease.isOfSeries(it.releaseName, cleanedTitle) }
+                        else -> found.filter { SeasonRelease.isSeason(it.releaseName, season) && SeasonRelease.isOfSeries(it.releaseName, cleanedTitle) }
                     }
                     when (val result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)) {
                         is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
