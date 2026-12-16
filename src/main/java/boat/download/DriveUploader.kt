@@ -7,6 +7,7 @@ import boat.library.CloudService
 import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.media.MediaType
+import boat.releases.SeasonRelease
 import boat.library.LibraryIndex
 import boat.transfer.Transfer
 import boat.transfer.TransferLifecycle
@@ -163,7 +164,7 @@ class DriveUploader(
                     log.info("MFD - {}", transferToBeDownloaded)
                     val filesToDownload = when (mediaItem?.type) {
                         MediaType.Movie -> withoutMovieExtras(filesFromTorrent)
-                        MediaType.Series -> withoutNonMediaFiles(filesFromTorrent)
+                        MediaType.Series -> withoutEpisodesInTheLibrary(withoutNonMediaFiles(filesFromTorrent), transferToBeDownloaded, mediaItem)
                         else -> filesFromTorrent
                     }
                     val targets = filesToDownload.map { torrentFile ->
@@ -262,6 +263,27 @@ class DriveUploader(
         val skipped = NonMediaFiles.find(files)
         if (skipped.isNotEmpty()) log.info("not downloading {} files which are no video or subtitle: {}", skipped.size, skipped.map { it.name })
         return files.filterNot { it in skipped }
+    }
+
+    /**
+     * The queue adds a season pack for the episodes the library lacks ([Transfer.season] is set only by the queue), so
+     * the files of the episodes it has are left out: they aren't downloaded from the hoster and cost no traffic. A file
+     * whose name tells no episode is kept, a double episode only if one of its episodes is missing. A season picked by
+     * hand replaces the episodes, e.g. by a better release.
+     */
+    internal fun withoutEpisodesInTheLibrary(files: List<TorrentFile>, transfer: Transfer, mediaItem: MediaItem): List<TorrentFile> {
+        if (transfer.season == null) return files
+        val remoteMediaId = transfer.remoteMediaId ?: mediaItem.id
+        val inTheLibrary = files.filter { file ->
+            val episodes = SeasonRelease.episodesOf(file.name.orEmpty().substringAfterLast('/'))
+            episodes.isNotEmpty() && episodes.all { (season, episode) ->
+                libraryIndex.findExistingFilesOf(mediaItem.title, remoteMediaId, season, episode).isNotEmpty()
+            }
+        }
+        if (inTheLibrary.isNotEmpty()) {
+            log.info("not downloading {} episodes the library has: {}", inTheLibrary.size, inTheLibrary.map { it.name })
+        }
+        return files - inTheLibrary.toSet()
     }
 
     /** Listing the folders takes a while, the next upload doesn't wait for it. */
