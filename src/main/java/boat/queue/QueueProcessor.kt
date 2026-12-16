@@ -23,7 +23,7 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import boat.transfer.TransferService
 
-/** Works through the queue of titles, one entry per pass ([processNext]); the job of `DownloadMonitor` runs it. */
+/** Works through the queue of titles, one searched entry per pass ([processNext]); the job of `DownloadMonitor` runs it. */
 @Component
 class QueueProcessor(
     private val torrentSearchEngineService: TorrentSearchEngineService,
@@ -59,7 +59,9 @@ class QueueProcessor(
      * One pass over the queue, unless it has to wait (torrents at the hoster wait for their upload, too many are
      * active, too little traffic): the first entry which isn't deferred is matched to its title, looked for in the
      * library, searched and its best torrent added as a transfer, then it leaves the queue. If the search or the lookup
-     * couldn't be done, or the only torrents are cached at hosters without traffic, it waits a while instead.
+     * couldn't be done, or the only torrents are cached at hosters without traffic, it waits a while instead. An entry
+     * which leaves the queue without a search (the library has it, there is no such title) lets the next one go in the
+     * same pass.
      */
     fun processNext() {
         // the hoster is only asked for its transfers and the traffic if there is something to add
@@ -92,97 +94,110 @@ class QueueProcessor(
             // a deferred entry lets the others go first
             val now = Instant.now()
             deferredEntries.values.removeIf { it.isBefore(now) }
-            queue.firstOrNull { !deferredEntries.containsKey(QueueEntry.idOf(it)) }?.let { mediaItem: MediaItem ->
-                logger.info("picked {} ({} entries in the queue)", mediaItem, queue.size)
-                // items of the search list are already matched, other entries are matched now
-                val matchedMediaItem = if (isMatched(mediaItem)) {
-                    mediaItem
-                } else {
-                    val match = mediaProxyService.lookUpExactMatch(mediaItem.title, mediaItem.year)
-                    // with an id the title was selected before
-                    match.item ?: mediaItem.takeIf { !it.id.isNullOrBlank() } ?: run {
-                        if (!match.complete) {
-                            // not found because TMDB/TVDB didn't answer, the entry isn't lost for that
-                            logger.warn("TMDB/TVDB couldn't be asked for {}, it stays in the queue and is tried again in {} min",
-                                mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
-                            defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
-                            return
-                        }
-                        null
-                    }
-                }
-                val cleanedTitle = removeSpecialCharacters(matchedMediaItem?.title.orEmpty())
-                if (matchedMediaItem == null || cleanedTitle.isBlank()) {
-                    logger.warn("no movie or series is called like this, removed {} from the queue without searching torrents", mediaItem)
-                    removeFromQueue(mediaItem)
-                    return
-                }
-                val selectedYear = matchedMediaItem.year?.takeIf { matchedMediaItem.type != MediaType.Series }
-                val mediaType = matchedMediaItem.type?.takeIf { it != MediaType.Other }
-                val remoteMediaId = (matchedMediaItem.id ?: mediaItem.id)?.ifBlank { null }
-
-                val season = mediaItem.season
-                val episode = mediaItem.episode?.takeIf { season != null }
-                val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") +
-                        (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
-                val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode)
-                if (existingFiles.isEmpty()) {
-                    val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
-                    val search = torrentSearchEngineService.search(torrentSearchString, imdbId)
-                    if (!search.couldSearch) {
-                        // no engine answered, that says nothing about the torrents of the entry
-                        logger.warn("[{}] couldn't be searched, {} stays in the queue and is tried again in {} min",
-                            torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
-                        defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
-                        return
-                    }
-                    val found = search.torrents
-                    val ofTheEntry = when {
-                        season == null -> found
-                        episode != null -> found.filter { SeasonRelease.isEpisode(it.releaseName, season, episode) }
-                        else -> found.filter { SeasonRelease.isSeason(it.releaseName, season) }
-                    }
-                    val torrents = if (season == null) ofTheEntry else ofTheSeries(ofTheEntry, cleanedTitle, remoteMediaId)
-                    if (torrents == null) {
-                        logger.warn("TMDB/TVDB couldn't tell if the torrents of [{}] are of another series, {} stays in the queue and is tried again in {} min",
-                            torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
-                        defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
-                        return
-                    }
-                    var result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)
-                    if (result == QueuedTorrentResult.NothingDownloadable && season != null && episode != null) {
-                        // the season pack has the episode too, the upload leaves out the episodes the library has
-                        val packSearchString = cleanedTitle + " S%02d".format(season)
-                        val packs = seasonPacks(packSearchString, imdbId, season, cleanedTitle, remoteMediaId)
-                        if (packs == null) {
-                            logger.warn("no torrent found for [{}] and [{}] couldn't be searched, {} stays in the queue and is tried again in {} min",
-                                torrentSearchString, packSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
-                            defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
-                            return
-                        }
-                        result = commands.addQueuedTorrentToTransfer(packs, remoteMediaId, mediaType, season)
-                        if (result is QueuedTorrentResult.Added) {
-                            logger.info("no torrent found for [{}], took the season pack [{}] instead", torrentSearchString, result.torrent.name)
-                            removeOtherEpisodesOfTheSeason(mediaItem, season)
-                        }
-                    }
-                    when (result) {
-                        is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
-                        QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
-                            logger.info("[{}] is only cached without seeders, at hosters without enough traffic, it stays in the queue for {}h",
-                                    torrentSearchString, WAIT_FOR_CACHED_HOSTER.toHours())
-                            defer(mediaItem, now.plus(WAIT_FOR_CACHED_HOSTER))
-                            return
-                        }
-                        QueuedTorrentResult.NothingDownloadable ->
-                            logger.warn("no torrent found for [{}], removed {} from the queue", torrentSearchString, mediaItem)
-                    }
-                } else {
-                    logger.warn("Looks like Torrent was already downloaded, skipped {} - matched files: {}", mediaItem, existingFiles)
-                }
-                removeFromQueue(mediaItem)
+            // an entry which left without a search doesn't use up the pass
+            for (mediaItem in queue.filter { !deferredEntries.containsKey(QueueEntry.idOf(it)) }) {
+                if (!processEntry(mediaItem, queue.size, now)) break
             }
         }
+    }
+
+    /**
+     * Matches [mediaItem] to its title, looks for it in the library, searches it and adds its best torrent as a
+     * transfer, or defers it. True only if it left the queue without a search: the library already has it or there is
+     * no such title.
+     */
+    private fun processEntry(mediaItem: MediaItem, queueSize: Int, now: Instant): Boolean {
+        logger.info("picked {} ({} entries in the queue)", mediaItem, queueSize)
+        // items of the search list are already matched, other entries are matched now
+        val matchedMediaItem = if (isMatched(mediaItem)) {
+            mediaItem
+        } else {
+            val match = mediaProxyService.lookUpExactMatch(mediaItem.title, mediaItem.year)
+            // with an id the title was selected before
+            match.item ?: mediaItem.takeIf { !it.id.isNullOrBlank() } ?: run {
+                if (!match.complete) {
+                    // not found because TMDB/TVDB didn't answer, the entry isn't lost for that
+                    logger.warn("TMDB/TVDB couldn't be asked for {}, it stays in the queue and is tried again in {} min",
+                        mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                    defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                    return false
+                }
+                null
+            }
+        }
+        val cleanedTitle = removeSpecialCharacters(matchedMediaItem?.title.orEmpty())
+        if (matchedMediaItem == null || cleanedTitle.isBlank()) {
+            logger.warn("no movie or series is called like this, removed {} from the queue without searching torrents", mediaItem)
+            removeFromQueue(mediaItem)
+            return true
+        }
+        val selectedYear = matchedMediaItem.year?.takeIf { matchedMediaItem.type != MediaType.Series }
+        val mediaType = matchedMediaItem.type?.takeIf { it != MediaType.Other }
+        val remoteMediaId = (matchedMediaItem.id ?: mediaItem.id)?.ifBlank { null }
+
+        val season = mediaItem.season
+        val episode = mediaItem.episode?.takeIf { season != null }
+        val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") +
+                (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
+        val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode)
+        if (existingFiles.isEmpty()) {
+            val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
+            val search = torrentSearchEngineService.search(torrentSearchString, imdbId)
+            if (!search.couldSearch) {
+                // no engine answered, that says nothing about the torrents of the entry
+                logger.warn("[{}] couldn't be searched, {} stays in the queue and is tried again in {} min",
+                    torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                return false
+            }
+            val found = search.torrents
+            val ofTheEntry = when {
+                season == null -> found
+                episode != null -> found.filter { SeasonRelease.isEpisode(it.releaseName, season, episode) }
+                else -> found.filter { SeasonRelease.isSeason(it.releaseName, season) }
+            }
+            val torrents = if (season == null) ofTheEntry else ofTheSeries(ofTheEntry, cleanedTitle, remoteMediaId)
+            if (torrents == null) {
+                logger.warn("TMDB/TVDB couldn't tell if the torrents of [{}] are of another series, {} stays in the queue and is tried again in {} min",
+                    torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                return false
+            }
+            var result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)
+            if (result == QueuedTorrentResult.NothingDownloadable && season != null && episode != null) {
+                // the season pack has the episode too, the upload leaves out the episodes the library has
+                val packSearchString = cleanedTitle + " S%02d".format(season)
+                val packs = seasonPacks(packSearchString, imdbId, season, cleanedTitle, remoteMediaId)
+                if (packs == null) {
+                    logger.warn("no torrent found for [{}] and [{}] couldn't be searched, {} stays in the queue and is tried again in {} min",
+                        torrentSearchString, packSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                    defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                    return false
+                }
+                result = commands.addQueuedTorrentToTransfer(packs, remoteMediaId, mediaType, season)
+                if (result is QueuedTorrentResult.Added) {
+                    logger.info("no torrent found for [{}], took the season pack [{}] instead", torrentSearchString, result.torrent.name)
+                    removeOtherEpisodesOfTheSeason(mediaItem, season)
+                }
+            }
+            when (result) {
+                is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
+                QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
+                    logger.info("[{}] is only cached without seeders, at hosters without enough traffic, it stays in the queue for {}h",
+                            torrentSearchString, WAIT_FOR_CACHED_HOSTER.toHours())
+                    defer(mediaItem, now.plus(WAIT_FOR_CACHED_HOSTER))
+                    return false
+                }
+                QueuedTorrentResult.NothingDownloadable ->
+                    logger.warn("no torrent found for [{}], removed {} from the queue", torrentSearchString, mediaItem)
+            }
+        } else {
+            logger.warn("Looks like Torrent was already downloaded, skipped {} - matched files: {}", mediaItem, existingFiles)
+            removeFromQueue(mediaItem)
+            return true
+        }
+        removeFromQueue(mediaItem)
+        return false
     }
 
     /**
