@@ -19,8 +19,8 @@ enum class TargetQuality(val label: String, val factor: Double) {
 
 enum class AudioTarget(val label: String) {
     KEEP("keep all tracks as they are"),
-    OPUS("all tracks to Opus"),
-    OPUS_FIRST_TRACK("only the first track, as Opus"),
+    OPUS("all tracks to Opus, 7.1 mixed down to 5.1"),
+    OPUS_FIRST_TRACK("only the first track, as Opus, 7.1 mixed down to 5.1"),
 }
 
 /**
@@ -76,11 +76,10 @@ object ReencodeEstimate {
     fun targetVideoBitrate(width: Int, height: Int, options: ReencodeOptions): Double =
         H264_1080P_BITRATE * options.codec.efficiency * options.quality.factor * (width.toDouble() * height / PIXELS_1080P).pow(PIXEL_EXPONENT)
 
-    /** A typical Opus bitrate for the channels: 128 kbit/s for stereo, 256 for 5.1, 320 for 7.1. */
+    /** A typical Opus bitrate for the channels: 128 kbit/s for stereo, 256 for 5.1. More channels are mixed down to 5.1. */
     fun opusBitrate(channels: Int?): Long = when {
         channels == null || channels <= 2 -> 128_000
-        channels <= 6 -> 256_000
-        else -> 320_000
+        else -> 256_000
     }
 
     /** The bitrate of the audio [track], the usual one of its codec if the file doesn't tell it. */
