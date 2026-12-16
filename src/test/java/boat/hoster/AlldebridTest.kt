@@ -3,6 +3,7 @@ package boat.hoster
 import boat.expectedErrors
 import boat.transfer.TransferStatus
 import boat.core.HttpHelper
+import boat.search.SearchHit
 import io.github.resilience4j.ratelimiter.RateLimiter
 import io.mockk.every
 import io.mockk.mockk
@@ -39,6 +40,14 @@ internal class AlldebridTest {
         {"id":99999,"filename":"ubuntu-12.04.2-live-server-amd64.iso","hash":"999999999cef825718eda30637230585e3330599","size":256400192,
          "status":"Error : Download took more than 72h","statusCode":10,"uploadDate":1657133868},
         {"filename":"broken, no id"}]}}"""
+
+    @Test
+    fun `the cache check uploads nothing and reports nothing cached`() {
+        val hit = SearchHit(name = "Some.Release", magnetUri = "magnet:?xt=urn:btih:${"a".repeat(40)}&dn=x")
+
+        assertThat(alldebrid.cachedTorrentIds(listOf(hit))).isEmpty()
+        verify(exactly = 0) { httpHelper.postPageResponse(any(), any(), any()) }
+    }
 
     @Test
     fun shouldSendTheApiKeyInTheHeaderNotInTheUrl() {

@@ -5,10 +5,7 @@ import boat.transfer.TransferStatus
 import boat.core.HttpUser
 import boat.search.SearchHit
 import boat.core.TorrentFile
-import boat.core.Caches
-import boat.core.Expiring
 import boat.core.Formatting
-import boat.releases.MagnetUris
 import boat.releases.ReleaseNames
 import boat.core.HttpHelper
 import io.github.resilience4j.ratelimiter.RateLimiter
@@ -17,9 +14,6 @@ import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 
 /**
  * AllDebrid, API v4 and v4.1 (https://docs.alldebrid.com). The api key goes in the `Authorization` header, so it is
@@ -35,8 +29,6 @@ class Alldebrid(
     /** How often and how long to wait for a link that AllDebrid has to prepare first (`delayed`). */
     private val delayedLinkPollMillis: Long = 5_000,
     private val delayedLinkMaxPolls: Int = 24,
-    /** How many hits of a search [cachedTorrentIds] checks at most, the best rated ones. */
-    private val maxCacheProbes: Int = MAX_ACTIVE_MAGNETS,
     private val rateLimiter: RateLimiter = RateLimiter.of(
         "alldebrid",
         RateLimiterConfig.custom()
@@ -46,26 +38,10 @@ class Alldebrid(
             .build()
     ),
     private val pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) },
-    /** Runs the deletes of the cache check, so the search doesn't wait for them. */
-    private val inBackground: (() -> Unit) -> Unit = { work -> Thread.ofVirtual().name("alldebrid-cache-check").start(work) },
 ) : HttpUser(httpHelper), MultifileHoster {
     private val jsonMapper = JsonMapper.builder().build()
 
-    /** The traffic left for [cachedTorrentIds], so a search doesn't ask for it each time. */
-    private val trafficForCacheCheck = Expiring<Double>(Caches.HOSTER_TRAFFIC)
-
-    /**
-     * The magnets of the cache check which wait for their delete, their hash by their id. [getTransfers] leaves them
-     * out, so the sync never takes one for a transfer, and [addToDownloadQueue] keeps the one it adds.
-     */
-    private val probesToDelete = ConcurrentHashMap<String, String>()
-
-    /** An add and a delete of the cache check don't run at the same time, AllDebrid answers both with the same id. */
-    private val probeLock = ReentrantLock()
-
-    /** A magnet the cache check uploaded a moment ago gets the same id, so it is no longer deleted. */
-    override fun addToDownloadQueue(uri: String): AddTransferResult = probeLock.withLock {
-        MagnetUris.infoHash(uri)?.let { hash -> probesToDelete.values.removeIf { it == hash } }
+    override fun addToDownloadQueue(uri: String): AddTransferResult {
         val response = call("v4/magnet/upload", "magnets[]" to uri)
         // the service treats a message with "error" in it as failed
         if (response.isEmpty()) return AddTransferResult("error: no answer from AllDebrid")
@@ -80,7 +56,7 @@ class Alldebrid(
 
     override fun getTransfers(): List<HosterTransfer> {
         val magnets = data(call("v4.1/magnet/status"))?.path("magnets") ?: return emptyList()
-        return magnets.filterNot { probesToDelete.containsKey(it.path("id").asString()) }.mapNotNull { magnet ->
+        return magnets.mapNotNull { magnet ->
             try {
                 parseMagnet(magnet)
             } catch (e: Exception) {
@@ -168,68 +144,10 @@ class Alldebrid(
     }
 
     /**
-     * There is no cache check anymore (`/v4/magnet/instant` answers 404), but a magnet AllDebrid has already is `ready`
-     * right after the upload. So the best rated [maxCacheProbes] hits are uploaded and deleted again right away.
-     *
-     * A magnet the account holds already is never uploaded nor deleted: it is cached if it is ready. Every not cached
-     * upload downloads until it is deleted, and AllDebrid refuses more than [getMaximumActiveTransfers] of those, so
-     * only as many are uploaded as there are free. Nothing is uploaded without the list of the account, nor without a
-     * subscription or traffic left: a torrent that is cached there couldn't be downloaded anyway.
+     * Nothing counts as cached. AllDebrid has no cache check (`/v4/magnet/instant` answers 404); probing by uploading
+     * the best hits and deleting them again took the active magnet slots and blocked the real uploads.
      */
-    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> {
-        if (torrents.none { it.infoHash != null }) return emptySet()
-        if (trafficForCacheCheck.get { getRemainingTrafficInMB() } <= 0.0) {
-            log.debug("no subscription or traffic left at AllDebrid, its cache isn't checked")
-            return emptySet()
-        }
-        val candidates = torrents.mapNotNull { hit -> hit.infoHash?.let { it to hit } }
-            .distinctBy { (hash, _) -> hash }
-            .sortedByDescending { (_, hit) -> hit.searchRating }
-            .take(maxCacheProbes)
-        if (candidates.isEmpty()) return emptySet()
-        val held = data(call("v4.1/magnet/status"))?.path("magnets")?.takeIf { it.isArray }?.toList() ?: return emptySet()
-        val heldStatusByHash = held.filter { it.path("hash").asString().isNotBlank() }
-            .associate { it.path("hash").asString().lowercase() to it.path("statusCode").asInt(-1) }
-        val heldIds = held.mapNotNull { it.path("id").takeIf { id -> id.isNumber }?.asString() }.toSet()
-        val cached = candidates.filter { (hash, _) -> heldStatusByHash[hash] == STATUS_READY }.map { (_, hit) -> hit.torrentId }
-        val freeSlots = getMaximumActiveTransfers() - heldStatusByHash.values.count { it in ACTIVE_STATUSES }
-        val probes = candidates.filter { (hash, _) -> hash !in heldStatusByHash }.take(freeSlots.coerceAtLeast(0))
-        if (probes.isEmpty()) return cached.toSet()
-        return (cached + probe(probes, heldIds)).toSet()
-    }
-
-    /**
-     * Uploads the [probes] at once, the torrent ids of those which are ready. Every upload except [heldIds] is deleted
-     * [inBackground], unless it is added meanwhile. Until then the next check counts it as held, and a ready one as cached.
-     */
-    private fun probe(probes: List<Pair<String, SearchHit>>, heldIds: Set<String>): List<String> {
-        val magnets = probes.map { (hash, _) -> "magnet:?xt=urn:btih:$hash" }
-        val uploaded = data(call("v4/magnet/upload", *magnets.map { "magnets[]" to it }.toTypedArray()))
-            ?.path("magnets")?.takeIf { it.isArray }?.toList() ?: return emptyList()
-        val cached = mutableListOf<String>()
-        val uploadedIds = mutableListOf<String>()
-        uploaded.forEach { magnet ->
-            val id = magnet.path("id").takeIf { it.isNumber }?.asString()
-            val hash = magnet.path("hash").asString().lowercase().ifBlank { null }
-                ?: MagnetUris.infoHash(magnet.path("magnet").asString())
-            if (id != null && id !in heldIds) {
-                uploadedIds += id
-                probesToDelete[id] = hash.orEmpty()
-            }
-            val hit = probes.firstOrNull { (probeHash, _) -> probeHash == hash }?.second
-            if (hit != null && magnet.path("ready").asBoolean() && magnet.path("error").isMissingNode) cached += hit.torrentId
-        }
-        // one by one in turns, the search shows its results meanwhile
-        if (uploadedIds.isNotEmpty()) inBackground { uploadedIds.forEach { deleteProbe(it) } }
-        log.info("AllDebrid has {} of {} checked torrents cached", cached.size, probes.size)
-        return cached
-    }
-
-    /** Unless it was added meanwhile. Forgotten if the delete fails: it is then left like any magnet boat didn't add. */
-    private fun deleteProbe(id: String) = probeLock.withLock {
-        if (probesToDelete.remove(id) == null) return@withLock
-        if (data(call("v4/magnet/delete", "id" to id)) == null) log.error("the cache check left magnet {} at AllDebrid", id)
-    }
+    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> = emptySet()
 
     override fun delete(transfer: HosterTransfer) {
         if (data(call("v4/magnet/delete", "id" to transfer.remoteId)) == null) {
@@ -315,10 +233,7 @@ class Alldebrid(
         private const val API_URL = "https://api.alldebrid.com/"
         private const val DELAYED_LINK_READY = 2
         private const val DELAYED_LINK_FAILED = 3
-        private const val STATUS_READY = 4
         private const val MAX_ACTIVE_MAGNETS = 30
-        /** Queued, downloading, compressing and uploading: what counts against the active magnets. */
-        private val ACTIVE_STATUSES = 0..3
 
         /** Below the documented 12 a second and 600 a minute, one every 125 ms (480 a minute). */
         private const val REQUESTS_PER_SECOND = 8L
