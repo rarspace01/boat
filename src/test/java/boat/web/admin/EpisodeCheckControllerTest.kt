@@ -105,7 +105,7 @@ internal class EpisodeCheckControllerTest {
         val response = controller.queueMissingEpisodes("check-1", listOf(3), null, null)
 
         assertThat(queued.captured.map { Triple(it.id, it.season, it.episode) }).containsExactly(Triple("{tmdb-3}", 1, 2))
-        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).contains("queued+1+missing")
+        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).contains("queued+1+missing+episode%28s%29+and+0+missing+season%28s%29")
     }
 
     @Test
@@ -117,7 +117,7 @@ internal class EpisodeCheckControllerTest {
         controller.queueMissingEpisodes("check-1", null, true, null)
 
         assertThat(queued.captured.map { Triple(it.title, it.season, it.episode) }).containsExactly(
-            Triple("Dobi", 1, 2), Triple("Dobi", 1, 3), Triple("Dobi", 2, 1), Triple("Dobi", 2, 2), Triple("Dobi", 2, 3), Triple("Dabo", 1, 2),
+            Triple("Dobi", 1, 2), Triple("Dobi", 1, 3), Triple("Dobi", 2, null), Triple("Dabo", 1, 2),
         )
     }
 

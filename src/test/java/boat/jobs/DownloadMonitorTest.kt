@@ -26,6 +26,8 @@ import boat.search.TorrentSearchEngineService
 import boat.search.TorrentSearchEngineService.SearchResult
 import boat.core.HttpHelper
 import io.mockk.every
+import io.mockk.slot
+import org.assertj.core.api.Assertions.assertThat
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.BeforeEach
@@ -292,6 +294,58 @@ internal class DownloadMonitorTest {
 
         verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(season), "{tvdb-1}", MediaType.Series, 2) }
         verify(exactly = 1) { queueService.remove(queueItem) }
+    }
+
+    @Test
+    fun shouldQueueTheAiredEpisodesOfASeasonWithoutPack() {
+        val wholeSeason = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2)
+        every { queueService.getQueue() } returns listOf(wholeSeason)
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns emptyList()
+        every { torrentSearchEngineService.search("Dobi S02", any()) } returns found(listOf(SearchHit(name = "Dobi S02E01")))
+        every { mediaProxyService.airedEpisodes("{tvdb-1}", any()) } returns setOf(1 to 1, 2 to 3, 2 to 1, 2 to 2, 3 to 1)
+        every { commands.addQueuedTorrentToTransfer(any(), "{tvdb-1}", MediaType.Series, 2) } returns QueuedTorrentResult.NothingDownloadable
+        val queued = slot<List<MediaItem>>()
+        every { queueService.addAll(capture(queued)) } returns Unit
+
+        downloadMonitor.checkForQueueEntries()
+
+        assertThat(queued.captured).containsExactly(wholeSeason.copy(episode = 1), wholeSeason.copy(episode = 2), wholeSeason.copy(episode = 3))
+        verify(exactly = 1) { queueService.remove(wholeSeason) }
+        verify(exactly = 1) { torrentSearchEngineService.search(any(), any()) }
+    }
+
+    @Test
+    fun shouldRemoveASeasonWithoutPackIfItsEpisodesAreNotKnown() {
+        val wholeSeason = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2)
+        every { queueService.getQueue() } returns listOf(wholeSeason)
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns emptyList()
+        every { mediaProxyService.airedEpisodes("{tvdb-1}", any()) } throws IllegalStateException("TVDB is down")
+        every { commands.addQueuedTorrentToTransfer(any(), "{tvdb-1}", MediaType.Series, 2) } returns QueuedTorrentResult.NothingDownloadable
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 0) { queueService.addAll(any()) }
+        verify(exactly = 1) { queueService.remove(wholeSeason) }
+    }
+
+    @Test
+    fun shouldRemoveTheQueuedEpisodesOfTheSeasonWhenItsPackIsAdded() {
+        val wholeSeason = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2)
+        val episode = wholeSeason.copy(episode = 4)
+        val otherSeason = wholeSeason.copy(season = 3, episode = 1)
+        val pack = SearchHit(name = "Dobi S02 1080p")
+        every { queueService.getQueue() } returns listOf(wholeSeason, episode, otherSeason)
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns emptyList()
+        every { torrentSearchEngineService.search("Dobi S02", any()) } returns found(listOf(pack))
+        every { commands.addQueuedTorrentToTransfer(listOf(pack), "{tvdb-1}", MediaType.Series, 2) } returns
+                QueuedTorrentResult.Added(pack, "Premiumize")
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { queueService.remove(wholeSeason) }
+        verify(exactly = 1) { queueService.remove(episode) }
+        verify(exactly = 0) { queueService.remove(otherSeason) }
+        verify(exactly = 0) { mediaProxyService.airedEpisodes(any(), any()) }
     }
 
     @Test
