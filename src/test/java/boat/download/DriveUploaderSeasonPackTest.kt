@@ -1,0 +1,125 @@
+package boat.download
+
+import boat.core.BoatSettings
+import boat.core.TorrentFile
+import boat.hoster.HosterGateway
+import boat.hoster.HosterTransfer
+import boat.library.CloudService
+import boat.library.LibraryIndex
+import boat.library.RcloneUploader
+import boat.media.MediaItem
+import boat.media.MediaProxyService
+import boat.media.MediaType
+import boat.transfer.Transfer
+import boat.transfer.TransferService
+import boat.transfer.TransferStatus
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/** A season pack the queue added for missing episodes: the episodes the library has are not downloaded. */
+internal class DriveUploaderSeasonPackTest {
+
+    private val hosters: HosterGateway = mockk(relaxed = true)
+    private val transferService: TransferService = mockk(relaxed = true)
+    private val cloudService: CloudService = mockk(relaxed = true)
+    private val libraryIndex: LibraryIndex = mockk(relaxed = true)
+    private val mediaProxyService: MediaProxyService = mockk(relaxed = true)
+    private val rcloneUploader: RcloneUploader = mockk(relaxed = true)
+    private val uploader = DriveUploader(
+        hosters, transferService, cloudService, libraryIndex, mediaProxyService, rcloneUploader, BoatSettings.of(BoatSettings.RCLONE_DIR to "remote:")
+    )
+
+    private val series = MediaItem(title = "Kolu Pabi", type = MediaType.Series, id = "{tvdb-7}")
+
+    /** As the queue adds it, with the queued season. */
+    private fun queuedPack(season: Int? = 1) = Transfer(
+        hosterName = "Kolu.Pabi.S01.1080p", source = "Premiumize", remoteId = "r1", remoteMediaId = "{tvdb-7}", mediaType = MediaType.Series,
+        transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, season = season,
+    )
+
+    private fun file(name: String) = TorrentFile(id = name, name = name, filesize = 1_000, url = "https://dl.example/$name")
+
+    private fun libraryHas(vararg episodes: Pair<Int, Int>) {
+        every { libraryIndex.findExistingFilesOf(any(), any(), any(), any()) } returns emptyList()
+        episodes.forEach { (season, episode) ->
+            every { libraryIndex.findExistingFilesOf("Kolu Pabi", "{tvdb-7}", season, episode) } returns
+                    listOf("remote:/Series-Shows/K/Kolu Pabi {tvdb-7}/Season $season/Kolu Pabi - s%02de%02d.mkv".format(season, episode))
+        }
+    }
+
+    @Test
+    fun shouldLeaveOutTheEpisodesTheLibraryHas() {
+        libraryHas(1 to 1, 1 to 3)
+        val files = listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv", "Kolu.Pabi.S01E03.mkv", "Kolu.Pabi.S01E04.mkv").map { file(it) }
+
+        val left = uploader.withoutEpisodesInTheLibrary(files, queuedPack(), series)
+
+        assertThat(left.map { it.name }).containsExactly("Kolu.Pabi.S01E02.mkv", "Kolu.Pabi.S01E04.mkv")
+    }
+
+    @Test
+    fun shouldLeaveOutTheSubtitlesOfAnEpisodeTheLibraryHasButKeepFilesWithoutAnEpisode() {
+        libraryHas(1 to 1)
+        val files = listOf("Kolu.Pabi.S01E01.mkv", "Subs/Kolu.Pabi.S01E01.en.srt", "Kolu.Pabi.S01E02.mkv", "Kolu.Pabi.Specials.Behind.The.Scenes.mkv").map { file(it) }
+
+        val left = uploader.withoutEpisodesInTheLibrary(files, queuedPack(), series)
+
+        assertThat(left.map { it.name }).containsExactly("Kolu.Pabi.S01E02.mkv", "Kolu.Pabi.Specials.Behind.The.Scenes.mkv")
+    }
+
+    @Test
+    fun shouldKeepADoubleEpisodeIfOneOfItsEpisodesIsMissing() {
+        libraryHas(1 to 1, 1 to 3, 1 to 4)
+        val files = listOf("Kolu.Pabi.S01E01-E02.mkv", "Kolu.Pabi.S01E03E04.mkv").map { file(it) }
+
+        val left = uploader.withoutEpisodesInTheLibrary(files, queuedPack(), series)
+
+        assertThat(left.map { it.name }).containsExactly("Kolu.Pabi.S01E01-E02.mkv")
+    }
+
+    @Test
+    fun shouldLookTheEpisodesUpByTheIdOfTheTransfer() {
+        libraryHas()
+        every { libraryIndex.findExistingFilesOf("Kolu Pabi", "{tvdb-other}", 1, 1) } returns listOf("x")
+
+        // the transfer's id wins over the one of the looked up item
+        assertThat(uploader.withoutEpisodesInTheLibrary(listOf(file("Kolu.Pabi.S01E01.mkv")), queuedPack(), series.copy(id = "{tvdb-other}")))
+            .hasSize(1)
+        assertThat(uploader.withoutEpisodesInTheLibrary(listOf(file("Kolu.Pabi.S01E01.mkv")), queuedPack().apply { remoteMediaId = null }, series.copy(id = "{tvdb-other}")))
+            .isEmpty()
+    }
+
+    @Test
+    fun shouldDownloadEveryEpisodeOfASeasonPickedByHand() {
+        libraryHas(1 to 1, 1 to 2)
+        val files = listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv").map { file(it) }
+
+        // not added by the queue: a better release replaces the episodes
+        assertThat(uploader.withoutEpisodesInTheLibrary(files, queuedPack(season = null), series)).isEqualTo(files)
+        verify(exactly = 0) { libraryIndex.findExistingFilesOf(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun shouldDownloadOnlyTheMissingEpisodesOfAQueuedPack() {
+        val transfer = queuedPack()
+        every { transferService.getAll() } returns listOf(transfer)
+        every { transferService.getById(transfer.id) } returns transfer
+        every { hosters.hosterTransfers } returns listOf(HosterTransfer("Premiumize", name = "Kolu.Pabi.S01.1080p", remoteId = "r1", remoteStatusText = "finished"))
+        every { cloudService.freeSpaceInBytes } returns null
+        every { cloudService.isTargetFolderReady } returns true
+        every { rcloneUploader.isInstalled() } returns true
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns true
+        every { mediaProxyService.findByRemoteMediaId("{tvdb-7}", any(), any()) } returns series
+        every { hosters.getFiles(any()) } returns listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv", "Kolu.Pabi.S01E03.mkv").map { file(it) }
+        libraryHas(1 to 1, 1 to 2)
+
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isEqualTo(transfer.id)
+
+        verify(exactly = 1) { rcloneUploader.copyUrl("https://dl.example/Kolu.Pabi.S01E03.mkv", any(), any(), any()) }
+        verify(exactly = 1) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
+    }
+}
