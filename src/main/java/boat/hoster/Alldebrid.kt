@@ -145,7 +145,7 @@ class Alldebrid(
 
     /**
      * Nothing counts as cached. AllDebrid has no cache check (`/v4/magnet/instant` answers 404); probing by uploading
-     * the best hits and deleting them again took the active magnet slots and blocked the real uploads.
+     * the best hits and deleting them again ran into AllDebrid's limit of 1000 magnets and blocked the real uploads.
      */
     override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> = emptySet()
 
