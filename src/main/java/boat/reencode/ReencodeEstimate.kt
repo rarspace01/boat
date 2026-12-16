@@ -10,11 +10,14 @@ enum class TargetCodec(val label: String, val efficiency: Double) {
     HEVC("H.265 (x265)", 0.65),
 }
 
-/** How much quality is kept, [factor] scales the bitrate of [ReencodeEstimate.targetVideoBitrate]. */
+/**
+ * How much quality is kept, [factor] scales the bitrate of [ReencodeEstimate.targetVideoBitrate]: AV1 at 1080p gets
+ * 2, 3 and 4 Mbit/s. Less than 2 smooths the grain of film away and shows banding in dark scenes.
+ */
 enum class TargetQuality(val label: String, val factor: Double) {
-    SMALL("small, visible loss in dark and grainy scenes", 0.7),
-    BALANCED("balanced", 1.0),
-    HIGH("high, close to the source", 1.4),
+    SMALL("small, visible loss in dark and grainy scenes", 1.0),
+    BALANCED("balanced", 1.5),
+    HIGH("high, close to the source", 2.0),
 }
 
 enum class AudioTarget(val label: String) {
