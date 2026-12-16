@@ -80,13 +80,14 @@ internal class TorboxTest {
     }
 
     @Test
-    fun shouldTakeAProgressAbove1AsPercent() {
+    fun shouldKeepTheProgressBetween0And1() {
         answerGet(
             "torrents/mylist?bypass_cache=true&files=false",
-            success("""[{"id":1,"name":"x","size":10,"download_state":"downloading","progress":25.0}]"""),
+            success("""[{"id":1,"name":"x","size":10,"download_state":"downloading","progress":1.2},
+                        {"id":2,"name":"y","size":10,"download_state":"downloading","progress":0.25}]"""),
         )
 
-        assertThat(torbox.getTransfers().single().remoteProgressInPercent).isEqualTo(0.25)
+        assertThat(torbox.getTransfers().map { it.remoteProgressInPercent }).containsExactly(1.0, 0.25)
     }
 
     @Test
@@ -114,6 +115,17 @@ internal class TorboxTest {
         assertThat(body.captured).isEqualTo(
             "--b\r\nContent-Disposition: form-data; name=\"magnet\"\r\n\r\nmagnet:?xt=urn:btih:$hashA&dn=x\r\n--b--\r\n"
         )
+    }
+
+    @Test
+    fun shouldSayWhenTorboxOnlyQueuedTheMagnet() {
+        every { httpHelper.postPageResponse(api + "torrents/createtorrent", any(), any()) } returns
+            ok(success("""{"hash":"$hashA","queued_id":5,"auth_id":"x"}"""))
+
+        val result = torbox.addToDownloadQueue("magnet:?xt=urn:btih:$hashA")
+
+        assertThat(result.message).startsWith("queued").doesNotContain("error")
+        assertThat(result.remoteId).isNull()
     }
 
     @Test
@@ -150,6 +162,20 @@ internal class TorboxTest {
         answerGet("user/me", success("""{"plan":0}"""))
 
         assertThat(torbox.getRemainingTrafficInMB()).isZero()
+        assertThat(torbox.getMaximumActiveTransfers()).isEqualTo(1)
+    }
+
+    @Test
+    fun shouldTakeTheActiveLimitFromThePlanAndTheExtraSlots() {
+        assertThat(torbox.getMaximumActiveTransfers()).`as`("before the plan is known").isEqualTo(3)
+        mapOf(1 to 3, 3 to 5, 2 to 10).forEach { (plan, slots) ->
+            answerGet("user/me", success("""{"plan":$plan}"""))
+            torbox.getRemainingTrafficInMB()
+            assertThat(torbox.getMaximumActiveTransfers()).`as`("plan $plan").isEqualTo(slots)
+        }
+        answerGet("user/me", success("""{"plan":3,"additional_concurrent_slots":2}"""))
+        torbox.getRemainingTrafficInMB()
+        assertThat(torbox.getMaximumActiveTransfers()).isEqualTo(7)
     }
 
     @Test
