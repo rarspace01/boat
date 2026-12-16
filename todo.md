@@ -44,7 +44,8 @@ Ordered by how much they matter, from the review of 2026-10-23 (on top of #581).
   (`Sec-Fetch-Site`), and `none` (typed urls, but also links handed over by native apps) for anything but GET/HEAD, so
   the endpoints changing state only take POST. Clients without the header (curl, scripts) still work.
 - The Premiumize API key travels in query strings, its API requires it; it is redacted in logs. AllDebrid gets its key
-  in the `Authorization` header.
+  in the `Authorization` header, TorBox too, except its download links (`requestdl`), which take it as `token`
+  parameter (redacted in logs).
 - Transport: boat runs behind an nginx reverse proxy which terminates https, so boat itself serves plain http and
   nothing in the repository turns on TLS (no SSL bundle, no certbot setup beyond the README steps). The ports of the
   Docker image (8080 boat, 8081 `rclone serve webdav`) must not be published without that proxy. The webdav of the

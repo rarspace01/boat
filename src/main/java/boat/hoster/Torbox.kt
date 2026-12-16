@@ -1,0 +1,268 @@
+package boat.hoster
+
+import boat.core.BoatSettings
+import boat.core.Formatting
+import boat.core.HttpHelper
+import boat.core.HttpUser
+import boat.core.TorrentFile
+import boat.releases.ReleaseNames
+import boat.search.SearchHit
+import boat.transfer.TransferStatus
+import io.github.resilience4j.ratelimiter.RateLimiter
+import io.github.resilience4j.ratelimiter.RateLimiterConfig
+import org.slf4j.LoggerFactory
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
+import java.util.UUID
+
+/**
+ * TorBox, API v1 (https://api-docs.torbox.app). The api key goes in the `Authorization` header; only the download
+ * links (`requestdl`) take it as `token` parameter, which [HttpHelper.redactSecrets] hides in logs. Every answer has
+ * `success`, `error` (a code like `BAD_TOKEN`), `detail` and `data`. Used by [HosterGateway] if `TORBOX_APIKEY` is set.
+ *
+ * TorBox allows 300 requests a minute (and 60 uncached torrents an hour) and answers more with 429, so the requests take
+ * turns ([rateLimiter]) and one refused that way is tried again after a pause.
+ */
+class Torbox(
+    httpHelper: HttpHelper,
+    private val apiKey: () -> String? = { BoatSettings().torboxApiKey },
+    private val rateLimiter: RateLimiter = RateLimiter.of(
+        "torbox",
+        RateLimiterConfig.custom()
+            .limitForPeriod(1)
+            .limitRefreshPeriod(Duration.ofSeconds(1).dividedBy(REQUESTS_PER_SECOND))
+            .timeoutDuration(MAX_WAIT_FOR_TURN)
+            .build()
+    ),
+    private val pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) },
+    private val boundary: () -> String = { "boat-" + UUID.randomUUID() },
+) : HttpUser(httpHelper), MultifileHoster {
+    private val jsonMapper = JsonMapper.builder().build()
+
+    /**
+     * Adds a magnet. TorBox's torrent endpoint takes no direct download urls. A torrent TorBox only queues (its active
+     * limit) is answered with a `queued_id` and no `torrent_id`, it is found again by its hash in the list.
+     */
+    override fun addToDownloadQueue(uri: String): AddTransferResult {
+        if (!uri.startsWith("magnet:", ignoreCase = true)) return AddTransferResult("error: TorBox only takes magnet uris")
+        val boundary = boundary()
+        val body = "--$boundary\r\nContent-Disposition: form-data; name=\"magnet\"\r\n\r\n$uri\r\n--$boundary--\r\n"
+        val response = call("torrents/createtorrent", body, "multipart/form-data; boundary=$boundary")
+        // the service treats a message with "error" in it as failed, and every answer of TorBox has an "error" field
+        val root = read(response) ?: return AddTransferResult("error: no answer from TorBox")
+        if (!root.path("success").asBoolean()) {
+            log.error("adding the magnet failed: {}", response)
+            return AddTransferResult("error: ${errorOf(root)}")
+        }
+        val data = root.path("data")
+        val remoteId = data.path("torrent_id").takeIf { it.isNumber }?.asString()
+        return AddTransferResult("added: " + root.path("detail").asString(), remoteId)
+    }
+
+    override fun getTransfers(): List<HosterTransfer> {
+        val torrents = data(call("torrents/mylist?bypass_cache=true&files=false")) ?: return emptyList()
+        if (!torrents.isArray) return emptyList()
+        return torrents.mapNotNull { torrent ->
+            try {
+                parseTorrent(torrent)
+            } catch (e: Exception) {
+                // a single malformed torrent must not hide all others
+                log.error("couldn't parse torrent: {}", torrent, e)
+                null
+            }
+        }
+    }
+
+    internal fun parseTorrent(torrent: JsonNode): HosterTransfer {
+        val name = requiredText(torrent, "name")
+        val size = torrent.path("size").asLong()
+        val status = HosterStatus.ofTorbox(
+            torrent.path("download_state").asString(), torrent.path("download_finished").asBoolean(), torrent.path("download_present").asBoolean()
+        )
+        // documented without a range, seen as 0-1; 0-100 is taken as percent
+        val rawProgress = torrent.path("progress").asDouble()
+        val progress = if (status == TransferStatus.READY_TO_BE_DOWNLOADED) 1.0 else (if (rawProgress > 1.0) rawProgress / 100 else rawProgress)
+        val downloadSpeed = torrent.path("download_speed").asLong()
+        val eta = torrent.path("eta").asLong()
+        return HosterTransfer(
+            source = getName(),
+            name = name,
+            size = Formatting.humanReadableByteCountBinary(size),
+            magnetUri = torrent.path("hash").asString().takeIf { it.isNotBlank() }?.let { ReleaseNames.buildMagnetUriFromHash(it, name) } ?: "",
+            remoteId = requiredText(torrent, "id"),
+            remoteStatusText = torrent.path("download_state").asString(),
+            remoteTransferStatus = status,
+            remoteProgress = String.format("%f", progress),
+            remoteProgressInPercent = progress,
+            eta = if (eta in 1..<MAX_ETA_SECONDS) Duration.ofSeconds(eta) else Duration.ZERO,
+            speedBytesPerSecond = downloadSpeed,
+        )
+    }
+
+    /**
+     * The files of a ready torrent with direct download links. Empty if any of them has no link: a partial listing
+     * would upload some files and then delete the rest from the hoster.
+     */
+    override fun getFiles(torrent: HosterTransfer): List<TorrentFile> {
+        if (torrent.remoteId.isEmpty()) return emptyList()
+        val data = data(call("torrents/mylist?bypass_cache=true&id=${Formatting.urlEncode(torrent.remoteId)}"))
+        // asked for by id it answers the torrent itself, not a list
+        val files = (if (data?.isArray == true) data.path(0) else data)?.path("files")
+        if (files == null || !files.isArray || files.isEmpty) {
+            log.error("could not read the files of [{}]", torrent.name)
+            return emptyList()
+        }
+        val torrentFiles = mutableListOf<TorrentFile>()
+        for (file in files) {
+            val name = requiredText(file, "name")
+            val fileId = requiredText(file, "id")
+            val url = downloadLink(torrent.remoteId, fileId)
+            if (url == null) {
+                log.error("could not get the link of [{}] of [{}]", name, torrent.name)
+                return emptyList()
+            }
+            torrentFiles.add(TorrentFile(name = name, id = fileId, filesize = file.path("size").asLong(), url = url))
+        }
+        return torrentFiles
+    }
+
+    private fun downloadLink(torrentId: String, fileId: String): String? {
+        val parameters = "token=${Formatting.urlEncode(apiKey() ?: "")}&torrent_id=${Formatting.urlEncode(torrentId)}" +
+            "&file_id=${Formatting.urlEncode(fileId)}&redirect=false"
+        return data(call("torrents/requestdl?$parameters"))?.asString()?.takeIf { it.startsWith("http") }
+    }
+
+    /**
+     * Asks TorBox which of the hits it has cached, by their info hashes, [MAX_HASHES_PER_CHECK] at a time (the hashes
+     * go in the url). Hits without an info hash can't be asked for.
+     */
+    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> {
+        val hitsByHash = torrents.mapNotNull { hit -> hit.infoHash?.lowercase()?.let { it to hit.torrentId } }.toMap()
+        return hitsByHash.keys.chunked(MAX_HASHES_PER_CHECK).flatMap { hashes ->
+            cachedHashes(hashes).mapNotNull { hitsByHash[it] }
+        }.toSet()
+    }
+
+    private fun cachedHashes(hashes: List<String>): Set<String> {
+        val data = data(call("torrents/checkcached?format=list&hash=" + hashes.joinToString(","))) ?: return emptySet()
+        // a list in format "list", an object keyed by hash otherwise; nothing cached may come as null
+        val entries = if (data.isArray) data.toList() else data.properties().map { it.value }
+        return entries.mapNotNull { it.path("hash").asString().lowercase().takeIf { hash -> hash.isNotBlank() } }.toSet()
+    }
+
+    override fun delete(transfer: HosterTransfer) {
+        val torrentId = transfer.remoteId.toLongOrNull()
+        if (torrentId == null) {
+            log.error("Deleting failed, no torrent id: {}", transfer)
+            return
+        }
+        val body = jsonMapper.writeValueAsString(mapOf("torrent_id" to torrentId, "operation" to "delete"))
+        if (read(call("torrents/controltorrent", body, "application/json"))?.path("success")?.asBoolean() != true) {
+            log.error("Deleting failed: {}", transfer.remoteId)
+        }
+    }
+
+    override fun getPrio(): Int {
+        return 3
+    }
+
+    /**
+     * The paid plans have no traffic limit (only a size limit per torrent), the free plan gets none: it is limited to
+     * small torrents with cooldowns between them, so boat doesn't count on it.
+     */
+    override fun getRemainingTrafficInMB(): Double {
+        val user = data(call("user/me")) ?: return 0.0
+        return if (user.path("plan").asInt(FREE_PLAN) != FREE_PLAN) UNLIMITED_TRAFFIC_MB else 0.0
+    }
+
+    /** The active limit of the smallest paid plan, the larger plans take more (the admin panel can probe it). */
+    override fun getMaximumActiveTransfers(): Int {
+        return MAX_ACTIVE_TORRENTS
+    }
+
+    override fun getName(): String {
+        return this.javaClass.simpleName
+    }
+
+    override fun toString(): String {
+        return getName()
+    }
+
+    /**
+     * The answer, empty without one: a GET without [body], a POST with it. A request refused as one too many (429) is
+     * tried [MAX_RETRIES] times more.
+     */
+    private fun call(endpoint: String, body: String? = null, contentType: String? = null): String {
+        val headers = buildMap {
+            put("Authorization", "Bearer ${apiKey()}")
+            contentType?.let { put("Content-Type", it) }
+        }
+        var retries = 0
+        while (true) {
+            if (!rateLimiter.acquirePermission()) {
+                log.warn("gave up waiting for the turn of a TorBox request to {}", endpoint.substringBefore('?'))
+                return ""
+            }
+            val url = API_URL + endpoint
+            val response = if (body == null) httpHelper.getPageResponse(url, headers) else httpHelper.postPageResponse(url, body, headers)
+            if (response.status != TOO_MANY_REQUESTS || retries >= MAX_RETRIES) return response.page
+            // 1, 2, 4 seconds unless TorBox says how long
+            val wait = Duration.ofSeconds((response.retryAfterSeconds ?: (1L shl retries)).coerceIn(1, MAX_RETRY_WAIT_SECONDS))
+            log.warn("TorBox refused a request to {} with {}, trying again in {}s", endpoint.substringBefore('?'), response.status, wait.toSeconds())
+            pause(wait)
+            retries++
+        }
+    }
+
+    private fun read(response: String): JsonNode? {
+        if (response.isEmpty()) return null
+        return try {
+            jsonMapper.readTree(response)
+        } catch (e: Exception) {
+            log.error("couldn't read the answer of TorBox: {}", HttpHelper.redactSecrets(response.take(200)))
+            null
+        }
+    }
+
+    /** The `data` of a successful answer, null (and logged) for an error or an answer that can't be read. */
+    private fun data(response: String): JsonNode? {
+        val root = read(response) ?: return null
+        if (!root.path("success").asBoolean()) {
+            log.error("TorBox answered with an error: {}", errorOf(root))
+            return null
+        }
+        return root.path("data").takeIf { !it.isMissingNode && !it.isNull }
+    }
+
+    private fun errorOf(root: JsonNode): String = root.path("error").asString() + " " + root.path("detail").asString()
+
+    private fun requiredText(node: JsonNode, field: String): String {
+        val value = node.path(field)
+        require(!value.isMissingNode && !value.isNull) { "missing field [$field] in $node" }
+        return value.asString()
+    }
+
+    companion object {
+        private val log = LoggerFactory.getLogger(Torbox::class.java)
+        private const val API_URL = "https://api.torbox.app/v1/api/"
+        private const val FREE_PLAN = 0
+        private const val MAX_ACTIVE_TORRENTS = 3
+
+        /** The docs name "around 100" as what fits in the url. */
+        internal const val MAX_HASHES_PER_CHECK = 100
+
+        /** An eta further away is TorBox's way of saying it doesn't know (stalled). */
+        private const val MAX_ETA_SECONDS = 365L * 24 * 3600
+
+        /** Below the documented 300 a minute, one every 250 ms (240 a minute). */
+        private const val REQUESTS_PER_SECOND = 4L
+        private val MAX_WAIT_FOR_TURN: Duration = Duration.ofSeconds(30)
+        private const val TOO_MANY_REQUESTS = 429
+        private const val MAX_RETRIES = 3
+        private const val MAX_RETRY_WAIT_SECONDS = 60L
+
+        /** 10 TB, more than any download; the paid plans have no traffic limit. */
+        const val UNLIMITED_TRAFFIC_MB = 10.0 * 1024 * 1024
+    }
+}

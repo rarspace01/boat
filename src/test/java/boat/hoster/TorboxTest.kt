@@ -1,0 +1,221 @@
+package boat.hoster
+
+import boat.core.HttpHelper
+import boat.expectedErrors
+import boat.search.SearchHit
+import boat.transfer.TransferStatus
+import io.github.resilience4j.ratelimiter.RateLimiter
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.time.Duration
+
+/** The answers follow the shapes of the TorBox API docs (api-docs.torbox.app). */
+internal class TorboxTest {
+
+    private val httpHelper: HttpHelper = mockk()
+    private val waits = mutableListOf<Duration>()
+    private val torbox = Torbox(
+        httpHelper, apiKey = { "secret-key" }, rateLimiter = RateLimiter.ofDefaults("torbox-test"), pause = { waits += it }, boundary = { "b" },
+    )
+
+    private val api = "https://api.torbox.app/v1/api/"
+
+    private fun ok(json: String) = HttpHelper.PageResponse(200, json)
+
+    private fun answerGet(endpoint: String, json: String, status: Int = 200) {
+        every { httpHelper.getPageResponse(api + endpoint, any()) } returns HttpHelper.PageResponse(status, json)
+    }
+
+    private fun success(data: String) = """{"success":true,"error":null,"detail":"ok","data":$data}"""
+
+    private val hashA = "123456789cef825718eda30637230585e3330599"
+    private val hashB = "987654321cef825718eda30637230585e3330599"
+
+    private val listAnswer = success(
+        """[
+        {"id":11,"hash":"$hashA","name":"ubuntu-16.04.2-live-server-amd64.iso","size":587400285,"download_state":"downloading",
+         "progress":0.5,"download_speed":1048576,"eta":280,"download_finished":false,"download_present":false},
+        {"id":12,"hash":"$hashB","name":"ubuntu-20.04.2-live-server-amd64.iso","size":256400192,"download_state":"cached",
+         "progress":1,"download_speed":0,"eta":0,"download_finished":true,"download_present":true},
+        {"name":"broken, no id"}]"""
+    )
+
+    @Test
+    fun shouldSendTheApiKeyInTheHeaderNotInTheUrl() {
+        val url = slot<String>()
+        val headers = slot<Map<String, String>>()
+        every { httpHelper.getPageResponse(capture(url), capture(headers)) } returns ok(listAnswer)
+
+        expectedErrors(Torbox::class.java) { torbox.getTransfers() }
+
+        assertThat(url.captured).isEqualTo(api + "torrents/mylist?bypass_cache=true&files=false").doesNotContain("secret-key")
+        assertThat(headers.captured).containsEntry("Authorization", "Bearer secret-key")
+    }
+
+    @Test
+    fun shouldReadTheTorrentsOfTheList() {
+        answerGet("torrents/mylist?bypass_cache=true&files=false", listAnswer)
+
+        var torrents = emptyList<HosterTransfer>()
+        val errors = expectedErrors(Torbox::class.java) { torrents = torbox.getTransfers() }
+
+        // the broken one is skipped, not all of them
+        assertThat(errors.map { it.formattedMessage }).singleElement().asString().startsWith("couldn't parse torrent")
+        assertThat(torrents).hasSize(2)
+        val downloading = torrents[0]
+        assertThat(downloading.source).isEqualTo("Torbox")
+        assertThat(downloading.remoteId).isEqualTo("11")
+        assertThat(downloading.remoteTransferStatus).isEqualTo(TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
+        assertThat(downloading.remoteProgressInPercent).isEqualTo(0.5)
+        assertThat(downloading.eta).isEqualTo(Duration.ofSeconds(280))
+        assertThat(downloading.speedBytesPerSecond).isEqualTo(1048576)
+        assertThat(downloading.infoHash).isEqualToIgnoringCase(hashA)
+        val ready = torrents[1]
+        assertThat(ready.remoteTransferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+        assertThat(ready.remoteProgressInPercent).isEqualTo(1.0)
+    }
+
+    @Test
+    fun shouldTakeAProgressAbove1AsPercent() {
+        answerGet(
+            "torrents/mylist?bypass_cache=true&files=false",
+            success("""[{"id":1,"name":"x","size":10,"download_state":"downloading","progress":25.0}]"""),
+        )
+
+        assertThat(torbox.getTransfers().single().remoteProgressInPercent).isEqualTo(0.25)
+    }
+
+    @Test
+    fun shouldListNothingForAnError() {
+        answerGet("torrents/mylist?bypass_cache=true&files=false", """{"success":false,"error":"BAD_TOKEN","detail":"Invalid token","data":null}""", 401)
+
+        val errors = expectedErrors(Torbox::class.java) { assertThat(torbox.getTransfers()).isEmpty() }
+
+        assertThat(errors.map { it.formattedMessage }).singleElement().asString().contains("BAD_TOKEN")
+    }
+
+    @Test
+    fun shouldAddAMagnetAsMultipartForm() {
+        val body = slot<String>()
+        val headers = slot<Map<String, String>>()
+        every { httpHelper.postPageResponse(api + "torrents/createtorrent", capture(body), capture(headers)) } returns
+            ok(success("""{"hash":"$hashA","torrent_id":4711,"auth_id":"x"}"""))
+
+        val result = torbox.addToDownloadQueue("magnet:?xt=urn:btih:$hashA&dn=x")
+
+        assertThat(result.remoteId).isEqualTo("4711")
+        // every answer has an "error" field, the message of a success mustn't look like an error
+        assertThat(result.message).doesNotContain("error")
+        assertThat(headers.captured).containsEntry("Content-Type", "multipart/form-data; boundary=b")
+        assertThat(body.captured).isEqualTo(
+            "--b\r\nContent-Disposition: form-data; name=\"magnet\"\r\n\r\nmagnet:?xt=urn:btih:$hashA&dn=x\r\n--b--\r\n"
+        )
+    }
+
+    @Test
+    fun shouldReportARefusedMagnetAsError() {
+        every { httpHelper.postPageResponse(api + "torrents/createtorrent", any(), any()) } returns
+            HttpHelper.PageResponse(429, """{"success":false,"error":"ACTIVE_LIMIT","detail":"max active","data":null}""")
+
+        var result: AddTransferResult? = null
+        expectedErrors(Torbox::class.java) { result = torbox.addToDownloadQueue("magnet:?xt=urn:btih:$hashA") }
+
+        assertThat(result!!.message).startsWith("error").contains("ACTIVE_LIMIT")
+        assertThat(result!!.remoteId).isNull()
+    }
+
+    @Test
+    fun shouldNotAddDirectDownloadUrls() {
+        assertThat(torbox.addToDownloadQueue("https://example.org/file.mkv").message).startsWith("error")
+        verify(exactly = 0) { httpHelper.postPageResponse(any(), any(), any()) }
+    }
+
+    @Test
+    fun shouldTryARequestRefusedAsTooManyAgain() {
+        every { httpHelper.getPageResponse(api + "user/me", any()) } returnsMany listOf(
+            HttpHelper.PageResponse(429, "", retryAfterSeconds = 7),
+            ok(success("""{"plan":2}""")),
+        )
+
+        assertThat(torbox.getRemainingTrafficInMB()).isEqualTo(Torbox.UNLIMITED_TRAFFIC_MB)
+        assertThat(waits).containsExactly(Duration.ofSeconds(7))
+    }
+
+    @Test
+    fun shouldCountTheFreePlanAsWithoutTraffic() {
+        answerGet("user/me", success("""{"plan":0}"""))
+
+        assertThat(torbox.getRemainingTrafficInMB()).isZero()
+    }
+
+    @Test
+    fun shouldFindTheCachedHitsByTheirHashes() {
+        val cached = SearchHit(name = "a", magnetUri = "magnet:?xt=urn:btih:${hashA.uppercase()}&dn=a")
+        val notCached = SearchHit(name = "b", magnetUri = "magnet:?xt=urn:btih:$hashB&dn=b")
+        val withoutHash = SearchHit(name = "c", magnetUri = "")
+        answerGet("torrents/checkcached?format=list&hash=$hashA,$hashB", success("""[{"name":"a","size":1,"hash":"$hashA"}]"""))
+
+        assertThat(torbox.cachedTorrentIds(listOf(cached, notCached, withoutHash))).containsExactly(cached.torrentId)
+    }
+
+    @Test
+    fun shouldReadTheCacheCheckAsObjectAndWithNothingCached() {
+        val hit = SearchHit(name = "a", magnetUri = "magnet:?xt=urn:btih:$hashA&dn=a")
+        answerGet("torrents/checkcached?format=list&hash=$hashA", success("""{"$hashA":{"name":"a","size":1,"hash":"$hashA"}}"""))
+        assertThat(torbox.cachedTorrentIds(listOf(hit))).containsExactly(hit.torrentId)
+
+        answerGet("torrents/checkcached?format=list&hash=$hashA", success("null"))
+        assertThat(torbox.cachedTorrentIds(listOf(hit))).isEmpty()
+    }
+
+    @Test
+    fun shouldCheckTheCacheInBatches() {
+        val hits = (1..150).map { SearchHit(name = "$it", magnetUri = "magnet:?xt=urn:btih:%040x".format(it)) }
+        every { httpHelper.getPageResponse(match { it.startsWith(api + "torrents/checkcached") }, any()) } returns ok(success("[]"))
+
+        assertThat(torbox.cachedTorrentIds(hits)).isEmpty()
+
+        verify(exactly = 2) { httpHelper.getPageResponse(match { it.startsWith(api + "torrents/checkcached") }, any()) }
+    }
+
+    @Test
+    fun shouldListTheFilesWithTheirDownloadLinks() {
+        answerGet(
+            "torrents/mylist?bypass_cache=true&id=12",
+            success("""{"id":12,"name":"dir","files":[{"id":0,"name":"dir/a.mkv","short_name":"a.mkv","size":100},{"id":1,"name":"dir/b.srt","size":2}]}"""),
+        )
+        answerGet("torrents/requestdl?token=secret-key&torrent_id=12&file_id=0&redirect=false", success("\"https://cdn.example.org/a\""))
+        answerGet("torrents/requestdl?token=secret-key&torrent_id=12&file_id=1&redirect=false", success("\"https://cdn.example.org/b\""))
+
+        val files = torbox.getFiles(HosterTransfer("Torbox", name = "dir", remoteId = "12"))
+
+        assertThat(files.map { it.name }).containsExactly("dir/a.mkv", "dir/b.srt")
+        assertThat(files.map { it.url }).containsExactly("https://cdn.example.org/a", "https://cdn.example.org/b")
+        assertThat(files[0].filesize).isEqualTo(100)
+    }
+
+    @Test
+    fun shouldListNoFilesIfOneHasNoLink() {
+        answerGet("torrents/mylist?bypass_cache=true&id=12", success("""{"id":12,"files":[{"id":0,"name":"a"},{"id":1,"name":"b"}]}"""))
+        answerGet("torrents/requestdl?token=secret-key&torrent_id=12&file_id=0&redirect=false", success("\"https://cdn.example.org/a\""))
+        answerGet("torrents/requestdl?token=secret-key&torrent_id=12&file_id=1&redirect=false", """{"success":false,"error":"DATABASE_ERROR","detail":"x","data":null}""", 500)
+
+        expectedErrors(Torbox::class.java) {
+            assertThat(torbox.getFiles(HosterTransfer("Torbox", name = "x", remoteId = "12"))).isEmpty()
+        }
+    }
+
+    @Test
+    fun shouldDeleteByTorrentId() {
+        val body = slot<String>()
+        every { httpHelper.postPageResponse(api + "torrents/controltorrent", capture(body), any()) } returns ok(success("null"))
+
+        torbox.delete(HosterTransfer("Torbox", remoteId = "12"))
+
+        assertThat(body.captured).isEqualTo("""{"torrent_id":12,"operation":"delete"}""")
+    }
+}

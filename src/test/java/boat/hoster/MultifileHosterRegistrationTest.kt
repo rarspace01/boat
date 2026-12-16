@@ -16,4 +16,14 @@ internal class MultifileHosterRegistrationTest {
         assertThat(registersAlldebrid(" ")).isFalse
         assertThat(registersAlldebrid("key")).isTrue
     }
+
+    private fun registersTorbox(apiKey: String?) =
+        HosterConfiguration.TorboxKeyIsSet(BoatSettings { if (it == BoatSettings.TORBOX_APIKEY) apiKey else null }).matches(mockk(), mockk())
+
+    @Test
+    fun shouldUseTorboxOnlyWithAnApiKey() {
+        assertThat(registersTorbox(null)).isFalse
+        assertThat(registersTorbox(" ")).isFalse
+        assertThat(registersTorbox("key")).isTrue
+    }
 }

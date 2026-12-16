@@ -9,7 +9,7 @@ the boat sails with wind
 | Java 25 (JRE to run, JDK 25 to build; the Docker image is `eclipse-temurin:25-jre`) | boat itself |
 | MongoDB | users, transfers (`MONGO_URI`) |
 | [rclone](https://rclone.org) with a configured remote | the library (`RCLONEDIR`), uploads and listings; has to be in the `PATH` |
-| A multifilehoster account (Premiumize or Alldebrid) and its API key | downloads |
+| A multifilehoster account (Premiumize, Alldebrid or TorBox) and its API key | downloads |
 | TMDB and TVDB API keys | looking up titles, years and seasons |
 | `wget` and `sha256sum` | `runBoat.sh` (updates and checks the jar) |
 | [ffmpeg](https://ffmpeg.org) (`ffprobe`) in the `PATH` | only for finding duplicates in the library (`DuplicateCleaner`) and the re-encode estimate of the admin panel, it reads the resolution, codec, audio tracks and length of the videos. The Docker image has it. |
@@ -30,7 +30,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 |---|---|---|
 | `MONGO_URI` | | **required**, boat doesn't start without it |
 | `RCLONEDIR` | | **required**, the rclone path of the library, e.g. `remote:Library`, or an absolute local folder (e.g. `/mnt/library`), which boat then lists itself without rclone |
-| `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY` | | at least one multifilehoster, a warning is logged if none is set |
+| `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY`, `TORBOX_APIKEY` | | at least one multifilehoster, a warning is logged if none is set. AllDebrid and TorBox are only used with a key; TorBox (key from torbox.app/settings) gets new transfers after Premiumize and AllDebrid run out of traffic, and those it has cached. Its free plan counts as without traffic |
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
 | `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what the re-encode estimate read of the videos (`reencodeProbeCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
