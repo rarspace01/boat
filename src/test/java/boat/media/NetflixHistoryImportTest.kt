@@ -26,8 +26,10 @@ internal class NetflixHistoryImportTest {
     @Test
     fun writeMoviesOfViewingHistory() {
         val csvPath = System.getenv("NETFLIX_CSV") ?: "~/Downloads/NetflixViewingHistory.csv"
-        assumeTrue(!csvPath.isNullOrBlank(), "NETFLIX_CSV is not set")
-        val titles = parseTitles(File(csvPath.replaceFirst("~", System.getProperty("user.home"))).readText())
+        val csv = File(csvPath.replaceFirst("~", System.getProperty("user.home")))
+        // a tool for a downloaded history, without one (e.g. in CI) there is nothing to do
+        assumeTrue(csv.isFile, "no viewing history at $csvPath, set NETFLIX_CSV")
+        val titles = parseTitles(csv.readText())
 
         val types = HashMap<String, MediaType?>()
         val executor = Executors.newFixedThreadPool(8)
