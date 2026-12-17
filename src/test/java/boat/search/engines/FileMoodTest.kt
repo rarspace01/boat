@@ -10,6 +10,7 @@ class FileMoodTest {
     @Tag("live")
     @Test
     fun shouldFindTorrents() {
-        assertThat(FileMood(HttpHelper()).searchTorrents("planet")).isNotEmpty()
+        // the site is down for a while now and then, that is skipped; a page boat can't read any more still fails
+        assertThat(LiveSearch.searchOrSkipWhileDown(FileMood(HttpHelper()), "planet")).isNotEmpty()
     }
 }
