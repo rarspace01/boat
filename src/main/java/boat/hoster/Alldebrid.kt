@@ -182,6 +182,11 @@ class Alldebrid(
         return MAX_ACTIVE_MAGNETS
     }
 
+    /** "Magnet files are too large (max 1TB)" (MAGNET_TOO_LARGE), taken as 10^12 bytes, the smaller reading. */
+    override fun getMaximumTorrentSizeInBytes(): Long {
+        return MAX_MAGNET_SIZE_BYTES
+    }
+
     override fun getName(): String {
         return this.javaClass.simpleName
     }
@@ -238,6 +243,7 @@ class Alldebrid(
         private const val DELAYED_LINK_READY = 2
         private const val DELAYED_LINK_FAILED = 3
         private const val MAX_ACTIVE_MAGNETS = 30
+        private const val MAX_MAGNET_SIZE_BYTES = 1_000_000_000_000L
 
         /** Below the documented 12 a second and 600 a minute, one every 125 ms (480 a minute). */
         private const val REQUESTS_PER_SECOND = 8L

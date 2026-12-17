@@ -176,6 +176,7 @@ class Torbox(
         val user = data(call("user/me")) ?: return 0.0
         val plan = user.path("plan").asInt(FREE_PLAN)
         maximumActiveTransfers = (ACTIVE_TORRENTS_BY_PLAN[plan] ?: DEFAULT_ACTIVE_TORRENTS) + user.path("additional_concurrent_slots").asInt(0)
+        maximumTorrentSizeInBytes = MAX_TORRENT_BYTES_BY_PLAN[plan] ?: DEFAULT_MAX_TORRENT_BYTES
         return if (plan != FREE_PLAN) UNLIMITED_TRAFFIC_MB else 0.0
     }
 
@@ -189,6 +190,15 @@ class Torbox(
      */
     override fun getMaximumActiveTransfers(): Int {
         return maximumActiveTransfers
+    }
+
+    /** The plan's size limit, as of the last [getRemainingTrafficInMB]. */
+    @Volatile
+    private var maximumTorrentSizeInBytes = DEFAULT_MAX_TORRENT_BYTES
+
+    /** TorBox refuses a larger torrent with `DOWNLOAD_TOO_LARGE`. */
+    override fun getMaximumTorrentSizeInBytes(): Long {
+        return maximumTorrentSizeInBytes
     }
 
     override fun getName(): String {
@@ -266,6 +276,14 @@ class Torbox(
 
         /** The smallest paid plan, until the plan is known. */
         private const val DEFAULT_ACTIVE_TORRENTS = 3
+
+        private const val GIB = 1024L * 1024 * 1024
+
+        /** The size limits of `DOWNLOAD_TOO_LARGE` in the API docs: Free 10 GiB, Essential and Standard 200 GiB, Pro 1 TiB. */
+        private val MAX_TORRENT_BYTES_BY_PLAN = mapOf(0 to 10 * GIB, 1 to 200 * GIB, 2 to 1024 * GIB, 3 to 200 * GIB)
+
+        /** The smallest paid plan, until the plan is known. */
+        private const val DEFAULT_MAX_TORRENT_BYTES = 200 * GIB
 
         /** The docs name "around 100" as what fits in the url. */
         internal const val MAX_HASHES_PER_CHECK = 100

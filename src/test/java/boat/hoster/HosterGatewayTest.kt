@@ -13,8 +13,11 @@ internal class HosterGatewayTest {
 
     private val hash = "dbf3cfa1d2faf83e136d2364718ffb9713731581"
 
-    private fun hoster(name: String, prio: Int, trafficInMB: Double, transfers: List<HosterTransfer> = emptyList()): MultifileHoster = mockk(relaxed = true) {
+    private fun hoster(
+        name: String, prio: Int, trafficInMB: Double, transfers: List<HosterTransfer> = emptyList(), maxSizeInMB: Long = 0,
+    ): MultifileHoster = mockk(relaxed = true) {
         every { getName() } returns name
+        every { getMaximumTorrentSizeInBytes() } returns maxSizeInMB * 1024 * 1024
         every { getPrio() } returns prio
         every { getRemainingTrafficInMB() } returns trafficInMB
         every { getTransfers() } returns transfers
@@ -39,13 +42,40 @@ internal class HosterGatewayTest {
         val second = hoster("Second", 2, 0.0)
 
         assertThat(HosterGateway(listOf(second, first)).selectHosterByPrio(small)).isSameAs(first)
-        assertThat(HosterGateway(listOf(second, first)).hosterWithTheMostTraffic()).isIn(first, second)
+        assertThat(HosterGateway(listOf(second, first)).hosterWithTheMostTraffic(SearchHit("x"))).isIn(first, second)
 
         val withTraffic = hoster("Second", 2, 100_000.0)
         val gateway = HosterGateway(listOf(first, withTraffic))
         assertThat(gateway.selectHosterByPrio(small)).isSameAs(withTraffic)
-        assertThat(gateway.hosterWithTheMostTraffic()).isSameAs(withTraffic)
+        assertThat(gateway.hosterWithTheMostTraffic(SearchHit("x"))).isSameAs(withTraffic)
         assertThat(gateway.getRemainingTrafficInMB()).isEqualTo(100_000.0)
+    }
+
+    @Test
+    fun shouldSendATorrentOnlyToAHosterWhichTakesItsSize() {
+        val big = small.copy(sizeInMB = 300_000.0)
+        val first = hoster("First", 1, 1_000_000.0, maxSizeInMB = 200_000)
+        val second = hoster("Second", 2, 500_000.0)
+        val gateway = HosterGateway(listOf(first, second))
+
+        assertThat(gateway.selectHosterByPrio(big)).isSameAs(second)
+        assertThat(gateway.selectHosterByPrio(small)).isSameAs(first)
+        assertThat(gateway.hosterWithTheMostTraffic(big)).isSameAs(second)
+        assertThat(gateway.hosterWithTheMostTraffic(small)).isSameAs(first)
+        assertThat(gateway.cachedHosterWithTrafficFor(big.copy(cached = listOf("First")), 0.0)).isNull()
+        assertThat(gateway.cachedHosterWithTrafficFor(big.copy(cached = listOf("First", "Second")), 0.0)).isSameAs(second)
+        // a torrent of unknown size fits everywhere
+        assertThat(gateway.selectHosterByPrio(small.copy(sizeInMB = 0.0))).isSameAs(first)
+    }
+
+    @Test
+    fun shouldStillSelectAHosterByPrioIfNoneTakesTheSize() {
+        val first = hoster("First", 1, 1_000_000.0, maxSizeInMB = 10)
+        val second = hoster("Second", 2, 1_000_000.0, maxSizeInMB = 10)
+        val gateway = HosterGateway(listOf(second, first))
+
+        assertThat(gateway.selectHosterByPrio(small)).isSameAs(first)
+        assertThat(gateway.hosterWithTheMostTraffic(small)).isNull()
     }
 
     @Test

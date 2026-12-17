@@ -54,7 +54,8 @@ class TransferCommands(
     /**
      * The best of the [torrents] (sorted, best first) for an entry of the queue, and its hoster:
      * - cached at a hoster with [MIN_TRAFFIC_FOR_CACHED_MB] left (and enough for it): there,
-     * - otherwise with seeders: the hoster with the most traffic left, so the queue doesn't use up the traffic of one.
+     * - otherwise with seeders: the hoster with the most traffic left which takes its size, so the queue doesn't use up
+     *   the traffic of one.
      * A cached torrent without seeders can only come from a hoster which has it cached, so without one that has
      * enough traffic it is skipped for the next.
      */
@@ -64,10 +65,11 @@ class TransferCommands(
         var waitsForCachedHoster = false
         for (torrent in torrents) {
             val cachedHoster = hosters.cachedHosterWithTrafficFor(torrent, MIN_TRAFFIC_FOR_CACHED_MB)
-            val hoster = cachedHoster ?: if (torrent.seeder > 0) hosters.hosterWithTheMostTraffic() else null
+            val hoster = cachedHoster ?: if (torrent.seeder > 0) hosters.hosterWithTheMostTraffic(torrent) else null
             if (hoster == null) {
                 if (torrent.cached.isNotEmpty()) waitsForCachedHoster = true
-                log.info("skipped [{}] for the queue: no seeders, and no hoster with it cached has enough traffic (cached at {})", torrent.name, torrent.cached)
+                log.info("skipped [{}] for the queue: no hoster with it cached has enough traffic (cached at {}), and it has no seeders or no hoster takes its size",
+                        torrent.name, torrent.cached)
                 continue
             }
             log.info("queued torrent [{}] goes to {}{} (traffic left: {})", torrent.name, hoster.getName(),
