@@ -17,10 +17,13 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 import java.util.regex.Pattern
-import java.util.stream.Collectors
 
+/**
+ * Premiumize, its API as documented at https://www.premiumize.me/api (checked by `PremiumizeContractTest`). The api key
+ * goes in the `Authorization` header, so it is never part of an url; the endpoints which change something take their
+ * parameters as POST form. Errors come as HTTP 200 with `"status": "error"`.
+ */
 class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) : HttpUser(httpHelper), MultifileHoster {
-    /** Its API wants the key in the query string, it is redacted in the logs. */
     private val apiKey: String get() = settings.premiumizeApiKey.orEmpty()
 
     private val jsonMapper = JsonMapper.builder().build()
@@ -32,8 +35,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     @Synchronized
     override fun addToDownloadQueue(uri: String): AddTransferResult {
         val remoteIdsBefore = getTransfers().map { it.remoteId }.toSet()
-        val addTorrenntUrl = buildAddTransferUrl(apiKey, uri)
-        val response = httpHelper.getPage(addTorrenntUrl)
+        val response = post("transfer/create", buildAddTransferForm(uri))
         val createdId = extractCreatedId(response) ?: return AddTransferResult(response)
         var remoteTorrentsAfter = getTransfers()
         if (remoteTorrentsAfter.none { it.remoteId !in remoteIdsBefore }) {
@@ -77,13 +79,10 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     }
 
     /**
-     * The magnet uri has to be url encoded as a whole, otherwise its own parameters (dn, tr) are interpreted
-     * as parameters of the premiumize api and premiumize names the transfer after the truncated magnet uri
+     * The form of transfer/create. The magnet uri has to be url encoded as a whole, otherwise its own parameters (dn, tr)
+     * are taken as parameters of the premiumize api and premiumize names the transfer after the truncated magnet uri.
      */
-    fun buildAddTransferUrl(apiKey: String?, magnetUri: String): String {
-        return "https://www.premiumize.me/api/transfer/create?apikey=" + apiKey +
-                "&type=hello.torrent&src=" + Formatting.urlEncode(cleanMagnetUri(magnetUri))
-    }
+    fun buildAddTransferForm(magnetUri: String): String = "src=" + Formatting.urlEncode(cleanMagnetUri(magnetUri))
 
     private fun cleanMagnetUri(magnetUri: String): String {
         return magnetUri.replace(" ".toRegex(), "_")
@@ -91,8 +90,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
 
     override fun getTransfers(): List<HosterTransfer> {
         val hosterTransfers: List<HosterTransfer>
-        val responseTorrents: String =
-            httpHelper.getPage("https://www.premiumize.me/api/transfer/list?apikey=" + apiKey)
+        val responseTorrents: String = get("transfer/list")
         hosterTransfers = parseRemoteTorrents(responseTorrents)
         return hosterTransfers
     }
@@ -104,9 +102,10 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     override fun getRemainingTrafficInMB(): Double {
         val (responseAccount, boostAccount) = Parallel.all(
             listOf(
-                "https://www.premiumize.me/api/account/info?apikey=$apiKey",
-                "https://www.premiumize.me/account?apikey=$apiKey",
-            ).map { url -> { httpHelper.getPage(url) } }
+                { get("account/info") },
+                // the booster points as traffic are only on the account page of the website, which takes the key as parameter
+                { httpHelper.getPage("https://www.premiumize.me/account?apikey=$apiKey") },
+            )
         )
         return parseRemainingTrafficInMB(responseAccount) + parseRemainingBoostTrafficInMB(boostAccount)
     }
@@ -151,10 +150,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     override fun getFiles(torrent: HosterTransfer): List<TorrentFile> {
         if (isSingleFileTorrent(torrent)) return listOfNotNull(findSingleFile(torrent))
         val returnList: MutableList<TorrentFile> = ArrayList()
-        val responseFilesPage = httpHelper.getPage(
-            "https://www.premiumize.me/api/folder/list?id=" + torrent.folderId +
-                    "&includebreadcrumbs=false&apikey=" + apiKey
-        )
+        val responseFilesPage = get("folder/list?id=" + Formatting.urlEncode(torrent.folderId.orEmpty()) + "&includebreadcrumbs=false")
         try {
             val rootNode = jsonMapper.readTree(responseFilesPage)
             val localNodes = rootNode.path("content")
@@ -203,10 +199,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
 
     /** The files and folders directly in the folder (the root without an id), null if it can't be read. */
     private fun listFolder(folderId: String?): List<JsonNode>? {
-        val page = httpHelper.getPage(
-            "https://www.premiumize.me/api/folder/list?" + (folderId?.let { "id=" + Formatting.urlEncode(it) + "&" } ?: "") +
-                    "includebreadcrumbs=false&apikey=" + apiKey
-        )
+        val page = get("folder/list?" + (folderId?.let { "id=" + Formatting.urlEncode(it) + "&" } ?: "") + "includebreadcrumbs=false")
         return try {
             val content = jsonMapper.readTree(page).path("content")
             if (content.isArray) content.toList() else null
@@ -224,10 +217,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         jsonFolder: JsonNode,
         prefix: String
     ) {
-        val responseFiles = httpHelper.getPage(
-            "https://www.premiumize.me/api/folder/list?id=" + jsonFolder["id"].asString() +
-                    "&apikey=" + apiKey
-        )
+        val responseFiles = get("folder/list?id=" + Formatting.urlEncode(jsonFolder["id"].asString()) + "&includebreadcrumbs=false")
         val folderName = prefix + jsonFolder["name"].asString() + "/"
         // errors propagate to getFiles, which then returns no files at all
         val rootNode = jsonMapper.readTree(responseFiles)
@@ -273,7 +263,8 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
             for (localNode in localNodes) {
                 try {
                     val status = localNode["status"].asString()
-                    val src = localNode["src"].asString()
+                    // deprecated, a link to a proxy of the source, the magnet uri only in older answers: optional
+                    val src = localNode.path("src").asString()
                     val messages = localNode["message"].asString().split(",").toTypedArray()
                     hosterTransfers.add(
                         HosterTransfer(
@@ -323,11 +314,9 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
     }
 
     override fun delete(transfer: HosterTransfer) {
-        val deleteUrl = "https://www.premiumize.me/api/transfer/delete?id=" + transfer.remoteId +
-                "&apikey=" + apiKey
-        val page = httpHelper.getPage(deleteUrl)
+        val page = post("transfer/delete", "id=" + Formatting.urlEncode(transfer.remoteId))
         if (!page.contains("success")) {
-            log.error("Deleting failed: {}", HttpHelper.redactSecrets(deleteUrl))
+            log.error("Deleting failed: {} {}", transfer.remoteId, page.take(200))
         }
     }
 
@@ -343,27 +332,20 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
 
     /** The hoster answers a boolean per torrent, in the order they were asked for. */
     private fun cachedTorrentIdsOfBatch(torrents: List<SearchHit>): List<String> {
-        val requestUrl =
-            "https://www.premiumize.me/api/cache/check?" + "apikey=" + apiKey + "%s"
-        val urlEncodedBrackets = Formatting.urlEncode("[]")
-        val collected = torrents.stream().map { obj: SearchHit -> obj.torrentId }
-            .collect(Collectors.joining("&items$urlEncodedBrackets=", "&items$urlEncodedBrackets=", ""))
-        val checkUrl = String.format(requestUrl, collected)
-        var pageContent = httpHelper.getPage(checkUrl)
+        val form = torrents.joinToString("&") { Formatting.urlEncode("items[]") + "=" + Formatting.urlEncode(it.torrentId) }
+        var pageContent = post("cache/check", form)
         if (Strings.isEmpty(pageContent)) {
             Thread.sleep(100)
-            pageContent = httpHelper.getPage(checkUrl)
+            pageContent = post("cache/check", form)
         }
-        val jsonRoot = JsonParser.parseString(pageContent)
+        val jsonRoot = runCatching { JsonParser.parseString(pageContent) }.getOrNull()
         if (jsonRoot == null || !jsonRoot.isJsonObject) {
-            log.error("couldn't retrieve cache for:${HttpHelper.redactSecrets(checkUrl)}")
-            log.error(pageContent)
+            log.error("couldn't retrieve the cache state of {} torrents: {}", torrents.size, pageContent.take(200))
             return emptyList()
         }
         val response = jsonRoot.asJsonObject["response"]
         if (response == null || response.isJsonNull) {
-            log.error("couldn't retrieve cache for:${HttpHelper.redactSecrets(checkUrl)}")
-            log.error(pageContent)
+            log.error("couldn't retrieve the cache state of {} torrents: {}", torrents.size, pageContent.take(200))
             return emptyList()
         }
         val responseArray = response.asJsonArray
@@ -371,7 +353,17 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         return torrents.zip(responseArray.map { it.asBoolean }).filter { (_, cached) -> cached }.map { (torrent, _) -> torrent.torrentId }
     }
 
+    /** A GET of the API, [endpointAndQuery] like `folder/list?id=1`. */
+    private fun get(endpointAndQuery: String): String = httpHelper.getPage(API_URL + endpointAndQuery, null, headers(), HttpHelper.DEFAULT_TIMEOUT)
+
+    /** A POST of the API with [form] (url encoded). */
+    private fun post(endpoint: String, form: String): String =
+        httpHelper.getPage(API_URL + endpoint, form, headers() + ("Content-Type" to "application/x-www-form-urlencoded"), HttpHelper.DEFAULT_TIMEOUT)
+
+    private fun headers(): Map<String, String> = mapOf("Authorization" to "Bearer $apiKey")
+
     companion object {
+        private const val API_URL = "https://www.premiumize.me/api/"
         private val SPEED_PATTERN = Regex("(\\d+(?:\\.\\d+)?)\\s*((?:[KMGT]i?)?B)/s", RegexOption.IGNORE_CASE)
         private const val MAXIMUM_QUERY_CACHE_SIZE = 100
         private val log = LoggerFactory.getLogger(Premiumize::class.java)

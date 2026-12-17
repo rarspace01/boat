@@ -1,0 +1,773 @@
+<!-- https://www.premiumize.me/api, trimmed by scripts/trim-premiumize-docs.py -->
+<div class="apidoc container pt-3">
+
+<h1>API Documentation</h1>
+
+<p>If you have any questions about the API or need dev support, please open a ticket with our <a href="/help">customer service</a>.</p>
+
+<h2 class="h3 mt-5 mb-3 pb-2 border-bottom">Table of contents</h2>
+<ul class="toc-list">
+    <li>
+        <a href="#auth">Authentication</a>
+        <ul>
+            <li><a href="#auth-apikey">API key</a></li>
+            <li>
+                <a href="#auth-oauth">OAuth 2.0</a>
+                <ul>
+                    <li><a href="#auth-oauth-pkce">Authorization Code with PKCE</a></li>
+                    <li><a href="#auth-oauth-device">Device Code</a></li>
+                    <li><a href="#auth-oauth-authcode">Authorization Code</a></li>
+                    <li><a href="#auth-oauth-password">Resource Owner Password Credentials</a> <em>(legacy)</em></li>
+                    <li><a href="#auth-oauth-implicit">Implicit</a> <em>(legacy)</em></li>
+                </ul>
+            </li>
+        </ul>
+    </li>
+    <li><a href="#response">Response format</a></li>
+    <li>
+        <a href="#methods">API methods</a>
+        <ul>
+            <li><a href="#account">Account</a></li>
+            <li><a href="#folders">Folders</a> <em>(includes search and upload)</em></li>
+            <li><a href="#items">Files (items)</a></li>
+            <li><a href="#transfers">Transfers</a></li>
+            <li><a href="#cache">Cache</a></li>
+            <li><a href="#services">Services</a></li>
+            <li><a href="#zip">ZIP downloads</a></li>
+                    </ul>
+    </li>
+    <li><a href="#errors">Error codes</a></li>
+</ul>
+
+<h2 class="h3 mt-5 mb-3 pb-2 border-bottom" id="auth">Authentication</h2>
+<p>Endpoints accept <strong>either</strong> an API key or an OAuth 2.0 access token. Pick whichever fits your client.</p>
+
+<h4 class="h6 mt-4 mb-2" id="auth-apikey">API key</h4>
+<p>Find your API key under <a href="/account">Account</a>.</p>
+
+<p><strong>Recommended — pass it as a Bearer token in the <code>Authorization</code> header:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>curl 'https://www.premiumize.me/api/account/info' \
+  -H 'Authorization: Bearer YOUR_API_KEY'</code></pre>
+<p>The Bearer header keeps your key out of server logs, browser history, Referer headers, and CDN caches. The same header is used for OAuth 2.0 access tokens (see below); the server accepts whichever credential type you pass.</p>
+
+<p><strong>Legacy alternatives</strong> — still accepted for backwards compatibility, but new clients should use the Bearer header above:</p>
+<ul>
+    <li><code>?apikey=YOUR_API_KEY</code> as a query-string parameter, or <code>apikey=YOUR_API_KEY</code> in a POST body. Most widely used historically.</li>
+    <li><code>?pin=YOUR_API_KEY</code> / <code>pin=YOUR_API_KEY</code> — legacy alias for <code>apikey</code>; the server treats <code>pin</code> as identical to <code>apikey</code>. Predates the rename to <code>apikey</code>.</li>
+    <li>Session cookie — used by the website's own JavaScript for browser sessions. Not available for external clients.</li>
+</ul>
+
+<h4 class="h6 mt-4 mb-2" id="auth-oauth">OAuth 2.0</h4>
+<p>For applications acting on behalf of a user, register an OAuth client <a href="/registerclient" target="_blank" rel="noopener">here</a> to obtain a <code>client_id</code> and <code>client_secret</code>. Pick the flow that fits your client:</p>
+<ul>
+    <li><strong>Authorization Code with PKCE</strong> — recommended default. Works for mobile, SPA, CLI, native, and any client that can handle a browser redirect.</li>
+    <li><strong>Device Code</strong> — TVs, set-top boxes, and other input-constrained devices.</li>
+    <li><strong>Authorization Code</strong> — server-side apps that can keep a <code>client_secret</code>.</li>
+    <li><strong>Resource Owner Password Credentials</strong> — first-party clients that can collect the user's username + password directly. Discouraged by OAuth 2.1; documented for parity with the legacy spec.</li>
+    <li><strong>Implicit</strong> — legacy; superseded by Authorization Code with PKCE.</li>
+</ul>
+
+<p><strong>Endpoints:</strong> authorization at <code>https://www.premiumize.me/authorize</code>, token exchange at <code>https://www.premiumize.me/token</code>. The only scope is <code>full</code> (access to all API methods). Once you have an access token, pass it in the <code>Authorization: Bearer</code> header on every API call (same header used for plain API keys above).</p>
+
+<h5 class="h6 mt-3 mb-2 font-weight-bold" id="auth-oauth-pkce">Authorization Code with PKCE (recommended default)</h5>
+<p>Use this for any client that can handle a browser redirect — mobile apps, single-page web apps, native desktop apps, CLI tools. PKCE (Proof Key for Code Exchange) replaces the static <code>client_secret</code> with a fresh one-shot proof per authorization, so the client doesn't need to ship a secret.</p>
+
+<p><strong>Step 1 — Generate a verifier and challenge:</strong></p>
+<ul>
+    <li><code>code_verifier</code> — a random URL-safe string, 43–128 characters. Keep it in memory; never send it on the first redirect.</li>
+    <li><code>code_challenge</code> — the SHA-256 of the verifier, then base64url-encoded (no padding).</li>
+</ul>
+<pre class="bg-dark text-light rounded p-3"><code>code_verifier  = base64url(random_bytes(32))            // ~43 chars
+code_challenge = base64url(sha256(code_verifier))</code></pre>
+
+<p><strong>Step 2 — Redirect with the challenge:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>https://www.premiumize.me/authorize
+    ?response_type=code
+    &client_id=YOUR_CLIENT_ID
+    &redirect_uri=https://your.app/callback
+    &state=RANDOM_STRING
+    &code_challenge=THE_CHALLENGE
+    &code_challenge_method=S256</code></pre>
+<p>The user signs in (if not already) and is shown a consent screen for your app. After they approve, the browser is redirected to your <code>redirect_uri</code> with the auth code attached as a query parameter:</p>
+<pre class="bg-dark text-light rounded p-3"><code>https://your.app/callback?code=THE_CODE&state=RANDOM_STRING</code></pre>
+<p>Verify <code>state</code> matches what you sent in Step 2. If the user denies, the redirect carries <code>?error=access_denied&amp;state=...</code> instead.</p>
+
+<p><strong>Step 3 — Exchange the code, including the verifier:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>curl -X POST 'https://www.premiumize.me/token' \
+  -d 'grant_type=authorization_code' \
+  -d 'code=THE_CODE' \
+  -d 'client_id=YOUR_CLIENT_ID' \
+  -d 'redirect_uri=https://your.app/callback' \
+  -d 'code_verifier=THE_VERIFIER'</code></pre>
+<p>The server hashes the supplied <code>code_verifier</code> and rejects the exchange if it doesn't match the <code>code_challenge</code> from Step 2.</p>
+
+<h5 class="h6 mt-3 mb-2 font-weight-bold" id="auth-oauth-device">Device Code (for TVs, set-top boxes, CLI tools)</h5>
+<p>For devices that can't easily handle a browser redirect. The user authorizes the device from a phone or laptop by entering a short code.</p>
+
+<p><strong>Step 1 — Request a code pair:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>curl -X POST 'https://www.premiumize.me/token' \
+  -d 'response_type=device_code' \
+  -d 'client_id=YOUR_CLIENT_ID'</code></pre>
+<p>Response:</p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "verification_uri": "https://www.premiumize.me/device",
+    "user_code":        "kpwx-3m7r",
+    "device_code":      "...",
+    "expires_in":       600,
+    "interval":         5
+}</code></pre>
+<ul>
+    <li><code>verification_uri</code> — the page the user opens.</li>
+    <li><code>user_code</code> — short human-typeable code, format <code>xxxx-xxxx</code>. Case-insensitive; the dash is optional when the user types it.</li>
+    <li><code>device_code</code> — opaque token the device uses to poll. Treat as a secret.</li>
+    <li><code>expires_in</code> — lifetime in seconds (currently 600 = 10 minutes). After this, request a fresh pair.</li>
+    <li><code>interval</code> — minimum seconds between poll calls. Polling faster will trigger <code>slow_down</code>.</li>
+</ul>
+
+<p><strong>Step 2 — Show the user where to go.</strong> Display <code>verification_uri</code> and <code>user_code</code> on the device. The user opens the URL on a phone or laptop, signs in if not already, and enters the code.</p>
+<p>To save the user the typing, you can also pass the code as a <code>user_code</code> GET parameter, e.g. in a QR code shown next to the code:</p>
+<pre class="bg-dark text-light rounded p-3"><code>https://www.premiumize.me/device?user_code=kpwx-3m7r</code></pre>
+<p>The page then skips the code entry and goes straight to the Allow / Deny confirmation (after sign-in, if needed). Always display the plain <code>verification_uri</code> and <code>user_code</code> as well, for users who can't scan the QR code.</p>
+
+<p><strong>Step 3 — Poll the token endpoint:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>curl -X POST 'https://www.premiumize.me/token' \
+  -d 'grant_type=device_code' \
+  -d 'code=THE_DEVICE_CODE' \
+  -d 'client_id=YOUR_CLIENT_ID'</code></pre>
+<p>While pending, every poll returns HTTP <code>400</code> with an <code>error</code> string. On success the same call returns the token envelope:</p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "access_token": "...",
+    "token_type":   "Bearer",
+    "expires_in":   ...,
+    "scope":        "full"
+}</code></pre>
+
+<p><strong>Polling errors</strong> (HTTP <code>400</code> with <code>{"error":"...","error_description":"..."}</code>):</p>
+<table class="table table-sm table-bordered">
+    <thead class="thead-light"><tr><th>error</th><th>What it means</th><th>Action</th></tr></thead>
+    <tbody>
+        <tr><td><code>authorization_pending</code></td><td>User hasn't entered the code yet.</td><td>Keep polling at <code>interval</code>.</td></tr>
+        <tr><td><code>slow_down</code></td><td>You polled too soon.</td><td>Wait at least <code>interval</code> seconds before the next poll. Some clients double their interval after this.</td></tr>
+        <tr><td><code>access_denied</code></td><td>User rejected the request.</td><td>Stop polling; surface to the user.</td></tr>
+        <tr><td><code>invalid_grant</code></td><td>Device code is unknown, doesn't match the <code>client_id</code>, or has expired.</td><td>Stop polling. If <code>expires_in</code> elapsed, start over from Step 1.</td></tr>
+    </tbody>
+</table>
+
+<p><strong>Polling pseudocode:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{ verification_uri, user_code, device_code, interval } = POST /token (response_type=device_code)
+display user_code and verification_uri to user
+loop:
+    sleep(interval)
+    response = POST /token (grant_type=device_code, code=device_code)
+    if response.access_token: break  # done
+    if response.error == "authorization_pending": continue
+    if response.error == "slow_down":              interval += 5; continue
+    if response.error == "access_denied":          abort
+    if response.error == "invalid_grant":          abort  # expired or unknown
+</code></pre>
+
+<h5 class="h6 mt-3 mb-2 font-weight-bold" id="auth-oauth-authcode">Authorization Code (server-side apps with a <code>client_secret</code>)</h5>
+<p>Standard three-leg OAuth Authorization Code flow. Use this only if your client can keep the <code>client_secret</code> safe (i.e. on a server you control). For everything else, use PKCE above.</p>
+<p>1. Redirect the user to the authorization endpoint:</p>
+<pre class="bg-dark text-light rounded p-3"><code>https://www.premiumize.me/authorize
+    ?response_type=code
+    &client_id=YOUR_CLIENT_ID
+    &redirect_uri=https://your.app/callback
+    &state=RANDOM_STRING</code></pre>
+<p>2. After the user approves, the browser is redirected to your <code>redirect_uri</code> with <code>?code=...&amp;state=...</code>. Verify <code>state</code> matches what you sent.</p>
+<p>3. Exchange the code for an access token:</p>
+<pre class="bg-dark text-light rounded p-3"><code>curl -X POST 'https://www.premiumize.me/token' \
+  -d 'grant_type=authorization_code' \
+  -d 'code=THE_CODE' \
+  -d 'client_id=YOUR_CLIENT_ID' \
+  -d 'client_secret=YOUR_CLIENT_SECRET' \
+  -d 'redirect_uri=https://your.app/callback'</code></pre>
+<p>Response: <code>{"access_token":"...","token_type":"Bearer","expires_in":...,"scope":"full"}</code>.</p>
+
+<h5 class="h6 mt-3 mb-2 font-weight-bold" id="auth-oauth-password">Resource Owner Password Credentials (legacy first-party flow)</h5>
+<p><em>Discouraged by OAuth 2.1.</em> Only use for first-party clients that the user already trusts with their account password (e.g. an official native app you ship). Third-party integrations must use Authorization Code with PKCE so credentials never leave the user's browser.</p>
+<p>Exchange the user's credentials for a token directly:</p>
+<pre class="bg-dark text-light rounded p-3"><code>curl -X POST 'https://www.premiumize.me/token' \
+  -d 'grant_type=password' \
+  -d 'client_id=YOUR_CLIENT_ID' \
+  -d 'client_secret=YOUR_CLIENT_SECRET' \
+  -d 'username=USER_EMAIL' \
+  -d 'password=USER_PASSWORD'</code></pre>
+<p>Response: <code>{"access_token":"...","token_type":"Bearer","expires_in":...,"scope":"full"}</code>. The user's credentials are validated against the same login backend as the website.</p>
+
+<h5 class="h6 mt-3 mb-2 font-weight-bold" id="auth-oauth-implicit">Implicit (legacy)</h5>
+<p><em>Deprecated by OAuth 2.1.</em> Prefer Authorization Code with PKCE for new browser-only apps — same security model, no token in the URL fragment, and refresh tokens are supported. Documented here for existing integrations only.</p>
+<p>Redirect the user once and read the access token from the URL fragment on the redirect back:</p>
+<pre class="bg-dark text-light rounded p-3"><code>https://www.premiumize.me/authorize
+    ?response_type=token
+    &client_id=YOUR_CLIENT_ID
+    &redirect_uri=https://your.app/callback
+    &state=RANDOM_STRING</code></pre>
+<p>After approval the user is redirected to <code>https://your.app/callback#access_token=...&amp;token_type=Bearer&amp;expires_in=...&amp;state=...</code>. The token lives in the URL fragment (<code>#</code>), not the query string.</p>
+
+<h2 class="h3 mt-5 mb-3 pb-2 border-bottom" id="response">Response format</h2>
+<p>Every endpoint returns JSON with a <code>status</code> field:</p>
+
+<h4 class="h6 mt-4 mb-2">Success</h4>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success",
+    ...endpoint-specific fields...
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2">Error</h4>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":  "error",
+    "message": "Human-readable description.",
+    "code":    "error_code_string"
+}</code></pre>
+
+<p>The HTTP status is <code>200</code> for normal responses including business-logic errors. <code>500</code> is used for catastrophic server failures (still returned as a JSON envelope on <code>/api/*</code> paths).</p>
+<p><em>Any field present in a response but not documented falls into one of two categories: <strong>legacy</strong> — kept for backward compatibility and will eventually be removed; or <strong>experimental</strong> — may change shape or disappear. Do not rely on either. This applies to every endpoint below.</em></p>
+
+<h2 class="h3 mt-5 mb-3 pb-2 border-bottom" id="methods">API methods</h2>
+
+<h3 class="h5 mt-4 mb-2" id="account">Account</h3>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-primary mr-2">GET</span><code>/api/account/info</code></h4>
+<p>Returns information about the authenticated user.</p>
+<p><strong>Parameters:</strong> <em>None.</em></p>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":         "success",
+    "customer_id":    "1234567",
+    "premium_until":  1799999999,
+    "limit_used":     0.42,
+    "booster_points": 0
+}</code></pre>
+<ul>
+    <li><code>customer_id</code> — Public-facing account identifier.</li>
+    <li><code>premium_until</code> — Unix timestamp; <code>null</code> for free accounts.</li>
+    <li><code>limit_used</code> — Fair-use fraction in <code>[0, 1]</code>.</li>
+    <li><code>booster_points</code> — Booster points remaining.</li>
+</ul>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<ul>
+    <li><code>space_used</code> — Bytes used on cloud storage. Computing this can be slow, so it will eventually move to a separate API call and may be cached or approximated. Treat as informational only; do not rely on it for quota enforcement or other programmatic decisions.</li>
+</ul>
+
+<h3 class="h5 mt-4 mb-2" id="folders">Folders</h3>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-primary mr-2">GET</span><code>/api/folder/list</code></h4>
+<p>Lists the contents of a folder. If neither <code>id</code> nor <code>path</code> is passed, the root folder is returned.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — Folder ID. Optional.</li>
+    <li><code>path</code> — Path string (alternative to <code>id</code>). Optional.</li>
+    <li><code>includebreadcrumbs=true</code> — Include parent folder chain. Optional.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":    "success",
+    "name":      "MyFolder",
+    "parent_id": "...",
+    "folder_id": "...",
+    "breadcrumbs": [
+        {"id": "...", "name": "My Files"},
+        {"id": "...",  "name": "Parent"},
+        {"id": "...",  "name": "MyFolder"}
+    ],
+    "content": [
+        {
+            "id":         "...",
+            "name":       "Subfolder",
+            "type":       "folder",
+            "created_at": 1700000000
+        },
+        {
+            "id":         "...",
+            "name":       "video.mkv",
+            "type":       "file",
+            "created_at": 1700000000,
+            "size":       123456789,
+            "mime_type":  "video/x-matroska",
+            "link":       "https://..."
+        }
+    ]
+}</code></pre>
+<ul>
+    <li>Folder entries always carry <code>id</code>, <code>name</code>, <code>type</code>, <code>created_at</code>.</li>
+    <li>File entries additionally carry <code>size</code> (bytes), <code>mime_type</code>, and <code>link</code> (download URL).</li>
+    <li><code>created_at</code> is a Unix timestamp.</li>
+    <li><code>breadcrumbs</code> is only present when <code>includebreadcrumbs=true</code> is passed; ordered from root to current folder.</li>
+</ul>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<ul>
+    <li><code>stream_link</code> — a streaming URL for files that were already in a directly streamable format or had been transcoded (<code>null</code> for everything else). Transcode infrastructure has been retired; this field remains for compatibility but will always equal <code>link</code> or <code>null</code>. Use <code>link</code> directly.</li>
+    <li><code>directlink</code> — appeared in production responses but was never documented. Returns the same value as <code>link</code> (the CDN link); it used to be a direct-download URL bypassing the CDN. Kept for backwards compatibility only. Use <code>link</code>.</li>
+    <li><code>crc32</code> — appeared in production responses but was never documented. Kept for legacy compatibility; do not rely on it.</li>
+    <li><code>unpackable</code> — appeared in production responses but was never documented. Kept for legacy compatibility; do not rely on it.</li>
+    <li><code>transcode_status</code> — appeared in older API versions but was never actually included in this endpoint's response. Not returned.</li>
+</ul>
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/folder/create</code></h4>
+<p>Creates a folder.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>name</code> — Folder name. Required.</li>
+    <li><code>parent_id</code> — Parent folder ID. Optional; defaults to root.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success",
+    "id":     "..."
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/folder/rename</code></h4>
+<p>Renames a folder.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — Folder ID.</li>
+    <li><code>name</code> — New name.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success"
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/folder/delete</code></h4>
+<p>Deletes a folder and its contents.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — Folder ID.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success"
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/folder/paste</code></h4>
+<p>Moves files and/or folders into a target folder.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — Target folder ID.</li>
+    <li><code>files[]</code> — File IDs to move. Optional.</li>
+    <li><code>folders[]</code> — Folder IDs to move. Optional.</li>
+</ul>
+<p>At least one of <code>files[]</code> or <code>folders[]</code> is required.</p>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success"
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-primary mr-2">GET</span><code>/api/folder/uploadinfo</code></h4>
+<p>Returns an upload token and URL for direct file upload to a folder. Two-step flow: call this endpoint to get a one-shot upload <code>url</code> and <code>token</code>, then POST your file to that <code>url</code>.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — Target folder ID. Optional; defaults to root.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success",
+    "token":  "...",
+    "url":    "https://..."
+}</code></pre>
+<p><strong>How to upload</strong> — POST to the returned <code>url</code> as <code>multipart/form-data</code> with:</p>
+<ul>
+    <li><code>token</code> — the token from the response above.</li>
+    <li><code>file</code> — the file binary (form field name must be <code>file</code>).</li>
+</ul>
+<pre class="bg-dark text-light rounded p-3"><code>curl -X POST "$URL" \
+  -F "token=$TOKEN" \
+  -F "file=@/path/to/your.file"</code></pre>
+<p>The token is single-use — request a fresh one for each upload.</p>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-primary mr-2">GET</span><code>/api/folder/search</code></h4>
+<p>Searches for matching files and folders across the user's storage.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>q</code> — Search query string.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":  "success",
+    "name":    "Search Results",
+    "content": [
+        {
+            "id":         "...",
+            "name":       "MyFolder",
+            "type":       "folder",
+            "created_at": 1700000000
+        },
+        {
+            "id":         "...",
+            "name":       "video.mkv",
+            "type":       "file",
+            "created_at": 1700000000,
+            "size":       123456789,
+            "mime_type":  "video/x-matroska",
+            "link":       "https://..."
+        }
+    ]
+}</code></pre>
+<ul>
+    <li>Folder entries always carry <code>id</code>, <code>name</code>, <code>type</code>, <code>created_at</code>.</li>
+    <li>File entries additionally carry <code>size</code> (bytes), <code>mime_type</code>, and <code>link</code> (download URL).</li>
+    <li><code>created_at</code> is a Unix timestamp.</li>
+</ul>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<p>The following fields are still returned for backwards compatibility but <strong>should not be used by new clients</strong>.</p>
+<ul>
+    <li><code>directlink</code> — identical to <code>link</code>; kept for backwards compatibility only. Use <code>link</code>.</li>
+    <li><code>stream_link</code> — for videos this mirrors <code>link</code>; for non-videos it's <code>null</code>. No longer a transcode-aware streaming URL. Use <code>link</code>.</li>
+    <li><code>unpackable</code> — best-effort filename-extension heuristic; not authoritative. Do not use.</li>
+</ul>
+
+<h3 class="h5 mt-4 mb-2" id="items">Files (items)</h3>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-primary mr-2">GET</span><code>/api/item/details</code></h4>
+<p>Returns full metadata for a single file. Folder IDs are not accepted; pass a file ID only.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — File ID.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":     "success",
+    "id":         "...",
+    "name":       "video.mkv",
+    "size":       123456789,
+    "created_at": 1700000000,
+    "folder_id":  "...",
+    "mime_type":  "video/x-matroska",
+    "link":       "https://..."
+}</code></pre>
+<ul>
+    <li><code>created_at</code> — Unix timestamp.</li>
+</ul>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<p>The following fields are still returned for backwards compatibility but <strong>should not be used by new clients</strong> — don't read, store, compare, or pass them through. Each note indicates whether the field was previously returned by production and whether it appeared in the old SwaggerHub spec.</p>
+<ul>
+    <li><code>type</code> — returned by production and previously documented. Always <code>"file"</code> since this endpoint only returns files. Do not use.</li>
+    <li><code>user_id</code> / <code>customer_id</code> — returned by production, never documented. Serve no useful purpose: the request is already scoped to your authenticated user. Do not use.</li>
+    <li><code>directlink</code> — returned by production, never documented. Used to be a separate direct-download URL bypassing the CDN; it is now identical to <code>link</code>, which already respects the location chosen in account settings. Use <code>link</code> instead.</li>
+    <li><code>stream_link</code> — returned by production and previously documented. No longer a transcode-aware streaming URL: for videos it mirrors <code>link</code>, for non-videos it's <code>null</code>. Use <code>link</code> instead.</li>
+    <li><code>transcode_status</code> — returned by production and previously documented. Kept with a dummy value (<code>"good_as_is"</code> for video files, <code>"not_applicable"</code> otherwise); no longer reflects real transcode state. Do not use.</li>
+    <li><code>crc32</code> — returned by production, never documented. Backend-stored checksum that may stop being emitted. Do not use.</li>
+    <li><code>md5</code> — returned by production, never documented. Backend-stored checksum that may stop being emitted. Do not use.</li>
+    <li><code>server_name</code> — returned by production, never documented. Internal storage-server identifier (parsed from the CDN URL). Do not use.</li>
+    <li><code>unpackable</code> — returned by production, never documented. Best-effort heuristic based on filename extension (rar, zip, 7z, tar, etc.); not authoritative. Do not use.</li>
+    <li><code>virus_scan</code> — returned by production and previously documented. The virus-scan integration is being retired. Do not use.</li>
+    <li><code>vcodec</code> / <code>acodec</code> — returned by production and previously documented. Codec metadata; populated for videos as empty strings for everything else. Do not use.</li>
+    <li><code>resx</code> / <code>resy</code> — returned by production and previously documented. Video resolution; empty strings for non-videos. Do not use.</li>
+    <li><code>duration</code> — returned by production and previously documented. Video duration in seconds (as a numeric string); empty for non-videos. Do not use.</li>
+    <li><code>audio_track_names</code> — returned by production and previously documented. Array of audio-track labels for videos. Do not use.</li>
+    <li><code>opensubtitles_hash</code> — returned by production and previously documented. OpenSubtitles file hash. Do not use.</li>
+    <li><code>bitrate</code> — appeared in the old SwaggerHub spec but was never actually returned by production. Not returned.</li>
+</ul>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/item/rename</code></h4>
+<p>Renames a file.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — File ID.</li>
+    <li><code>name</code> — New name.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success"
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/item/delete</code></h4>
+<p>Deletes a file.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — File ID.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success"
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-primary mr-2">GET</span><code>/api/item/listall</code></h4>
+<p>Returns a flat list of every file the user owns, with full path.</p>
+<p><strong>Parameters:</strong> <em>None.</em></p>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success",
+    "files": [
+        {
+            "id":         "...",
+            "name":       "video.mkv",
+            "path":       "folder/sub/video.mkv",
+            "size":       123456789,
+            "created_at": 1700000000,
+            "mime_type":  "video/x-matroska"
+        }
+    ]
+}</code></pre>
+<p>Each <code>files</code> entry has <code>id</code>, <code>name</code>, <code>path</code> (the slash-joined path from root), <code>size</code> (bytes), <code>created_at</code> (Unix timestamp), and <code>mime_type</code>.</p>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<ul>
+    <li><code>virus_scan</code> — returned by production, never documented. Hardcoded to <code>"ok"</code> because the upstream JSON-RPC layer doesn't expose the real scan status here. Do not use.</li>
+</ul>
+
+<h3 class="h5 mt-4 mb-2" id="transfers">Transfers</h3>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/transfer/create</code></h4>
+<p>Submits a transfer to be downloaded into the cloud.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>src</code> — A URI for the transfer (as a string) or a source file for the transfer (multipart upload).</li>
+    <li><code>folder_id</code> — Target folder. Optional.</li>
+    <li><code>password</code> — Password for the transfer. Optional.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success",
+    "id":     "...",
+    "name":   "video.mkv"
+}</code></pre>
+<p>If <code>src</code> is a container (<code>.dlc</code> / <code>.ccf</code> / <code>.rsdf</code>) the response is instead <code>{"status":"success","type":"container","content":[...links...]}</code> — submit the extracted links one by one. (The container case is the only situation in which <code>type</code> carries a stable value; see Deprecated values.)</p>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<ul>
+    <li><code>type</code> — returned by production and previously documented. On the normal (non-container) response this carries an internal classification (e.g. the source kind) that is not stable across versions. Do not use. The exception is the container response above, where <code>type</code> is the literal string <code>"container"</code> and serves as a discriminator — that specific value is stable.</li>
+</ul>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/transfer/directdl</code></h4>
+<p>Generates direct download links from a transfer source without storing it in your cloud. The <code>content</code> array can hold one or many file entries — a single hoster URL typically resolves to one file, while a magnet or torrent source resolves to every file inside the archive.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>src</code> — Transfer source URL.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":  "success",
+    "content": [
+        {
+            "path": "Folder/video1.mkv",
+            "size": 123456789,
+            "link": "https://..."
+        },
+        {
+            "path": "Folder/video2.mkv",
+            "size": 234567890,
+            "link": "https://..."
+        }
+    ]
+}</code></pre>
+<ul>
+    <li>Each <code>content</code> entry has <code>path</code> (slash-joined path inside the source), <code>size</code> (bytes), and <code>link</code> (download URL).</li>
+</ul>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<p>The following fields are still returned for backwards compatibility but <strong>should not be used by new clients</strong>.</p>
+<ul>
+    <li><code>content[].stream_link</code> — for videos this mirrors <code>link</code>; for non-videos it's <code>null</code>. No longer a transcode-aware streaming URL. Use <code>link</code>.</li>
+    <li><code>content[].transcode_status</code> — kept with a dummy value (<code>"good_as_is"</code> for video files, <code>"not_applicable"</code> otherwise); no longer reflects real transcode state. Do not use.</li>
+    <li><code>location</code> / <code>filename</code> / <code>filesize</code> — top-level convenience fields that mirror the first <code>content</code> entry's <code>link</code>, <code>path</code>, and <code>size</code> respectively. Provided for legacy single-file callers; new clients should iterate <code>content</code>. Do not use.</li>
+</ul>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-primary mr-2">GET</span><code>/api/transfer/list</code></h4>
+<p>Returns every transfer the user has created — active, queued, finished, and errored — newest first. Use this to drive a UI that shows download progress, retry failed jobs, etc. Responses are not cached; expect to poll while a transfer is running.</p>
+<p><strong>Parameters:</strong> <em>None.</em></p>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":    "success",
+    "transfers": [
+        {
+            "id":        "...",
+            "name":      "video.mkv",
+            "status":    "running",
+            "progress":  0.42,
+            "message":   "Downloading from server",
+            "folder_id": "...",
+            "file_id":   null,
+            "created_at": 1700000000
+        },
+        {
+            "id":        "...",
+            "name":      "movie.mkv",
+            "status":    "finished",
+            "progress":  1.0,
+            "message":   "",
+            "folder_id": "...",
+            "file_id":   "...",
+            "created_at": 1700000000
+        }
+    ]
+}</code></pre>
+<ul>
+    <li><code>id</code> — Transfer ID. Use this with <a href="#transfers"><code>/api/transfer/retry</code></a> and <a href="#transfers"><code>/api/transfer/delete</code></a>.</li>
+    <li><code>name</code> — Display name for the transfer.</li>
+    <li><code>status</code> — One of <code>queued</code>, <code>running</code>, <code>finished</code>, <code>seeding</code>, <code>error</code>. <code>seeding</code> means a torrent has finished downloading and is now seeding; the file is already available in the cloud.</li>
+    <li><code>progress</code> — Float between <code>0.0</code> and <code>1.0</code>. Always <code>1.0</code> for <code>finished</code>; 0.0 for <code>queued</code> and <code>error</code>.</li>
+    <li><code>message</code> — Free-form human-readable status text. Empty string when there's nothing to say.</li>
+    <li><code>folder_id</code> — Folder the transfer was placed into once finished. <code>null</code> while the transfer is still <code>queued</code>, <code>running</code>, or <code>error</code> (no files placed yet), and also <code>null</code> if the transfer was routed to an external cloud instead of your own. Populated for <code>finished</code> and <code>seeding</code> transfers in your own cloud.</li>
+    <li><code>file_id</code> — File ID in the cloud once the transfer finishes. <code>null</code> while in progress, also <code>null</code> if the transfer produced a folder (multi-file source) or was routed to an external cloud.</li>
+    <li><code>created_at</code> — Unix timestamp of when the transfer was created.</li>
+</ul>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<ul>
+    <li><code>src</code> — old-school URL pointing at an authenticated proxy (<code>/api/job/src?id=…</code>) that 302-redirects to the original source URL or streams a fetched <code>.torrent</code>/<code>.nzb</code> file. Will eventually be replaced with a dedicated endpoint that returns the source as structured data; do not build new clients around this URL.</li>
+    <li><code>other_cloud_id</code> — returned by production, never documented. Internal identifier for transfers routed to a connected external cloud (FTP, OAuth provider, etc.); external-cloud configuration isn't exposed via the API. Do not use.</li>
+</ul>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/transfer/retry</code></h4>
+<p>Re-queues a failed transfer.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — Transfer ID.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success"
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/transfer/delete</code></h4>
+<p>Deletes a transfer record.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>id</code> — Transfer ID.</li>
+</ul>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success"
+}</code></pre>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/transfer/clearfinished</code></h4>
+<p>Removes all finished transfers from the list.</p>
+<p><strong>Parameters:</strong> <em>None.</em></p>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success"
+}</code></pre>
+
+<h3 class="h5 mt-4 mb-2" id="cache">Cache</h3>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/cache/check</code></h4>
+<p>Tests whether links are already in the cache.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>items[]</code> — Links to check.</li>
+</ul>
+<p><strong>Response:</strong> parallel arrays indexed by request order:</p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":   "success",
+    "response": [true, false, ...],
+    "filename": ["My.Transfer.Name", null, ...],
+    "filesize": ["12345678901", 0, ...]
+}</code></pre>
+<h5 class="h6 mt-3 mb-2 font-weight-bold">Deprecated values</h5>
+<ul>
+    <li><code>transcoded</code> — returned by production and previously documented. Originally indicated whether the cached content had been transcoded for streaming. Transcoding infrastructure has been retired and clients are expected to play source files directly, so the field is now a vestigial filename-extension heuristic: <code>null</code> on a miss, <code>true</code> if any file in the cached content has a video extension, otherwise <code>false</code>. Do not use.</li>
+</ul>
+
+<h3 class="h5 mt-4 mb-2" id="services">Services</h3>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-primary mr-2">GET</span><code>/api/services/list</code></h4>
+<p>Returns metadata for every supported service.</p>
+<p><strong>Parameters:</strong> <em>None.</em></p>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status": "success",
+    "cache": [
+        "exampleservice1",
+        "exampleservice2"
+    ],
+    "directdl": [
+        "exampleservice1",
+        "exampleservice2"
+    ],
+    "queue": [
+        "exampleservice1",
+        "exampleservice2"
+    ],
+    "fairusefactor": {
+        "exampleservice1": 1,
+        "exampleservice2": 2
+    },
+    "aliases": {
+        "exampleservice1": ["example1.alt"],
+        "exampleservice2": ["example2.alt", "example2.also"]
+    },
+    "regexpatterns": {
+        "exampleservice1": [
+            "^https?://(?:www\\.)?exampleservice1\\.com/.*$",
+            "^https?://(?:www\\.)?example1\\.alt/.*$"
+        ],
+        "exampleservice2": ["^https?://(?:www\\.)?exampleservice2\\.com/.*$"]
+    }
+}</code></pre>
+<ul>
+    <li><code>cache</code> — Service names whose links can be looked up via <a href="#cache"><code>/api/cache/check</code></a>. A hit is not guaranteed; the cache is best-effort.</li>
+    <li><code>directdl</code> — Service names whose links can be submitted to <a href="#transfers"><code>/api/transfer/directdl</code></a> to obtain an instantly-downloadable URL.</li>
+    <li><code>queue</code> — Service names whose links can be submitted to <a href="#transfers"><code>/api/transfer/create</code></a>; the system fetches them into the cloud asynchronously.</li>
+    <li><code>fairusefactor</code> — Per-service multiplier for fair-use point consumption when fetching data. See <a href="/fairuse">/fairuse</a> for details.</li>
+    <li><code>aliases</code> — Additional TLDs / domain aliases recognised for each service. Best-effort, no completeness guarantee.</li>
+    <li><code>regexpatterns</code> — Regex patterns we use to detect URLs belonging to each service. Best-effort, no completeness guarantee.</li>
+</ul>
+
+<h3 class="h5 mt-4 mb-2" id="zip">ZIP downloads</h3>
+
+<h4 class="h6 mt-4 mb-2 d-flex align-items-center flex-wrap"><span class="badge badge-pill badge-success mr-2">POST</span><code>/api/zip/generate</code></h4>
+<p>Bundles selected files and folders into a single .zip download. The call is synchronous — once the response returns, the <code>location</code> URL can be downloaded instantly. Resuming and multi-part downloads will work if a user pastes the link into a custom download manager, but your software should fetch the URL with a single connection.</p>
+<p><strong>Parameters:</strong></p>
+<ul>
+    <li><code>files[]</code> — File IDs to include. Optional.</li>
+    <li><code>folders[]</code> — Folder IDs to include. Optional.</li>
+</ul>
+<p>At least one of <code>files[]</code> or <code>folders[]</code> is required.</p>
+<p><strong>Response:</strong></p>
+<pre class="bg-dark text-light rounded p-3"><code>{
+    "status":   "success",
+    "location": "https://..."
+}</code></pre>
+<p><strong>Filename:</strong> the download filename is encoded in the <code>location</code> URL itself — the server does <em>not</em> set a <code>Content-Disposition</code> header, so clients should derive the filename from the URL path.</p>
+<ul>
+    <li>Single file source → the file's name with a <code>.zip</code> suffix (e.g. <code>video.mkv.zip</code>).</li>
+    <li>Single folder source → the folder's name with a <code>.zip</code> suffix (e.g. <code>MyFolder.zip</code>).</li>
+    <li>Multiple sources → a generated filename based on the current date and time.</li>
+</ul>
+
+
+<h2 class="h3 mt-5 mb-3 pb-2 border-bottom" id="errors">Error codes</h2>
+<p>The <code>code</code> field is a stable string identifier. Codes are grouped by retry semantics.</p>
+
+<h4 class="h6 mt-4 mb-2">Transient — retry now may succeed</h4>
+<table class="table table-sm table-bordered">
+    <thead class="thead-light"><tr><th>Code</th><th>HTTP</th><th>Meaning</th></tr></thead>
+    <tbody>
+        <tr><td><code>link_generation_failed</code></td><td><code>200</code></td><td>There was an error generating the link right now.</td></tr>
+        <tr><td><code>transient_error</code></td><td><code>200</code></td><td>Other errors which have no specific error code are grouped here.</td></tr>
+    </tbody>
+</table>
+
+<h4 class="h6 mt-4 mb-2">Semi-permanent — wait, raise quota, or upgrade, then retry</h4>
+<table class="table table-sm table-bordered">
+    <thead class="thead-light"><tr><th>Code</th><th>HTTP</th><th>Meaning</th></tr></thead>
+    <tbody>
+        <tr><td><code>service_down</code></td><td><code>200</code></td><td>The target service is unreachable right now. Retry after a delay.</td></tr>
+        <tr><td><code>service_limit_reached</code></td><td><code>200</code></td><td>This account's usage limit for this service has been reached.</td></tr>
+        <tr><td><code>account_limit_reached</code></td><td><code>200</code></td><td>Your fair-use points, booster points, or active-job count is exhausted.</td></tr>
+        <tr><td><code>rate_limit_reached</code></td><td><code>200</code></td><td>You've made too many API requests too quickly.</td></tr>
+        <tr><td><code>semi_permanent_error</code></td><td><code>200</code></td><td>Other errors which have no specific error code are grouped here.</td></tr>
+    </tbody>
+</table>
+
+<h4 class="h6 mt-4 mb-2">Permanent — same request will keep failing</h4>
+<table class="table table-sm table-bordered">
+    <thead class="thead-light"><tr><th>Code</th><th>HTTP</th><th>Meaning</th></tr></thead>
+    <tbody>
+        <tr><td><code>service_unsupported</code></td><td><code>200</code></td><td>The link points to a service we can't process.</td></tr>
+        <tr><td><code>not_found</code></td><td><code>200</code></td><td>The requested resource (file, transfer, source, feed) doesn't exist.</td></tr>
+        <tr><td><code>authentication_failed</code></td><td><code>200</code></td><td>API key missing, invalid, or expired.</td></tr>
+        <tr><td><code>permission_denied</code></td><td><code>200</code></td><td>Authenticated but not allowed: account restricted, unconfirmed, or accessing someone else's resource.</td></tr>
+        <tr><td><code>invalid_request</code></td><td><code>200</code></td><td>Required parameters are missing or malformed.</td></tr>
+        <tr><td><code>permanent_error</code></td><td><code>200</code></td><td>Other errors which have no specific error code are grouped here.</td></tr>
+    </tbody>
+</table>
+
+<h4 class="h6 mt-4 mb-2">Unknown — catastrophic failure outside the normal envelope</h4>
+<table class="table table-sm table-bordered">
+    <thead class="thead-light"><tr><th>Code</th><th>HTTP</th><th>Meaning</th></tr></thead>
+    <tbody>
+        <tr><td><code>unknown_error</code></td><td><code>500</code></td><td>The request didn't complete normally — network blip, parse error, or uncaught server exception. Worth a retry, but back off.</td></tr>
+    </tbody>
+</table>
+
+<p><a href="#top">back to top</a></p>
+
+</div>

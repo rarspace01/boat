@@ -68,7 +68,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
             """{"status":"success","content":[{"id":"file-1","name":"$releaseName.mkv","type":"file","size":2000000000,"link":"$fileLink"}]}"""
         }
         web.on("$api/transfer/delete") { request ->
-            atHoster.remove(request.url.substringAfter("id=").substringBefore('&'))
+            atHoster.remove(request.body.orEmpty().substringAfter("id=").substringBefore('&'))
             """{"status":"success"}"""
         }
     }
@@ -89,7 +89,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
 
     private fun statusOf(transfer: Transfer): TransferStatus? = transferService.getById(transfer.id)?.transferStatus
 
-    private fun deletedAtHoster(remoteId: String) = web.requestsTo("transfer/delete?id=$remoteId").isNotEmpty()
+    private fun deletedAtHoster(remoteId: String) = web.requestsTo("transfer/delete").any { it.body == "id=$remoteId" }
 
     /** Runs the `@Async` [job] until [condition] holds, a job which is still running skips the next call. */
     private fun runUntil(what: String, job: () -> Unit, condition: () -> Boolean) {
@@ -204,7 +204,7 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
 
         assertThat(atHoster.keys).containsExactlyInAnyOrder("remote-2", "remote-4", "remote-8")
         // each torrent is deleted once
-        assertThat(web.requestsTo("transfer/delete").map { it.url.substringAfter("id=").substringBefore('&') })
+        assertThat(web.requestsTo("transfer/delete").map { it.body.orEmpty().substringAfter("id=").substringBefore('&') })
             .containsExactlyInAnyOrder("remote-1", "remote-3", "remote-5", "remote-7")
     }
 

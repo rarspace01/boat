@@ -59,6 +59,10 @@ class HttpHelper(settings: BoatSettings = BoatSettings()) {
     fun getPage(url: String, body: String?, headers: Map<String, String>? = null): String =
         fetchPage(url, null, body, SHORT_TIMEOUT, headers)
 
+    /** Like the one above with [timeout]: GET without [body], POST with it. */
+    fun getPage(url: String, body: String?, headers: Map<String, String>?, timeout: Int): String =
+        fetchPage(url, null, body, timeout, headers)
+
     fun getPageWithCookies(url: String, cookies: String, timeout: Int = DEFAULT_TIMEOUT): String =
         fetchPage(url, cookies, null, timeout, null)
 

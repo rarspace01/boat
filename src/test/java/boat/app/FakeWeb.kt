@@ -47,6 +47,8 @@ class FakeWeb : HttpHelper() {
 
     override fun getPage(url: String, body: String?, headers: Map<String, String>?): String = page(Request(url, body, headers))
 
+    override fun getPage(url: String, body: String?, headers: Map<String, String>?, timeout: Int): String = page(Request(url, body, headers))
+
     override fun getPageWithCookies(url: String, cookies: String, timeout: Int): String = page(Request(url))
 
     override fun getPageResponse(url: String): PageResponse = answer(Request(url))
