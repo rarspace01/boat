@@ -33,7 +33,9 @@ internal class AlldebridLiveContractTest {
     /** The `data` of a successful answer, as boat asks: POST form, the key in the header. */
     private fun call(endpoint: String, form: String = ""): JsonNode {
         val headers = mapOf("Authorization" to "Bearer ${settings.alldebridApiKey}", "Content-Type" to "application/x-www-form-urlencoded")
-        val answer = read(httpHelper.postPageResponse("https://api.alldebrid.com/$endpoint", form, headers).page, endpoint)
+        val response = httpHelper.postPageResponse("https://api.alldebrid.com/$endpoint", form, headers)
+        assertThat(response.status).`as`("HTTP status of $endpoint").isBetween(200, 299)
+        val answer = read(response.page, endpoint)
         assertThat(answer.path("status").asString()).`as`("$endpoint: $answer").isEqualTo("success")
         assertFields(answer, endpoint, mapOf("data" to OBJECT))
         return answer.path("data")
