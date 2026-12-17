@@ -206,7 +206,11 @@ class Alldebrid(
                 return ""
             }
             val response = httpHelper.postPageResponse(API_URL + endpoint, body, headers)
-            if (response.status !in TOO_MANY_REQUESTS_STATUSES || retries >= MAX_RETRIES) return response.page
+            if (response.status !in TOO_MANY_REQUESTS_STATUSES || retries >= MAX_RETRIES) {
+                // a refused key or a block comes without a page to read, so it would otherwise pass unseen
+                if (response.status !in 200..299 && response.page.isEmpty()) log.error("AllDebrid answered a request to {} with HTTP {}", endpoint, response.status)
+                return response.page
+            }
             // 1, 2, 4 seconds unless AllDebrid says how long
             val wait = Duration.ofSeconds((response.retryAfterSeconds ?: (1L shl retries)).coerceIn(1, MAX_RETRY_WAIT_SECONDS))
             log.warn("AllDebrid refused a request to {} with {}, trying again in {}s", endpoint, response.status, wait.toSeconds())

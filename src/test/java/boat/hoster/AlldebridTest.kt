@@ -105,6 +105,16 @@ internal class AlldebridTest {
     }
 
     @Test
+    fun shouldLogARefusalThatComesWithoutAnAnswer() {
+        // HttpHelper gives no page for a non-2xx status, so only the status tells what went wrong
+        every { httpHelper.postPageResponse("https://api.alldebrid.com/v4.1/magnet/status", any(), any()) } returns HttpHelper.PageResponse(403, "")
+
+        val errors = expectedErrors(Alldebrid::class.java) { assertThat(alldebrid.getTransfers()).isEmpty() }
+
+        assertThat(errors.map { it.formattedMessage }).singleElement().asString().contains("HTTP 403")
+    }
+
+    @Test
     fun shouldReportAFailedUploadAsError() {
         answer("v4/magnet/upload", """{"status":"success","data":{"magnets":[{"magnet":"x","error":{"code":"MAGNET_INVALID_URI","message":"Magnet is not valid."}}]}}""")
         assertThat(alldebrid.addToDownloadQueue("x").let { it.remoteId to it.message.contains("error") }).isEqualTo(null to true)
