@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -144,7 +145,7 @@ internal class LibraryIndexTest {
             throw IllegalStateException("broken")
         }
 
-        runCatching { index.refreshAll() }
+        assertThatThrownBy { index.refreshAll() }.hasRootCauseMessage("broken")
 
         assertThat(index.refreshStartedAt).isNull()
         assertThat(index.isFilled).isFalse()
