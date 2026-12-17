@@ -1,6 +1,5 @@
 package boat.hoster
 
-import boat.transfer.TransferStatus
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.security.SecureRandom
@@ -64,7 +63,7 @@ class HosterLimitProbe(
         val remoteIds = mutableSetOf<String>()
         try {
             val before = hoster.getTransfers()
-            val activeBefore = before.count { it.remoteTransferStatus in ACTIVE_STATUSES }
+            val activeBefore = before.count { it.isActive }
             var refusal: String? = null
             for (n in 1..maxDummies) {
                 val hash = randomHash()
@@ -100,8 +99,5 @@ class HosterLimitProbe(
     companion object {
         private val log = LoggerFactory.getLogger(HosterLimitProbe::class.java)
         const val MAX_DUMMIES = 100
-        private val ACTIVE_STATUSES = setOf(
-            TransferStatus.ADDED_TO_MULTIHOSTER, TransferStatus.DOWNLOADING_TO_MULTIHOSTER, TransferStatus.UPLOADING_TO_MULTIHOSTER,
-        )
     }
 }

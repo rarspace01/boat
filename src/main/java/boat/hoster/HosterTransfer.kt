@@ -45,6 +45,10 @@ data class HosterTransfer(
 
     override fun hashCode(): Int = torrentId.hashCode()
 
+    /** Still at work at the hoster (queued, downloading or moving to its storage), it takes one of its active slots. */
+    val isActive: Boolean
+        get() = remoteTransferStatus in ACTIVE_STATUSES
+
     /** The btih hash of the magnet uri, null for other uris (e.g. direct download urls). */
     val infoHash: String?
         get() = MagnetUris.infoHash(magnetUri)
@@ -60,6 +64,11 @@ data class HosterTransfer(
             ?: "transfer-" + System.identityHashCode(this)
 
     companion object {
+        /** The statuses of a transfer the hoster still works on, those count against its active limit. */
+        val ACTIVE_STATUSES = setOf(
+            TransferStatus.ADDED_TO_MULTIHOSTER, TransferStatus.DOWNLOADING_TO_MULTIHOSTER, TransferStatus.UPLOADING_TO_MULTIHOSTER,
+        )
+
         /**
          * A transfer the hoster doesn't list (any more), as it should be there: its files are asked for by its remote
          * id, at the hoster it was added to.

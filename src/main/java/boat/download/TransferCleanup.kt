@@ -67,7 +67,7 @@ class TransferCleanup(
          * isn't known. A transfer is only saved when something changed, so [Transfer.updated] is its last change:
          * - errors are kept visible for [ERROR_VISIBLE_HOURS],
          * - a failed upload for [FAILED_UPLOAD_KEPT], so it can be restarted (its files at the hoster go with it),
-         * - a transfer waiting in [TransferStatus.ADDED] for traffic for 7 days,
+         * - a transfer waiting in [TransferStatus.ADDED] for traffic or a free active slot at its hoster for 7 days,
          * - a finished one at the hoster waits for traffic or space as long as it takes, a download at the hoster which
          *   didn't change for [STALLED_AT_HOSTER] is stalled,
          * - one whose torrent is gone from the hoster for a day.

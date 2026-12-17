@@ -19,6 +19,7 @@ import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Component
 import boat.hoster.HosterGateway
 import boat.hoster.HosterTransfer
+import boat.hoster.MultifileHoster
 
 /**
  * Keeps the transfers and the torrents at the hosters in step: sends the new transfers to their hoster (again, after
@@ -35,13 +36,19 @@ class TransferSync(
 
     @Synchronized
     fun addTransfersToDownloadQueue() {
-        // filter for traffic left
-        val transfersToBeDownloaded = transferService.getAll()
+        val allTransfers = transferService.getAll()
+        val transfersToBeDownloaded = allTransfers
                 .filter { transfer -> TransferStatus.ADDED == transfer.transferStatus || isServerErrorRetryDue(transfer) }
                 .filter { transfer -> hosters.multifileHosterListForDownloads.any { multifileHoster -> multifileHoster.getName() == transfer.source } }
         hosters.multifileHosterListForDownloads.forEach { multifileHoster ->
             val transfersForHoster = transfersToBeDownloaded.filter { transfer -> transfer.source == multifileHoster.getName() }
-            transfersForHoster.forEach { transfer ->
+            if (transfersForHoster.isEmpty()) return@forEach
+            val freeSlots = freeSlotsAt(multifileHoster, allTransfers)
+            if (freeSlots < transfersForHoster.size) {
+                log.info("{} has {} of {} active slots free, {} transfers wait", multifileHoster.getName(), freeSlots,
+                    multifileHoster.getMaximumActiveTransfers(), transfersForHoster.size - freeSlots)
+            }
+            transfersForHoster.take(freeSlots).forEach { transfer ->
                 val addTransferResult = multifileHoster.addToDownloadQueue(transfer.uri)
                 hosters.forgetTransfers()
                 val addTorrentToQueueMessage = addTransferResult.message
@@ -65,6 +72,19 @@ class TransferSync(
         }
         // once for all added transfers, it asks the hoster for its whole list
         if (transfersToBeDownloaded.isNotEmpty()) updateTransferStatus()
+    }
+
+    /**
+     * How many more transfers [hoster] takes now: its active limit minus what it still works on. That is the larger of
+     * what it lists as active (also torrents boat didn't add) and the transfers boat sent it which aren't ready yet (a
+     * torrent the hoster only queued may not be listed yet). A transfer the hoster refuses for its limit would count
+     * as rejected and, after a few tries, fail.
+     */
+    private fun freeSlotsAt(hoster: MultifileHoster, transfers: List<Transfer>): Int {
+        // only this hoster, the others are asked once by the status update afterwards
+        val listedActive = hoster.getTransfers().count { it.isActive }
+        val sentActive = transfers.count { it.source == hoster.getName() && it.transferStatus in HosterTransfer.ACTIVE_STATUSES }
+        return (hoster.getMaximumActiveTransfers() - maxOf(listedActive, sentActive)).coerceAtLeast(0)
     }
 
     fun extractRemoteIdFromMessage(transfer: Transfer): String? {
