@@ -1,0 +1,3913 @@
+{
+ "components": {
+  "schemas": {
+   "ApiError": {
+    "description": "The envelope every error is answered with. `error` is the stable code to branch on, `detail` the message for people.",
+    "properties": {
+     "data": {
+      "description": "Extra data for some errors, usually null. For `VALIDATION_ERROR` it is the list of problems, each with `loc`, `msg` and `type`."
+     },
+     "detail": {
+      "description": "What went wrong, in words.",
+      "type": "string"
+     },
+     "error": {
+      "description": "The error code, such as `BAD_TOKEN`. Listed in the introduction.",
+      "type": "string"
+     },
+     "success": {
+      "description": "False when the request failed. A list with nothing to return answers `ITEM_NOT_FOUND` with `success` true: the request worked, there is no data.",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "error",
+     "detail"
+    ],
+    "title": "ApiError",
+    "type": "object"
+   },
+   "Body_create_torrent": {
+    "properties": {
+     "add_only_if_cached": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": false,
+      "description": "Only adds the download if it is cached on TorBox. If not cached, it won't be added.",
+      "title": "Add Only If Cached"
+     },
+     "allow_zip": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": true,
+      "description": "Tells TorBox if you want to allow this torrent to be zipped or not. TorBox only zips if the torrent is 100 files or larger.",
+      "title": "Allow Zip"
+     },
+     "as_queued": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": false,
+      "description": "Tells TorBox you want this torrent instantly queued. This is bypassed if user is on free plan, and will process the request as normal in this case. Optional.",
+      "title": "As Queued"
+     },
+     "details": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": false,
+      "description": "Returns the torrent in data.details. A cached add returns the cached item. An uncached add returns what the database has right after the add, or null if it can't be read. Queued adds don't return it. Optional.",
+      "title": "Details"
+     },
+     "file": {
+      "anyOf": [
+       {
+        "contentMediaType": "application/octet-stream",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The torrent's torrent file. Optional.",
+      "title": "File"
+     },
+     "magnet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The torrent's magnet link. Optional.",
+      "title": "Magnet"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The name you want the torrent to be. Optional.",
+      "title": "Name"
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Tells TorBox your preference for seeding this torrent. 1 is auto. 2 is seed. 3 is don't seed. Optional. Default is 1, or whatever the user has in their settings. Overwrites option in settings.",
+      "title": "Seed"
+     }
+    },
+    "title": "Body_create_torrent",
+    "type": "object"
+   },
+   "CheckCached": {
+    "properties": {
+     "hashes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Hashes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "hashes"
+    ],
+    "title": "CheckCached",
+    "type": "object"
+   },
+   "ControlTorrent": {
+    "properties": {
+     "all": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": false,
+      "description": "if you want to do this operation to all torrents in your account, optional if using the \"torrent_id\" parameter",
+      "title": "All"
+     },
+     "operation": {
+      "description": "the operation you want to perform on the torrent",
+      "title": "Operation",
+      "type": "string"
+     },
+     "torrent_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the torrent's id, optional if using \"all\" parameter",
+      "title": "Torrent Id"
+     }
+    },
+    "required": [
+     "operation"
+    ],
+    "title": "ControlTorrent",
+    "type": "object"
+   },
+   "ControlTorrentResponse": {
+    "properties": {
+     "data": {},
+     "detail": {
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "success": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "detail"
+    ],
+    "title": "ControlTorrentResponse",
+    "type": "object"
+   },
+   "CreateTorrentResponse": {
+    "properties": {
+     "data": {
+      "properties": {
+       "auth_id": {
+        "type": "string"
+       },
+       "details": {
+        "properties": {
+         "active": {
+          "type": "boolean"
+         },
+         "auth_id": {
+          "type": "string"
+         },
+         "cached": {
+          "type": "boolean"
+         },
+         "cached_at": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "created_at": {
+          "type": "string"
+         },
+         "download_finished": {
+          "type": "boolean"
+         },
+         "download_present": {
+          "type": "boolean"
+         },
+         "download_state": {
+          "type": "string"
+         },
+         "files": {
+          "items": {
+           "properties": {
+            "absolute_path": {
+             "type": "string"
+            },
+            "hash": {
+             "type": "string"
+            },
+            "id": {
+             "format": "int64",
+             "type": "integer"
+            },
+            "infected": {
+             "type": "boolean"
+            },
+            "md5": {},
+            "mimetype": {
+             "type": "string"
+            },
+            "name": {
+             "type": "string"
+            },
+            "opensubtitles_hash": {},
+            "s3_path": {
+             "type": "string"
+            },
+            "short_name": {
+             "type": "string"
+            },
+            "size": {
+             "format": "int64",
+             "type": "integer"
+            },
+            "zipped": {
+             "type": "boolean"
+            }
+           },
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "hash": {
+          "type": "string"
+         },
+         "id": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "name": {
+          "type": "string"
+         },
+         "progress": {
+          "type": "number"
+         },
+         "size": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "tags": {
+          "items": {},
+          "type": "array"
+         },
+         "updated_at": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       },
+       "hash": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "queued_id": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "torrent_id": {
+        "format": "int64",
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "success": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "detail"
+    ],
+    "title": "CreateTorrentResponse",
+    "type": "object"
+   },
+   "GetTorrentCachedAvailabilityResponse": {
+    "properties": {
+     "data": {},
+     "detail": {
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "success": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "detail"
+    ],
+    "title": "GetTorrentCachedAvailabilityResponse",
+    "type": "object"
+   },
+   "GetTorrentListResponse": {
+    "properties": {
+     "data": {
+      "oneOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/GetTorrentListResponseDataInner"
+        },
+        "type": "array"
+       },
+       {
+        "$ref": "#/components/schemas/GetTorrentListResponseDataInner"
+       }
+      ]
+     },
+     "detail": {
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "success": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "detail"
+    ],
+    "title": "GetTorrentListResponse",
+    "type": "object"
+   },
+   "GetTorrentListResponseDataInner": {
+    "properties": {
+     "active": {
+      "type": "boolean"
+     },
+     "airlocked": {
+      "type": "boolean"
+     },
+     "allow_zipped": {
+      "type": "boolean"
+     },
+     "alternative_hashes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "auth_id": {
+      "type": "string"
+     },
+     "availability": {
+      "type": "number"
+     },
+     "cached": {
+      "type": "boolean"
+     },
+     "cached_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "download_finished": {
+      "type": "boolean"
+     },
+     "download_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "download_present": {
+      "type": "boolean"
+     },
+     "download_speed": {
+      "type": "number"
+     },
+     "download_state": {
+      "type": "string"
+     },
+     "eta": {
+      "type": "number"
+     },
+     "expires_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "files": {
+      "anyOf": [
+       {
+        "items": {
+         "properties": {
+          "absolute_path": {
+           "type": "string"
+          },
+          "hash": {
+           "type": "string"
+          },
+          "id": {
+           "format": "int64",
+           "type": "integer"
+          },
+          "infected": {
+           "type": "boolean"
+          },
+          "md5": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "mimetype": {
+           "type": "string"
+          },
+          "name": {
+           "type": "string"
+          },
+          "opensubtitles_hash": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "s3_path": {
+           "type": "string"
+          },
+          "short_name": {
+           "type": "string"
+          },
+          "size": {
+           "format": "int64",
+           "type": "integer"
+          },
+          "zipped": {
+           "type": "boolean"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "hash": {
+      "type": "string"
+     },
+     "id": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "long_term_seeding": {
+      "type": "boolean"
+     },
+     "magnet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "string"
+     },
+     "peers": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "private": {
+      "type": "boolean"
+     },
+     "progress": {
+      "type": "number"
+     },
+     "ratio": {
+      "type": "number"
+     },
+     "seed_torrent": {
+      "type": "boolean"
+     },
+     "seeds": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "server": {
+      "type": "number"
+     },
+     "size": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "torrent_file": {
+      "type": "boolean"
+     },
+     "total_downloaded": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "total_uploaded": {
+      "format": "int64",
+      "type": "integer"
+     },
+     "tracker": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "tracker_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "updated_at": {
+      "type": "string"
+     },
+     "upload_speed": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "GetTorrentListResponseDataInner",
+    "type": "object"
+   },
+   "GetUserDataResponse": {
+    "properties": {
+     "data": {
+      "properties": {
+       "additional_concurrent_slots": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "auth_id": {
+        "type": "string"
+       },
+       "base_email": {
+        "type": "string"
+       },
+       "cooldown_until": {
+        "type": "string"
+       },
+       "created_at": {
+        "type": "string"
+       },
+       "customer": {
+        "type": "string"
+       },
+       "email": {
+        "type": "string"
+       },
+       "id": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "is_subscribed": {
+        "type": "boolean"
+       },
+       "is_vendor": {
+        "type": "boolean"
+       },
+       "long_term_seeding": {
+        "type": "boolean"
+       },
+       "long_term_storage": {
+        "type": "boolean"
+       },
+       "plan": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "premium_expires_at": {
+        "type": "string"
+       },
+       "purchases_referred": {
+        "type": "number"
+       },
+       "settings": {
+        "properties": {
+         "allow_zipped": {
+          "type": "boolean"
+         },
+         "append_filename_to_links": {
+          "type": "boolean"
+         },
+         "cdn_selection": {
+          "type": "string"
+         },
+         "dashboard_filter": {
+          "properties": {
+           "active": {
+            "type": "boolean"
+           },
+           "borrowed": {
+            "type": "boolean"
+           },
+           "cached": {
+            "type": "boolean"
+           },
+           "download_ready": {
+            "type": "boolean"
+           },
+           "downloading": {
+            "type": "boolean"
+           },
+           "inactive": {
+            "type": "boolean"
+           },
+           "private": {
+            "type": "boolean"
+           },
+           "processing": {
+            "type": "boolean"
+           },
+           "queued": {
+            "type": "boolean"
+           },
+           "torrents": {
+            "type": "boolean"
+           },
+           "uncached": {
+            "type": "boolean"
+           },
+           "uploading": {
+            "type": "boolean"
+           },
+           "usenet_downloads": {
+            "type": "boolean"
+           },
+           "web_downloads": {
+            "type": "boolean"
+           }
+          },
+          "type": "object"
+         },
+         "dashboard_sort": {
+          "type": "string"
+         },
+         "disable_ai": {
+          "type": "boolean"
+         },
+         "discord_id": {
+          "type": "string"
+         },
+         "discord_notifications": {
+          "type": "boolean"
+         },
+         "download_speed_in_tab": {
+          "type": "boolean"
+         },
+         "email_notifications": {
+          "type": "boolean"
+         },
+         "gofile_api_key": {
+          "type": "string"
+         },
+         "gofile_folder_id": {
+          "type": "string"
+         },
+         "google_drive_folder_id": {
+          "type": "string"
+         },
+         "jdownloader_notifications": {
+          "type": "boolean"
+         },
+         "mega_email": {
+          "type": "string"
+         },
+         "mega_password": {
+          "type": "string"
+         },
+         "mobile_notifications": {
+          "type": "boolean"
+         },
+         "onedrive_save_path": {
+          "type": "string"
+         },
+         "onefichier_api_key": {
+          "type": "string"
+         },
+         "onefichier_folder_id": {
+          "type": "string"
+         },
+         "patreon_id": {
+          "type": "string"
+         },
+         "pixeldrain_api_key": {
+          "type": "string"
+         },
+         "rss_notifications": {
+          "type": "boolean"
+         },
+         "seed_torrents": {
+          "type": "number"
+         },
+         "show_tracker_in_torrent": {
+          "type": "boolean"
+         },
+         "stremio_allow_adult": {
+          "type": "boolean"
+         },
+         "stremio_allow_zipped": {
+          "type": "boolean"
+         },
+         "stremio_cache": {
+          "items": {
+           "type": "number"
+          },
+          "type": "array"
+         },
+         "stremio_disable_filtered_note": {
+          "type": "boolean"
+         },
+         "stremio_disable_your_media_streams": {
+          "type": "boolean"
+         },
+         "stremio_emoji_in_description": {
+          "type": "boolean"
+         },
+         "stremio_language": {
+          "items": {
+           "type": "number"
+          },
+          "type": "array"
+         },
+         "stremio_legacy_your_media": {
+          "type": "boolean"
+         },
+         "stremio_limit_per_resolution_torrent": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "stremio_limit_per_resolution_usenet": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "stremio_only_your_media_streams": {
+          "type": "boolean"
+         },
+         "stremio_quality": {
+          "items": {
+           "type": "number"
+          },
+          "type": "array"
+         },
+         "stremio_resolution": {
+          "items": {
+           "type": "number"
+          },
+          "type": "array"
+         },
+         "stremio_result_sort": {
+          "type": "string"
+         },
+         "stremio_seed_torrents": {
+          "type": "number"
+         },
+         "stremio_size_lower": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "stremio_size_upper": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "stremio_sort": {
+          "type": "string"
+         },
+         "stremio_torrent_seeders_cutoff": {
+          "type": "number"
+         },
+         "stremio_use_custom_search_engines": {
+          "type": "boolean"
+         },
+         "stremio_wait_for_download_torrent": {
+          "type": "boolean"
+         },
+         "stremio_wait_for_download_usenet": {
+          "type": "boolean"
+         },
+         "subscribed_email_segments": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "telegram_id": {
+          "type": "string"
+         },
+         "telegram_notifications": {
+          "type": "boolean"
+         },
+         "web_notifications": {
+          "type": "boolean"
+         },
+         "web_player_always_skip_intro": {
+          "type": "boolean"
+         },
+         "web_player_always_transcode": {
+          "type": "boolean"
+         },
+         "web_player_audio_preferred_language": {
+          "type": "string"
+         },
+         "web_player_disable_next_up_dialogue": {
+          "type": "boolean"
+         },
+         "web_player_disable_prestream_selector": {
+          "type": "boolean"
+         },
+         "web_player_enable_scrobbling": {
+          "type": "boolean"
+         },
+         "web_player_subtitle_preferred_language": {
+          "type": "string"
+         },
+         "webdav_flatten": {
+          "type": "boolean"
+         },
+         "webdav_use_folder_view": {
+          "type": "boolean"
+         },
+         "webdav_use_local_files": {
+          "type": "boolean"
+         },
+         "webhook_notifications": {
+          "type": "boolean"
+         },
+         "webhook_url": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       },
+       "torrents_downloaded": {
+        "type": "number"
+       },
+       "total_bytes_downloaded": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "total_bytes_uploaded": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "total_downloaded": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "updated_at": {
+        "type": "string"
+       },
+       "usenet_downloads_downloaded": {
+        "type": "number"
+       },
+       "user_referral": {
+        "type": "string"
+       },
+       "vendor_id": {
+        "format": "int64",
+        "type": "integer"
+       },
+       "web_downloads_downloaded": {
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "success": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "detail"
+    ],
+    "title": "GetUserDataResponse",
+    "type": "object"
+   },
+   "RequestTorrentDownloadLinkResponse": {
+    "properties": {
+     "data": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "success": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "detail"
+    ],
+    "title": "RequestTorrentDownloadLinkResponse",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "description": "Trimmed by scripts/trim-torbox-openapi.py to what boat uses.",
+  "title": "TorBox API",
+  "version": "1.0.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/v1/api/torrents/checkcached": {
+   "get": {
+    "description": "### Overview\n\nTakes in a list of comma separated torrent hashes and checks if the torrent is cached. This endpoint only gets a max of around 100 at a time, due to http limits in queries. If you want to do more, you can simply do more hash queries. Such as:\n`?hash=XXXX&hash=XXXX&hash=XXXX`\n\nor `?hash=XXXX,XXXX&hash=XXXX&hash=XXXX,XXXX`\nand this will work too. Performance is very fast. Less than 1 second per 100. Time is approximately O(log n) time for those interested in taking it to its max. That is without caching as well. This endpoint stores a cache for an hour.\n\nYou may also pass a `format` parameter with the format you want the data in. Options are either `object` or `list`. You can view examples of both below.\n\n### Authorization\n\nRequires an API key using the Authorization Bearer Header.\n",
+    "operationId": "get_torrent_cached_availability",
+    "parameters": [
+     {
+      "description": "The list of torrent hashes you want to check. Comma seperated.",
+      "in": "query",
+      "name": "hash",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Hash"
+      }
+     },
+     {
+      "description": "Format you want the data in. Acceptable is either \"object\" or \"list\". List is the most performant option as it doesn't require modification of the list.",
+      "in": "query",
+      "name": "format",
+      "required": false,
+      "schema": {
+       "default": "object",
+       "title": "Format",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Allows you to list the files found inside the cached data.",
+      "in": "query",
+      "name": "list_files",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": false,
+       "title": "List Files"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/CheckCached"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Hash List"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Success FILES LIST": {
+          "value": {
+           "data": [
+            {
+             "files": [
+              {
+               "id": 0,
+               "mimetype": "string",
+               "name": "string",
+               "opensubtitles_hash": "string",
+               "short_name": "string",
+               "size": 0
+              }
+             ],
+             "hash": "string",
+             "name": "string",
+             "size": 0
+            }
+           ],
+           "detail": "Torrent cache status retrieved successfully.",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success FILES OBJECT": {
+          "value": {
+           "data": {
+            "string": {
+             "files": [
+              {
+               "id": 0,
+               "mimetype": "string",
+               "name": "string",
+               "opensubtitles_hash": "string",
+               "short_name": "string",
+               "size": 0
+              }
+             ],
+             "hash": "string",
+             "name": "string",
+             "size": 0
+            }
+           },
+           "detail": "Torrent cache status retrieved successfully.",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success LIST": {
+          "value": {
+           "data": [
+            {
+             "hash": "string",
+             "name": "string",
+             "size": 0
+            }
+           ],
+           "detail": "Torrent cache status retrieved successfully.",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success OBJECT": {
+          "value": {
+           "data": {
+            "string": {
+             "hash": "string",
+             "name": "string",
+             "size": 0
+            }
+           },
+           "detail": "Torrent cache status retrieved successfully.",
+           "error": null,
+           "success": true
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/GetTorrentCachedAvailabilityResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail INVALID_OPTION": {
+          "value": {
+           "data": null,
+           "detail": "Invalid format. Please use one of the following: 'object', 'list'.",
+           "error": "INVALID_OPTION",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail BAD_TOKEN": {
+          "value": {
+           "data": null,
+           "detail": "Your token is invalid or has expired. Please log in again or reset your token.",
+           "error": "BAD_TOKEN",
+           "success": false
+          }
+         },
+         "Fail NO_AUTH": {
+          "value": {
+           "data": null,
+           "detail": "Please provide a valid API token.",
+           "error": "NO_AUTH",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "An error occurred while verifying your token. Please try again.",
+           "error": "AUTH_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail ENDPOINT_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "Endpoint not found. Please check the URL and try again.",
+           "error": "ENDPOINT_NOT_FOUND",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail RATE_LIMIT_EXCEEDED": {
+          "value": {
+           "data": null,
+           "detail": "300 per 1 minute",
+           "error": "RATE_LIMIT_EXCEEDED",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail UNKNOWN_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "UNKNOWN_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_UNAVAILABLE": {
+          "value": {
+           "data": null,
+           "detail": "We couldn't verify your token right now. Please try again shortly.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail AUTH_UNAVAILABLE (2)": {
+          "value": {
+           "data": null,
+           "detail": "There was an error verifying your API key. Please try again later.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "The database is temporarily unavailable. Please try again shortly.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "security": [
+     {
+      "ApiKey": []
+     },
+     {
+      "OAuth2": []
+     }
+    ],
+    "summary": "Get Torrent Cached Availability",
+    "tags": [
+     "Torrents"
+    ]
+   }
+  },
+  "/v1/api/torrents/controltorrent": {
+   "post": {
+    "description": "### Overview\n\nControls a torrent. By sending the torrent's ID and the type of operation you want to perform, it will send that request to the torrent client.\n\nOperations are either:\n\n- **Reannounce** `reannounces the torrent to get new peers`\n\n- **Delete** `deletes the torrent from the client and your account permanently`\n\n- **Resume** `resumes a paused torrent`\n\n\n### Authorization\n\nRequires an API key using the Authorization Bearer Header.\n",
+    "operationId": "control_torrent",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "example": {
+        "all": false,
+        "operation": "delete",
+        "torrent_id": 1
+       },
+       "schema": {
+        "$ref": "#/components/schemas/ControlTorrent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Success": {
+          "value": {
+           "data": null,
+           "detail": "Torrent deleted successfully.",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success ALL": {
+          "value": {
+           "data": null,
+           "detail": "All torrents are queued to be deleted.",
+           "error": null,
+           "success": true
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ControlTorrentResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail INVALID_OPTION": {
+          "value": {
+           "data": null,
+           "detail": "Invalid operation. Please use one of the following: reannounce, delete, resume, stop_seeding.",
+           "error": "INVALID_OPTION",
+           "success": false
+          }
+         },
+         "Fail MISSING_REQUIRED_OPTION": {
+          "value": {
+           "data": null,
+           "detail": "You must provide a torrent ID.",
+           "error": "MISSING_REQUIRED_OPTION",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail BAD_TOKEN": {
+          "value": {
+           "data": null,
+           "detail": "Your token is invalid or has expired. Please log in again or reset your token.",
+           "error": "BAD_TOKEN",
+           "success": false
+          }
+         },
+         "Fail NO_AUTH": {
+          "value": {
+           "data": null,
+           "detail": "Please provide a valid API token.",
+           "error": "NO_AUTH",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "An error occurred while verifying your token. Please try again.",
+           "error": "AUTH_ERROR",
+           "success": false
+          }
+         },
+         "Fail PLAN_RESTRICTED_FEATURE": {
+          "value": {
+           "data": null,
+           "detail": "API feature not available on your plan. Please upgrade to a paid plan to access the API.",
+           "error": "PLAN_RESTRICTED_FEATURE",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail ENDPOINT_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "Endpoint not found. Please check the URL and try again.",
+           "error": "ENDPOINT_NOT_FOUND",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail NOT_OWNER": {
+          "value": {
+           "data": null,
+           "detail": "You are not the owner of this torrent.",
+           "error": "NOT_OWNER",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail RATE_LIMIT_EXCEEDED": {
+          "value": {
+           "data": null,
+           "detail": "300 per 1 minute",
+           "error": "RATE_LIMIT_EXCEEDED",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "The download server is currently offline.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (2)": {
+          "value": {
+           "data": null,
+           "detail": "Failed to reannounce torrent. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (3)": {
+          "value": {
+           "data": null,
+           "detail": "There was an unknown error reannouncing this torrent. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (4)": {
+          "value": {
+           "data": null,
+           "detail": "Failed to resume torrent. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (5)": {
+          "value": {
+           "data": null,
+           "detail": "There was an unknown error resuming this torrent. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (6)": {
+          "value": {
+           "data": null,
+           "detail": "Failed to delete torrent. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (7)": {
+          "value": {
+           "data": null,
+           "detail": "There was an unknown error deleting this torrent. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (8)": {
+          "value": {
+           "data": null,
+           "detail": "Failed to stop seeding torrent. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (9)": {
+          "value": {
+           "data": null,
+           "detail": "There was an unknown error stopping seeding this torrent. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail UNKNOWN_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "UNKNOWN_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_UNAVAILABLE": {
+          "value": {
+           "data": null,
+           "detail": "We couldn't verify your token right now. Please try again shortly.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail AUTH_UNAVAILABLE (2)": {
+          "value": {
+           "data": null,
+           "detail": "There was an error verifying your API key. Please try again later.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_OFFLINE": {
+          "value": {
+           "data": null,
+           "detail": "The download server is currently offline.",
+           "error": "DOWNLOAD_SERVER_OFFLINE",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "security": [
+     {
+      "ApiKey": []
+     },
+     {
+      "OAuth2": []
+     }
+    ],
+    "summary": "Control Torrent",
+    "tags": [
+     "Torrents"
+    ]
+   }
+  },
+  "/v1/api/torrents/createtorrent": {
+   "post": {
+    "description": "### Overview\n\nCreates a torrent under your account. Simply send **either** a magnet link, or a torrent file. Once they have been checked, they will begin downloading assuming your account has available active download slots, and they aren't too large.\n\n### Rate Limits\n\nThis endpoint has two limits that apply at the same time:\n\n- **300 requests per minute:** a shared ceiling that _every_ request counts against, whether the torrent is cached or uncached.\n\n- **60 uncached torrents per hour:** an additional, stricter limit that only uncached torrents count against. A request sent with `add_only_if_cached` is not counted, because it adds nothing when the torrent is not cached. It is counted when it is also sent with `as_queued`, because a queued torrent is added whether it is cached or not.\n\n\nThe important thing is that cached and uncached requests both draw from the same 300/min pool, but uncached requests _also_ draw from their own separate 60/hour pool. An uncached request therefore counts twice: once against the per-minute limit, and once against the per-hour uncached limit.\n\n**Example:** In a single minute you add 250 cached + 50 uncached torrents. That's 300 total, so you've hit the per-minute limit for that minute. But those 50 uncached torrents also came out of your 60/hour uncached budget, leaving only **10 uncached torrents** for the remaining 59 minutes of that hour. (You could still add plenty more _cached_ torrents during that hour, since cached requests aren't capped hourly: only by the 300/min ceiling.)\n\n### Authorization\n\nRequires an API key using the Authorization Bearer Header.\n",
+    "operationId": "create_torrent",
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_create_torrent"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Success": {
+          "value": {
+           "data": {
+            "auth_id": "string",
+            "hash": "string",
+            "torrent_id": 0
+           },
+           "detail": "Torrent Added Successfully",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success (details)": {
+          "value": {
+           "data": {
+            "auth_id": "string",
+            "details": {
+             "active": true,
+             "auth_id": "string",
+             "cached": false,
+             "cached_at": null,
+             "created_at": "2026-03-08T21:21:28Z",
+             "download_finished": false,
+             "download_present": false,
+             "download_state": "downloading",
+             "files": [],
+             "hash": "string",
+             "id": 0,
+             "name": "string",
+             "progress": 0,
+             "size": 0,
+             "tags": [],
+             "updated_at": "2026-03-08T21:21:28Z"
+            },
+            "hash": "string",
+            "torrent_id": 0
+           },
+           "detail": "Torrent Added Successfully",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success CACHED": {
+          "value": {
+           "data": {
+            "auth_id": "string",
+            "hash": "string",
+            "torrent_id": 0
+           },
+           "detail": "Found Cached Torrent. Using Cached Torrent.",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success CACHED (details)": {
+          "value": {
+           "data": {
+            "auth_id": "string",
+            "details": {
+             "active": false,
+             "auth_id": "string",
+             "cached": true,
+             "cached_at": "2026-03-01T10:00:00Z",
+             "created_at": "2026-03-08T21:21:28Z",
+             "download_finished": true,
+             "download_present": true,
+             "download_state": "cached",
+             "files": [
+              {
+               "absolute_path": "string",
+               "hash": "string",
+               "id": 0,
+               "infected": false,
+               "md5": null,
+               "mimetype": "string",
+               "name": "string",
+               "opensubtitles_hash": null,
+               "s3_path": "string",
+               "short_name": "string",
+               "size": 0,
+               "zipped": false
+              }
+             ],
+             "hash": "string",
+             "id": 0,
+             "name": "string",
+             "progress": 1,
+             "size": 0,
+             "tags": [],
+             "updated_at": "2026-03-08T21:21:28Z"
+            },
+            "hash": "string",
+            "torrent_id": 0
+           },
+           "detail": "Found Cached Torrent. Using Cached Torrent.",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success QUEUED": {
+          "value": {
+           "data": {
+            "hash": "string",
+            "name": "string",
+            "queued_id": 0
+           },
+           "detail": "Torrent queued successfully.",
+           "success": true
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/CreateTorrentResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail BAD_REQUEST": {
+          "value": {
+           "data": "Missing boundary in multipart.",
+           "detail": "The request could not be read. See data for the reason.",
+           "error": "BAD_REQUEST",
+           "success": false
+          }
+         },
+         "Fail BOZO_TORRENT": {
+          "value": {
+           "data": null,
+           "detail": "Torrent file is not valid. Please provide a valid torrent file.",
+           "error": "BOZO_TORRENT",
+           "success": false
+          }
+         },
+         "Fail BOZO_TORRENT (2)": {
+          "value": {
+           "data": null,
+           "detail": "Invalid Torrent File. Please try again.",
+           "error": "BOZO_TORRENT",
+           "success": false
+          }
+         },
+         "Fail BOZO_TORRENT (3)": {
+          "value": {
+           "data": null,
+           "detail": "Invalid Magnet Link. Please try again.",
+           "error": "BOZO_TORRENT",
+           "success": false
+          }
+         },
+         "Fail BOZO_TORRENT (4)": {
+          "value": {
+           "data": null,
+           "detail": "Download could not be queued due to bad hash. Please provide a new download.",
+           "error": "BOZO_TORRENT",
+           "success": false
+          }
+         },
+         "Fail DIFF_ISSUE": {
+          "value": {
+           "data": null,
+           "detail": "You have reached the maximum queued downloads limit of 1000. Please wait for some downloads to start before adding more to the queue.",
+           "error": "DIFF_ISSUE",
+           "success": false
+          }
+         },
+         "Fail DIFF_ISSUE (2)": {
+          "value": {
+           "data": null,
+           "detail": "Download already queued.",
+           "error": "DIFF_ISSUE",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_TOO_LARGE": {
+          "value": {
+           "data": null,
+           "detail": "Your torrent could not be added because it is larger than 200GB. Please upgrade your plan to add larger torrents.",
+           "error": "DOWNLOAD_TOO_LARGE",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_TOO_LARGE (2)": {
+          "value": {
+           "data": null,
+           "detail": "Your torrent could not be added because it is larger than 1TB. Your plan does not support torrents this large.",
+           "error": "DOWNLOAD_TOO_LARGE",
+           "success": false
+          }
+         },
+         "Fail MISSING_REQUIRED_OPTION": {
+          "value": {
+           "data": null,
+           "detail": "You must provide either a file or magnet link.",
+           "error": "MISSING_REQUIRED_OPTION",
+           "success": false
+          }
+         },
+         "Fail TOO_MANY_OPTIONS": {
+          "value": {
+           "data": null,
+           "detail": "You must provide either a file or magnet link, not both.",
+           "error": "TOO_MANY_OPTIONS",
+           "success": false
+          }
+         },
+         "Fail TOO_MUCH_DATA": {
+          "value": {
+           "data": null,
+           "detail": "Torrent file is too large. Please provide a torrent file smaller than 100MB.",
+           "error": "TOO_MUCH_DATA",
+           "success": false
+          }
+         },
+         "Fail URL_NOT_ALLOWED": {
+          "value": {
+           "data": null,
+           "detail": "This URL is not allowed.",
+           "error": "URL_NOT_ALLOWED",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail BAD_TOKEN": {
+          "value": {
+           "data": null,
+           "detail": "Your token is invalid or has expired. Please log in again or reset your token.",
+           "error": "BAD_TOKEN",
+           "success": false
+          }
+         },
+         "Fail NO_AUTH": {
+          "value": {
+           "data": null,
+           "detail": "Please provide a valid API token.",
+           "error": "NO_AUTH",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "An error occurred while verifying your token. Please try again.",
+           "error": "AUTH_ERROR",
+           "success": false
+          }
+         },
+         "Fail ITEM_NOT_ALLOWED": {
+          "value": {
+           "data": null,
+           "detail": "Your torrent could not be added because it is not allowed for download. Reason: ILLICIT",
+           "error": "ITEM_NOT_ALLOWED",
+           "success": false
+          }
+         },
+         "Fail PLAN_RESTRICTED_FEATURE": {
+          "value": {
+           "data": null,
+           "detail": "API feature not available on your plan. Please upgrade to a paid plan to access the API.",
+           "error": "PLAN_RESTRICTED_FEATURE",
+           "success": false
+          }
+         },
+         "Fail PLAN_RESTRICTED_FEATURE (2)": {
+          "value": {
+           "data": null,
+           "detail": "You are not allowed to download private torrents, please upgrade your plan for access to this feature.",
+           "error": "PLAN_RESTRICTED_FEATURE",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail DOWNLOAD_NOT_CACHED": {
+          "value": {
+           "data": null,
+           "detail": "Torrent not found in cache. Disable the add only if cached parameter to add the download.",
+           "error": "DOWNLOAD_NOT_CACHED",
+           "success": false
+          }
+         },
+         "Fail ENDPOINT_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "Endpoint not found. Please check the URL and try again.",
+           "error": "ENDPOINT_NOT_FOUND",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail ACTIVE_LIMIT": {
+          "value": {
+           "data": {
+            "active_limit": 3,
+            "current_active_downloads": 3
+           },
+           "detail": "You have reached your active download limit of 3. Please upgrade your plan to add more torrents.",
+           "error": "ACTIVE_LIMIT",
+           "success": false
+          }
+         },
+         "Fail COOLDOWN_LIMIT": {
+          "value": {
+           "data": {
+            "cooldown_until": "2026-01-01T00:00:00Z",
+            "current_time": "2025-12-31T12:00:00Z"
+           },
+           "detail": "You have a cooldown until 2026-01-01T00:00:00Z. Please upgrade your plan to get unlimited torrent.",
+           "error": "COOLDOWN_LIMIT",
+           "success": false
+          }
+         },
+         "Fail MONTHLY_LIMIT": {
+          "value": {
+           "data": {
+            "current_downloads": 10,
+            "monthly_limit": 10
+           },
+           "detail": "You have reached your monthly download limit. Please upgrade your plan to add more torrents.",
+           "error": "MONTHLY_LIMIT",
+           "success": false
+          }
+         },
+         "Fail RATE_LIMIT_EXCEEDED": {
+          "value": {
+           "data": null,
+           "detail": "300 per 1 minute",
+           "error": "RATE_LIMIT_EXCEEDED",
+           "success": false
+          }
+         },
+         "Fail RATE_LIMIT_EXCEEDED (2)": {
+          "value": {
+           "data": null,
+           "detail": "60 per 1 hour",
+           "error": "RATE_LIMIT_EXCEEDED",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "Unknown Error. Could not add to client. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (2)": {
+          "value": {
+           "data": null,
+           "detail": "Torrent Rejected By Server. Please use a different torrent file, or try again in about 10 minutes.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (3)": {
+          "value": {
+           "data": null,
+           "detail": "Unknown Error. Please try again later.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail DOWNLOAD_SERVER_ERROR (4)": {
+          "value": {
+           "data": null,
+           "detail": "Torrent Rejected By Server. Please use a different magnet link, or try again in about 10 minutes. We are working on fixing this issue.",
+           "error": "DOWNLOAD_SERVER_ERROR",
+           "success": false
+          }
+         },
+         "Fail STORAGE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "Failed to upload torrent file to internal storage. Please try again later.",
+           "error": "STORAGE_ERROR",
+           "success": false
+          }
+         },
+         "Fail UNKNOWN_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error creating your torrent. Please try again later.",
+           "error": "UNKNOWN_ERROR",
+           "success": false
+          }
+         },
+         "Fail UNKNOWN_ERROR (2)": {
+          "value": {
+           "data": null,
+           "detail": "Unknown Error. Please try again later.",
+           "error": "UNKNOWN_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_UNAVAILABLE": {
+          "value": {
+           "data": null,
+           "detail": "We couldn't verify your token right now. Please try again shortly.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail AUTH_UNAVAILABLE (2)": {
+          "value": {
+           "data": null,
+           "detail": "There was an error verifying your API key. Please try again later.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail NO_SERVERS_AVAILABLE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "No servers available for download this torrent. Please try again later.",
+           "error": "NO_SERVERS_AVAILABLE_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "security": [
+     {
+      "ApiKey": []
+     },
+     {
+      "OAuth2": []
+     }
+    ],
+    "summary": "Create Torrent",
+    "tags": [
+     "Torrents"
+    ]
+   }
+  },
+  "/v1/api/torrents/mylist": {
+   "get": {
+    "description": "### Overview\n\nGets the user's torrent list. This gives you the needed information to perform other torrent actions. This information only gets updated every 600 seconds, or when the _Request Update On Torrent_ request is sent to the _relay API_.\n\nThe `data` key is a list of torrents. To get one torrent by its id, use _Get Torrent_ (`/v1/api/torrents/myitem`). `id` is deprecated: it still answers that one torrent as an object, not a list.\n\nA field that has no value is `null`. A torrent added from a torrent file or from the cache has no `magnet`, `files` is `null` until the download has finished, and inside `files` both `md5` and `opensubtitles_hash` can be `null`: an `md5` is only computed for a zipped download.\n\n#### Download States:\n\n- \"downloading\" -> The torrent is currently downloading.\n\n- \"uploading\" -> The torrent is currently seeding.\n\n- \"stalled (no seeds)\" -> The torrent is trying to download, but there are no seeds connected to download from.\n\n- \"paused\" -> The torrent is paused.\n\n- \"completed\" -> The torrent is completely downloaded. Do not use this for download completion status.\n\n- \"cached\" -> The torrent is cached from the server.\n\n- \"metaDL\" -> The torrent is downloading metadata from the hoard.\n\n- \"checkingResumeData\" -> The torrent is checking resumable data.\n\n\nAll other statuses are basic qBittorrent states. [Check out here for the full list](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-(qBittorrent-4.1)#torrent-management).\n\n### Filtering\n\nEvery filter is optional. With none set, the list works as before. Several filters combine with AND: a torrent is returned only when it matches all of them. `offset` and `limit` then page through the matching torrents, so a filtered request returns at most `limit` torrents.\n\n- `tag` can be repeated (`?tag=favorite&tag=important`). With `tag_match=any`, the default, a torrent needs at least one of the tags. With `tag_match=all` it needs every one of them. Tags are compared ignoring case.\n\n- `download_state` can be repeated, and matches the whole state exactly, ignoring case. Give the full text, for example `failed (uploading)`: `failed` alone does not match it.\n\n- The number filters (`progress`, `download_speed`, `eta`, `size`, `seeds`, `peers`, `upload_speed` and `ratio`) take `op:number` values, where `op` is `gt` (greater than), `gte` (at least), `lt` (less than), `lte` (at most) or `eq` (equal to). Repeat a filter to combine comparisons: `?eta=gte:60&eta=lt:3600` returns torrents with an ETA of at least one minute and under one hour. Every comparison must hold. `progress` and `ratio` accept decimals (`progress=gte:0.5`); the other filters take whole numbers. A torrent with no value for the field never matches. `eq` compares decimals exactly, so on `progress` it is meant for `eq:0` and `eq:1`.\n\n- Bounds that contradict each other, such as `progress=gt:0.9&progress=lt:0.1`, return an empty list.\n\n- Filtered results come from a cache and can be up to 300 seconds old, or 3 seconds old with `bypass_cache=true`.\n\n- `id` ignores every filter.\n\n- A value of the wrong type, such as `size=gt:abc`, `size=100` (no operator), `size=gt:1.5` (a decimal for a whole-number field) or `tag_match=some`, returns a 422 `VALIDATION_ERROR`, with each problem in `data`.\n\n### Authorization\n\nRequires an API key using the Authorization Bearer Header.\n",
+    "operationId": "get_torrent_list",
+    "parameters": [
+     {
+      "description": "Deprecated, use /v1/api/torrents/myitem. Returns that one torrent as an object rather than a list. Filters are ignored. Optional.",
+      "in": "query",
+      "name": "id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "deprecated": true,
+       "description": "Deprecated: use myitem. Get one item by id, as an object. Filters are ignored.",
+       "title": "Id"
+      }
+     },
+     {
+      "description": "Allows you to bypass the cached data, and always get fresh information. Useful if constantly querying for fresh download stats. Otherwise, we request that you save our database a few calls.",
+      "in": "query",
+      "name": "bypass_cache",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": false,
+       "description": "Accept cached data only if it is at most 3 seconds old.",
+       "title": "Bypass Cache"
+      }
+     },
+     {
+      "description": "Determines the offset of items to get from the database. With filters, it skips that many matching torrents. Default is 0. Optional.",
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": 0,
+       "description": "How many items to skip.",
+       "title": "Offset"
+      }
+     },
+     {
+      "description": "Determines the number of items to recieve per request. Default is 1000. Optional.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": 1000,
+       "description": "How many items to return.",
+       "title": "Limit"
+      }
+     },
+     {
+      "description": "Exclude files from response. Optional",
+      "in": "query",
+      "name": "files",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": true,
+       "description": "Include each item's files. false leaves them out.",
+       "title": "Files"
+      }
+     },
+     {
+      "description": "Shows only active (true) or only inactive (false) downloads. Optional.",
+      "in": "query",
+      "name": "active",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only active (true) or inactive (false) items.",
+       "title": "Active"
+      }
+     },
+     {
+      "description": "Shows only cached (true) or only uncached (false) torrents. Optional.",
+      "in": "query",
+      "name": "cached",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only cached (true) or uncached (false) items.",
+       "title": "Cached"
+      }
+     },
+     {
+      "description": "Shows only airlocked (true) or only not airlocked (false) torrents. Optional.",
+      "in": "query",
+      "name": "airlocked",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only airlocked (true) or not airlocked (false) items.",
+       "title": "Airlocked"
+      }
+     },
+     {
+      "description": "Shows only torrents with at least one tag (true), or with no tags (false). Optional.",
+      "in": "query",
+      "name": "has_tags",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items with at least one tag (true) or with none (false).",
+       "title": "Has Tags"
+      }
+     },
+     {
+      "description": "Shows only torrents with these tags, ignoring case. Repeat it for several tags. Optional.",
+      "in": "query",
+      "name": "tag",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items with these tags, ignoring case. Repeat the param for several tags.",
+       "title": "Tag"
+      }
+     },
+     {
+      "description": "How several tags match. `any` (the default) needs one of them, `all` needs every one. Optional.",
+      "in": "query",
+      "name": "tag_match",
+      "required": false,
+      "schema": {
+       "default": "any",
+       "description": "With tag: any keeps items with at least one of the tags, all keeps items with every tag.",
+       "enum": [
+        "any",
+        "all"
+       ],
+       "title": "Tag Match",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Shows only torrents in one of these download states. Exact match, ignoring case. Repeat it for several states. Optional.",
+      "in": "query",
+      "name": "download_state",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items in one of these download states. Exact match, ignoring case. Repeat the param for several states.",
+       "title": "Download State"
+      }
+     },
+     {
+      "description": "Shows only torrents whose progress, from 0 to 1, passes every comparison given. Each value is `op:number`. Repeat it to combine comparisons, for example `progress=gte:0.5&progress=lt:1`. Optional.",
+      "in": "query",
+      "name": "progress",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "pattern": "^(gt|gte|lt|lte|eq):\\d+(\\.\\d+)?$",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items whose progress (0 to 1) passes every comparison given. Each value is op:number, op one of gt, gte, lt, lte, eq. Repeat the param to combine comparisons, for example progress=gte:0.1&progress=lt:0.9. Items with no value never match. Decimals past the second are dropped.",
+       "title": "Progress"
+      }
+     },
+     {
+      "description": "Shows only torrents whose download speed, in bytes per second, passes every comparison given. Each value is `op:number`, with a whole number. Repeat it to combine comparisons. Optional.",
+      "in": "query",
+      "name": "download_speed",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "pattern": "^(gt|gte|lt|lte|eq):\\d{1,18}$",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items whose download speed (bytes per second) passes every comparison given. Each value is op:number, op one of gt, gte, lt, lte, eq. Repeat the param to combine comparisons, for example download_speed=gte:60&download_speed=lt:3600. Items with no value never match.",
+       "title": "Download Speed"
+      }
+     },
+     {
+      "description": "Shows only torrents whose ETA, in seconds, passes every comparison given. Each value is `op:number`, with a whole number. Repeat it to combine comparisons, for example `eta=gte:60&eta=lt:3600`. Optional.",
+      "in": "query",
+      "name": "eta",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "pattern": "^(gt|gte|lt|lte|eq):\\d{1,18}$",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items whose ETA (seconds) passes every comparison given. Each value is op:number, op one of gt, gte, lt, lte, eq. Repeat the param to combine comparisons, for example eta=gte:60&eta=lt:3600. Items with no value never match.",
+       "title": "Eta"
+      }
+     },
+     {
+      "description": "Shows only torrents whose size, in bytes, passes every comparison given. Each value is `op:number`, with a whole number. Repeat it to combine comparisons. Optional.",
+      "in": "query",
+      "name": "size",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "pattern": "^(gt|gte|lt|lte|eq):\\d{1,18}$",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items whose size (bytes) passes every comparison given. Each value is op:number, op one of gt, gte, lt, lte, eq. Repeat the param to combine comparisons, for example size=gte:60&size=lt:3600. Items with no value never match.",
+       "title": "Size"
+      }
+     },
+     {
+      "description": "Shows only private (true) or only public (false) torrents. Optional.",
+      "in": "query",
+      "name": "private",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only private (true) or public (false) torrents.",
+       "title": "Private"
+      }
+     },
+     {
+      "description": "Shows only torrents set to keep seeding after they complete (true), or not (false). Optional.",
+      "in": "query",
+      "name": "seed",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only torrents set to keep seeding after they complete (true), or not (false).",
+       "title": "Seed"
+      }
+     },
+     {
+      "description": "Shows only torrents added with a magnet link (true), or without one (false). Optional.",
+      "in": "query",
+      "name": "has_magnet",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only torrents added with a magnet link (true), or without one (false).",
+       "title": "Has Magnet"
+      }
+     },
+     {
+      "description": "Shows only torrents whose number of seeds passes every comparison given. Each value is `op:number`, with a whole number. Repeat it to combine comparisons. Optional.",
+      "in": "query",
+      "name": "seeds",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "pattern": "^(gt|gte|lt|lte|eq):\\d{1,18}$",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items whose number of seeds passes every comparison given. Each value is op:number, op one of gt, gte, lt, lte, eq. Repeat the param to combine comparisons, for example seeds=gte:60&seeds=lt:3600. Items with no value never match.",
+       "title": "Seeds"
+      }
+     },
+     {
+      "description": "Shows only torrents whose number of peers passes every comparison given. Each value is `op:number`, with a whole number. Repeat it to combine comparisons. Optional.",
+      "in": "query",
+      "name": "peers",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "pattern": "^(gt|gte|lt|lte|eq):\\d{1,18}$",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items whose number of peers passes every comparison given. Each value is op:number, op one of gt, gte, lt, lte, eq. Repeat the param to combine comparisons, for example peers=gte:60&peers=lt:3600. Items with no value never match.",
+       "title": "Peers"
+      }
+     },
+     {
+      "description": "Shows only torrents whose upload speed, in bytes per second, passes every comparison given. Each value is `op:number`, with a whole number. Repeat it to combine comparisons. Optional.",
+      "in": "query",
+      "name": "upload_speed",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "pattern": "^(gt|gte|lt|lte|eq):\\d{1,18}$",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items whose upload speed (bytes per second) passes every comparison given. Each value is op:number, op one of gt, gte, lt, lte, eq. Repeat the param to combine comparisons, for example upload_speed=gte:60&upload_speed=lt:3600. Items with no value never match.",
+       "title": "Upload Speed"
+      }
+     },
+     {
+      "description": "Shows only torrents whose ratio passes every comparison given. Each value is `op:number`. Repeat it to combine comparisons, for example `ratio=gte:1`. Optional.",
+      "in": "query",
+      "name": "ratio",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "pattern": "^(gt|gte|lt|lte|eq):\\d+(\\.\\d+)?$",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Keep only items whose ratio passes every comparison given. Each value is op:number, op one of gt, gte, lt, lte, eq. Repeat the param to combine comparisons, for example ratio=gte:0.1&ratio=lt:0.9. Items with no value never match. Decimals past the second are dropped.",
+       "title": "Ratio"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Success": {
+          "value": {
+           "data": [
+            {
+             "active": false,
+             "airlocked": false,
+             "allow_zipped": true,
+             "alternative_hashes": [
+              "string",
+              "string"
+             ],
+             "auth_id": "string",
+             "availability": 0,
+             "cached": true,
+             "cached_at": "2026-04-07T21:21:41Z",
+             "created_at": "2026-03-08T21:21:28Z",
+             "download_finished": true,
+             "download_path": "string",
+             "download_present": true,
+             "download_speed": 0,
+             "download_state": "string",
+             "eta": 0,
+             "expires_at": "2026-04-07T21:21:41Z",
+             "files": [
+              {
+               "absolute_path": "string",
+               "hash": "string",
+               "id": 0,
+               "infected": false,
+               "md5": "string",
+               "mimetype": "string",
+               "name": "string",
+               "opensubtitles_hash": "string",
+               "s3_path": "string",
+               "short_name": "string",
+               "size": 0,
+               "zipped": false
+              },
+              {
+               "absolute_path": "string",
+               "hash": "string",
+               "id": 1,
+               "infected": false,
+               "md5": null,
+               "mimetype": "string",
+               "name": "string",
+               "opensubtitles_hash": null,
+               "s3_path": "string",
+               "short_name": "string",
+               "size": 0,
+               "zipped": false
+              }
+             ],
+             "hash": "string",
+             "id": 0,
+             "long_term_seeding": false,
+             "magnet": "string",
+             "name": "string",
+             "owner": "string",
+             "peers": 0,
+             "private": false,
+             "progress": 0,
+             "ratio": 0,
+             "seed_torrent": false,
+             "seeds": 0,
+             "server": 0,
+             "size": 0,
+             "tags": [
+              "string",
+              "string"
+             ],
+             "torrent_file": true,
+             "total_downloaded": 0,
+             "total_uploaded": 0,
+             "tracker": "string",
+             "tracker_message": "string",
+             "updated_at": "2026-03-08T21:21:41Z",
+             "upload_speed": 0
+            },
+            {
+             "active": true,
+             "airlocked": false,
+             "allow_zipped": true,
+             "alternative_hashes": [],
+             "auth_id": "string",
+             "availability": 0,
+             "cached": false,
+             "cached_at": null,
+             "created_at": "2026-03-08T21:21:28Z",
+             "download_finished": false,
+             "download_path": null,
+             "download_present": false,
+             "download_speed": 0,
+             "download_state": "downloading",
+             "eta": 0,
+             "expires_at": null,
+             "files": null,
+             "hash": "string",
+             "id": 1,
+             "long_term_seeding": false,
+             "magnet": null,
+             "name": "string",
+             "owner": "string",
+             "peers": 0,
+             "private": false,
+             "progress": 0,
+             "ratio": 0,
+             "seed_torrent": false,
+             "seeds": 0,
+             "server": 0,
+             "size": 0,
+             "tags": [],
+             "torrent_file": true,
+             "total_downloaded": 0,
+             "total_uploaded": 0,
+             "tracker": null,
+             "tracker_message": null,
+             "updated_at": "2026-03-08T21:21:41Z",
+             "upload_speed": 0
+            }
+           ],
+           "detail": "Torrent list retrieved successfully.",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success BY ID": {
+          "value": {
+           "data": {
+            "active": true,
+            "airlocked": false,
+            "allow_zipped": true,
+            "alternative_hashes": [],
+            "auth_id": "string",
+            "availability": 0,
+            "cached": false,
+            "cached_at": null,
+            "created_at": "2026-03-08T21:21:28Z",
+            "download_finished": false,
+            "download_path": null,
+            "download_present": false,
+            "download_speed": 0,
+            "download_state": "downloading",
+            "eta": 0,
+            "expires_at": null,
+            "files": null,
+            "hash": "string",
+            "id": 0,
+            "long_term_seeding": false,
+            "magnet": null,
+            "name": "string",
+            "owner": "string",
+            "peers": 0,
+            "private": false,
+            "progress": 0,
+            "ratio": 0,
+            "seed_torrent": false,
+            "seeds": 0,
+            "server": 0,
+            "size": 0,
+            "tags": [],
+            "torrent_file": true,
+            "total_downloaded": 0,
+            "total_uploaded": 0,
+            "tracker": null,
+            "tracker_message": null,
+            "updated_at": "2026-03-08T21:21:41Z",
+            "upload_speed": 0
+           },
+           "detail": "Torrent list retrieved successfully.",
+           "error": null,
+           "success": true
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/GetTorrentListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail BAD_TOKEN": {
+          "value": {
+           "data": null,
+           "detail": "Your token is invalid or has expired. Please log in again or reset your token.",
+           "error": "BAD_TOKEN",
+           "success": false
+          }
+         },
+         "Fail NO_AUTH": {
+          "value": {
+           "data": null,
+           "detail": "Please provide a valid API token.",
+           "error": "NO_AUTH",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "An error occurred while verifying your token. Please try again.",
+           "error": "AUTH_ERROR",
+           "success": false
+          }
+         },
+         "Fail PLAN_RESTRICTED_FEATURE": {
+          "value": {
+           "data": null,
+           "detail": "API feature not available on your plan. Please upgrade to a paid plan to access the API.",
+           "error": "PLAN_RESTRICTED_FEATURE",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail ENDPOINT_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "Endpoint not found. Please check the URL and try again.",
+           "error": "ENDPOINT_NOT_FOUND",
+           "success": false
+          }
+         },
+         "Success ITEM_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "No torrents found for this user.",
+           "error": "ITEM_NOT_FOUND",
+           "success": true
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail VALIDATION_ERROR": {
+          "value": {
+           "data": [
+            {
+             "loc": [
+              "query",
+              "tag_match"
+             ],
+             "msg": "Input should be 'any' or 'all'",
+             "type": "literal_error"
+            },
+            {
+             "loc": [
+              "query",
+              "size",
+              0
+             ],
+             "msg": "String should match pattern '^(gt|gte|lt|lte|eq):\\d{1,18}$'",
+             "type": "string_pattern_mismatch"
+            }
+           ],
+           "detail": "The request contains invalid values. See data for each problem.",
+           "error": "VALIDATION_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail RATE_LIMIT_EXCEEDED": {
+          "value": {
+           "data": null,
+           "detail": "300 per 1 minute",
+           "error": "RATE_LIMIT_EXCEEDED",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         },
+         "Fail UNKNOWN_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "UNKNOWN_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_UNAVAILABLE": {
+          "value": {
+           "data": null,
+           "detail": "We couldn't verify your token right now. Please try again shortly.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail AUTH_UNAVAILABLE (2)": {
+          "value": {
+           "data": null,
+           "detail": "There was an error verifying your API key. Please try again later.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "The database is temporarily unavailable. Please try again shortly.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "security": [
+     {
+      "ApiKey": []
+     },
+     {
+      "OAuth2": []
+     }
+    ],
+    "summary": "Get Torrent List",
+    "tags": [
+     "Torrents"
+    ]
+   }
+  },
+  "/v1/api/torrents/requestdl": {
+   "get": {
+    "description": "### Overview\n\nRequests the download link from the server. Because downloads are metered, TorBox cannot afford to allow free access to the links directly. This endpoint opens the link for 3 hours for downloads. Once a download is started, the user has nearly unlilimited time to download the file. The 1 hour time limit is simply for starting downloads. This prevents long term link sharing.\n\n### Permalinks\n\nInstead of generating many CDN urls by requesting this endpoint, you can instead create a permalink such as: `https://api.torbox.app/v1/api/torrents/requestdl?token=APIKEY&torrent_id=NUMBER&file_id=NUMBER&redirect=true` and when a user clicks on it, it will automatically redirect them to the CDN link. This saves requests and doesn't abuse the API. Use this method rather than saving CDN links as they are not permanent. To invalidate these permalinks, simply reset your API token or delete the item from your dashboard.\n\n### Authorization\n\nRequires an API key as a parameter for the `token` parameter.\n",
+    "operationId": "request_torrent_download_link",
+    "parameters": [
+     {
+      "description": "Your API Key",
+      "in": "query",
+      "name": "token",
+      "required": true,
+      "schema": {
+       "title": "Token",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The torrent's ID that you want to download",
+      "in": "query",
+      "name": "torrent_id",
+      "required": true,
+      "schema": {
+       "title": "Torrent Id",
+       "type": "integer"
+      }
+     },
+     {
+      "description": "The files's ID that you want to download",
+      "in": "query",
+      "name": "file_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": 0,
+       "title": "File Id"
+      }
+     },
+     {
+      "description": "If you want a zip link. Required if no file_id. Takes precedence over file_id if both are given.",
+      "in": "query",
+      "name": "zip_link",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": false,
+       "title": "Zip Link"
+      }
+     },
+     {
+      "description": "The user's IP to determine the closest CDN. Optional.",
+      "in": "query",
+      "name": "user_ip",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "User Ip"
+      }
+     },
+     {
+      "description": "If you want to redirect the user to the CDN link. This is useful for creating permalinks so that you can just make this request URL the link.",
+      "in": "query",
+      "name": "redirect",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": false,
+       "title": "Redirect"
+      }
+     },
+     {
+      "description": "If you want to add the \"filename\" parameter to the returned CDN link. Optional. Default false.",
+      "in": "query",
+      "name": "append_name",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": false,
+       "title": "Append Name"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Success": {
+          "value": {
+           "data": "https://example.com/download.zip",
+           "detail": "Torrent download requested successfully.",
+           "error": null,
+           "success": true
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/RequestTorrentDownloadLinkResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "307": {
+      "description": "Temporary Redirect"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail BAD_TOKEN": {
+          "value": {
+           "data": null,
+           "detail": "Your token is invalid or has expired. Please log in again or reset your token.",
+           "error": "BAD_TOKEN",
+           "success": false
+          }
+         },
+         "Fail NO_AUTH": {
+          "value": {
+           "data": null,
+           "detail": "Please provide a valid API token.",
+           "error": "NO_AUTH",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "An error occurred while verifying your token. Please try again.",
+           "error": "AUTH_ERROR",
+           "success": false
+          }
+         },
+         "Fail PLAN_RESTRICTED_FEATURE": {
+          "value": {
+           "data": null,
+           "detail": "API feature not available on your plan. Please upgrade to a paid plan to access the API.",
+           "error": "PLAN_RESTRICTED_FEATURE",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail ENDPOINT_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "Endpoint not found. Please check the URL and try again.",
+           "error": "ENDPOINT_NOT_FOUND",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail DAILY_BANDWIDTH_LIMIT_EXCEEDED": {
+          "value": {
+           "data": {
+            "daily_bandwidth_limit": 1649267441664,
+            "daily_bandwidth_usage": 1649267441664
+           },
+           "detail": "You have exceeded your daily bandwidth limit.",
+           "error": "DAILY_BANDWIDTH_LIMIT_EXCEEDED",
+           "success": false
+          }
+         },
+         "Fail RATE_LIMIT_EXCEEDED": {
+          "value": {
+           "data": null,
+           "detail": "300 per 1 minute",
+           "error": "RATE_LIMIT_EXCEEDED",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         },
+         "Fail UNKNOWN_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "UNKNOWN_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_UNAVAILABLE": {
+          "value": {
+           "data": null,
+           "detail": "We couldn't verify your token right now. Please try again shortly.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail AUTH_UNAVAILABLE (2)": {
+          "value": {
+           "data": null,
+           "detail": "There was an error verifying your API key. Please try again later.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "The database is temporarily unavailable. Please try again shortly.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Request Download Link",
+    "tags": [
+     "Torrents"
+    ]
+   }
+  },
+  "/v1/api/user/me": {
+   "get": {
+    "description": "### Overview\n\nGets a users account data and information.\n\n### Plans\n\n`0` is Free plan\n\n`1` is Essential plan (_$3 plan_)\n\n`2` is Pro plan (_$10 plan_)\n\n`3` is Standard plan (_$5 plan_)\n\n### Authorization\n\nRequires an API key using the Authorization Bearer Header.\n",
+    "operationId": "get_user_data",
+    "parameters": [
+     {
+      "description": "Allows you to retrieve user settings.",
+      "in": "query",
+      "name": "settings",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Settings",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "download_stats",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Download Stats",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "referral",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Referral",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Success": {
+          "value": {
+           "data": {
+            "additional_concurrent_slots": 0,
+            "auth_id": "string",
+            "base_email": "user@example.com",
+            "cooldown_until": "2026-01-01T00:00:00Z",
+            "created_at": "2026-01-01T00:00:00Z",
+            "customer": "string",
+            "email": "user@example.com",
+            "id": 0,
+            "is_subscribed": true,
+            "is_vendor": false,
+            "long_term_seeding": false,
+            "long_term_storage": false,
+            "plan": 0,
+            "premium_expires_at": "2026-01-01T00:00:00Z",
+            "purchases_referred": 0,
+            "torrents_downloaded": 0,
+            "total_bytes_downloaded": 0,
+            "total_bytes_uploaded": 0,
+            "total_downloaded": 0,
+            "updated_at": "2026-01-01T00:00:00Z",
+            "usenet_downloads_downloaded": 0,
+            "user_referral": "string",
+            "vendor_id": 0,
+            "web_downloads_downloaded": 0
+           },
+           "detail": "Successfully retrieved your user information.",
+           "error": null,
+           "success": true
+          }
+         },
+         "Success SETTINGS": {
+          "value": {
+           "data": {
+            "additional_concurrent_slots": 0,
+            "auth_id": "string",
+            "base_email": "user@example.com",
+            "cooldown_until": "2026-01-01T00:00:00Z",
+            "created_at": "2026-01-01T00:00:00Z",
+            "customer": "string",
+            "email": "user@example.com",
+            "id": 0,
+            "is_subscribed": true,
+            "is_vendor": true,
+            "long_term_seeding": false,
+            "long_term_storage": false,
+            "plan": 0,
+            "premium_expires_at": "2026-01-01T00:00:00Z",
+            "purchases_referred": 0,
+            "settings": {
+             "allow_zipped": true,
+             "append_filename_to_links": true,
+             "cdn_selection": "string",
+             "dashboard_filter": {
+              "active": false,
+              "borrowed": false,
+              "cached": false,
+              "download_ready": false,
+              "downloading": false,
+              "inactive": false,
+              "private": false,
+              "processing": false,
+              "queued": false,
+              "torrents": false,
+              "uncached": false,
+              "uploading": false,
+              "usenet_downloads": false,
+              "web_downloads": false
+             },
+             "dashboard_sort": "string",
+             "disable_ai": false,
+             "discord_id": "string",
+             "discord_notifications": true,
+             "download_speed_in_tab": false,
+             "email_notifications": false,
+             "gofile_api_key": "string",
+             "gofile_folder_id": "string",
+             "google_drive_folder_id": "string",
+             "jdownloader_notifications": true,
+             "mega_email": "string",
+             "mega_password": "string",
+             "mobile_notifications": true,
+             "onedrive_save_path": "string",
+             "onefichier_api_key": "string",
+             "onefichier_folder_id": "string",
+             "patreon_id": "string",
+             "pixeldrain_api_key": "string",
+             "rss_notifications": true,
+             "seed_torrents": 1,
+             "show_tracker_in_torrent": false,
+             "stremio_allow_adult": false,
+             "stremio_allow_zipped": false,
+             "stremio_cache": [
+              1
+             ],
+             "stremio_disable_filtered_note": false,
+             "stremio_disable_your_media_streams": true,
+             "stremio_emoji_in_description": false,
+             "stremio_language": [
+              0,
+              1
+             ],
+             "stremio_legacy_your_media": false,
+             "stremio_limit_per_resolution_torrent": 0,
+             "stremio_limit_per_resolution_usenet": 0,
+             "stremio_only_your_media_streams": false,
+             "stremio_quality": [
+              0,
+              1
+             ],
+             "stremio_resolution": [
+              0,
+              1
+             ],
+             "stremio_result_sort": "string",
+             "stremio_seed_torrents": 3,
+             "stremio_size_lower": 0,
+             "stremio_size_upper": 0,
+             "stremio_sort": "string",
+             "stremio_torrent_seeders_cutoff": 0,
+             "stremio_use_custom_search_engines": false,
+             "stremio_wait_for_download_torrent": false,
+             "stremio_wait_for_download_usenet": true,
+             "subscribed_email_segments": [
+              "string"
+             ],
+             "telegram_id": "string",
+             "telegram_notifications": true,
+             "web_notifications": true,
+             "web_player_always_skip_intro": false,
+             "web_player_always_transcode": true,
+             "web_player_audio_preferred_language": "string",
+             "web_player_disable_next_up_dialogue": false,
+             "web_player_disable_prestream_selector": false,
+             "web_player_enable_scrobbling": false,
+             "web_player_subtitle_preferred_language": "string",
+             "webdav_flatten": false,
+             "webdav_use_folder_view": false,
+             "webdav_use_local_files": false,
+             "webhook_notifications": false,
+             "webhook_url": "string"
+            },
+            "torrents_downloaded": 0,
+            "total_bytes_downloaded": 0,
+            "total_bytes_uploaded": 0,
+            "total_downloaded": 0,
+            "updated_at": "2026-01-01T00:00:00Z",
+            "usenet_downloads_downloaded": 0,
+            "user_referral": "string",
+            "vendor_id": 0,
+            "web_downloads_downloaded": 0
+           },
+           "detail": "Successfully retrieved your user information.",
+           "error": null,
+           "success": true
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/GetUserDataResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail BAD_TOKEN": {
+          "value": {
+           "data": null,
+           "detail": "Your token is invalid or has expired. Please log in again or reset your token.",
+           "error": "BAD_TOKEN",
+           "success": false
+          }
+         },
+         "Fail NO_AUTH": {
+          "value": {
+           "data": null,
+           "detail": "Please provide a valid API token.",
+           "error": "NO_AUTH",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "An error occurred while verifying your token. Please try again.",
+           "error": "AUTH_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail ENDPOINT_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "Endpoint not found. Please check the URL and try again.",
+           "error": "ENDPOINT_NOT_FOUND",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail RATE_LIMIT_EXCEEDED": {
+          "value": {
+           "data": null,
+           "detail": "300 per 1 minute",
+           "error": "RATE_LIMIT_EXCEEDED",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error processing your request. Please try again later.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         },
+         "Fail UNKNOWN_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error retrieving your user information. Please try again later.",
+           "error": "UNKNOWN_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_UNAVAILABLE": {
+          "value": {
+           "data": null,
+           "detail": "We couldn't verify your token right now. Please try again shortly.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail AUTH_UNAVAILABLE (2)": {
+          "value": {
+           "data": null,
+           "detail": "There was an error verifying your API key. Please try again later.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "security": [
+     {
+      "ApiKey": []
+     },
+     {
+      "OAuth2": []
+     }
+    ],
+    "summary": "Get User Data",
+    "tags": [
+     "User"
+    ]
+   }
+  }
+ }
+}
