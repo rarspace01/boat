@@ -35,6 +35,7 @@ jobs:
           TVDB_APIKEY: ${{ secrets.TVDB_APIKEY }}
           PREMIUMIZE_APIKEY: ${{ secrets.PREMIUMIZE_APIKEY }}
           ALLDEBRID_APIKEY: ${{ secrets.ALLDEBRID_APIKEY }}
+          TORBOX_APIKEY: ${{ secrets.TORBOX_APIKEY }}
           MONGO_URI: ${{ secrets.MONGO_URI }}
         run: ./gradlew liveTest
 
