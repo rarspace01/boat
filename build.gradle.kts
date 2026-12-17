@@ -196,8 +196,10 @@ val liveTest = tasks.register<Test>("liveTest") {
         includeTags("live")
     }
     jvmArgs("-XX:+EnableDynamicAgentLoading", "-Xshare:off", "--sun-misc-unsafe-memory-access=allow")
+    // with the whole failure: the log of the workflow is all there is of a run, e.g. the error a hoster answered
     testLogging {
         events("started", "passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
     shouldRunAfter(tasks.test, integrationTest)
 }
