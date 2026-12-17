@@ -49,6 +49,33 @@ internal class ReencodeEstimateTest {
     }
 
     @Test
+    fun `should take longer to encode with x265, a higher quality, more pixels and fewer cores`() {
+        val size = bytes(8_448_000, minutes45)
+        fun seconds(options: ReencodeOptions, streams: MediaStreams = streams()) =
+            ReencodeEstimate.estimate(size * 4, streams, options)!!.encodeSeconds
+
+        // 45 min at 25 frames/s, SVT-AV1 at 30 frames/s at 1080p on 8 cores
+        assertThat(seconds(ReencodeOptions())).isCloseTo(2250.0, within(1.0))
+        assertThat(seconds(ReencodeOptions(codec = TargetCodec.HEVC))).isCloseTo(2250.0 * 1.5, within(1.0))
+        assertThat(seconds(ReencodeOptions(quality = TargetQuality.HIGH))).isGreaterThan(2250.0)
+        assertThat(seconds(ReencodeOptions(machine = EncodingMachine.CPU_4))).isCloseTo(4500.0, within(1.0))
+        assertThat(seconds(ReencodeOptions(), streams(height = 2160))).isCloseTo(9000.0, within(10.0))
+        // scaled down, only the smaller picture is encoded
+        assertThat(seconds(ReencodeOptions(maxHeight = 1080), streams(height = 2160))).isCloseTo(2250.0, within(10.0))
+    }
+
+    @Test
+    fun `should only count the encoding time of the files which are worth it`() {
+        val small = streams(codec = "hevc", height = 720, videoBitrate = 900_000, audio = listOf(AudioStream("aac", 2, 128_000, null)))
+        val files = listOf(
+            AnalysedFile("Series-Shows/D/Dobi/Dobi.S01E01.mkv", bytes(8_448_000, minutes45), streams()),
+            AnalysedFile("Series-Shows/D/Dobi/Dobi.S01E02.mkv", bytes(1_028_000, minutes45), small),
+        )
+
+        assertThat(ReencodeEstimate.groups(files, ReencodeOptions()).single().encodeSeconds).isCloseTo(2250.0, within(1.0))
+    }
+
+    @Test
     fun `should keep a file which is already small`() {
         // a lean x265 encode: re-encoding it to AV1 saves less than a quarter
         val streams = streams(codec = "hevc", height = 720, videoBitrate = 900_000, audio = listOf(AudioStream("aac", 2, 128_000, null)))

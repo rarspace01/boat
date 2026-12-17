@@ -4,20 +4,32 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-/** The codec the library would be re-encoded to, [efficiency] is the bitrate it needs for the quality of H.264. */
-enum class TargetCodec(val label: String, val efficiency: Double) {
-    AV1("AV1 (SVT-AV1)", 0.5),
-    HEVC("H.265 (x265)", 0.65),
+/**
+ * The codec the library would be re-encoded to, [efficiency] is the bitrate it needs for the quality of H.264,
+ * [framesPerSecond1080p] how fast a typical encode of it runs on an 8-core desktop CPU at 1080p.
+ */
+enum class TargetCodec(val label: String, val efficiency: Double, val framesPerSecond1080p: Double) {
+    AV1("AV1 (SVT-AV1 preset 6)", 0.5, 30.0),
+    HEVC("H.265 (x265 medium)", 0.65, 20.0),
 }
 
 /**
  * How much quality is kept, [factor] scales the bitrate of [ReencodeEstimate.targetVideoBitrate]: AV1 at 1080p gets
  * 2, 3 and 4 Mbit/s. Less than 2 smooths the grain of film away and shows banding in dark scenes.
  */
-enum class TargetQuality(val label: String, val factor: Double) {
-    SMALL("small, visible loss in dark and grainy scenes", 1.0),
-    BALANCED("balanced", 1.5),
-    HIGH("high, close to the source", 2.0),
+enum class TargetQuality(val label: String, val factor: Double, val encodeTimeFactor: Double) {
+    // a higher bitrate keeps more detail, which the encoder spends more time on
+    SMALL("small, visible loss in dark and grainy scenes", 1.0, 0.9),
+    BALANCED("balanced", 1.5, 1.0),
+    HIGH("high, close to the source", 2.0, 1.15),
+}
+
+/** The machine which encodes, [speed] how fast it is against an 8-core desktop CPU: the encoders don't scale linearly. */
+enum class EncodingMachine(val label: String, val speed: Double) {
+    CPU_4("a 4-core CPU", 0.5),
+    CPU_8("an 8-core CPU", 1.0),
+    CPU_16("a 16-core CPU", 1.7),
+    CPU_32("a 32-core CPU", 2.6),
 }
 
 enum class AudioTarget(val label: String) {
@@ -36,6 +48,7 @@ data class ReencodeOptions(
     val maxHeight: Int? = null,
     val audio: AudioTarget = AudioTarget.OPUS,
     val minSavingPercent: Int = 25,
+    val machine: EncodingMachine = EncodingMachine.CPU_8,
 )
 
 /** A video of the library, [relativePath] below the library root, [streams] null if ffprobe couldn't read it. */
@@ -44,11 +57,20 @@ data class AnalysedFile(val relativePath: String, val sizeBytes: Long, val strea
 /**
  * What re-encoding a file would roughly give. [estimatedBytes] is the size it would have, [isWorthIt] if that is
  * [ReencodeOptions.minSavingPercent] smaller than now. [videoBitrate] is the bitrate of its video now, guessed from the
- * size of the file if the file doesn't tell it.
+ * size of the file if the file doesn't tell it. [encodeSeconds] is how long re-encoding it would take.
  */
-data class FileEstimate(val sizeBytes: Long, val estimatedBytes: Long, val isWorthIt: Boolean, val videoBitrate: Long) {
+data class FileEstimate(
+    val sizeBytes: Long,
+    val estimatedBytes: Long,
+    val isWorthIt: Boolean,
+    val videoBitrate: Long,
+    val encodeSeconds: Double = 0.0,
+) {
     /** What the file takes after the re-encoding: the estimate if it is worth it, else it stays as it is. */
     val bytesAfter: Long get() = if (isWorthIt) estimatedBytes else sizeBytes
+
+    /** How long the re-encoding takes: only the files which are worth it are re-encoded. */
+    val encodeSecondsIfWorthIt: Double get() = if (isWorthIt) encodeSeconds else 0.0
 }
 
 /**
@@ -72,6 +94,18 @@ object ReencodeEstimate {
         "wmv1" to 1.4, "wmv2" to 1.4, "wmv3" to 1.2, "vc1" to 1.1, "rv40" to 1.2, "vp8" to 1.05, "h264" to 1.0,
         "vp9" to 0.7, "hevc" to 0.65, "av1" to 0.5,
     )
+
+    /** ffprobe doesn't give the frame rate to the analysis: most films have 24, most episodes 25 or 30 frames/s. */
+    private const val ASSUMED_FRAME_RATE = 25.0
+
+    /**
+     * How long encoding [durationSeconds] of video in [width] x [height] with the [options] takes. The time grows with
+     * the pixels of each frame; decoding the source and the audio are small against it.
+     */
+    fun encodeSeconds(durationSeconds: Double, width: Double, height: Int, options: ReencodeOptions): Double {
+        val framesPerSecond = options.codec.framesPerSecond1080p * options.machine.speed * PIXELS_1080P / (width * height)
+        return durationSeconds * ASSUMED_FRAME_RATE / framesPerSecond * options.quality.encodeTimeFactor
+    }
 
     fun efficiency(codec: String?): Double = codecEfficiency[codec?.lowercase()] ?: 1.0
 
@@ -135,7 +169,7 @@ object ReencodeEstimate {
         }
         val estimated = ((videoAfter + audioAfter + rest) * duration / 8).toLong()
         val worthIt = estimated <= sizeBytes * (100 - options.minSavingPercent) / 100
-        return FileEstimate(sizeBytes, estimated, worthIt, videoNow.toLong())
+        return FileEstimate(sizeBytes, estimated, worthIt, videoNow.toLong(), encodeSeconds(duration, outWidth, outHeight, options))
     }
 
     /** The estimates of the files of a show (or a movie), what they are now and what they would be. */
@@ -150,6 +184,8 @@ object ReencodeEstimate {
         val unread: Int,
         val sizeBytes: Long,
         val bytesAfter: Long,
+        /** How long re-encoding the files which are worth it would take. */
+        val encodeSeconds: Double,
         val video: String,
         val audio: String,
     ) {
@@ -195,6 +231,7 @@ object ReencodeEstimate {
             unread = files.size - estimated.size,
             sizeBytes = files.sumOf { it.sizeBytes },
             bytesAfter = estimates.sumOf { (file, estimate) -> estimate?.bytesAfter ?: file.sizeBytes },
+            encodeSeconds = estimated.sumOf { it.second.encodeSecondsIfWorthIt },
             video = video,
             audio = audio,
         )
