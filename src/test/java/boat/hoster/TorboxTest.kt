@@ -143,11 +143,11 @@ internal class TorboxTest {
         every { httpHelper.postPageResponse(api + "torrents/createtorrent", any(), any()) } returns
             HttpHelper.PageResponse(429, """{"success":false,"error":"ACTIVE_LIMIT","detail":"max active","data":null}""")
 
-        var result: AddTransferResult? = null
+        lateinit var result: AddTransferResult
         expectedErrors(Torbox::class.java) { result = torbox.addToDownloadQueue("magnet:?xt=urn:btih:$hashA") }
 
-        assertThat(result!!.message).startsWith("error").contains("ACTIVE_LIMIT")
-        assertThat(result!!.remoteId).isNull()
+        assertThat(result.message).startsWith("error").contains("ACTIVE_LIMIT")
+        assertThat(result.remoteId).isNull()
     }
 
     @Test
