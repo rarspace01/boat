@@ -5,6 +5,7 @@ import boat.core.Formatting.humanReadableByteCountBinary
 import boat.core.LoggerDelegate
 import boat.reencode.AnalysedFile
 import boat.reencode.AudioTarget
+import boat.reencode.EncodingMachine
 import boat.reencode.ReencodeAnalysisService
 import boat.reencode.ReencodeEstimate
 import boat.reencode.ReencodeOptions
@@ -85,7 +86,7 @@ class ReencodeController(
                     "this page reloads itself. The estimate of the videos read so far:"
         }
 
-        internal fun options(codec: String?, quality: String?, maxHeight: Int?, audio: String?, minSaving: Int?): ReencodeOptions {
+        internal fun options(codec: String?, quality: String?, maxHeight: Int?, audio: String?, minSaving: Int?, machine: String? = null): ReencodeOptions {
             val defaults = ReencodeOptions()
             return ReencodeOptions(
                 codec = TargetCodec.entries.firstOrNull { it.name == codec } ?: defaults.codec,
@@ -93,12 +94,24 @@ class ReencodeController(
                 maxHeight = maxHeight?.takeIf { height -> MAX_HEIGHTS.any { it.first == height } && height > 0 },
                 audio = AudioTarget.entries.firstOrNull { it.name == audio } ?: defaults.audio,
                 minSavingPercent = minSaving?.takeIf { it in MIN_SAVINGS } ?: defaults.minSavingPercent,
+                machine = EncodingMachine.entries.firstOrNull { it.name == machine } ?: defaults.machine,
             )
         }
 
         internal fun query(options: ReencodeOptions): String =
             "codec=${options.codec.name}&quality=${options.quality.name}&maxHeight=${options.maxHeight ?: 0}" +
-                    "&audio=${options.audio.name}&minSaving=${options.minSavingPercent}"
+                    "&audio=${options.audio.name}&minSaving=${options.minSavingPercent}&machine=${options.machine.name}"
+
+        /** "40 min", "7 h", "12 days": an estimate this rough needs no more digits. */
+        internal fun encodeTime(seconds: Double): String {
+            val hours = seconds / 3600
+            return when {
+                seconds <= 0 -> "-"
+                hours < 1 -> "${(seconds / 60).toLong().coerceAtLeast(1)} min"
+                hours < 48 -> String.format(Locale.ROOT, "%.0f h", hours)
+                else -> String.format(Locale.ROOT, "%.0f days", hours / 24)
+            }
+        }
 
         private fun size(bytes: Long): String = humanReadableByteCountBinary(bytes)
 
@@ -113,8 +126,9 @@ class ReencodeController(
         @RequestParam(value = "maxHeight", required = false) maxHeight: Int? = null,
         @RequestParam(value = "audio", required = false) audio: String? = null,
         @RequestParam(value = "minSaving", required = false) minSaving: Int? = null,
+        @RequestParam(value = "machine", required = false) machine: String? = null,
     ): String = adminPage {
-        val options = options(codec, quality, maxHeight, audio, minSaving)
+        val options = options(codec, quality, maxHeight, audio, minSaving, machine)
         backToAdmin()
         h3 { +"Re-encode estimate" }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
@@ -165,6 +179,7 @@ class ReencodeController(
         hiddenInput(name = "maxHeight") { value = "${options.maxHeight ?: 0}" }
         hiddenInput(name = "audio") { value = options.audio.name }
         hiddenInput(name = "minSaving") { value = "${options.minSavingPercent}" }
+        hiddenInput(name = "machine") { value = options.machine.name }
     }
 
     private fun FlowContent.optionsForm(options: ReencodeOptions) {
@@ -198,6 +213,11 @@ class ReencodeController(
                 +" smaller"
             }
             +" "
+            label {
+                +"encoded on "
+                select { name = "machine"; EncodingMachine.entries.forEach { option { value = it.name; selected = it == options.machine; +it.label } } }
+            }
+            +" "
             button(type = ButtonType.submit) { +"Estimate" }
         }
     }
@@ -208,8 +228,14 @@ class ReencodeController(
         val size = groups.sumOf { it.sizeBytes }
         val after = groups.sumOf { it.bytesAfter }
         val worthIt = groups.sumOf { it.worthIt }
+        val encodeSeconds = groups.sumOf { it.encodeSeconds }
         p {
             b { +"${size(size)} now, about ${size(after)} after, saves about ${size(size - after)} (${percent(size - after, size)})" }
+            br()
+            b { +"Re-encoding the $worthIt videos takes about ${encodeTime(encodeSeconds)} of encoding on ${options.machine.label}" }
+            +(" (${options.codec.label} at about ${options.codec.framesPerSecond1080p.toInt()} frames/s at 1080p on an 8-core CPU, " +
+                    "quality \"${options.quality.label}\", at 25 frames/s of video; a 4K frame takes four times as long). " +
+                    "A GPU encoder is several times faster but needs a higher bitrate for the same quality.")
             br()
             +("$worthIt of ${files.size} videos would get at least ${options.minSavingPercent}% smaller, the others are counted as they are. " +
                     "A rough guess from codec, resolution and bitrate: grainy film needs more, animation far less. " +
@@ -219,10 +245,13 @@ class ReencodeController(
         groups.groupBy { it.category }.forEach { (category, categoryGroups) ->
             val categorySize = categoryGroups.sumOf { it.sizeBytes }
             val categoryAfter = categoryGroups.sumOf { it.bytesAfter }
-            h4 { +"$category: saves about ${size(categorySize - categoryAfter)} of ${size(categorySize)}" }
+            h4 {
+                +("$category: saves about ${size(categorySize - categoryAfter)} of ${size(categorySize)}, " +
+                        "about ${encodeTime(categoryGroups.sumOf { it.encodeSeconds })} of encoding")
+            }
             table(classes = "estimate") {
                 tr {
-                    listOf("show / movie", "videos", "now", "after", "saves", "video now", "audio now").forEach { th { +it } }
+                    listOf("show / movie", "videos", "now", "after", "saves", "encoding", "video now", "audio now").forEach { th { +it } }
                 }
                 categoryGroups.take(maxRows).forEach { group ->
                     tr {
@@ -234,6 +263,7 @@ class ReencodeController(
                         td(classes = "number") { +size(group.sizeBytes) }
                         td(classes = "number") { +size(group.bytesAfter) }
                         td(classes = "number") { +"${size(group.savedBytes)} (${percent(group.savedBytes, group.sizeBytes)})" }
+                        td(classes = "number") { +encodeTime(group.encodeSeconds) }
                         td { +group.video }
                         td { +group.audio }
                     }
@@ -259,12 +289,13 @@ class ReencodeController(
         @RequestParam(value = "maxHeight", required = false) maxHeight: Int? = null,
         @RequestParam(value = "audio", required = false) audio: String? = null,
         @RequestParam(value = "minSaving", required = false) minSaving: Int? = null,
+        @RequestParam(value = "machine", required = false) machine: String? = null,
         authentication: Authentication? = null,
     ): ResponseEntity<Void> {
         settings.rcloneDir?.let { localLibrary(it) }?.let { library ->
             if (analysis.analyse(library, includeMovies == true)) logger.info("re-encode analysis started (admin {})", authentication?.name)
         }
-        return redirect(options(codec, quality, maxHeight, audio, minSaving))
+        return redirect(options(codec, quality, maxHeight, audio, minSaving, machine))
     }
 
     /** Stops the running analysis, what was read so far is shown. */
@@ -275,9 +306,10 @@ class ReencodeController(
         @RequestParam(value = "maxHeight", required = false) maxHeight: Int? = null,
         @RequestParam(value = "audio", required = false) audio: String? = null,
         @RequestParam(value = "minSaving", required = false) minSaving: Int? = null,
+        @RequestParam(value = "machine", required = false) machine: String? = null,
     ): ResponseEntity<Void> {
         analysis.stop()
-        return redirect(options(codec, quality, maxHeight, audio, minSaving))
+        return redirect(options(codec, quality, maxHeight, audio, minSaving, machine))
     }
 
     private fun redirect(options: ReencodeOptions): ResponseEntity<Void> = seeOther("./reencode?" + query(options))

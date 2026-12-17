@@ -52,11 +52,11 @@ internal class ReencodeControllerTest {
         libraryRoot = base.path
         every { analysis.analyse(any(), any()) } returns true
 
-        val response = controller.analyseReencode(true, codec = "HEVC", maxHeight = 720)
+        val response = controller.analyseReencode(true, codec = "HEVC", maxHeight = 720, machine = "CPU_16")
 
         verify { analysis.analyse(base, true) }
         assertThat(response.headers[HttpHeaders.LOCATION]).containsExactly(
-            "./reencode?codec=HEVC&quality=BALANCED&maxHeight=720&audio=OPUS&minSaving=25"
+            "./reencode?codec=HEVC&quality=BALANCED&maxHeight=720&audio=OPUS&minSaving=25&machine=CPU_16"
         )
     }
 
@@ -70,6 +70,29 @@ internal class ReencodeControllerTest {
         val page = controller.reencodePage()
 
         assertThat(page).contains("read 1 of 0 videos found so far, still listing", "refresh", "stopReencodeAnalysis", "Dobi", "h264 1080p 8.0 Mbit/s", "ac3 5.1 eng")
+    }
+
+    @Test
+    fun `should tell how long re-encoding takes on the machine chosen`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns ReencodeAnalysisService.State.Analysed(
+            Instant.now(), Instant.now(),
+            List(40) { AnalysedFile("Series-Shows/D/Dobi/Dobi.S01E$it.mkv", episodeSize, episode) },
+            includesMovies = false, stopped = false, fromCache = 0,
+        )
+
+        // 40 episodes of 45 min at 25 frames/s, SVT-AV1 at 30 frames/s: 25 h on 8 cores, half as fast on 4 (50 h)
+        assertThat(controller.reencodePage()).contains("Re-encoding the 40 videos takes about 25 h of encoding on an 8-core CPU", "<td class=\"number\">25 h</td>")
+        assertThat(controller.reencodePage(machine = "CPU_4")).contains("about 2 days of encoding on a 4-core CPU", "<option value=\"CPU_4\" selected")
+    }
+
+    @Test
+    fun `should round the encoding time to what the estimate can tell`() {
+        assertThat(ReencodeController.encodeTime(0.0)).isEqualTo("-")
+        assertThat(ReencodeController.encodeTime(20.0)).isEqualTo("1 min")
+        assertThat(ReencodeController.encodeTime(2250.0)).isEqualTo("37 min")
+        assertThat(ReencodeController.encodeTime(25 * 3600.0)).isEqualTo("25 h")
+        assertThat(ReencodeController.encodeTime(30 * 24 * 3600.0)).isEqualTo("30 days")
     }
 
     @Test
