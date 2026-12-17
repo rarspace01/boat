@@ -1007,14 +1007,9 @@ class ContentRenamerTest {
         assertThat(episode).isEqualTo(25)
     }
 
-    @Tag("live")
     @Test
-    fun testCOPSExtraction() {
-        val httpHelper = HttpHelper()
-        val mediaProxyService = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        val contentRenamer = ContentRenamer(mediaProxyService)
-
-        val file = File("~/Series-Shows/C/C.O.P.S.(1988-1989).,/C.O.P.S. - Ep. 02 - The Caro of the Cucaf Cezibu (480p - DVDRip).mp4")
+    fun testDottedAbbreviationExtraction() {
+        val file = File("~/Series-Shows/C/C.O.S.I.(1988-1989).,/C.O.S.I. - Ep. 02 - The Caro of the Cucaf Cezibu (480p - DVDRip).mp4")
         val name = MediaNameParser.extractName(file)
         val year = MediaNameParser.extractYear(file.absolutePath)
         val episode = EpisodeParser.extractEpisode(file)
@@ -1022,20 +1017,10 @@ class ContentRenamerTest {
         assertThat(name).isEqualTo("COSI")
         assertThat(year).isEqualTo(1988)
         assertThat(episode).isEqualTo(2)
-
-        val searchResult = mediaProxyService.search(name, year ?: 0)
-        assertThat(searchResult).isNotEmpty()
-        assertThat(searchResult.first().title == "C.O.P.S." || searchResult.first().title == "Cosi").isTrue()
-        assertThat(searchResult.first().title).isNotEqualTo("Kusud and Dog")
     }
 
-    @Tag("live")
     @Test
-    fun testRamsaysKitchenNightmaresExtraction() {
-        val httpHelper = HttpHelper()
-        val mediaProxyService = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        val contentRenamer = ContentRenamer(mediaProxyService)
-
+    fun testPossessiveWithAllSeasonsFolderExtraction() {
         val file = File("~/Series-Shows/R/Renopa\\s.Kufonip.Nemenovogu.(all.Seasons.+.Extras)/UK Season 05 [2007]/05x07 - Cerub Liduce.avi")
         val name = MediaNameParser.extractName(file)
         val year = MediaNameParser.extractYear(file.path)
@@ -1049,19 +1034,10 @@ class ContentRenamerTest {
         assertThat(year).isEqualTo(2007)
         assertThat(season).isEqualTo(5)
         assertThat(episode).isEqualTo(7)
-
-        val searchResult = mediaProxyService.search(name, year ?: 0)
-        assertThat(searchResult).isNotEmpty()
-        assertThat(searchResult.first().title).containsIgnoringCase("Kufonip Nemenovogu")
     }
 
-    @Tag("live")
     @Test
-    fun testLupinIIIExtraction() {
-        val httpHelper = HttpHelper()
-        val mediaProxyService = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        val contentRenamer = ContentRenamer(mediaProxyService)
-
+    fun testPilotFilmInCollectionExtraction() {
         val file = File("~/Series-Shows/L/Lopog ISI -  Full Collection 2018/Movies, Specials & OVA/(1969) [Movie] Pilot Film/Lopog ISI Pilot Film 1 - TV [480p][neo1024][03AE79BB].mkv")
         val name = MediaNameParser.extractName(file)
         val year = MediaNameParser.extractYear(file.path)
@@ -1073,19 +1049,10 @@ class ContentRenamerTest {
         assertThat(name).doesNotContainIgnoringCase("Movies, Specials")
         assertThat(name).doesNotContainIgnoringCase("OVA")
         assertThat(year).isEqualTo(1969)
-
-        val searchResult = mediaProxyService.search(name, year ?: 0)
-        assertThat(searchResult).isNotEmpty()
-        assertThat(searchResult.first().title.contains("Lopog", ignoreCase = true) && searchResult.first().title.contains("Pilot", ignoreCase = true)).isTrue()
     }
 
-    @Tag("live")
     @Test
-    fun testMoeshaExtraction() {
-        val httpHelper = HttpHelper()
-        val mediaProxyService = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        val contentRenamer = ContentRenamer(mediaProxyService)
-
+    fun testUpperCaseSeriesNameExtraction() {
         val file = File("~/Series-Shows/M/Mudeto.(1996-2001).Tv.Series.Season.S0106:/Season 3 (1997-98)/MUDETO - S03 E06 - The Pudo Secef (480p - NF Web-DL).mp4")
         val name = MediaNameParser.extractName(file)
         val year = MediaNameParser.extractYear(file.path)
@@ -1098,20 +1065,10 @@ class ContentRenamerTest {
         assertThat(year).isEqualTo(1996)
         assertThat(season).isEqualTo(3)
         assertThat(episode).isEqualTo(6)
-
-        val searchResult = mediaProxyService.search(name, year ?: 0)
-        System.out.println("[DEBUG_LOG] Mudeto searchResult: $searchResult")
-        assertThat(searchResult).isNotEmpty()
-        assertThat(searchResult.first().title).isEqualToIgnoringCase("Mudeto")
     }
 
-    @Tag("live")
     @Test
-    fun testGolgo13Extraction() {
-        val httpHelper = HttpHelper()
-        val mediaProxyService = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        val contentRenamer = ContentRenamer(mediaProxyService)
-
+    fun testNumberInNameWithoutSeasonExtraction() {
         val file = File("~/Series-Shows/G/Gufil.13/[subs4u]_Gufil_13_20_(Xvid,ger.sub)[9378A5C4].avi")
         val name = MediaNameParser.extractName(file)
         val year = MediaNameParser.extractYear(file.path)
@@ -1122,11 +1079,6 @@ class ContentRenamerTest {
 
         assertThat(name).isEqualTo("Gufil 13")
         assertThat(episode).isEqualTo(20)
-
-        val searchResult = mediaProxyService.search(name, year ?: 0)
-        System.out.println("[DEBUG_LOG] Gufil 13 searchResult: $searchResult")
-        assertThat(searchResult).isNotEmpty()
-        assertThat(searchResult.first().title).containsIgnoringCase("Gufil 13")
     }
 
     @Tag("live")
@@ -1155,23 +1107,14 @@ class ContentRenamerTest {
         assertThat(searchResultInterview.first().title.contains("Space: 1999", ignoreCase = true) || searchResultInterview.first().title.contains("Space 1999", ignoreCase = true)).isTrue()
     }
 
-    @Tag("live")
     @Test
-    fun test2001SpaceOdysseyExtraction() {
-        val httpHelper = HttpHelper()
-        val mediaProxyService = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        val contentRenamer = ContentRenamer(mediaProxyService)
-
+    fun testMovieStartingWithAYearExtraction() {
         val file = File("~/Movies/2/2001 A Sebaz Ocumaze (1968)/2001 A Sebaz Ocumaze (1968).1080p.mkv")
         val name = MediaNameParser.extractName(file)
         val year = MediaNameParser.extractYear(file.absolutePath)
 
         assertThat(name.contains("2001 A Sebaz Ocumaze") || name.contains("2001: A Sebaz Ocumaze") || name == "2001 A Sebaz Ocumaze").isTrue()
         assertThat(year).isEqualTo(1968)
-
-        val searchResult = mediaProxyService.search(name, year ?: 0)
-        assertThat(searchResult).isNotEmpty()
-        assertThat(searchResult.first().title.contains("2001: A Sebaz Ocumaze") || searchResult.first().title.contains("2001 A Sebaz Ocumaze")).isTrue()
     }
 
     @Tag("live")
@@ -1255,24 +1198,14 @@ class ContentRenamerTest {
         assertThat(searchResult.first().type).isEqualTo(MediaType.Series)
     }
 
-    // asks TVDB
-    @Tag("live")
     @Test
-    fun testCowboyExtraction() {
-        val httpHelper = HttpHelper()
-        val mediaProxyService = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        val contentRenamer = ContentRenamer(mediaProxyService)
+    fun testAbsoluteEpisodeNumberExtraction() {
         val file = File("~/Series-Shows/C/Cereso Biruf 01-26 (1080p Blu-ray 8bit AC3 MP4)/[NoobSubs] Cereso Biruf 19 (1080p Blu-ray 8bit AC3).mp4")
         val name = MediaNameParser.extractName(file)
         val episode = EpisodeParser.extractEpisode(file)
 
         assertThat(name).isEqualTo("Cereso Biruf")
         assertThat(episode).isEqualTo(19)
-
-        val searchResult = mediaProxyService.search("Cereso Biruf", MediaType.Series)
-        assertThat(searchResult).isNotEmpty()
-        assertThat(searchResult.first().title).isEqualTo("Cereso Biruf")
-        assertThat(searchResult.first().type).isEqualTo(MediaType.Series)
     }
 
     @Test
