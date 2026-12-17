@@ -100,6 +100,16 @@ internal class TorboxTest {
     }
 
     @Test
+    fun shouldLogARefusalThatComesWithoutAnAnswer() {
+        // HttpHelper gives no page for a non-2xx status, so only the status tells what went wrong
+        answerGet("torrents/mylist?bypass_cache=true&files=false", "", 401)
+
+        val errors = expectedErrors(Torbox::class.java) { assertThat(torbox.getTransfers()).isEmpty() }
+
+        assertThat(errors.map { it.formattedMessage }).singleElement().asString().contains("HTTP 401")
+    }
+
+    @Test
     fun shouldAddAMagnetAsMultipartForm() {
         val body = slot<String>()
         val headers = slot<Map<String, String>>()
