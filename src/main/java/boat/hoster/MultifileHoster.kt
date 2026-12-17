@@ -14,6 +14,8 @@ interface MultifileHoster {
     fun getPrio(): Int
     fun getRemainingTrafficInMB(): Double
     fun getMaximumActiveTransfers(): Int
+    /** The largest torrent the hoster takes in bytes, 0 for no limit. A larger one is refused when it is added. */
+    fun getMaximumTorrentSizeInBytes(): Long = 0
     fun getName(): String
     override fun toString(): String
 }

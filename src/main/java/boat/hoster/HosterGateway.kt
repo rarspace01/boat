@@ -43,33 +43,48 @@ class HosterGateway(
 
     override fun canTakeCached(torrent: SearchHit): Boolean = cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) != null
 
-    /** The hoster with the most traffic left among those which have the torrent cached and more than it needs. */
+    /**
+     * Whether [hoster] takes a torrent of the size of [torrent] ([MultifileHoster.getMaximumTorrentSizeInBytes]); one of
+     * unknown size (0) is taken. Asked after the traffic: TorBox learns its plan, and with it its limit, from that.
+     */
+    private fun takesTheSizeOf(torrent: SearchHit, hoster: MultifileHoster): Boolean {
+        val limit = hoster.getMaximumTorrentSizeInBytes()
+        return limit <= 0 || torrent.sizeInBytes <= limit
+    }
+
+    /**
+     * The hoster with the most traffic left among those which have the torrent cached, more than it needs and take
+     * torrents of its size.
+     */
     fun cachedHosterWithTrafficFor(torrent: SearchHit, minimumTrafficInMB: Double): MultifileHoster? {
         if (torrent.cached.isEmpty()) return null
         val trafficByHoster = getRemainingTrafficInMBByHoster()
         val sizeInMB = torrent.sizeInBytes / 1024.0 / 1024.0
         return multifileHosterList
-                .filter { torrent.cached.contains(it.getName()) }
+                .filter { torrent.cached.contains(it.getName()) && takesTheSizeOf(torrent, it) }
                 .map { it to (trafficByHoster[it.getName()] ?: 0.0) }
                 .filter { (_, traffic) -> traffic >= minimumTrafficInMB && traffic > sizeInMB }
                 .maxByOrNull { (_, traffic) -> traffic }
                 ?.first
     }
 
-    fun hosterWithTheMostTraffic(): MultifileHoster {
+    /** The hoster with the most traffic left among those which take torrents of the size of [torrent], null if none does. */
+    fun hosterWithTheMostTraffic(torrent: SearchHit): MultifileHoster? {
         val trafficByHoster = getRemainingTrafficInMBByHoster()
-        return multifileHosterList.maxBy { trafficByHoster[it.getName()] ?: 0.0 }
+        return multifileHosterList.filter { takesTheSizeOf(torrent, it) }.maxByOrNull { trafficByHoster[it.getName()] ?: 0.0 }
     }
 
     fun selectHosterByPrio(torrent: SearchHit): MultifileHoster {
         val trafficByHoster = getRemainingTrafficInMBByHoster()
         val sizeInMB = torrent.sizeInBytes / 1024.0 / 1024.0
         // enough for this torrent and some more
-        val listOfMultiHostersWithTrafficLeft = multifileHosterList.filter { multifileHoster ->
+        // a hoster refuses a torrent above its size limit, unless none takes it
+        val takingTheSize = multifileHosterList.filter { takesTheSizeOf(torrent, it) }.ifEmpty { multifileHosterList }
+        val listOfMultiHostersWithTrafficLeft = takingTheSize.filter { multifileHoster ->
             val traffic = trafficByHoster[multifileHoster.getName()] ?: 0.0
             traffic > MIN_TRAFFIC_FOR_NEW_TRANSFER_MB && traffic > sizeInMB
         }
-        val potentialMultiHosters = listOfMultiHostersWithTrafficLeft.ifEmpty { multifileHosterList }
+        val potentialMultiHosters = listOfMultiHostersWithTrafficLeft.ifEmpty { takingTheSize }
         return potentialMultiHosters.minByOrNull { it.getPrio() } ?: potentialMultiHosters.first()
     }
 

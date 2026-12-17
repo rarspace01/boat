@@ -179,6 +179,17 @@ internal class TorboxTest {
     }
 
     @Test
+    fun shouldTakeTheSizeLimitFromThePlan() {
+        val gib = 1024L * 1024 * 1024
+        assertThat(torbox.getMaximumTorrentSizeInBytes()).`as`("before the plan is known").isEqualTo(200 * gib)
+        mapOf(0 to 10 * gib, 1 to 200 * gib, 3 to 200 * gib, 2 to 1024 * gib).forEach { (plan, limit) ->
+            answerGet("user/me", success("""{"plan":$plan}"""))
+            torbox.getRemainingTrafficInMB()
+            assertThat(torbox.getMaximumTorrentSizeInBytes()).`as`("plan $plan").isEqualTo(limit)
+        }
+    }
+
+    @Test
     fun shouldFindTheCachedHitsByTheirHashes() {
         val cached = SearchHit(name = "a", magnetUri = "magnet:?xt=urn:btih:${hashA.uppercase()}&dn=a")
         val notCached = SearchHit(name = "b", magnetUri = "magnet:?xt=urn:btih:$hashB&dn=b")
