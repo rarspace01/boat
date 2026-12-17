@@ -173,7 +173,11 @@ class Alldebrid(
         }
     }
 
-    /** AllDebrid refuses more (MAGNET_TOO_MANY_ACTIVE). */
+    /**
+     * AllDebrid refuses more with MAGNET_TOO_MANY_ACTIVE, "Already have maximum allowed active magnets (30)" (API docs).
+     * The docs don't say which magnets are active; boat counts those still processing (statusCode 0-3), not the ready
+     * ones. Apart from that an account holds at most 1000 magnets (MAGNET_TOO_MANY).
+     */
     override fun getMaximumActiveTransfers(): Int {
         return MAX_ACTIVE_MAGNETS
     }
