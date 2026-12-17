@@ -89,7 +89,10 @@ class HosterLimitProbe(
     /** By remote id or info hash, the remote ids of those still at the hoster afterwards. */
     private fun deleteDummies(hoster: MultifileHoster, hashes: Set<String>, remoteIds: Set<String>): List<String> {
         fun isDummy(transfer: HosterTransfer) = transfer.remoteId in remoteIds || transfer.infoHash?.lowercase() in hashes
-        hoster.getTransfers().filter(::isDummy).forEach { runCatching { hoster.delete(it) } }
+        hoster.getTransfers().filter(::isDummy).forEach { transfer ->
+            // a dummy it couldn't delete is still listed below and reported as left over
+            runCatching { hoster.delete(transfer) }.onFailure { log.warn("deleting dummy {} failed: {}", transfer.remoteId, it.message) }
+        }
         hosters.forgetTransfers()
         return hoster.getTransfers().filter(::isDummy).map { it.remoteId }
     }

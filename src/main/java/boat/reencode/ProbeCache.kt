@@ -6,6 +6,7 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.Objects
 
 /**
  * What ffprobe read of the videos of the library, by their path below the library root. An entry only counts while the
@@ -29,12 +30,15 @@ class ProbeCache(private val file: File?, private val saveEvery: Int = 500) {
         val source = file?.takeIf { it.isFile } ?: return HashMap()
         return try {
             val content = source.bufferedReader().use { gson.fromJson(it, Content::class.java) }
-            if (content?.version == VERSION) HashMap(content.entries.filterValues { it.streams != null }) else HashMap()
+            if (content?.version == VERSION) HashMap(content.entries.filterValues { hasStreams(it) }) else HashMap()
         } catch (e: Exception) {
             logger.warn("the re-encode probe cache {} can't be read, starting empty: {}", source, e.message)
             HashMap()
         }
     }
+
+    /** Gson fills an entry without its streams with null, past Kotlin's non-null type, so only a runtime check sees it. */
+    private fun hasStreams(entry: Entry): Boolean = Objects.nonNull(entry.streams)
 
     fun get(relativePath: String, size: Long, modified: Long): MediaStreams? = synchronized(lock) {
         loaded()[relativePath]?.takeIf { it.size == size && it.modified == modified }?.streams
