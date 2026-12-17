@@ -45,7 +45,7 @@ internal class DownloadTwoHostersTest {
     }
 
     private fun premiumizeTrafficLeftInGB(gb: Double) {
-        every { httpHelper.getPage(match { it.contains("account/info") }) } returns "{\"limit_used\": ${1.0 - gb / 1024.0}}"
+        every { httpHelper.getPage(match { it.contains("account/info") }, anyNullable(), any(), any()) } returns "{\"limit_used\": ${1.0 - gb / 1024.0}}"
     }
 
     private fun alldebrid(endpoint: String, json: String) {
@@ -59,7 +59,7 @@ internal class DownloadTwoHostersTest {
 
     /** Premiumize still has the same torrent, finished, e.g. from an older transfer. */
     private fun premiumizeHasTheTorrentToo() {
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"transfers\":[{\"id\":\"premiumize-1\",\"name\":\"Ivakisaka.2010.1080p\",\"status\":\"finished\"," +
                 "\"folder_id\":\"folder-1\",\"file_id\":null,\"src\":\"$magnet\",\"message\":\"\",\"progress\":1}]}"
     }
@@ -120,7 +120,7 @@ internal class DownloadTwoHostersTest {
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify { httpHelper.postPageResponse("https://api.alldebrid.com/v4/magnet/files", "id%5B%5D=777", any()) }
-        verify(exactly = 0) { httpHelper.getPage(match { it.contains("folder/list") || it.contains("item/details") }) }
+        verify(exactly = 0) { httpHelper.getPage(match { it.contains("folder/list") || it.contains("item/details") }, anyNullable(), any(), any()) }
     }
 
     @Test
@@ -162,7 +162,7 @@ internal class DownloadTwoHostersTest {
     }
 
     private fun premiumizeCacheCheck(cached: Boolean) {
-        every { httpHelper.getPage(match { it.contains("cache/check") }) } returns "{\"status\":\"success\",\"response\":[$cached]}"
+        every { httpHelper.getPage(match { it.contains("cache/check") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"response\":[$cached]}"
     }
 
     private fun failedAt(source: String, sizeInGB: Long = 20) = Transfer(
@@ -171,7 +171,7 @@ internal class DownloadTwoHostersTest {
     )
 
     private fun restartWithNothingAtTheHosters(transfer: Transfer): String {
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns "{\"status\":\"success\",\"transfers\":[]}"
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"transfers\":[]}"
         alldebrid("v4.1/magnet/status", """{"status":"success","data":{"magnets":[]}}""")
         stubTransfers(transfer)
         return download.commands.restartTransfer(transfer.id)

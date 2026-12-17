@@ -62,7 +62,7 @@ internal class DownloadTest {
     fun beforeEach() {
         // the target paths are stubbed by some tests, the others get the real ones
         mockkObject(LibraryPaths, EpisodeParser)
-        every { httpHelper.getPage(match { it.contains("account/info") }) } returns "{\"limit_used\": 0.1}"
+        every { httpHelper.getPage(match { it.contains("account/info") }, anyNullable(), any(), any()) } returns "{\"limit_used\": 0.1}"
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
         download = DownloadParts(
             listOf(Premiumize(httpHelper), Alldebrid(httpHelper)),
@@ -80,7 +80,7 @@ internal class DownloadTest {
     fun shouldSendARejectedTransferAgainWithAGrowingPauseAndGiveUpAfterFiveTries() {
         val transfer = Transfer(source = "Premiumize", uri = "magnet:?xt=urn:btih:123456789", transferStatus = TransferStatus.ADDED)
         stubTransfers(listOf(transfer))
-        every { httpHelper.getPage(match { it.contains("transfer/create") }) } returns "{\"status\":\"error\",\"message\":\"server error\"}"
+        every { httpHelper.getPage(match { it.contains("transfer/create") }, anyNullable(), any(), any()) } returns "{\"status\":\"error\",\"message\":\"server error\"}"
 
         download.sync.addTransfersToDownloadQueue()
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.SERVER_ERROR)
@@ -97,7 +97,7 @@ internal class DownloadTest {
         }
         assertThat(transfer.failedAddsToHoster).isEqualTo(6)
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ERROR)
-        verify(exactly = 6) { httpHelper.getPage(match { it.contains("transfer/create") }) }
+        verify(exactly = 6) { httpHelper.getPage(match { it.contains("transfer/create") }, anyNullable(), any(), any()) }
     }
 
     @Test
@@ -108,7 +108,7 @@ internal class DownloadTest {
         every { transferService.getAll() } returns listOf(stale)
         every { transferService.getById("t1") } returns current
         every { transferService.save(stale) } throws OptimisticLockingFailureException("changed meanwhile")
-        every { httpHelper.getPage(match { it.contains("transfer/create") }) } returns "{\"status\":\"success\",\"id\":\"remote-9\"}"
+        every { httpHelper.getPage(match { it.contains("transfer/create") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"id\":\"remote-9\"}"
 
         download.sync.addTransfersToDownloadQueue()
 
@@ -144,7 +144,7 @@ internal class DownloadTest {
         // deleted on the info page while it was uploaded
         every { transferService.getById(any()) } returns null
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
@@ -171,7 +171,7 @@ internal class DownloadTest {
     fun shouldUpdateTheTransferStatusOnceForAllAddedTransfers() {
         val transfers = (1..3).map { Transfer(source = "Premiumize", uri = "magnet:?xt=urn:btih:12345678$it", transferStatus = TransferStatus.ADDED) }
         stubTransfers(transfers)
-        every { httpHelper.getPage(match { it.contains("transfer/create") }) } returns "{\"status\":\"error\",\"message\":\"server error\"}"
+        every { httpHelper.getPage(match { it.contains("transfer/create") }, anyNullable(), any(), any()) } returns "{\"status\":\"error\",\"message\":\"server error\"}"
 
         download.sync.addTransfersToDownloadQueue()
 
@@ -437,7 +437,7 @@ internal class DownloadTest {
 
         val torrentFile = TorrentFile(name = "Ivakisaka.mkv", url = "http://premiumize.me/dl/ivakisaka.mkv", filesize = 1000L)
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns folderResponse
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -457,7 +457,7 @@ internal class DownloadTest {
         every { LibraryPaths.getSafeTitle(mediaItem) } returns "Dobi"
         every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 3)
         every { LibraryPaths.getTargetFile(any(), mediaItem, "Dobi", 7, 3, any()) } returns "/destination/Dobi.S07E03.mkv"
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Dobi.S01E03.mkv\",\"type\":\"file\",\"size\":800,\"link\":\"http://premiumize.me/dl/e.mkv\"}]}"
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
@@ -484,7 +484,7 @@ internal class DownloadTest {
         val folderResponse = "{\"status\":\"success\",\"content\":[" +
                 "{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":800,\"link\":\"http://premiumize.me/dl/movie.mkv\"}," +
                 "{\"id\":\"f2\",\"name\":\"Trailer.mkv\",\"type\":\"file\",\"size\":200,\"link\":\"http://premiumize.me/dl/trailer.mkv\"}]}"
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns folderResponse
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -512,7 +512,7 @@ internal class DownloadTest {
         every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(null, null)
         every { LibraryPaths.getTargetFile(any(), mediaItem, "Ivakisaka", null, null, any()) } returns "/destination/Movies/I/Ivakisaka {tmdb-27205}.mkv"
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns folderResponse
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -537,7 +537,7 @@ internal class DownloadTest {
         every { EpisodeParser.extractSeasonAndEpisode(any(), mediaItem) } returns Pair(1, 5)
         every { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, 5, any()) } returns "/destination/Series-Shows/B/Bacozami Bap {tvdb-81189}/Season 1/Bacozami Bap.S01E05.mkv"
         val folderResponse = "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Bacozami.Bap.E05.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb05.mkv\"}]}"
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns folderResponse
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -565,7 +565,7 @@ internal class DownloadTest {
                 "{\"id\":\"f1\",\"name\":\"Bacozami.Bap.S01E01.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
                 "{\"id\":\"f2\",\"name\":\"Bacozami.Bap.S01E02.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}" +
                 "]}"
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns folderResponse
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns folderResponse
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
@@ -592,7 +592,7 @@ internal class DownloadTest {
         every { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", 1, any(), any()) } answers { "$showFolder/Season 1/Bacozami Bap.S01E0${arg<Int>(4)}.mkv" }
         every { LibraryPaths.getTargetFile(any(), mediaItem, "Bacozami Bap", null, null, any()) } answers { "$showFolder/${firstArg<java.io.File>().name}" }
         // the preview comes last, it must neither replace the episode nor be the one which keeps the episode's name
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"content\":[" +
                 "{\"id\":\"f1\",\"name\":\"Bacozami Bap - S01E01.mkv\",\"type\":\"file\",\"size\":400000000,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
                 "{\"id\":\"f3\",\"name\":\"Bacozami Bap - S01E02.mkv\",\"type\":\"file\",\"size\":400000000,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}," +
                 "{\"id\":\"f2\",\"name\":\"Bacozami Bap - PV1.mkv\",\"type\":\"file\",\"size\":5000000,\"link\":\"http://premiumize.me/dl/pv1.mkv\"}" +
@@ -622,14 +622,14 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify(exactly = 0) { transferService.delete(any()) }
-        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }) }
+        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }, anyNullable(), any(), any()) }
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
     }
 
@@ -638,7 +638,7 @@ internal class DownloadTest {
         val transfer = Transfer(hosterName = "../../Evil", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, remoteId = "remote-789", source = "Premiumize")
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("E", "/destination/Movies/E/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"content\":[" +
                 "{\"id\":\"f1\",\"name\":\"../a.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/a.mkv\"}," +
                 "{\"id\":\"f2\",\"name\":\"Sub/../../b.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/b.mkv\"}" +
                 "]}"
@@ -669,7 +669,7 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("B", "/destination/Series-Shows/B/Bacozami.Bap/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"content\":[" +
                 "{\"id\":\"f1\",\"name\":\"Bacozami.Bap.S01E01.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
                 "{\"id\":\"f2\",\"name\":\"Bacozami.Bap.S01E02.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}" +
                 "]}"
@@ -678,7 +678,7 @@ internal class DownloadTest {
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify(exactly = 0) { transferService.delete(any()) }
-        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }) }
+        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }, anyNullable(), any(), any()) }
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
     }
 
@@ -692,13 +692,13 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
 
         verify { transferService.delete(transfer) }
-        verify { httpHelper.getPage(match { it.contains("transfer/delete") && it.contains("remote-123") }) }
+        verify { httpHelper.getPage(match { it.contains("transfer/delete") }, "id=remote-123", any(), any()) }
     }
 
     private fun stubUploadableTransfers(vararg names: String): MutableList<Transfer> {
@@ -711,7 +711,7 @@ internal class DownloadTest {
         every { rcloneUploader.isInstalled() } returns true
         every { cloudService.isTargetFolderReady } returns true
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         return transfers
     }
@@ -765,7 +765,7 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
@@ -791,7 +791,7 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(otherTransfer, transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("M", "/destination/transfer/M/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"movie.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/movie.mkv\"}]}"
 
         download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
@@ -806,7 +806,7 @@ internal class DownloadTest {
         download.hosters.getRemainingTrafficInMB()
         download.hosters.getRemainingTrafficInMB()
 
-        verify(exactly = 1) { httpHelper.getPage(match { it.contains("account/info") }) }
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("account/info") }, anyNullable(), any(), any()) }
     }
 
     @Test
@@ -818,7 +818,7 @@ internal class DownloadTest {
             source = "Premiumize"
         )
         stubTransfers(listOf(transfer))
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[]}"
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"content\":[]}"
 
         repeat(TransferLifecycle.MAX_UPLOAD_TO_DRIVE_RETRIES + 1) {
             download.uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
@@ -840,7 +840,7 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("B", "/destination/Series-Shows/B/Bacozami.Bap/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"content\":[" +
                 "{\"id\":\"f1\",\"name\":\"Bacozami.Bap.S01E01.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
                 "{\"id\":\"f2\",\"name\":\"Bacozami.Bap.S01E02.mkv\",\"type\":\"file\",\"size\":2000,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}" +
                 "]}"
@@ -861,7 +861,7 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
@@ -885,7 +885,7 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 
@@ -893,7 +893,7 @@ internal class DownloadTest {
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.UPLOAD_TO_DRIVE_FAILED)
         verify(exactly = 0) { transferService.delete(any()) }
-        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }) }
+        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }, anyNullable(), any(), any()) }
 
         // the next download is checked against the space left after this one
         verify { cloudService.forgetFreeSpace() }
@@ -912,7 +912,7 @@ internal class DownloadTest {
             source = "Premiumize"
         )
         stubTransfers(listOf(transfer))
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"transfers\":[{\"id\":\"remote-123\",\"name\":\"Ivakisaka.2010.1080p.mkv\",\"status\":\"finished\"," +
                 "\"folder_id\":\"folder-1\",\"file_id\":null,\"src\":\"magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2\",\"message\":\"\",\"progress\":1}]}"
 
@@ -928,11 +928,11 @@ internal class DownloadTest {
         download.hosters.hosterTransfers
         val second = download.hosters.hosterTransfers
 
-        verify(exactly = 1) { httpHelper.getPage(match { it.contains("transfer/list") }) }
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) }
 
         download.hosters.delete(second.single())
         download.hosters.hosterTransfers
-        verify(exactly = 2) { httpHelper.getPage(match { it.contains("transfer/list") }) }
+        verify(exactly = 2) { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) }
     }
 
     @Test
@@ -958,7 +958,7 @@ internal class DownloadTest {
                 "\"src\":\"${hash?.let { "magnet:?xt=urn:btih:$it" } ?: "https://example.test/$id.torrent"}\",\"message\":\"\",\"progress\":$progress}"
 
     private fun stubRemoteTransfers(vararg transfers: String) {
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"transfers\":[" + transfers.joinToString(",") + "]}"
     }
 
@@ -1037,37 +1037,37 @@ internal class DownloadTest {
     fun shouldDeleteTransferAndItsRemoteTorrent() {
         val transfer = failedTransfer()
         stubTransfers(listOf(transfer))
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns readyTransferList
 
         val message = download.commands.deleteTransfer(transfer.id)
 
         assertThat(message).contains("deleted")
         verify { transferService.delete(transfer) }
-        verify { httpHelper.getPage(match { it.contains("transfer/delete") && it.contains("remote-123") }) }
+        verify { httpHelper.getPage(match { it.contains("transfer/delete") }, "id=remote-123", any(), any()) }
     }
 
     @Test
     fun shouldFindRemoteTorrentByInfoHashWithoutRemoteId() {
         val transfer = failedTransfer(remoteId = null)
         stubTransfers(listOf(transfer))
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns readyTransferList
 
         download.commands.deleteTransfer(transfer.id)
 
-        verify { httpHelper.getPage(match { it.contains("transfer/delete") && it.contains("remote-123") }) }
+        verify { httpHelper.getPage(match { it.contains("transfer/delete") }, "id=remote-123", any(), any()) }
     }
 
     @Test
     fun shouldNotDeleteOrRestartTransferUploadingToDrive() {
         val transfer = failedTransfer().apply { transferStatus = TransferStatus.UPLOADING_TO_DRIVE }
         stubTransfers(listOf(transfer))
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns readyTransferList
 
         assertThat(download.commands.deleteTransfer(transfer.id)).contains("uploading")
         assertThat(download.commands.restartTransfer(transfer.id)).contains("uploading")
 
         verify(exactly = 0) { transferService.delete(any()) }
-        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }) }
+        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }, anyNullable(), any(), any()) }
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.UPLOADING_TO_DRIVE)
     }
 
@@ -1083,14 +1083,14 @@ internal class DownloadTest {
     fun shouldRestartUploadToDriveIfFilesAreReadyAtHoster() {
         val transfer = failedTransfer()
         stubTransfers(listOf(transfer))
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns readyTransferList
 
         download.commands.restartTransfer(transfer.id)
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
         assertThat(transfer.failedUploadsToDrive).isEqualTo(0)
         assertThat(transfer.remoteId).isEqualTo("remote-123")
-        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }) }
+        verify(exactly = 0) { httpHelper.getPage(match { it.contains("transfer/delete") }, anyNullable(), any(), any()) }
         verify { transferService.save(transfer) }
     }
 
@@ -1098,14 +1098,14 @@ internal class DownloadTest {
     fun shouldAddTransferAgainIfHosterHasNoReadyFiles() {
         val transfer = failedTransfer().apply { transferStatus = TransferStatus.ERROR }
         stubTransfers(listOf(transfer))
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns readyTransferList.replace("finished", "error")
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns readyTransferList.replace("finished", "error")
 
         download.commands.restartTransfer(transfer.id)
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED)
         assertThat(transfer.remoteId).isNull()
         assertThat(transfer.failedUploadsToDrive).isEqualTo(0)
-        verify { httpHelper.getPage(match { it.contains("transfer/delete") && it.contains("remote-123") }) }
+        verify { httpHelper.getPage(match { it.contains("transfer/delete") }, "id=remote-123", any(), any()) }
         verify { transferService.save(transfer) }
     }
 
@@ -1121,7 +1121,7 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
             "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":$fileSize,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
 
         val snapshots = mutableListOf<Pair<Double, Duration>>()
@@ -1160,7 +1160,7 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("B", "/destination/Series-Shows/B/Bacozami.Bap/")
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns "{\"status\":\"success\",\"content\":[" +
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"content\":[" +
             "{\"id\":\"f0\",\"name\":\"Bacozami.Bap.S01E01.srt\",\"type\":\"file\",\"size\":$subtitleSize,\"link\":\"http://premiumize.me/dl/bb01.srt\"}," +
             "{\"id\":\"f1\",\"name\":\"Bacozami.Bap.S01E01.mkv\",\"type\":\"file\",\"size\":$episodeSize,\"link\":\"http://premiumize.me/dl/bb01.mkv\"}," +
             "{\"id\":\"f2\",\"name\":\"Bacozami.Bap.S01E02.mkv\",\"type\":\"file\",\"size\":$episodeSize,\"link\":\"http://premiumize.me/dl/bb02.mkv\"}" +
@@ -1202,9 +1202,9 @@ internal class DownloadTest {
         )
         stubTransfers(listOf(transfer))
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("I", "/destination/Movies/I/")
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns
             "{\"status\":\"success\",\"transfers\":[{\"id\":\"remote-123\",\"name\":\"Ivakisaka\",\"folder_id\":\"\",\"file_id\":\"f1\",\"status\":\"finished\",\"src\":\"magnet:?xt=urn:btih:abcdef1234\",\"message\":\"\",\"progress\":1.0}]}"
-        every { httpHelper.getPage(match { it.contains("folder/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) } returns
             "{\"status\":\"success\",\"content\":[{\"id\":\"f1\",\"name\":\"Ivakisaka.mkv\",\"type\":\"file\",\"size\":1000,\"link\":\"http://premiumize.me/dl/ivakisaka.mkv\"}]}"
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
 

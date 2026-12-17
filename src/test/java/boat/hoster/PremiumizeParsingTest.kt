@@ -21,8 +21,8 @@ internal class PremiumizeParsingTest {
     }
 
     private fun answerCacheCheckWithAllCached() {
-        every { httpHelper.getPage(match { it.contains("cache/check") }) } answers {
-            val numberOfItems = firstArg<String>().split("&items%5B%5D=").size - 1
+        every { httpHelper.getPage(match { it.contains("cache/check") }, anyNullable(), any(), any()) } answers {
+            val numberOfItems = secondArg<String>().split("items%5B%5D=").size - 1
             "{\"status\":\"success\",\"response\":[" + List(numberOfItems) { "true" }.joinToString(",") + "]}"
         }
     }
@@ -36,7 +36,7 @@ internal class PremiumizeParsingTest {
         val cached = premiumize.cachedTorrentIds(torrents)
         // Then
         assertThat(cached).containsExactlyInAnyOrderElementsOf(torrents.map { it.torrentId })
-        verify(exactly = 3) { httpHelper.getPage(match { it.contains("cache/check") }) }
+        verify(exactly = 3) { httpHelper.getPage(match { it.contains("cache/check") }, anyNullable(), any(), any()) }
     }
 
     @Test
@@ -59,7 +59,7 @@ internal class PremiumizeParsingTest {
         val cached = premiumize.cachedTorrentIds(torrents)
         // Then
         assertThat(cached).containsExactlyInAnyOrderElementsOf(torrents.map { it.torrentId })
-        verify(exactly = 1) { httpHelper.getPage(match { it.contains("cache/check") }) }
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("cache/check") }, anyNullable(), any(), any()) }
     }
 
     private fun transferJson(id: String, message: String) =
@@ -67,7 +67,7 @@ internal class PremiumizeParsingTest {
                 "\"src\":\"magnet:?xt=urn:btih:abc$id\",\"folder_id\":\"folder$id\",\"file_id\":\"file$id\"}"
 
     private fun givenTransferList(vararg transfers: String) {
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns
                 "{\"status\":\"success\",\"transfers\":[" + transfers.joinToString(",") + "]}"
     }
 
@@ -130,7 +130,7 @@ internal class PremiumizeParsingTest {
     @Test
     fun shouldReturnNoRemoteTorrentsForInvalidResponse() {
         // Given
-        every { httpHelper.getPage(match { it.contains("transfer/list") }) } returns "<html>502 Bad Gateway</html>"
+        every { httpHelper.getPage(match { it.contains("transfer/list") }, anyNullable(), any(), any()) } returns "<html>502 Bad Gateway</html>"
         // When
         var hosterTransfers = emptyList<HosterTransfer>()
         val errors = expectedErrors(Premiumize::class.java) { hosterTransfers = premiumize.getTransfers() }
@@ -141,9 +141,9 @@ internal class PremiumizeParsingTest {
 
     @Test
     fun shouldListFilesOfFolderAndSubfolder() {
-        every { httpHelper.getPage(match { it.contains("id=root") }) } returns
+        every { httpHelper.getPage(match { it.contains("id=root") }, anyNullable(), any(), any()) } returns
                 """{"content":[{"type":"folder","id":"sub","name":"Sub"},{"type":"file","id":"1","name":"a.mkv","size":10,"link":"http://a"}]}"""
-        every { httpHelper.getPage(match { it.contains("id=sub") }) } returns
+        every { httpHelper.getPage(match { it.contains("id=sub") }, anyNullable(), any(), any()) } returns
                 """{"content":[{"type":"file","id":"2","name":"b.mkv","size":20,"link":"http://b"}]}"""
 
         val files = premiumize.getFiles(HosterTransfer("Test", folderId = "root"))
@@ -153,9 +153,9 @@ internal class PremiumizeParsingTest {
 
     @Test
     fun shouldReturnNoFilesInsteadOfAPartialListIfASubfolderFails() {
-        every { httpHelper.getPage(match { it.contains("id=root") }) } returns
+        every { httpHelper.getPage(match { it.contains("id=root") }, anyNullable(), any(), any()) } returns
                 """{"content":[{"type":"file","id":"1","name":"a.mkv","size":10,"link":"http://a"},{"type":"folder","id":"sub","name":"Sub"}]}"""
-        every { httpHelper.getPage(match { it.contains("id=sub") }) } returns "not json"
+        every { httpHelper.getPage(match { it.contains("id=sub") }, anyNullable(), any(), any()) } returns "not json"
 
         val files = premiumize.getFiles(HosterTransfer("Test", folderId = "root"))
 
@@ -164,7 +164,7 @@ internal class PremiumizeParsingTest {
 
     @Test
     fun shouldReturnNoFilesIfAFileHasNoLink() {
-        every { httpHelper.getPage(match { it.contains("id=root") }) } returns
+        every { httpHelper.getPage(match { it.contains("id=root") }, anyNullable(), any(), any()) } returns
                 """{"content":[{"type":"file","id":"1","name":"a.mkv","size":10}]}"""
 
         val files = premiumize.getFiles(HosterTransfer("Test", folderId = "root"))
@@ -183,31 +183,31 @@ internal class PremiumizeParsingTest {
 
     @Test
     fun shouldFindTheFileOfASingleFileTransferWithoutListingTheOtherFolders() {
-        every { httpHelper.getPage(match { it.contains("folder/list") && !it.contains("id=") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") && !it.contains("id=") }, anyNullable(), any(), any()) } returns
                 content(folder("other1"), folder("other2"), file("f1", "Ivakisaka.mkv"))
 
         val files = premiumize.getFiles(singleFileTorrent(folderId = null))
 
         assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
-        verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }) }
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) }
     }
 
     @Test
     fun shouldLookInTheFolderOfASingleFileTransfer() {
-        every { httpHelper.getPage(match { it.contains("folder/list?id=folder-1&") }) } returns content(file("f1", "Ivakisaka.mkv"))
+        every { httpHelper.getPage(match { it.contains("folder/list?id=folder-1&") }, anyNullable(), any(), any()) } returns content(file("f1", "Ivakisaka.mkv"))
 
         val files = premiumize.getFiles(singleFileTorrent(folderId = "folder-1"))
 
         assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
-        verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }) }
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) }
     }
 
     @Test
     fun shouldSkipAFolderWhichCantBeReadWhileLookingForTheFileOfASingleFileTransfer() {
-        every { httpHelper.getPage(match { it.contains("folder/list") && !it.contains("id=") }) } returns
+        every { httpHelper.getPage(match { it.contains("folder/list") && !it.contains("id=") }, anyNullable(), any(), any()) } returns
                 content(folder("broken"), folder("sub"))
-        every { httpHelper.getPage(match { it.contains("folder/list?id=broken&") }) } returns "<html>maintenance</html>"
-        every { httpHelper.getPage(match { it.contains("folder/list?id=sub&") }) } returns content(file("f1", "Ivakisaka.mkv"))
+        every { httpHelper.getPage(match { it.contains("folder/list?id=broken&") }, anyNullable(), any(), any()) } returns "<html>maintenance</html>"
+        every { httpHelper.getPage(match { it.contains("folder/list?id=sub&") }, anyNullable(), any(), any()) } returns content(file("f1", "Ivakisaka.mkv"))
 
         var files = emptyList<boat.core.TorrentFile>()
         val warnings = expectedErrors(Premiumize::class.java) { files = premiumize.getFiles(singleFileTorrent(folderId = null)) }

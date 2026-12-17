@@ -139,7 +139,7 @@ internal class DownloadFlowTest : BoatSpringTest() {
             transferService.getAll().single().transferStatus == TransferStatus.DOWNLOADING_TO_MULTIHOSTER
         }
         assertThat(web.requestsTo("transfer/create")).hasSize(1)
-        assertThat(web.requestsTo("transfer/create").single().url.lowercase()).contains("src=magnet%3a%3fxt%3durn%3abtih%3a$hash")
+        assertThat(web.requestsTo("transfer/create").single().body.orEmpty().lowercase()).contains("src=magnet%3a%3fxt%3durn%3abtih%3a$hash")
         val downloading = transferService.getAll().single()
         assertThat(downloading.remoteId).isEqualTo("remote-1")
         assertThat(downloading.transferStatus).isEqualTo(TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
@@ -154,7 +154,7 @@ internal class DownloadFlowTest : BoatSpringTest() {
         assertThat(File(rclone.drive, UPLOADED_PATH).readText()).isEqualTo(fileLink)
         assertThat(rclone.calls.filter { it.contains("copyurl") }).singleElement().asString().contains(fileLink)
         assertThat(web.requestsTo("transfer/delete")).hasSize(1)
-        assertThat(web.requestsTo("transfer/delete").single().url).contains("id=remote-1")
+        assertThat(web.requestsTo("transfer/delete").single().body).isEqualTo("id=remote-1")
     }
 
     @Test
