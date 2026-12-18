@@ -164,3 +164,25 @@ class MediaProxyServiceRemoteIdTest {
         assertThat(tvdb.parseSeriesPage("""{"status": "failure", "data": null}""")).isNull()
     }
 }
+
+class MediaCacheIdIndexTest {
+
+    @Test
+    fun `should find the items of an id also after the cache changed`(@TempDir tempDir: Path) {
+        val cache = MediaCache(tempDir.resolve("cache").toString())
+        val movie = MediaItem("Some Movie", "Some Movie", 1999, MediaType.Movie, "{tmdb-1}")
+        val series = MediaItem("Bacozami Bap", "Bacozami Bap", 2008, MediaType.Series, "{tmdb-1}")
+        cache.put(MediaCacheKey.Search("Some Movie"), listOf(movie, MediaItem("Other", "Other", 2001, MediaType.Movie, "{tmdb-2}")))
+
+        assertThat(cache.itemsWithId("{tmdb-1}")).containsExactly(movie)
+        assertThat(cache.itemsWithId("{tmdb-3}")).isEmpty()
+
+        // a new search with the same id, and one which replaces what was cached under its key
+        cache.put(MediaCacheKey.Search("Bacozami Bap"), listOf(series))
+        assertThat(cache.itemsWithId("{tmdb-1}")).containsExactlyInAnyOrder(movie, series)
+        cache.put(MediaCacheKey.Search("Some Movie"), listOf(MediaItem("Other", "Other", 2001, MediaType.Movie, "{tmdb-2}")))
+        assertThat(cache.itemsWithId("{tmdb-1}")).containsExactly(series)
+        cache.clear()
+        assertThat(cache.itemsWithId("{tmdb-1}")).isEmpty()
+    }
+}

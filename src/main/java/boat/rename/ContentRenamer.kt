@@ -11,6 +11,10 @@ import boat.rename.JunkDetector.getSkipReason
 import boat.rename.LibraryFolders.isInExtrasFolder
 import boat.rename.MovieNameParser.normalizeMovieTitle
 import boat.core.LoggerDelegate
+import boat.core.Workers
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Future
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
@@ -27,13 +31,23 @@ import org.springframework.stereotype.Service
  * (finding the movie in the media proxy) and [LibraryPaths] (the new path).
  */
 @Service
-class ContentRenamer(val mediaProxyService: MediaProxyService, private val settings: BoatSettings = BoatSettings()) {
+class ContentRenamer(
+    val mediaProxyService: MediaProxyService,
+    private val settings: BoatSettings = BoatSettings(),
+    /** [Workers.renameFiles] identifies the files of a test run at the same time. */
+    workers: Workers = Workers.SHARED,
+) {
 
     private val logger by LoggerDelegate()
 
     private val movieMatcher = MovieMatcher(mediaProxyService)
 
+    private val identifyExecutor = workers.renameFiles
+
     companion object {
+        /** How many files of a test run are identified in front of the one which is worked on. */
+        private const val AHEAD = 64
+
         // extras released on their own, e.g. "Some.Movie.Extras-Grym"
         private val extrasReleaseFolderPattern = "(?i)[\\s._-]extras(?:-[a-z0-9]+)?$".toRegex()
 
@@ -55,7 +69,18 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
         val writer = logFile?.let { BufferedWriter(FileWriter(it, true)) }
         val searchesBefore = mediaProxyService.onlineSearches
         try {
-            processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), HashMap(), skipFilesWithRemoteId, result)
+            if (isTestRun) {
+                // nothing moves, so the files can be identified at the same time, in front of the one which is worked on;
+                // what is done with them (targets, marks of duplicates, subtitles) still goes in their order
+                val files = mutableListOf<File>()
+                val listed = listFolder(File(path), files, result)
+                Lookahead(files, skipFilesWithRemoteId).use { lookahead ->
+                    processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), HashMap(), skipFilesWithRemoteId, result, listed, lookahead)
+                }
+            } else {
+                // a moved file changes the folders the files after it are identified by, one after the other as they are worked on
+                processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), HashMap(), skipFilesWithRemoteId, result)
+            }
             return result
         } finally {
             result.timings.onlineSearches.addAndGet(mediaProxyService.onlineSearches - searchesBefore)
@@ -103,7 +128,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
      * What [file] is, from its path and the files next to it. Without [trustRemoteMediaId] an id like `{tmdb-123}` in
      * the path is ignored and the title is searched again.
      */
-    private fun identify(file: File, skipFilesWithRemoteId: Boolean, trustRemoteMediaId: Boolean, timings: RenameTimings? = null): Identification {
+    private fun identify(file: File, skipFilesWithRemoteId: Boolean, trustRemoteMediaId: Boolean, lookups: LookupTimer? = null): Identification {
         val fullName = file.absolutePath
         // only read when it is needed: a number of the name like the year of "Kapodo (1999)" could be S19E99, which is
         // decided by the names of all files of the folder, read anew for each file; for every movie of a letter folder
@@ -161,7 +186,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
         if (skipFilesWithRemoteId && remoteMediaId != null) {
             return Identification(extractedName, year, parsedSeasonAndEpisode, null, "already has $remoteMediaId")
         }
-        var mediaResult = timings.lookup {
+        var mediaResult = lookups.lookup {
             remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, extractedName, mediaIndicator) }
                 ?: if (isMovieInSeriesPath && year == null) movieMatcher.searchMovieByTitle(extractedName)
                 else movieMatcher.searchMediaForFile(extractedName, year, mediaIndicator, (isSeriesPath && !isMovieInSeriesPath) || isSeriesInMoviePath)
@@ -173,7 +198,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
         ) {
             val (movieName, movieYear) = MovieNameParser.extractMovieInSeriesNameAndYear(file)
             if (movieYear != null) {
-                timings.lookup { movieMatcher.searchMediaForFile(movieName, movieYear, MediaType.Movie, isSeriesPath = false) }?.takeIf { it.type == MediaType.Movie }?.let { movie ->
+                lookups.lookup { movieMatcher.searchMediaForFile(movieName, movieYear, MediaType.Movie, isSeriesPath = false) }?.takeIf { it.type == MediaType.Movie }?.let { movie ->
                     mediaResult = movie
                     extractedName = movieName
                     year = movieYear
@@ -187,7 +212,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
             val (parsedSeason, episode) = EpisodeParser.extractSeasonAndEpisode(file, mediaResult)
             var season = parsedSeason
             // a part of the show numbered from season 1 on ("Bogabo Part II.S01E15" is S02E15 if season 2 is "Part 2")
-            if (season != null && mediaResult.type == MediaType.Series) timings.lookup { namedSeason(file, mediaResult) }?.let { season = it }
+            if (season != null && mediaResult.type == MediaType.Series) lookups.lookup { namedSeason(file, mediaResult) }?.let { season = it }
             seasonAndEpisode = lazyOf(season to episode)
             // the path has no year, so take the year of the looked up show (but not a future one from a hash)
             if (year == null) {
@@ -196,7 +221,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
             // movies are named by the year of their premiere like IMDb and the release groups do, TMDB dates a movie
             // by its first theatrical release, which can be later (Casablanca 1942 / 1943, The Evil Dead 1981 / 1983)
             if (mediaResult.type == MediaType.Movie) {
-                val releaseYears = timings.lookup { mediaProxyService.theatricalYearsOf(mediaResult) }
+                val releaseYears = lookups.lookup { mediaProxyService.theatricalYearsOf(mediaResult) }
                 val premiereYear = releaseYears.minOrNull()
                 if (premiereYear != null && (year == null || year in releaseYears)) {
                     year = premiereYear
@@ -212,9 +237,85 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
         return Identification(extractedName, year, seasonAndEpisode, mediaResult)
     }
 
-    /** [block] as [RenameTimings.Phase.LOOKUPS] of these timings, if there are any. */
-    private inline fun <T> RenameTimings?.lookup(block: () -> T): T =
-        if (this == null) block() else measure(RenameTimings.Phase.LOOKUPS, block)
+    /** The time one [identify] spent on lookups, for [RenameTimings.Phase.LOOKUPS]. */
+    private class LookupTimer {
+        var nanos = 0L
+    }
+
+    private inline fun <T> LookupTimer?.lookup(block: () -> T): T {
+        if (this == null) return block()
+        val start = System.nanoTime()
+        try {
+            return block()
+        } finally {
+            nanos += System.nanoTime() - start
+        }
+    }
+
+    /** What [identify] found for a file, how long it took and how much of it were lookups. */
+    private class Identified(val identification: Identification, val nanos: Long, val lookupNanos: Long)
+
+    private fun identifyTimed(file: File, skipFilesWithRemoteId: Boolean): Identified {
+        val lookups = LookupTimer()
+        val start = System.nanoTime()
+        val identification = identify(file, skipFilesWithRemoteId, trustRemoteMediaId = true, lookups)
+        return Identified(identification, System.nanoTime() - start, lookups.nanos)
+    }
+
+    /**
+     * A folder of a test run, listed before the run: its entries in the order they are worked on, a file with its index
+     * among all files of the run ([Lookahead]), a folder with what is listed of it.
+     */
+    private class ListedFolder(val entries: List<ListedEntry>, val listingNanos: Long)
+
+    private class ListedEntry(val file: File, val fileIndex: Int, val folder: ListedFolder?)
+
+    /** Lists [folder] and its folders, its files are added to [files] in the order the run works on them. */
+    private fun listFolder(folder: File, files: MutableList<File>, result: RunResult): ListedFolder {
+        result.currentFolder = folder
+        val start = System.nanoTime()
+        val listing = orderedListing(folder)
+        val listingNanos = System.nanoTime() - start
+        result.timings.add(RenameTimings.Phase.LISTING, listingNanos)
+        val entries = listing.orEmpty().map { (file, isFile) ->
+            if (isFile) ListedEntry(file, files.size, null).also { files += file }
+            else ListedEntry(file, -1, listFolder(file, files, result))
+        }
+        return ListedFolder(entries, listingNanos)
+    }
+
+    // the videos first, a subtitle follows the mark its video got
+    private fun orderedListing(folder: File): List<Pair<File, Boolean>>? =
+        folder.listFiles()?.sortedBy { it.extension.lowercase() !in videoExtensions }?.map { it to it.isFile }
+
+    /**
+     * Identifies the [files] of a test run on [identifyExecutor], up to [AHEAD] files in front of the one asked for, so
+     * the files which are worked on next are there first.
+     */
+    private inner class Lookahead(private val files: List<File>, private val skipFilesWithRemoteId: Boolean) : AutoCloseable {
+        private val futures = arrayOfNulls<Future<Identified>>(files.size)
+        private var submitted = 0
+
+        fun get(index: Int): Identified {
+            while (submitted < files.size && submitted <= index + AHEAD) {
+                val file = files[submitted]
+                futures[submitted] = identifyExecutor.submit(Callable { identifyTimed(file, skipFilesWithRemoteId) })
+                submitted++
+            }
+            val future = futures[index] ?: error("${files[index]} was taken already")
+            futures[index] = null
+            return try {
+                future.get()
+            } catch (e: ExecutionException) {
+                throw e.cause ?: e
+            }
+        }
+
+        /** The files which are not needed any more, the run failed. */
+        override fun close() {
+            futures.forEach { it?.cancel(true) }
+        }
+    }
 
     /**
      * The season named by the title in front of `SxxEyy` of [file] ([NamedSeasons]), null if it names none. The names of
@@ -290,36 +391,45 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
      */
     private fun processFilesFromDirectoryInternal(
         path: String, logWriter: BufferedWriter?, isTestRun: Boolean, basePath: String?, assignedTargets: MutableSet<String>,
-        videoMarks: MutableMap<String, MutableList<VideoMark>>, skipFilesWithRemoteId: Boolean, result: RunResult
+        videoMarks: MutableMap<String, MutableList<VideoMark>>, skipFilesWithRemoteId: Boolean, result: RunResult,
+        /** The folder as a test run listed it before, its files are identified by the [lookahead]; null: listed and identified now. */
+        listed: ListedFolder? = null, lookahead: Lookahead? = null,
     ): Boolean {
         var movedAny = false
         val timings = result.timings
-        val folderStart = System.nanoTime()
-        var subfolderNanos = 0L
+        // the time of the folder's own files (listing, identifying, targets), not of its folders
+        var folderNanos = 0L
         var filesOfFolder = 0
-        // the videos first, a subtitle follows the mark its video got
-        val files = timings.measure(RenameTimings.Phase.LISTING) {
-            File(path).listFiles()?.sortedBy { it.extension.lowercase() !in videoExtensions }?.map { it to it.isFile }
+        val entries = if (listed != null) {
+            folderNanos += listed.listingNanos
+            listed.entries
+        } else {
+            val start = System.nanoTime()
+            val listing = orderedListing(File(path))
+            (System.nanoTime() - start).let { folderNanos += it; timings.add(RenameTimings.Phase.LISTING, it) }
+            listing?.map { (file, isFile) -> ListedEntry(file, if (isFile) 0 else -1, null) }
         }
         result.currentFolder = File(path)
-        files?.let { fileList ->
-            for ((file, isFile) in fileList) {
-                if (isFile) {
+        entries?.let { entryList ->
+            for (entry in entryList) {
+                val file = entry.file
+                if (entry.fileIndex >= 0) {
                     result.filesChecked++
                     filesOfFolder++
                     val fullName = file.absolutePath
-                    val identifyStart = System.nanoTime()
-                    val lookupsBefore = timings.nanos(RenameTimings.Phase.LOOKUPS)
-                    val identification = identify(file, skipFilesWithRemoteId, trustRemoteMediaId = true, timings)
+                    val identified = lookahead?.get(entry.fileIndex) ?: identifyTimed(file, skipFilesWithRemoteId)
+                    val identification = identified.identification
+                    timings.add(RenameTimings.Phase.LOOKUPS, identified.lookupNanos)
+                    timings.add(RenameTimings.Phase.NAMES, identified.nanos - identified.lookupNanos)
+                    folderNanos += identified.nanos
                     val targetsStart = System.nanoTime()
-                    timings.add(RenameTimings.Phase.NAMES, targetsStart - identifyStart - (timings.nanos(RenameTimings.Phase.LOOKUPS) - lookupsBefore))
                     val extractedName = identification.extractedName
                     val year = identification.year
                     val mediaResult = identification.mediaResult
                     if (identification.skipReason != null) {
                         // the season and episode are only read for the log
                         logWriter?.write("F:'$fullName'→'$extractedName'→'null' (Y: $year, S: ${identification.season}, E: ${identification.episode})  skipped, ${identification.skipReason}\n")
-                        timings.add(RenameTimings.Phase.TARGETS, System.nanoTime() - targetsStart)
+                        (System.nanoTime() - targetsStart).let { folderNanos += it; timings.add(RenameTimings.Phase.TARGETS, it) }
                         continue
                     }
 
@@ -395,11 +505,11 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
                         }
                     }
                     logWriter?.write(logLine + "\n")
-                    timings.add(RenameTimings.Phase.TARGETS, System.nanoTime() - targetsStart)
+                    (System.nanoTime() - targetsStart).let { folderNanos += it; timings.add(RenameTimings.Phase.TARGETS, it) }
                 } else {
-                    val subfolderStart = System.nanoTime()
-                    val movedInSubfolder = processFilesFromDirectoryInternal(file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, videoMarks, skipFilesWithRemoteId, result)
-                    subfolderNanos += System.nanoTime() - subfolderStart
+                    val movedInSubfolder = processFilesFromDirectoryInternal(
+                        file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, videoMarks, skipFilesWithRemoteId, result, entry.folder, lookahead
+                    )
                     if (movedInSubfolder) {
                         movedAny = true
                         // only folders the run emptied, not the category and letter folders of the library ("Series-Shows/B")
@@ -409,7 +519,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
                 }
             }
         }
-        if (filesOfFolder > 0) timings.folderDone(File(path), filesOfFolder, System.nanoTime() - folderStart - subfolderNanos)
+        if (filesOfFolder > 0) timings.folderDone(File(path), filesOfFolder, folderNanos)
         return movedAny
     }
 
