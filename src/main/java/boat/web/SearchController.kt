@@ -283,7 +283,7 @@ class SearchController(
         jobs.requestSync()
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(webPage {
             if (queued.isNotEmpty()) {
-                b { +"cached without seeders and no traffic left at the hoster which has it, queued instead: $queued" }
+                b { +"no hoster can take it now (cached without seeders and no traffic left where it is cached, or too big), queued instead: $queued" }
                 br()
             }
             switchToProgress()

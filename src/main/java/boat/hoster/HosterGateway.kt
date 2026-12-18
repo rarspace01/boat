@@ -4,6 +4,7 @@ import boat.core.Caches
 import boat.core.Expiring
 import java.time.Duration
 import boat.transfer.Transfer
+import boat.transfer.TransferStatus
 import boat.search.CacheStateLookup
 import boat.search.SearchHit
 import boat.releases.MagnetUris
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Component
 
 /**
  * The multifilehosters as boat sees them: their list (by [MultifileHoster.getPrio]), their torrents and their traffic
- * (both reused for a few seconds, each is an API call per hoster), which hoster a torrent goes to, and the files and
+ * (both reused for a few seconds, each is an API call per hoster), which hoster a torrent goes to ([selectHoster]), and the files and
  * the deletion of a torrent at its hoster. The search asks it which hosters have its hits cached.
  */
 @Component
@@ -41,7 +42,10 @@ class HosterGateway(
         }
     }
 
-    override fun canTakeCached(torrent: SearchHit): Boolean = cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) != null
+    override fun canTakeCached(torrent: SearchHit): Boolean {
+        val trafficByHoster = getRemainingTrafficInMBByHoster()
+        return multifileHosterList.any { isCachedAt(torrent, it) && takesTheSizeOf(torrent, it) && hasTrafficFor(torrent, it, trafficByHoster) }
+    }
 
     /**
      * Whether [hoster] takes a torrent of the size of [torrent] ([MultifileHoster.getMaximumTorrentSizeInBytes]); one of
@@ -52,40 +56,58 @@ class HosterGateway(
         return limit <= 0 || torrent.sizeInBytes <= limit
     }
 
+    private fun isCachedAt(torrent: SearchHit, hoster: MultifileHoster): Boolean = torrent.cached.contains(hoster.getName())
+
+    private fun hasTrafficFor(torrent: SearchHit, hoster: MultifileHoster, trafficByHoster: Map<String, Double>): Boolean =
+        (trafficByHoster[hoster.getName()] ?: 0.0) > torrent.sizeInBytes / 1024.0 / 1024.0
+
     /**
-     * The hoster with the most traffic left among those which have the torrent cached, more than it needs and take
-     * torrents of its size.
+     * The hoster a torrent goes to, the same for one the user picks, one of the queue and a restart. Of the hosters
+     * which take its size and have more traffic left than it needs (if none has, those which take its size):
+     * 1. those with a free active slot ([freeSlotsFor]), if any has one; otherwise the transfer waits for a slot,
+     * 2. of these, those which have it cached, if any has,
+     * 3. of these, the one with the most traffic left, the lowest [MultifileHoster.getPrio] if equal.
+     * A cached torrent without seeders can only come from a hoster which has it cached and the traffic for it. Null if
+     * no hoster can take it. [transfers] are boat's transfers, those of a hoster count for its slots.
      */
-    fun cachedHosterWithTrafficFor(torrent: SearchHit, minimumTrafficInMB: Double): MultifileHoster? {
-        if (torrent.cached.isEmpty()) return null
+    fun selectHoster(torrent: SearchHit, transfers: List<Transfer>): MultifileHoster? {
         val trafficByHoster = getRemainingTrafficInMBByHoster()
-        val sizeInMB = torrent.sizeInBytes / 1024.0 / 1024.0
-        return multifileHosterList
-                .filter { torrent.cached.contains(it.getName()) && takesTheSizeOf(torrent, it) }
-                .map { it to (trafficByHoster[it.getName()] ?: 0.0) }
-                .filter { (_, traffic) -> traffic >= minimumTrafficInMB && traffic > sizeInMB }
-                .maxByOrNull { (_, traffic) -> traffic }
-                ?.first
-    }
-
-    /** The hoster with the most traffic left among those which take torrents of the size of [torrent], null if none does. */
-    fun hosterWithTheMostTraffic(torrent: SearchHit): MultifileHoster? {
-        val trafficByHoster = getRemainingTrafficInMBByHoster()
-        return multifileHosterList.filter { takesTheSizeOf(torrent, it) }.maxByOrNull { trafficByHoster[it.getName()] ?: 0.0 }
-    }
-
-    fun selectHosterByPrio(torrent: SearchHit): MultifileHoster {
-        val trafficByHoster = getRemainingTrafficInMBByHoster()
-        val sizeInMB = torrent.sizeInBytes / 1024.0 / 1024.0
-        // enough for this torrent and some more
-        // a hoster refuses a torrent above its size limit, unless none takes it
-        val takingTheSize = multifileHosterList.filter { takesTheSizeOf(torrent, it) }.ifEmpty { multifileHosterList }
-        val listOfMultiHostersWithTrafficLeft = takingTheSize.filter { multifileHoster ->
-            val traffic = trafficByHoster[multifileHoster.getName()] ?: 0.0
-            traffic > MIN_TRAFFIC_FOR_NEW_TRANSFER_MB && traffic > sizeInMB
+        val takingTheSize = multifileHosterList.filter { takesTheSizeOf(torrent, it) }
+        val withTraffic = takingTheSize.filter { hasTrafficFor(torrent, it, trafficByHoster) }
+        val candidates = if (torrent.cached.isNotEmpty() && torrent.seeder <= 0) {
+            withTraffic.filter { isCachedAt(torrent, it) }
+        } else {
+            withTraffic.ifEmpty { takingTheSize }
         }
-        val potentialMultiHosters = listOfMultiHostersWithTrafficLeft.ifEmpty { takingTheSize }
-        return potentialMultiHosters.minByOrNull { it.getPrio() } ?: potentialMultiHosters.first()
+        val freeSlots = freeSlotsFor(transfers)
+        val withAFreeSlot = candidates.filter { (freeSlots[it.getName()] ?: 1) > 0 }.ifEmpty { candidates }
+        return withAFreeSlot.filter { isCachedAt(torrent, it) }.ifEmpty { withAFreeSlot }
+                .maxByOrNull { trafficByHoster[it.getName()] ?: 0.0 }
+    }
+
+    /**
+     * The active slots each hoster has left for a new transfer: [freeSlotsAt] less boat's transfers which wait to be sent
+     * to it. Empty if the hosters can't be asked for their torrents, then every hoster counts as having one.
+     */
+    private fun freeSlotsFor(transfers: List<Transfer>): Map<String, Int> {
+        val listed = runCatching { hosterTransfers }
+                .onFailure { log.warn("the active slots of the hosters are unknown: {}", it.message) }
+                .getOrNull() ?: return emptyMap()
+        return multifileHosterList.associate { hoster ->
+            val waiting = transfers.count { it.source == hoster.getName() && it.transferStatus == TransferStatus.ADDED }
+            hoster.getName() to freeSlotsAt(hoster, transfers, listed.filter { it.source == hoster.getName() }) - waiting
+        }
+    }
+
+    /**
+     * How many more transfers [hoster] takes now: its active limit minus what it still works on. That is the larger of
+     * what it lists as active ([listed], also torrents boat didn't add) and the transfers boat sent it which aren't ready
+     * yet (a torrent the hoster only queued may not be listed yet).
+     */
+    fun freeSlotsAt(hoster: MultifileHoster, transfers: List<Transfer>, listed: List<HosterTransfer>): Int {
+        val listedActive = listed.count { it.isActive }
+        val sentActive = transfers.count { it.source == hoster.getName() && it.transferStatus in HosterTransfer.ACTIVE_STATUSES }
+        return (hoster.getMaximumActiveTransfers() - maxOf(listedActive, sentActive)).coerceAtLeast(0)
     }
 
     /**
@@ -152,8 +174,5 @@ class HosterGateway(
 
     companion object {
         private val log by LoggerDelegate()
-
-        /** A new transfer goes to a multifilehoster with more traffic left than this (and than the torrent needs). */
-        private const val MIN_TRAFFIC_FOR_NEW_TRANSFER_MB = 30000.0
     }
 }
