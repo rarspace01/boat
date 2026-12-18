@@ -33,19 +33,21 @@ class TransferCommands(
 ) {
 
     /**
-     * A torrent the user picked: to the hoster with the lowest prio among those with enough traffic left. A cached one
-     * without seeders can only come from a hoster which has it cached: it goes there if that one has the traffic for
-     * it, otherwise it isn't added (false), the caller can queue its title instead.
+     * A torrent the user picked: a cached one to the hoster with the most traffic left among those which have it cached
+     * and the traffic for it, otherwise to the hoster with the lowest prio among those with enough traffic left. A
+     * cached one without seeders can only come from a hoster which has it cached: without one that has the traffic for
+     * it, it isn't added (false), the caller can queue its title instead.
      */
     fun addTorrentToTransfer(torrent: SearchHit, remoteMediaId: String? = null, mediaType: MediaType? = null): Boolean {
-        val hoster = if (torrent.cached.isNotEmpty() && torrent.seeder <= 0) {
-            hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0) ?: run {
+        val cachedHoster = hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0)
+        val hoster = when {
+            cachedHoster != null -> cachedHoster
+            torrent.cached.isNotEmpty() && torrent.seeder <= 0 -> {
                 log.info("[{}] is cached at {} without seeders, but there is not enough traffic left there: {}",
                         torrent.name, torrent.cached, hosters.getRemainingTrafficInMBByHoster())
                 return false
             }
-        } else {
-            hosters.selectHosterByPrio(torrent)
+            else -> hosters.selectHosterByPrio(torrent)
         }
         saveTransfer(torrent, hoster, remoteMediaId, mediaType)
         return true

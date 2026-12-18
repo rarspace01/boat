@@ -293,6 +293,31 @@ internal class DownloadTwoHostersTest {
     }
 
     @Test
+    fun shouldAddATorrentTheUserPicksToTheCachingHosterWithTheMostTrafficLeft() {
+        premiumizeTrafficLeftInGB(500.0)
+        val saved = slot<Transfer>()
+        every { transferService.save(capture(saved)) } returns Unit
+
+        // cached at both: AllDebrid has more traffic left, Premiumize the lower prio
+        for (seeders in listOf(5, 0)) {
+            download.commands.addTorrentToTransfer(cachedAtPremiumize(seeders).copy(cached = listOf("Premiumize", "Alldebrid")))
+            assertThat(saved.captured.source).isEqualTo("Alldebrid")
+        }
+    }
+
+    @Test
+    fun shouldAddACachedTorrentWithSeedersTheUserPicksToTheHosterWhichHasItCached() {
+        alldebridTrialWithGB(500.0)
+        val saved = slot<Transfer>()
+        every { transferService.save(capture(saved)) } returns Unit
+
+        // Premiumize has less traffic and the lower prio, but only AllDebrid has it cached
+        download.commands.addTorrentToTransfer(cachedAtPremiumize().copy(cached = listOf("Alldebrid")))
+
+        assertThat(saved.captured.source).isEqualTo("Alldebrid")
+    }
+
+    @Test
     fun shouldAddAQueuedCachedTorrentWithoutSeedersOnlyToTheHosterWhichHasItCached() {
         premiumizeTrafficLeftInGB(150.0)
 
