@@ -89,11 +89,15 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
         val timings = RenameTimings()
     }
 
+    /** [seasonAndEpisode] is only read when it is asked for, see [identify]. */
     private class Identification(
-        val extractedName: String, val year: Int?, val season: Int?, val episode: Int?, val mediaResult: MediaItem?,
+        val extractedName: String, val year: Int?, private val seasonAndEpisode: Lazy<Pair<Int?, Int?>>, val mediaResult: MediaItem?,
         /** Why the file is left alone without a lookup. */
         val skipReason: String? = null,
-    )
+    ) {
+        val season: Int? get() = seasonAndEpisode.value.first
+        val episode: Int? get() = seasonAndEpisode.value.second
+    }
 
     /**
      * What [file] is, from its path and the files next to it. Without [trustRemoteMediaId] an id like `{tmdb-123}` in
@@ -101,8 +105,10 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
      */
     private fun identify(file: File, skipFilesWithRemoteId: Boolean, trustRemoteMediaId: Boolean, timings: RenameTimings? = null): Identification {
         val fullName = file.absolutePath
-        var season = EpisodeParser.extractSeason(file)
-        var episode = EpisodeParser.extractEpisode(file)
+        // only read when it is needed: a number of the name like the year of "Kapodo (1999)" could be S19E99, which is
+        // decided by the names of all files of the folder, read anew for each file; for every movie of a letter folder
+        // and for the files which are skipped for their id that took most of a rename run on a mount
+        val parsedSeasonAndEpisode = lazy { EpisodeParser.extractSeason(file) to EpisodeParser.extractEpisode(file) }
 
         val isSeriesPath = file.absolutePath.contains("/Series-Shows/", ignoreCase = true) ||
                 file.absolutePath.contains("\\Series-Shows\\", ignoreCase = true) ||
@@ -126,7 +132,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
             isMovieInSeriesPath -> MediaType.Movie
             isSeriesPath || isSeriesInMoviePath -> MediaType.Series
             isMoviePath -> MediaType.Movie
-            episode != null || season != null -> MediaType.Series
+            parsedSeasonAndEpisode.value.let { (season, episode) -> episode != null || season != null } -> MediaType.Series
             else -> null
         }
 
@@ -148,12 +154,12 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
 
         val skipReason = getSkipReason(file)
             ?: if (isMoviePath && (isInExtrasFolder(file) || isInExtrasReleaseFolder(file) || plexExtraSuffixPattern.containsMatchIn(file.nameWithoutExtension))) "extras" else if (mediaIndicator == MediaType.Movie && !isMovieFile(file)) "no movie file" else null
-        if (skipReason != null) return Identification(extractedName, year, season, episode, null, skipReason)
+        if (skipReason != null) return Identification(extractedName, year, parsedSeasonAndEpisode, null, skipReason)
 
         // already renamed files carry their remote media id, the one closest to the file wins
         val remoteMediaId = if (trustRemoteMediaId) remoteMediaIdPattern.findAll(fullName).lastOrNull()?.value else null
         if (skipFilesWithRemoteId && remoteMediaId != null) {
-            return Identification(extractedName, year, season, episode, null, "already has $remoteMediaId")
+            return Identification(extractedName, year, parsedSeasonAndEpisode, null, "already has $remoteMediaId")
         }
         var mediaResult = timings.lookup {
             remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, extractedName, mediaIndicator) }
@@ -171,18 +177,18 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
                     mediaResult = movie
                     extractedName = movieName
                     year = movieYear
-                    season = null
-                    episode = null
                 }
             }
         }
 
+        var seasonAndEpisode = parsedSeasonAndEpisode
         if (mediaResult != null) {
-            val seasonAndEpisode = EpisodeParser.extractSeasonAndEpisode(file, mediaResult)
-            season = seasonAndEpisode.first
-            episode = seasonAndEpisode.second
+            // a movie has neither
+            val (parsedSeason, episode) = EpisodeParser.extractSeasonAndEpisode(file, mediaResult)
+            var season = parsedSeason
             // a part of the show numbered from season 1 on ("Bogabo Part II.S01E15" is S02E15 if season 2 is "Part 2")
             if (season != null && mediaResult.type == MediaType.Series) timings.lookup { namedSeason(file, mediaResult) }?.let { season = it }
+            seasonAndEpisode = lazyOf(season to episode)
             // the path has no year, so take the year of the looked up show (but not a future one from a hash)
             if (year == null) {
                 year = mediaResult.year?.takeIf { it <= java.time.Year.now().value }
@@ -203,7 +209,7 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
                 }
             }
         }
-        return Identification(extractedName, year, season, episode, mediaResult)
+        return Identification(extractedName, year, seasonAndEpisode, mediaResult)
     }
 
     /** [block] as [RenameTimings.Phase.LOOKUPS] of these timings, if there are any. */
@@ -309,11 +315,10 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
                     timings.add(RenameTimings.Phase.NAMES, targetsStart - identifyStart - (timings.nanos(RenameTimings.Phase.LOOKUPS) - lookupsBefore))
                     val extractedName = identification.extractedName
                     val year = identification.year
-                    val season = identification.season
-                    val episode = identification.episode
                     val mediaResult = identification.mediaResult
                     if (identification.skipReason != null) {
-                        logWriter?.write("F:'$fullName'→'$extractedName'→'null' (Y: $year, S: $season, E: $episode)  skipped, ${identification.skipReason}\n")
+                        // the season and episode are only read for the log
+                        logWriter?.write("F:'$fullName'→'$extractedName'→'null' (Y: $year, S: ${identification.season}, E: ${identification.episode})  skipped, ${identification.skipReason}\n")
                         timings.add(RenameTimings.Phase.TARGETS, System.nanoTime() - targetsStart)
                         continue
                     }
@@ -321,9 +326,12 @@ class ContentRenamer(val mediaProxyService: MediaProxyService, private val setti
                     val idString = mediaResult?.id ?: ""
                     val isSkippedMovieFile = mediaResult?.type == MediaType.Movie && !isMovieFile(file)
                     val isUnsureMovie = mediaResult != null && isUnsureMovie(mediaResult, extractedName)
-                    val logLine =
+                    val season by lazy { identification.season }
+                    val episode by lazy { identification.episode }
+                    val logLine by lazy {
                         "F:'$fullName'→'$extractedName'→'$mediaResult' (Y: $year, S: $season, E: $episode) $idString" +
                                 if (isSkippedMovieFile) " skipped, no movie file" else if (isUnsureMovie) " unsure, title differs" else ""
+                    }
                     if (mediaResult == null) result.unidentified += file
                     mediaResult?.takeUnless { isSkippedMovieFile }?.let {
                         val targetFile = LibraryPaths.getTargetFile(file, mediaResult, extractedName, season, episode, basePath ?: settings.libraryPath)
