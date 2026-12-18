@@ -73,6 +73,31 @@ class MediaCache(
     /** Every cached media item, e.g. to find one by its id without asking. */
     fun items(): Sequence<MediaItem> = entries.values.asSequence().flatMap { it.items.asSequence() }
 
+    /** The keys of the entries by the ids of their items and the number of entries it was built of, see [itemsWithId]. */
+    private class IdIndex(val keysById: Map<String, List<String>>, val entryCount: Int)
+
+    @Volatile
+    private var idIndex = IdIndex(emptyMap(), -1)
+
+    /**
+     * The cached media items with the id [id] (`{tmdb-123}`), like [items] filtered by it. A rename run which checks the
+     * renamed files asks this for every file, going through every item of a full cache took milliseconds each. The
+     * entries are found by an index of their keys and what they hold now is checked. The index is built anew (as long
+     * as going through the items once) when the number of entries changed, a new search was cached or old ones were
+     * dropped, and when the id isn't in it.
+     */
+    fun itemsWithId(id: String): List<MediaItem> {
+        fun itemsOf(index: IdIndex) = index.keysById[id].orEmpty().flatMap { key -> entries[key]?.items.orEmpty().filter { it.id == id } }
+        idIndex.takeIf { it.entryCount == entries.size }?.let { index -> itemsOf(index).takeIf { it.isNotEmpty() }?.let { return it } }
+        val keysById = HashMap<String, MutableList<String>>()
+        entries.forEach { (key, entry) ->
+            entry.items.mapNotNull { it.id }.distinct().forEach { itemId -> keysById.getOrPut(itemId) { mutableListOf() } += key }
+        }
+        val index = IdIndex(keysById, entries.size)
+        idIndex = index
+        return itemsOf(index)
+    }
+
     private fun ttlMillis(entry: Entry): Long {
         val days = if (entry.items.isEmpty()) notFoundTtlDays else foundTtlDays
         return TimeUnit.DAYS.toMillis(days)
