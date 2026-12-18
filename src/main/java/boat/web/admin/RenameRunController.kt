@@ -184,6 +184,20 @@ class RenameRunController(
                 button(type = ButtonType.submit) { attributes["form"] = "renameAll"; +"Rename all ${result.moves.size} files" }
             }
         }
+        timings(preview)
+    }
+
+    /** Where the time of the preview went, see [boat.rename.RenameTimings]. */
+    private fun FlowContent.timings(preview: RenameRunService.State.Previewed) {
+        val timings = preview.result.timings
+        p {
+            +"Time: ${timings.summary()}."
+            val slowest = timings.slowestFoldersSummary(preview.libraryFolder)
+            if (slowest.isNotEmpty()) {
+                br()
+                +"Slowest folders: ${slowest.joinToString("; ")}"
+            }
+        }
     }
 
     /** Writes the entries of a preview which weren't written yet, in the order they were found within each kind. */

@@ -51,6 +51,9 @@ class MediaCache(
     internal var maxEntries = MAX_ENTRIES
     internal var clock: () -> Long = System::currentTimeMillis
 
+    /** How many [lookUp]s weren't in the cache since the start, they asked TMDB/TVDB. */
+    internal val fetches = java.util.concurrent.atomic.AtomicInteger()
+
     /** Days after which cached results are looked up again, 0 keeps them forever (e.g. for local rename test runs). */
     internal var foundTtlDays: Long = settings.mediaCacheTtlDays
 
@@ -191,6 +194,7 @@ class MediaCache(
         if (cached != null && !isExpired(cached)) {
             return FetchResult(cached.items)
         }
+        fetches.incrementAndGet()
         val fetched = compute()
         if (!fetched.complete) {
             return cached?.let { FetchResult(it.items) } ?: fetched
