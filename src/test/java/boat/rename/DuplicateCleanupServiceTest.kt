@@ -12,7 +12,7 @@ internal class DuplicateCleanupServiceTest {
 
     // the file with "1080p" in its name has the higher resolution
     private val service = DuplicateCleanupService(
-        {
+        { _ ->
             DuplicateCleaner(
                 videoProbe = { file ->
                     val height = if ("1080p" in file.name) 1080 else 720
@@ -24,7 +24,10 @@ internal class DuplicateCleanupServiceTest {
             )
         },
         { it.run() },
+        { saves++ },
     )
+
+    private var saves = 0
 
     private fun movie(name: String) = File(library, "Movies/A/$name").apply {
         parentFile.mkdirs()
@@ -44,6 +47,9 @@ internal class DuplicateCleanupServiceTest {
         val notSelected = movie("Opave (2010) {tmdb-2}.720p.mkv")
         val analysis = analysis()
         assertThat(worse).exists()
+        // what was read is kept for the next run and the re-encode analysis
+        assertThat(saves).isEqualTo(1)
+        assertThat(analysis.libraryFolder).isEqualTo(library)
 
         val isStarted = service.clean(analysis.id, setOf(analysis.groups.indexOfFirst { it.keep.file == better }))
 

@@ -83,6 +83,9 @@ class MediaProxyService(
 
     fun cacheStatistics(): MediaCache.Statistics = mediaCache.statistics()
 
+    /** How many searches weren't in the media cache since the start and asked TMDB/TVDB. */
+    val onlineSearches: Int get() = mediaCache.fetches.get()
+
     /** Writes the cache file, also if nothing changed with [force]. */
     fun saveCache(force: Boolean = false) = mediaCache.save(force)
 

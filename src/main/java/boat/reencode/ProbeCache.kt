@@ -9,7 +9,8 @@ import java.nio.file.StandardCopyOption
 import java.util.Objects
 
 /**
- * What ffprobe read of the videos of the library, by their path below the library root. An entry only counts while the
+ * What ffprobe read of the videos of the library, by their path below the library root, for the re-encode analysis and
+ * the duplicate cleanup ([CachedVideoProbes]), one instance for both ([ProbeCacheConfiguration]). An entry only counts while the
  * file has the same size and time it had when it was read, a replaced file is read again. Kept in [file] (null only
  * in memory), which is written every [saveEvery] new entries as well, so a restart in the middle of a long run doesn't
  * lose what was read.
@@ -87,8 +88,11 @@ class ProbeCache(private val file: File?, private val saveEvery: Int = 500) {
         private val logger by LoggerDelegate()
         private val gson = Gson()
 
-        /** Raised when what is kept of a file changes, an older file is dropped. */
-        private const val VERSION = 1
+        /**
+         * Raised when what is kept of a file changes, an older file is dropped. 2: the bitrates the duplicate cleanup
+         * compares ([MediaStreams.videoStreamBitrate], [MediaStreams.containerBitrate]).
+         */
+        private const val VERSION = 2
         const val FILE_NAME = "reencodeProbeCache.json"
 
         /** The cache file in `CACHE_DIR`, in the working directory if it isn't set (like the media cache). */

@@ -1,6 +1,7 @@
 package boat.reencode
 
 import boat.rename.Ffprobe
+import boat.rename.VideoInfo
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
@@ -26,12 +27,24 @@ data class MediaStreams(
     val videoBitrate: Long?,
     val audio: List<AudioStream>,
     val durationSeconds: Double?,
-)
+    /** The bitrate the video stream itself tells (no tag), for [VideoInfo] like the duplicate cleanup always read it. */
+    val videoStreamBitrate: Long? = null,
+    /** The bitrate of the whole file (video and audio): what the container tells, else its size by its length. */
+    val containerBitrate: Long? = null,
+) {
+    /**
+     * What the duplicate cleanup compares: the bitrate of the video stream, else of the whole file, as
+     * [boat.rename.FfprobeVideoProbe] reads it.
+     */
+    fun toVideoInfo(): VideoInfo =
+        VideoInfo(videoCodec, width, height, videoStreamBitrate ?: containerBitrate, durationSeconds)
+}
 
 /** What reading a file gave, like [boat.rename.ProbeResult] for the streams. */
 sealed interface StreamProbeResult {
     data class Read(val streams: MediaStreams) : StreamProbeResult
-    data class Unreadable(val reason: String) : StreamProbeResult
+    /** [broken] if ffprobe read the file and rejected it, otherwise it said nothing about the file (a timeout, the mount). */
+    data class Unreadable(val reason: String, val broken: Boolean = false) : StreamProbeResult
 }
 
 fun interface StreamProbe {
@@ -43,15 +56,15 @@ class FfprobeStreamProbe(private val command: String = "ffprobe", private val ti
 
     override fun probe(file: File): StreamProbeResult =
         when (val answer = Ffprobe.run(command, timeoutSeconds, file, listOf("-show_entries", ENTRIES))) {
-            is Ffprobe.Answer.Json -> parse(answer.root)?.let { StreamProbeResult.Read(it) } ?: StreamProbeResult.Unreadable("no video stream")
-            is Ffprobe.Answer.Broken -> StreamProbeResult.Unreadable(answer.reason)
+            is Ffprobe.Answer.Json -> parse(answer.root)?.let { StreamProbeResult.Read(it) } ?: StreamProbeResult.Unreadable("no video stream", broken = true)
+            is Ffprobe.Answer.Broken -> StreamProbeResult.Unreadable(answer.reason, broken = true)
             is Ffprobe.Answer.Failed -> StreamProbeResult.Unreadable(answer.reason)
         }
 
     companion object {
         // mkvmerge writes the bitrate of a stream as tag "BPS" (older versions "BPS-eng"), the mkv stream itself has none
         private const val ENTRIES = "stream=codec_type,codec_name,profile,width,height,bit_rate,channels:" +
-                "stream_tags=language,BPS,BPS-eng:stream_disposition=attached_pic:format=duration"
+                "stream_tags=language,BPS,BPS-eng:stream_disposition=attached_pic:format=duration,bit_rate,size"
 
         /** The answer of `ffprobe -of json`, null without a video stream or if the answer is not what we expect. */
         internal fun parse(json: String): MediaStreams? =
@@ -72,13 +85,18 @@ class FfprobeStreamProbe(private val command: String = "ffprobe", private val ti
                     profile = stream.text("profile"),
                 )
             }
+            val format = root.obj("format")
+            val duration = format.number("duration")?.takeIf { it > 0 }
             return MediaStreams(
                 videoCodec = video.text("codec_name"),
                 width = video.number("width")?.toInt(),
                 height = video.number("height")?.toInt(),
                 videoBitrate = video.bitrate(),
                 audio = audio,
-                durationSeconds = root["format"]?.takeIf { it.isJsonObject }?.asJsonObject.number("duration")?.takeIf { it > 0 },
+                durationSeconds = duration,
+                videoStreamBitrate = video.number("bit_rate")?.toLong(),
+                containerBitrate = format.number("bit_rate")?.toLong()
+                    ?: format.number("size")?.let { size -> duration?.let { (size * 8 / it).toLong() } },
             )
         }
 

@@ -75,6 +75,8 @@ class RenameRunService internal constructor(
                     result.unidentified += folderResult.unidentified
                 }
             }
+            logger.info("rename preview: {} files, {}; slowest folders: {}", result.filesChecked, result.timings.summary(),
+                result.timings.slowestFoldersSummary(libraryFolder).joinToString("; "))
             preview
         }
         return true

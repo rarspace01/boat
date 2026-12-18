@@ -519,7 +519,7 @@ internal class AdminControllerTest {
             DuplicateCleaner.Version(file, boat.rename.VideoInfo("h264", 1920, 1080, 1_000_000, if (index == 0) 2520.0 else 2515.0))
         }
         val group = DuplicateCleaner.UnsureGroup("series {tvdb-1} S04E14", files, "the episode numbering is probably shifted", versions, officialSeconds = 2520.0)
-        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group))
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group), java.io.File("library"))
 
         val page = duplicateController.duplicateCleanupPage()
 

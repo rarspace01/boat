@@ -33,6 +33,21 @@ internal class FfprobeStreamProbeTest {
     }
 
     @Test
+    fun `should tell the duplicate cleanup what its own probe read`() {
+        val withStreamBitrate = """{"streams":[{"codec_name":"h264","codec_type":"video","width":1280,"height":720,"bit_rate":"2500000",
+            "disposition":{"attached_pic":0}}],"format":{"duration":"1400.0","bit_rate":"2800000","size":"490000000"}}"""
+        val withContainerBitrate = """{"streams":[{"codec_name":"hevc","codec_type":"video","width":1920,"height":1080,
+            "disposition":{"attached_pic":0},"tags":{"BPS":"1900000"}}],"format":{"duration":"1400.0","bit_rate":"2100000"}}"""
+        val withSizeOnly = """{"streams":[{"codec_name":"hevc","codec_type":"video","width":1920,"height":1080,
+            "disposition":{"attached_pic":0}}],"format":{"duration":"1000.0","size":"250000000"}}"""
+
+        listOf(withStreamBitrate, withContainerBitrate, withSizeOnly).forEach { json ->
+            assertThat(FfprobeStreamProbe.parse(json)!!.toVideoInfo()).isEqualTo(boat.rename.FfprobeVideoProbe.parse(json))
+        }
+        assertThat(FfprobeStreamProbe.parse(withSizeOnly)!!.containerBitrate).isEqualTo(2_000_000)
+    }
+
+    @Test
     fun `should not make up what ffprobe does not tell`() {
         assertThat(FfprobeStreamProbe.parse("""{"streams":[{"codec_type":"audio","codec_name":"aac"}],"format":{}}""")).isNull()
         assertThat(FfprobeStreamProbe.parse("not json")).isNull()

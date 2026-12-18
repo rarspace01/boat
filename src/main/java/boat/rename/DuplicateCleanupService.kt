@@ -16,17 +16,24 @@ import java.util.concurrent.Executor
  * The cleanup of duplicates of the admin panel, in two steps: [analyse] reads the videos with the [DuplicateCleaner],
  * [clean] deletes the worse versions of the groups picked from that analysis. It needs the library as a local folder
  * (e.g. an rclone mount). Both take long, so they run on their own thread, one at a time. The [state] is only kept in
- * memory.
+ * memory. What ffprobe read is kept ([LibraryVideoProbes], the probe cache of the re-encode analysis), so a video either
+ * of them read is only read again once it changed.
  */
 @Service
 class DuplicateCleanupService internal constructor(
-    private val newCleaner: () -> DuplicateCleaner,
+    /** A cleaner for the library in the folder. */
+    private val newCleaner: (File) -> DuplicateCleaner,
     private val executor: Executor,
+    /** Keeps what the analysis read, see [LibraryVideoProbes.save]. */
+    private val saveProbes: () -> Unit = {},
 ) {
     @Autowired
-    constructor(theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService, settings: BoatSettings) : this(
-        {
+    constructor(
+        theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService, settings: BoatSettings, videoProbes: LibraryVideoProbes,
+    ) : this(
+        { libraryFolder ->
             DuplicateCleaner(
+                videoProbe = videoProbes.forLibrary(libraryFolder),
                 probeThreads = settings.duplicateProbeThreads,
                 codecWeightPercent = settings.duplicateCodecWeightPercent,
                 betterCodecMarginPercent = settings.duplicateBetterCodecMarginPercent,
@@ -36,17 +43,22 @@ class DuplicateCleanupService internal constructor(
             )
         },
         Executor { Thread.ofVirtual().start(it) },
+        videoProbes::save,
     )
 
     sealed interface State {
         data object Idle : State
         data class Running(val task: String, val since: Instant) : State
 
-        /** [id] tells which analysis was shown, so nothing else is deleted than what was seen. */
+        /**
+         * [id] tells which analysis was shown, so nothing else is deleted than what was seen. [libraryFolder] is the
+         * library which was analysed.
+         */
         class Analysed(
             val id: String,
             val groups: List<DuplicateCleaner.DuplicateGroup>,
             val unsureGroups: List<DuplicateCleaner.UnsureGroup>,
+            val libraryFolder: File,
         ) : State
 
         class Cleaned(val report: String) : State
@@ -65,9 +77,13 @@ class DuplicateCleanupService internal constructor(
         run("analysing the videos") {
             val folders = listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS).map { File(libraryFolder, it.type) }.filter { it.isDirectory }
             check(folders.isNotEmpty()) { "no movies or series folder in $libraryFolder" }
-            val cleaner = newCleaner()
-            val results = folders.map { cleaner.findDuplicates(it.path) }
-            State.Analysed(UUID.randomUUID().toString(), results.flatMap { it.groups }, results.flatMap { it.unsureGroups })
+            val cleaner = newCleaner(libraryFolder)
+            val results = try {
+                folders.map { cleaner.findDuplicates(it.path) }
+            } finally {
+                saveProbes()
+            }
+            State.Analysed(UUID.randomUUID().toString(), results.flatMap { it.groups }, results.flatMap { it.unsureGroups }, libraryFolder)
         }
         return true
     }
@@ -82,7 +98,7 @@ class DuplicateCleanupService internal constructor(
         if (analysis.id != id) return false
         val groups = analysis.groups.filterIndexed { index, _ -> index in selected }
         run("deleting the worse versions") {
-            val report = newCleaner().deleteWorseVersions(groups)
+            val report = newCleaner(analysis.libraryFolder).deleteWorseVersions(groups)
             logger.info("cleaned up duplicates:\n{}", report)
             afterwards(groups)
             State.Cleaned(report)
