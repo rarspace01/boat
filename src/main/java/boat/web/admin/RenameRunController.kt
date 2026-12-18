@@ -1,5 +1,6 @@
 package boat.web.admin
 
+import boat.core.Workers
 import boat.web.admin.AdminPages.CONFIRM_RENAME_ALL_SCRIPT
 import boat.web.admin.AdminPages.CONFIRM_RENAME_SCRIPT
 import boat.web.admin.AdminPages.RENAME_PROGRESS_SCRIPT
@@ -191,7 +192,8 @@ class RenameRunController(
     private fun FlowContent.timings(preview: RenameRunService.State.Previewed) {
         val timings = preview.result.timings
         p {
-            +"Time: ${timings.summary()}."
+            // the files are identified several at once, added up their times are more than the preview took
+            +"Time, added up over the files (${Workers.RENAME_FILES} are identified at once): ${timings.summary()}."
             val slowest = timings.slowestFoldersSummary(preview.libraryFolder)
             if (slowest.isNotEmpty()) {
                 br()

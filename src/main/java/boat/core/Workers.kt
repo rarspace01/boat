@@ -13,6 +13,7 @@ class Workers(
     mediaLookups: Int = MEDIA_LOOKUPS,
     trackerRequests: Int = TRACKER_REQUESTS,
     searches: Int = SEARCHES,
+    renameFiles: Int = RENAME_FILES,
 ) : AutoCloseable {
 
     /** rclone listings of the folders of the library, more at a time mostly wait for the remote. */
@@ -30,8 +31,14 @@ class Workers(
      */
     val searches: ForkJoinPool = ForkJoinPool(searches)
 
+    /**
+     * The files a rename preview identifies at the same time: most of it waits for the lookups at TMDB and TVDB (TMDB
+     * has a rate limit of its own) and for the mount. Not [mediaLookups], which the lookups may use themselves.
+     */
+    val renameFiles: ExecutorService = BoundedExecutor(renameFiles)
+
     override fun close() {
-        listOf(libraryListings, mediaLookups, trackerRequests, searches).forEach { it.shutdownNow() }
+        listOf(libraryListings, mediaLookups, trackerRequests, searches, renameFiles).forEach { it.shutdownNow() }
     }
 
     companion object {
@@ -39,6 +46,7 @@ class Workers(
         const val MEDIA_LOOKUPS = 8
         const val TRACKER_REQUESTS = 8
         const val SEARCHES = 32
+        const val RENAME_FILES = 8
 
         /** For the services constructed outside of Spring, e.g. in tests. Never closed. */
         val SHARED = Workers()

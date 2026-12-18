@@ -13,7 +13,8 @@ import java.util.concurrent.atomic.AtomicLong
  * - [Phase.LOOKUPS]: finding the title, in the media cache or at TMDB/TVDB ([onlineSearches] of them weren't in the
  *   media cache), and its details (season names, years),
  * - [Phase.TARGETS]: the new path and whether it is free, on the mount.
- * The [slowestFolders] tell where, by the time of their own files (not of their subfolders).
+ * The [slowestFolders] tell where, by the time of their own files (not of their subfolders). The times are added up over
+ * the files, a test run identifies several at once ([boat.core.Workers.renameFiles]): together they are more than it took.
  */
 class RenameTimings {
     enum class Phase(val label: String) {
