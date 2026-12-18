@@ -2,6 +2,7 @@ package boat.hoster
 
 import boat.search.SearchHit
 import boat.transfer.Transfer
+import boat.transfer.TransferStatus
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -25,6 +26,10 @@ internal class HosterGatewayTest {
 
     private val small = SearchHit("E", name = "Small", magnetUri = "magnet:?xt=urn:btih:$hash", sizeInMB = 100.0)
 
+    private fun active(source: String, count: Int) = List(count) { i ->
+        HosterTransfer(source = source, remoteId = "$source-$i", remoteTransferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
+    }
+
     @Test
     fun shouldTakeACachedTorrentOnlyAtACachingHosterWithTrafficForIt() {
         val gateway = HosterGateway(listOf(hoster("First", 1, 50.0), hoster("Second", 2, 500.0)))
@@ -32,23 +37,31 @@ internal class HosterGatewayTest {
         assertThat(gateway.canTakeCached(small)).isFalse()
         assertThat(gateway.canTakeCached(small.copy(cached = listOf("First")))).isFalse()
         assertThat(gateway.canTakeCached(small.copy(cached = listOf("First", "Second")))).isTrue()
-        assertThat(gateway.cachedHosterWithTrafficFor(small.copy(cached = listOf("First", "Second")), 0.0)!!.getName()).isEqualTo("Second")
-        assertThat(gateway.cachedHosterWithTrafficFor(small.copy(cached = listOf("Second")), 1000.0)).isNull()
+        assertThat(gateway.selectHoster(small.copy(cached = listOf("First"), seeder = 0), emptyList())).isNull()
+        assertThat(gateway.selectHoster(small.copy(cached = listOf("First"), seeder = 5), emptyList())!!.getName()).isEqualTo("Second")
     }
 
     @Test
-    fun shouldSelectTheHosterByPrioAmongThoseWithTrafficOrAmongAllIfNoneHasAny() {
+    fun shouldPreferTheCachingHosterThenTheOneWithTheMostTraffic() {
+        val first = hoster("First", 1, 200_000.0)
+        val second = hoster("Second", 2, 500_000.0)
+        val third = hoster("Third", 3, 300_000.0)
+        val gateway = HosterGateway(listOf(first, second, third))
+
+        assertThat(gateway.selectHoster(small.copy(seeder = 5), emptyList())).isSameAs(second)
+        assertThat(gateway.selectHoster(small.copy(seeder = 5, cached = listOf("First")), emptyList())).isSameAs(first)
+        assertThat(gateway.selectHoster(small.copy(seeder = 0, cached = listOf("First", "Third")), emptyList())).isSameAs(third)
+        // equal traffic: the lowest prio
+        assertThat(HosterGateway(listOf(hoster("B", 2, 1000.0), hoster("A", 1, 1000.0))).selectHoster(small, emptyList())!!.getName()).isEqualTo("A")
+    }
+
+    @Test
+    fun shouldSelectTheHosterWithTheMostTrafficIfNoneHasEnough() {
         val first = hoster("First", 1, 0.0)
-        val second = hoster("Second", 2, 0.0)
+        val second = hoster("Second", 2, 50.0)
 
-        assertThat(HosterGateway(listOf(second, first)).selectHosterByPrio(small)).isSameAs(first)
-        assertThat(HosterGateway(listOf(second, first)).hosterWithTheMostTraffic(SearchHit("x"))).isIn(first, second)
-
-        val withTraffic = hoster("Second", 2, 100_000.0)
-        val gateway = HosterGateway(listOf(first, withTraffic))
-        assertThat(gateway.selectHosterByPrio(small)).isSameAs(withTraffic)
-        assertThat(gateway.hosterWithTheMostTraffic(SearchHit("x"))).isSameAs(withTraffic)
-        assertThat(gateway.getRemainingTrafficInMB()).isEqualTo(100_000.0)
+        assertThat(HosterGateway(listOf(second, first)).selectHoster(small, emptyList())).isSameAs(second)
+        assertThat(HosterGateway(listOf(second, first)).getRemainingTrafficInMB()).isEqualTo(50.0)
     }
 
     @Test
@@ -58,24 +71,31 @@ internal class HosterGatewayTest {
         val second = hoster("Second", 2, 500_000.0)
         val gateway = HosterGateway(listOf(first, second))
 
-        assertThat(gateway.selectHosterByPrio(big)).isSameAs(second)
-        assertThat(gateway.selectHosterByPrio(small)).isSameAs(first)
-        assertThat(gateway.hosterWithTheMostTraffic(big)).isSameAs(second)
-        assertThat(gateway.hosterWithTheMostTraffic(small)).isSameAs(first)
-        assertThat(gateway.cachedHosterWithTrafficFor(big.copy(cached = listOf("First")), 0.0)).isNull()
-        assertThat(gateway.cachedHosterWithTrafficFor(big.copy(cached = listOf("First", "Second")), 0.0)).isSameAs(second)
+        assertThat(gateway.selectHoster(big, emptyList())).isSameAs(second)
+        assertThat(gateway.selectHoster(small, emptyList())).isSameAs(first)
+        assertThat(gateway.selectHoster(big.copy(cached = listOf("First"), seeder = 0), emptyList())).isNull()
+        assertThat(gateway.selectHoster(big.copy(cached = listOf("First", "Second"), seeder = 0), emptyList())).isSameAs(second)
         // a torrent of unknown size fits everywhere
-        assertThat(gateway.selectHosterByPrio(small.copy(sizeInMB = 0.0))).isSameAs(first)
+        assertThat(gateway.selectHoster(small.copy(sizeInMB = 0.0), emptyList())).isSameAs(first)
+        assertThat(HosterGateway(listOf(hoster("Tiny", 1, 1_000_000.0, maxSizeInMB = 10))).selectHoster(small, emptyList())).isNull()
     }
 
     @Test
-    fun shouldStillSelectAHosterByPrioIfNoneTakesTheSize() {
-        val first = hoster("First", 1, 1_000_000.0, maxSizeInMB = 10)
-        val second = hoster("Second", 2, 1_000_000.0, maxSizeInMB = 10)
-        val gateway = HosterGateway(listOf(second, first))
+    fun shouldSelectAHosterWithAFreeActiveSlotFirst() {
+        val cachingButFull = hoster("First", 1, 900_000.0, transfers = active("First", 25))
+        val free = hoster("Second", 2, 100_000.0)
+        every { cachingButFull.getMaximumActiveTransfers() } returns 25
+        every { free.getMaximumActiveTransfers() } returns 30
+        val gateway = HosterGateway(listOf(cachingButFull, free))
 
-        assertThat(gateway.selectHosterByPrio(small)).isSameAs(first)
-        assertThat(gateway.hosterWithTheMostTraffic(small)).isNull()
+        assertThat(gateway.selectHoster(small.copy(seeder = 5, cached = listOf("First")), emptyList())).isSameAs(free)
+        // without seeders only the caching hoster can take it, it waits for a slot there
+        assertThat(gateway.selectHoster(small.copy(seeder = 0, cached = listOf("First")), emptyList())).isSameAs(cachingButFull)
+
+        // boat's transfers which wait to be sent take the slots too: both are full, the one with the most traffic
+        val waiting = List(30) { Transfer(source = "Second", transferStatus = TransferStatus.ADDED) }
+        gateway.forgetTransfers()
+        assertThat(gateway.selectHoster(small.copy(seeder = 5), waiting)).isSameAs(cachingButFull)
     }
 
     @Test

@@ -75,17 +75,12 @@ class TransferSync(
     }
 
     /**
-     * How many more transfers [hoster] takes now: its active limit minus what it still works on. That is the larger of
-     * what it lists as active (also torrents boat didn't add) and the transfers boat sent it which aren't ready yet (a
-     * torrent the hoster only queued may not be listed yet). A transfer the hoster refuses for its limit would count
-     * as rejected and, after a few tries, fail.
+     * [HosterGateway.freeSlotsAt], asking [hoster] itself for its torrents. A transfer the hoster refuses for its limit
+     * would count as rejected and, after a few tries, fail.
      */
-    private fun freeSlotsAt(hoster: MultifileHoster, transfers: List<Transfer>): Int {
+    private fun freeSlotsAt(hoster: MultifileHoster, transfers: List<Transfer>): Int =
         // only this hoster, the others are asked once by the status update afterwards
-        val listedActive = hoster.getTransfers().count { it.isActive }
-        val sentActive = transfers.count { it.source == hoster.getName() && it.transferStatus in HosterTransfer.ACTIVE_STATUSES }
-        return (hoster.getMaximumActiveTransfers() - maxOf(listedActive, sentActive)).coerceAtLeast(0)
-    }
+        hosters.freeSlotsAt(hoster, transfers, hoster.getTransfers())
 
     fun extractRemoteIdFromMessage(transfer: Transfer): String? {
         if (Strings.isNotEmpty(transfer.feedbackMessage)) {

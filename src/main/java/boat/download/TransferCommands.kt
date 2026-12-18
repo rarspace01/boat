@@ -33,49 +33,40 @@ class TransferCommands(
 ) {
 
     /**
-     * A torrent the user picked: a cached one to the hoster with the most traffic left among those which have it cached
-     * and the traffic for it, otherwise to the hoster with the lowest prio among those with enough traffic left. A
-     * cached one without seeders can only come from a hoster which has it cached: without one that has the traffic for
-     * it, it isn't added (false), the caller can queue its title instead.
+     * A torrent the user picked, to the hoster [HosterGateway.selectHoster] picks for it. If none can take it (a cached
+     * one without seeders and no hoster which has it cached has the traffic for it, or none takes its size) it isn't
+     * added (false), the caller can queue its title instead.
      */
     fun addTorrentToTransfer(torrent: SearchHit, remoteMediaId: String? = null, mediaType: MediaType? = null): Boolean {
-        val cachedHoster = hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0)
-        val hoster = when {
-            cachedHoster != null -> cachedHoster
-            torrent.cached.isNotEmpty() && torrent.seeder <= 0 -> {
-                log.info("[{}] is cached at {} without seeders, but there is not enough traffic left there: {}",
-                        torrent.name, torrent.cached, hosters.getRemainingTrafficInMBByHoster())
-                return false
-            }
-            else -> hosters.selectHosterByPrio(torrent)
+        val hoster = hosters.selectHoster(torrent, transferService.getAll()) ?: run {
+            log.info("[{}] can't be added now, cached at {}, seeders {}, traffic left: {}",
+                    torrent.name, torrent.cached, torrent.seeder, hosters.getRemainingTrafficInMBByHoster())
+            return false
         }
         saveTransfer(torrent, hoster, remoteMediaId, mediaType)
         return true
     }
 
     /**
-     * The best of the [torrents] (sorted, best first) for an entry of the queue, and its hoster:
-     * - cached at a hoster with [MIN_TRAFFIC_FOR_CACHED_MB] left (and enough for it): there,
-     * - otherwise with seeders: the hoster with the most traffic left which takes its size, so the queue doesn't use up
-     *   the traffic of one.
-     * A cached torrent without seeders can only come from a hoster which has it cached, so without one that has
-     * enough traffic it is skipped for the next.
+     * The best of the [torrents] (sorted, best first) for an entry of the queue, to the hoster [HosterGateway.selectHoster]
+     * picks for it, like one the user picks. One without seeders which isn't cached is skipped for the next, as is a
+     * cached one without seeders if no hoster which has it cached has the traffic for it. When the queue adds an entry
+     * at all is up to the queue ([boat.queue.QueueProcessor.MIN_GB_FOR_QUEUE]).
      */
     fun addQueuedTorrentToTransfer(
         torrents: List<SearchHit>, remoteMediaId: String? = null, mediaType: MediaType? = null, season: Int? = null,
     ): QueuedTorrentResult {
+        val transfers = transferService.getAll()
         var waitsForCachedHoster = false
         for (torrent in torrents) {
-            val cachedHoster = hosters.cachedHosterWithTrafficFor(torrent, MIN_TRAFFIC_FOR_CACHED_MB)
-            val hoster = cachedHoster ?: if (torrent.seeder > 0) hosters.hosterWithTheMostTraffic(torrent) else null
+            val hoster = if (torrent.cached.isEmpty() && torrent.seeder <= 0) null else hosters.selectHoster(torrent, transfers)
             if (hoster == null) {
                 if (torrent.cached.isNotEmpty()) waitsForCachedHoster = true
-                log.info("skipped [{}] for the queue: no hoster with it cached has enough traffic (cached at {}), and it has no seeders or no hoster takes its size",
-                        torrent.name, torrent.cached)
+                log.info("skipped [{}] for the queue: cached at {}, seeders {}, no hoster can take it", torrent.name, torrent.cached, torrent.seeder)
                 continue
             }
             log.info("queued torrent [{}] goes to {}{} (traffic left: {})", torrent.name, hoster.getName(),
-                    if (cachedHoster != null) ", cached there" else "", hosters.getRemainingTrafficInMBByHoster())
+                    if (torrent.cached.contains(hoster.getName())) ", cached there" else "", hosters.getRemainingTrafficInMBByHoster())
             saveTransfer(torrent, hoster, remoteMediaId, mediaType, season)
             return QueuedTorrentResult.Added(torrent, hoster.getName())
         }
@@ -155,23 +146,24 @@ class TransferCommands(
     }
 
     /**
-     * Nothing is left at the old hoster, so the transfer may go elsewhere: to the hoster which has the torrent cached
-     * and enough traffic for it, otherwise by prio among those with enough traffic left ([HosterGateway.selectHosterByPrio]).
-     * The cache check is a request to the hosters, if it fails the torrent counts as not cached.
+     * Nothing is left at the old hoster, so the transfer may go elsewhere: to the hoster [HosterGateway.selectHoster]
+     * picks for it. Its seeders are unknown, so if no hoster which has it cached can take it, it is picked as one which
+     * isn't cached; if none takes it at all, it stays at its hoster. The cache check is a request to the hosters, if it
+     * fails the torrent counts as not cached.
      */
     private fun selectHosterForRestart(transfer: Transfer): MultifileHoster {
         val hit = SearchHit(source = transfer.source, name = transfer.hosterName, magnetUri = transfer.uri, sizeInMB = transfer.sizeInBytes / 1024.0 / 1024.0)
         val torrent = runCatching { hosters.getCachedStateOfTorrents(listOf(hit)).single() }
                 .onFailure { log.warn("could not check the cache state of {}: {}", transfer.name, it.message) }
                 .getOrDefault(hit)
-        return hosters.cachedHosterWithTrafficFor(torrent, minimumTrafficInMB = 0.0)
-                ?: hosters.selectHosterByPrio(torrent)
+        val transfers = transferService.getAll().filter { it.id != transfer.id }
+        return hosters.selectHoster(torrent, transfers)
+                ?: hosters.selectHoster(hit, transfers)
+                ?: hosters.multifileHosterList.firstOrNull { it.getName() == transfer.source }
+                ?: hosters.multifileHosterList.first()
     }
 
     companion object {
         private val log by LoggerDelegate()
-
-        /** A queued torrent cached at a hoster goes there only with this much traffic left there (150 GB). */
-        private const val MIN_TRAFFIC_FOR_CACHED_MB = 150.0 * 1024
     }
 }

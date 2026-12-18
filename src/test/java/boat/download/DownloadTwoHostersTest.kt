@@ -148,19 +148,6 @@ internal class DownloadTwoHostersTest {
         assertThat(download.hosters.getRemainingTrafficInMB()).isEqualTo(10.0 * 1024 + Alldebrid.UNLIMITED_TRAFFIC_MB)
     }
 
-    @Test
-    fun shouldAddATorrentToTheFirstHosterWithEnoughTrafficForIt() {
-        premiumizeTrafficLeftInGB(50.0)
-        val saved = slot<Transfer>()
-        every { transferService.save(capture(saved)) } returns Unit
-
-        download.commands.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024))
-        assertThat(saved.captured.source).isEqualTo("Premiumize")
-
-        download.commands.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 60.0 * 1024))
-        assertThat(saved.captured.source).isEqualTo("Alldebrid")
-    }
-
     private fun premiumizeCacheCheck(cached: Boolean) {
         every { httpHelper.getPage(match { it.contains("cache/check") }, anyNullable(), any(), any()) } returns "{\"status\":\"success\",\"response\":[$cached]}"
     }
@@ -190,13 +177,13 @@ internal class DownloadTwoHostersTest {
     }
 
     @Test
-    fun shouldRestartByPrioIfTheTorrentIsNotCached() {
+    fun shouldRestartAtTheHosterWithTheMostTrafficIfTheTorrentIsNotCached() {
         premiumizeCacheCheck(false)
-        val transfer = failedAt("Alldebrid")
+        val transfer = failedAt("Premiumize")
 
         restartWithNothingAtTheHosters(transfer)
 
-        assertThat(transfer.source).isEqualTo("Premiumize")
+        assertThat(transfer.source).isEqualTo("Alldebrid")
     }
 
     @Test
@@ -214,12 +201,12 @@ internal class DownloadTwoHostersTest {
     @Test
     fun shouldRestartAtTheSameHosterIfItIsStillTheBestOne() {
         premiumizeCacheCheck(false)
-        val transfer = failedAt("Premiumize")
+        val transfer = failedAt("Alldebrid")
 
         val message = restartWithNothingAtTheHosters(transfer)
 
-        assertThat(transfer.source).isEqualTo("Premiumize")
-        assertThat(message).endsWith("adding to Premiumize again")
+        assertThat(transfer.source).isEqualTo("Alldebrid")
+        assertThat(message).endsWith("adding to Alldebrid again")
     }
 
     @Test
@@ -251,15 +238,15 @@ internal class DownloadTwoHostersTest {
     private fun alive(name: String) = SearchHit.of("magnet:?xt=urn:btih:${"1".repeat(40)}&dn=$name").copy(sizeInMB = 10.0 * 1024, seeder = 20)
 
     @Test
-    fun shouldAddAQueuedTorrentToTheHosterWhichHasItCachedWith150GBLeft() {
+    fun shouldAddAQueuedTorrentToTheHosterWhichHasItCached() {
         premiumizeTrafficLeftInGB(150.0)
 
         assertThat(addedTo(addQueued(cachedAtPremiumize()))).isEqualTo("Premiumize")
     }
 
     @Test
-    fun shouldAddAQueuedTorrentToTheHosterWithTheMostTrafficIfTheCachedOneHasLessThan150GB() {
-        premiumizeTrafficLeftInGB(149.0)
+    fun shouldAddAQueuedTorrentToTheHosterWithTheMostTrafficIfTheCachedOneHasNotEnoughForIt() {
+        premiumizeTrafficLeftInGB(9.0)
 
         assertThat(addedTo(addQueued(cachedAtPremiumize()))).isEqualTo("Alldebrid")
     }
@@ -281,15 +268,21 @@ internal class DownloadTwoHostersTest {
     }
 
     @Test
-    fun shouldKeepThePrioForATorrentTheUserAdds() {
+    fun shouldAddATorrentTheUserPicksLikeAQueuedOne() {
         premiumizeTrafficLeftInGB(100.0)
+        alldebridTrialWithGB(20.0)
         val saved = slot<Transfer>()
         every { transferService.save(capture(saved)) } returns Unit
 
-        // AllDebrid has more traffic and Premiumize no cache, still Premiumize first
-        download.commands.addTorrentToTransfer(SearchHit.of(magnet).copy(sizeInMB = 10.0 * 1024))
-
+        // the most traffic left
+        download.commands.addTorrentToTransfer(alive("Ivakisaka.2010"))
         assertThat(saved.captured.source).isEqualTo("Premiumize")
+        // cached first, though with less traffic
+        download.commands.addTorrentToTransfer(cachedAtPremiumize().copy(cached = listOf("Alldebrid")))
+        assertThat(saved.captured.source).isEqualTo("Alldebrid")
+
+        assertThat(addedTo(addQueued(alive("Ivakisaka.2010")))).isEqualTo("Premiumize")
+        assertThat(addedTo(addQueued(cachedAtPremiumize().copy(cached = listOf("Alldebrid"))))).isEqualTo("Alldebrid")
     }
 
     @Test
@@ -326,7 +319,7 @@ internal class DownloadTwoHostersTest {
 
     @Test
     fun shouldSkipAQueuedCachedTorrentWithoutSeedersIfItsHosterHasNotEnoughTraffic() {
-        premiumizeTrafficLeftInGB(100.0)
+        premiumizeTrafficLeftInGB(5.0)
         val next = alive("Ivakisaka.2010")
 
         val result = addQueued(cachedAtPremiumize(seeders = 0), next)
@@ -336,7 +329,7 @@ internal class DownloadTwoHostersTest {
 
     @Test
     fun shouldTellAQueuedEntryToWaitIfThereAreOnlyCachedTorrentsWithoutSeeders() {
-        premiumizeTrafficLeftInGB(100.0)
+        premiumizeTrafficLeftInGB(5.0)
 
         assertThat(addQueued(cachedAtPremiumize(seeders = 0), cachedAtPremiumize(seeders = -1)))
             .isEqualTo(QueuedTorrentResult.WaitsForTrafficOfCachedHoster)
