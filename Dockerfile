@@ -16,7 +16,8 @@ RUN useradd -ms /bin/bash boatuser
 USER boatuser
 WORKDIR /home/boatuser
 RUN mkdir -p /home/boatuser/tmp /home/boatuser/data && touch /home/boatuser/tmp/htpasswd
-# the cache of the TMDB/TVDB lookups (up to 20k), kept by a new container if the volume is named (runDockeredBoat.sh)
+# the caches of the TMDB/TVDB lookups (up to 20k) and of what ffprobe read of the videos, kept by a new container
+# (a restart, an update of the image) only if the volume is named, e.g. -v boat-data:/home/boatuser/data (runDockeredBoat.sh)
 ENV CACHE_DIR=/home/boatuser/data
 VOLUME /home/boatuser/data
 # both are plain http (boat logs in with Basic auth, webdav with the users of ~/tmp/htpasswd): publish them behind https
