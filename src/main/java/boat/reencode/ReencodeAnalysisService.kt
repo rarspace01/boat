@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * with ffprobe, so [ReencodeEstimate] can tell roughly how much re-encoding them would save. Nothing changes in the
  * library. It needs the library as a local folder (e.g. an rclone mount) and takes long, so it runs on its own thread,
  * one at a time, and can be stopped. What was read so far is shown while it runs. What ffprobe read is kept in the
- * [ProbeCache] (in `CACHE_DIR`), so the next run only reads the files which are new or changed.
+ * [ProbeCache] (in `CACHE_DIR`, shared with the duplicate cleanup), so the next run only reads the files which are new
+ * or changed.
  */
 @Service
 class ReencodeAnalysisService internal constructor(
@@ -28,10 +29,10 @@ class ReencodeAnalysisService internal constructor(
     private val executor: Executor,
 ) {
     @Autowired
-    constructor(settings: BoatSettings) : this(
+    constructor(settings: BoatSettings, cache: ProbeCache) : this(
         FfprobeStreamProbe(),
         { settings.duplicateProbeThreads },
-        ProbeCache(ProbeCache.file(settings.cacheDir)),
+        cache,
         Executor { Thread.ofVirtual().start(it) },
     )
 

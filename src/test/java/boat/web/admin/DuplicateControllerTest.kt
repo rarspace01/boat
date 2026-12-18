@@ -54,7 +54,7 @@ internal class DuplicateControllerTest {
         every { duplicateCleanup.state } returns DuplicateCleanupService.State.Cleaned("deleted 2 files")
         assertThat(controller.duplicateCleanupPage()).contains("<pre style=\"white-space:pre-wrap\">deleted 2 files</pre>")
 
-        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), emptyList())
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), emptyList(), java.io.File("library"))
         assertThat(controller.duplicateCleanupPage()).doesNotContain("Delete the worse versions")
     }
 
@@ -66,7 +66,7 @@ internal class DuplicateControllerTest {
         val group = DuplicateCleaner.DuplicateGroup(
             "movie {tmdb-1}", version(better, 1080), listOf(version(worse, 720), version(worst, 480)), mapOf(worst to "much smaller"),
         )
-        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("analysis-1", listOf(group), emptyList())
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("analysis-1", listOf(group), emptyList(), java.io.File("library"))
 
         val page = controller.duplicateCleanupPage()
 
@@ -83,7 +83,7 @@ internal class DuplicateControllerTest {
         libraryRoot = "remote:Library"
         val file = File(library, "Arapef.mkv")
         val group = DuplicateCleaner.UnsureGroup("movie {tmdb-1}", listOf(file), "different runtimes", emptyList())
-        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group))
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group), java.io.File("library"))
 
         val page = controller.duplicateCleanupPage()
 
