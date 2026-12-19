@@ -81,11 +81,12 @@ internal class WebSecurityTest : BoatSpringTest() {
     private fun HttpResponse<String>.location() = headers().firstValue("Location").orElse(null)
 
     @Test
-    fun shouldGreetWithoutLogin() {
+    fun shouldAnswerTheHealthcheckWithoutLoginAndLeadToTheSearch() {
         val response = get("/")
 
+        // the Docker healthcheck fetches / without a login and needs a 200
         assertThat(response.statusCode()).isEqualTo(200)
-        assertThat(response.body()).isEqualTo("Greetings from Spring Boot!")
+        assertThat(response.body()).contains("url=./boat/search", "boat is running")
     }
 
     @Test
@@ -101,7 +102,7 @@ internal class WebSecurityTest : BoatSpringTest() {
 
     @Test
     fun shouldShowThePagesToUsersWithTheSecurityHeaders() {
-        val response = get("/boat/info", asUser)
+        val response = get("/boat/progress", asUser)
 
         assertThat(response.statusCode()).isEqualTo(200)
         assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("text/html")
@@ -109,7 +110,8 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(response.headers().firstValue("X-Frame-Options").orElse(null)).isEqualTo("DENY")
         assertThat(response.headers().firstValue("X-Content-Type-Options").orElse(null)).isEqualTo("nosniff")
         assertThat(response.headers().firstValue("Set-Cookie")).describedAs("stateless, no session").isEmpty
-        assertThat(response.body()).contains("MODE: BOTH", "target folder: ✅").doesNotContain("./admin")
+        assertThat(response.body()).contains("<h1>Progress</h1>").doesNotContain("./admin")
+        assertThat(get("/boat/info", asUser).location()).isEqualTo("./progress")
         for (path in listOf("/boat/search", "/boat/direct", "/boat/searchList")) {
             assertThat(get(path, asUser).statusCode()).describedAs(path).isEqualTo(200)
         }
@@ -118,7 +120,7 @@ internal class WebSecurityTest : BoatSpringTest() {
     @Test
     fun shouldAnswerClientsWhichDontAskForHtmlWithText() {
         val response = client.send(
-            HttpRequest.newBuilder(URI.create("http://localhost:$port/boat/info")).header("Authorization", asUser).GET().build(),
+            HttpRequest.newBuilder(URI.create("http://localhost:$port/boat/progress")).header("Authorization", asUser).GET().build(),
             HttpResponse.BodyHandlers.ofString(),
         )
 
@@ -146,7 +148,9 @@ internal class WebSecurityTest : BoatSpringTest() {
         val admin = get("/boat/admin", asAdmin)
         assertThat(admin.statusCode()).isEqualTo(200)
         assertThat(admin.body()).contains("Users [2]", "admin (USER, ADMIN)")
-        assertThat(get("/boat/info", asAdmin).body()).contains("<a href=\"./admin\">Admin</a>")
+        assertThat(get("/boat/progress", asAdmin).body()).contains("<a href=\"./admin\">Admin</a>")
+        assertThat(get("/boat/admin/status", asUser).statusCode()).isEqualTo(403)
+        assertThat(get("/boat/admin/status", asAdmin).body()).contains("MODE: BOTH", "target folder: ✅")
     }
 
     @Test
@@ -155,7 +159,7 @@ internal class WebSecurityTest : BoatSpringTest() {
 
         assertThat(response.statusCode()).isIn(302, 303)
         assertThat(response.location()).contains("added+user")
-        assertThat(get("/boat/info", basic("newcomer", "newcomer password 1")).statusCode()).isEqualTo(200)
+        assertThat(get("/boat/progress", basic("newcomer", "newcomer password 1")).statusCode()).isEqualTo(200)
         assertThat(get("/boat/admin", basic("newcomer", "newcomer password 1")).statusCode()).isEqualTo(403)
     }
 
@@ -165,9 +169,9 @@ internal class WebSecurityTest : BoatSpringTest() {
 
         val queued = post("/boat/queueConfirm", mapOf("item" to QueueController.encodeSelection(item)))
         assertThat(queued.statusCode()).isEqualTo(303)
-        assertThat(queued.location()).isEqualTo("./info?message=queued+1+title%28s%29")
+        assertThat(queued.location()).isEqualTo("./progress?message=queued+1+title%28s%29")
         assertThat(queueService.getQueue().map { it.title }).containsExactly("The Osugol")
-        assertThat(get("/boat/info", asUser).body()).contains("The Osugol")
+        assertThat(get("/boat/progress", asUser).body()).contains("The Osugol")
 
         val removed = post("/boat/queueRemove", mapOf("id" to "The Osugol (2020) {tmdb-8}"))
         assertThat(removed.statusCode()).isEqualTo(303)
@@ -189,7 +193,7 @@ internal class WebSecurityTest : BoatSpringTest() {
         val subscribed = post("/boat/subscribeConfirm", mapOf("t" to "Dobi", "y" to "2017", "mid" to "{tvdb-1}", "s" to "2"))
         assertThat(subscribed.statusCode()).isEqualTo(303)
         assertThat(subscriptionService.getAll().map { it.id }).containsExactly("{tvdb-1} S02")
-        assertThat(get("/boat/info", asUser).body()).contains("Subscriptions [1]:", "Dobi [2017] [Series] S02")
+        assertThat(get("/boat/progress", asUser).body()).contains("Subscriptions (1)", "Dobi [2017] [Series] S02")
 
         // only from boat's own pages
         assertThat(post("/boat/subscriptionRemove", mapOf("id" to "{tvdb-1} S02"), asUser, "Sec-Fetch-Site" to "cross-site").statusCode()).isEqualTo(403)
@@ -222,7 +226,7 @@ internal class WebSecurityTest : BoatSpringTest() {
     fun shouldOpenTheEntryPagesFromLinksOfOtherSites() {
         val navigation = arrayOf("Sec-Fetch-Site" to "cross-site", "Sec-Fetch-Mode" to "navigate", "Sec-Fetch-Dest" to "document")
 
-        assertThat(get("/boat/info", asUser, *navigation).statusCode()).isEqualTo(200)
+        assertThat(get("/boat/progress", asUser, *navigation).statusCode()).isEqualTo(200)
         assertThat(get("/boat/search", asUser, *navigation).statusCode()).isEqualTo(200)
         // not in a frame of the other site, and no other page
         assertThat(get("/boat/info", asUser, "Sec-Fetch-Site" to "cross-site", "Sec-Fetch-Mode" to "navigate", "Sec-Fetch-Dest" to "iframe").statusCode()).isEqualTo(403)
@@ -246,11 +250,11 @@ internal class WebSecurityTest : BoatSpringTest() {
     }
 
     @Test
-    fun shouldRedirectTheOldInfoPage() {
+    fun shouldRedirectTheOldDebugPage() {
         val response = get("/boat/debug?message=hello", asUser)
 
         assertThat(response.statusCode()).isEqualTo(301)
-        assertThat(response.location()).isEqualTo("./info?message=hello")
+        assertThat(response.location()).isEqualTo("./progress?message=hello")
     }
 
     @Test

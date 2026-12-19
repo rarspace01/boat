@@ -1,8 +1,8 @@
 package boat.web
 
 import boat.web.html.html
-import boat.web.InfoController.Companion.queue
-import boat.web.InfoController.Companion.transferControls
+import boat.web.ProgressController.Companion.queue
+import boat.web.TransferHtml.transferControls
 import boat.jobs.DownloadMonitor
 
 import boat.media.MediaProxyService
@@ -54,10 +54,7 @@ internal class WebControllerTest {
 
     private val searchController = SearchController(torrentSearchEngineService, mediaProxyService, libraryIndex, transferCommands, queueService, jobs)
     private val queueController = QueueController(mediaProxyService, queueService)
-    private val infoController = InfoController(
-        torrentSearchEngineService, cloudService, hosterGateway, driveUploader, transferCommands, queueService, libraryIndex,
-        transferService, configurationService, shutdownService, subscriptionService,
-    )
+    private val progressController = ProgressController(transferCommands, queueService, transferService, shutdownService, subscriptionService)
 
     @Test
     fun shouldParseTrailingYearOfSearchListEntry() {
@@ -110,7 +107,7 @@ internal class WebControllerTest {
 
         val response = searchController.downloadTorrentToMultifileHoster(null, " http://a.example/1.mkv , ,http://a.example/2.mkv,", null, null)
 
-        assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
+        assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
         assertThat(added.map { it.magnetUri }).containsExactly("http://a.example/1.mkv", "http://a.example/2.mkv")
         // the request only triggers the sync job, which sends them to the hoster
         verify(exactly = 1) { jobs.requestSync() }
@@ -130,15 +127,15 @@ internal class WebControllerTest {
 
         assertThat(queued.captured.title).isEqualTo("Daca")
         assertThat(queued.captured.year).isEqualTo(2021)
-        assertThat(response.body).contains("queued instead")
+        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).startsWith("./progress?message=").contains("queued+instead")
         verify { torrentSearchEngineService.refreshCacheStateAndStats(match { it.single().magnetUri == magnet }) }
     }
 
     @Test
-    fun shouldEscapeTheQueueOnTheInfoPage() {
+    fun shouldEscapeTheQueueOnTheProgressPage() {
         val html = html { queue(listOf(boat.media.MediaItem("<script>alert(1)</script>", year = 2000))) }
 
-        assertThat(html).doesNotContain("<script>").contains("Queue [1]", "&lt;script&gt;")
+        assertThat(html).doesNotContain("<script>").contains("Queue (1)", "&lt;script&gt;")
     }
 
     @Test
@@ -153,8 +150,8 @@ internal class WebControllerTest {
         assertThat(html).contains(
             "Mock Movie [2001] [Movie] <a href=\"https://www.themoviedb.org/movie/27205\" target=\"_blank\" rel=\"noopener noreferrer\">{tmdb-27205}</a>",
             ">{tvdb-81189}</a>",
-            "No Id [2002] <form",
-            "Odd Id &lt;b&gt;x&lt;/b&gt; <form",
+            "No Id [2002]</div>",
+            "Odd Id &lt;b&gt;x&lt;/b&gt;</div>",
         )
         assertThat(html).doesNotContain("<b>x</b>")
     }
@@ -176,23 +173,23 @@ internal class WebControllerTest {
     }
 
     @Test
-    fun shouldRedirectToInfoPageWithMessageAfterDelete() {
+    fun shouldRedirectToProgressPageWithMessageAfterDelete() {
         every { transferCommands.deleteTransfer("id-1") } returns "deleted Ivakisaka & co"
 
-        val response = infoController.deleteTransfer("id-1")
+        val response = progressController.deleteTransfer("id-1")
 
         assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
-        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./info?message=deleted+Ivakisaka+%26+co")
+        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./progress?message=deleted+Ivakisaka+%26+co")
     }
 
     @Test
-    fun shouldRedirectToInfoPageWithMessageAfterRestart() {
+    fun shouldRedirectToProgressPageWithMessageAfterRestart() {
         every { transferCommands.restartTransfer("id-1") } returns "restarted Ivakisaka"
 
-        val response = infoController.restartTransfer("id-1")
+        val response = progressController.restartTransfer("id-1")
 
         assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
-        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./info?message=restarted+Ivakisaka")
+        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./progress?message=restarted+Ivakisaka")
     }
 
     private fun preview(searchList: String?, authentication: Authentication? = null): String {
@@ -302,7 +299,7 @@ internal class WebControllerTest {
     fun shouldLeaveTheShutdownToTheServiceWhichWaitsForTheUpload() {
         every { shutdownService.shutdownWhenNoUploadIsRunning(any()) } returns "shutting down/restarting after the running upload (at most 60 min)"
 
-        assertThat(infoController.shutdownServer()).contains("after the running upload")
+        assertThat(progressController.shutdownServer()).contains("after the running upload")
     }
 
     @Test
@@ -323,12 +320,12 @@ internal class WebControllerTest {
     }
 
     @Test
-    fun shouldRedirectTheFormerDebugPageToTheInfoPage() {
-        val response = infoController.debugRedirect(null)
+    fun shouldRedirectTheFormerDebugPageToTheProgressPage() {
+        val response = progressController.debugRedirect(null)
 
         assertThat(response.statusCode).isEqualTo(HttpStatus.MOVED_PERMANENTLY)
-        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./info")
-        assertThat(infoController.debugRedirect("deleted A & B").headers.getFirst(HttpHeaders.LOCATION))
-            .isEqualTo("./info?message=deleted+A+%26+B")
+        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./progress")
+        assertThat(progressController.debugRedirect("deleted A & B").headers.getFirst(HttpHeaders.LOCATION))
+            .isEqualTo("./progress?message=deleted+A+%26+B")
     }
 }

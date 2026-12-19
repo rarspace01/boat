@@ -74,7 +74,7 @@ internal class CrossSiteRequestFilterTest {
     @Test
     fun shouldAllowOpeningEntryPagesFromLinksOfOtherSitesAndApps() {
         // e.g. a link to the search page sent via WhatsApp
-        listOf("/", "/search", "/boat/search", "/boat/query", "/boat/direct", "/boat/searchList", "/boat/info", "/boat/debug").forEach { path ->
+        listOf("/", "/search", "/boat/search", "/boat/query", "/boat/direct", "/boat/searchList", "/boat/progress", "/boat/info", "/boat/debug").forEach { path ->
             val (response, chain) = call("GET", "cross-site", path, "navigate", "document")
             assertThat(response.status).describedAs(path).isEqualTo(200)
             assertThat(chain.request).describedAs(path).isNotNull

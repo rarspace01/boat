@@ -109,6 +109,7 @@ class AdminController(
         }
 
         private val ADMIN_PAGES = listOf(
+            "./admin/status" to "System status",
             "./admin/files" to "Browse library",
             "./admin/missingIds" to "Check for missing IDs",
             "./admin/duplicates" to "Check for duplicates",
@@ -128,7 +129,7 @@ class AdminController(
         val users = userRepository.findAll().sortedBy { it.username }
         return adminPage {
             message?.takeIf { it.isNotBlank() }?.let { b { +it }; br() }
-            a(href = "./info") { +"Back to info" }
+            a(href = "./progress") { +"Back to progress" }
             ADMIN_PAGES.forEach { (href, text) -> +" "; a(href = href) { +text } }
             h3 { +"Add user" }
             userForm("./admin/addUser", "password", "add")

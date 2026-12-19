@@ -108,10 +108,10 @@ input[type="text"], input[type="password"] { font-size: 1em; box-sizing: border-
 """
 
     /** An admin page, see [boat.web.html.page]. */
-    internal fun adminPage(content: BODY.() -> Unit): String = page(CSS, content)
+    internal fun adminPage(content: BODY.() -> Unit): String = page(CSS, "boat admin", content = content)
 
     /** An admin page written while it is built, see [boat.web.html.page]. */
-    internal fun Appendable.adminPage(content: BODY.() -> Unit) = page(CSS, content)
+    internal fun Appendable.adminPage(content: BODY.() -> Unit) = page(CSS, "boat admin", content = content)
 
     // 303, so reloading the page doesn't send the form again
     internal fun seeOther(location: String): ResponseEntity<Void> =

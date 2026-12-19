@@ -68,7 +68,7 @@ class SubscriptionProcessor(
         return SeasonProgress.of(table, subscription.season, files, transfers, today())
     }
 
-    /** Queues the missing episodes of [subscription], or ends it, and keeps what was found for the info page. */
+    /** Queues the missing episodes of [subscription], or ends it, and keeps what was found for the progress page. */
     fun check(subscription: Subscription): CheckResult {
         if (!isReady) return CheckResult.LibraryNotReady
         val progress = progressOf(subscription) ?: run {

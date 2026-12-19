@@ -37,15 +37,15 @@ internal class SearchControllerFormParametersTest {
 
     @Test
     fun shouldTellThatThereIsNothingToSearch() {
-        assertThat(searchController.searchTorrents(null, null, null, null, null, null, null)).contains("Error: nothing to search")
-        assertThat(searchController.searchTorrents(" ", "", null, " ", null, null, null)).contains("Error: nothing to search")
+        assertThat(searchController.queryPage(null, null, null, null, null, null, null)).contains("Nothing to search, enter a title.")
+        assertThat(searchController.queryPage(" ", "", null, " ", null, null, null)).contains("Nothing to search, enter a title.")
     }
 
     @Test
     fun shouldTellThatNoMediaWasFound() {
         every { mediaProxyService.searchWithTrailingYear("Kuvelo") } returns emptyList()
 
-        assertThat(searchController.searchTorrents("Kuvelo", null, null, null, null, null, null)).contains("No media found.")
+        assertThat(searchController.queryPage("Kuvelo", null, null, null, null, null, null)).contains("No movie or series found")
     }
 
     @Test
@@ -53,15 +53,15 @@ internal class SearchControllerFormParametersTest {
         every { mediaProxyService.searchWithTrailingYear("Kuvelo") } returns listOf(MediaItem("Kuvelo"))
         every { mediaProxyService.seasonCountOf(any()) } returns 0
 
-        val html = searchController.searchTorrents("Kuvelo", null, null, null, null, null, null)
+        val html = searchController.queryPage("Kuvelo", null, null, null, null, null, null)
 
-        assertThat(html).contains("<a href=\"?t=Kuvelo\">Kuvelo</a>")
+        assertThat(html).contains("<a href=\"?t=Kuvelo\"><strong>Kuvelo</strong></a>")
         assertThat(html).doesNotContain("&amp;s=1")
     }
 
     @Test
     fun shouldIgnoreABlankMediaIdAndAnUnknownType() {
-        val html = searchController.searchTorrents(null, null, null, "Kuvelo", " ", "Opera", null)
+        val html = searchController.queryPage(null, null, null, "Kuvelo", " ", "Opera", null)
 
         assertThat(html).doesNotContain("name=\"mid\"", "name=\"mt\"")
         verify { mediaProxyService.seriesImdbIdOf(null, null) }
@@ -69,21 +69,21 @@ internal class SearchControllerFormParametersTest {
 
     @Test
     fun shouldKeepTheMediaOfTheSearchInTheForm() {
-        val html = searchController.searchTorrents(null, null, null, "Kolu Pabi", "{tvdb-5}", "Series", null, 2001)
+        val html = searchController.queryPage(null, null, null, "Kolu Pabi", "{tvdb-5}", "Series", null, 2001)
 
         assertThat(html).contains("name=\"mid\" value=\"{tvdb-5}\"", "name=\"mt\" value=\"Series\"", "name=\"my\" value=\"2001\"")
     }
 
     @Test
     fun shouldIgnoreSeasonZeroAndAnEpisodeWithoutSeason() {
-        searchController.searchTorrents(null, "Kolu Pabi", 2001, null, null, null, 0, null, 3)
+        searchController.queryPage(null, "Kolu Pabi", 2001, null, null, null, 0, null, 3)
 
         verify { torrentSearchEngineService.searchTorrents("Kolu Pabi 2001", any(), 2001) }
     }
 
     @Test
     fun shouldIgnoreEpisodeZero() {
-        searchController.searchTorrents(null, "Kolu Pabi", null, null, null, null, 2, null, 0)
+        searchController.queryPage(null, "Kolu Pabi", null, null, null, null, 2, null, 0)
 
         verify { torrentSearchEngineService.searchTorrents("Kolu Pabi S02", any(), any()) }
     }
@@ -92,9 +92,9 @@ internal class SearchControllerFormParametersTest {
     fun shouldOfferTheSearchWithTheMediaOfTheFilesFound() {
         every { libraryIndex.findExistingFilesOf("Kolu Pabi", "{tvdb-5}", 2, 3) } returns listOf("Series-Shows/K/Kolu Pabi/Season 2/Kolu Pabi.S02E03.mkv")
 
-        val html = searchController.searchTorrents(null, "Kolu Pabi", null, null, "{tvdb-5}", "Series", 2, 2001, 3)
+        val html = searchController.queryPage(null, "Kolu Pabi", null, null, "{tvdb-5}", "Series", 2, 2001, 3)
 
-        assertThat(html).contains("We already found some files", "Kolu Pabi.S02E03.mkv")
+        assertThat(html).contains("Already in the library", "Kolu Pabi.S02E03.mkv")
         assertThat(html).contains("?q=Kolu+Pabi+S02E03&amp;mid=%7Btvdb-5%7D&amp;mt=Series&amp;my=2001")
     }
 
@@ -102,7 +102,7 @@ internal class SearchControllerFormParametersTest {
     fun shouldOfferTheSearchWithoutMediaOfTheFilesFound() {
         every { libraryIndex.findExistingFilesOf("Kuvelo", null, null, null) } returns listOf("Movies/K/Kuvelo.mkv")
 
-        assertThat(searchController.searchTorrents(null, "Kuvelo", null, null, null, null, null)).contains("<a href=\"?q=Kuvelo\">Yes</a>")
+        assertThat(searchController.queryPage(null, "Kuvelo", null, null, null, null, null)).contains("<a href=\"?q=Kuvelo\" class=\"button\">Search anyway</a>")
     }
 
     @Test
@@ -112,9 +112,9 @@ internal class SearchControllerFormParametersTest {
         every { mediaProxyService.searchWithTrailingYear("Kolu Pabi") } returns listOf(movie, series)
         every { mediaProxyService.seasonCountOf(series) } returns 2
 
-        val html = searchController.searchTorrents("Kolu Pabi S02", null, null, null, null, null, null)
+        val html = searchController.queryPage("Kolu Pabi S02", null, null, null, null, null, null)
 
-        assertThat(html).contains("Kolu Pabi (2001) [Series] {tvdb-5} S02</a>", "&amp;s=2\">", ">S1</a>", ">S2</a>")
+        assertThat(html).contains("<strong>Kolu Pabi (2001) S02</strong>", "Series · {tvdb-5}", "&amp;s=2\">", ">S1</a>", ">S2</a>")
         assertThat(html).doesNotContain("[Movie]")
     }
 
@@ -123,7 +123,7 @@ internal class SearchControllerFormParametersTest {
         every { mediaProxyService.searchWithTrailingYear("Kolu Pabi") } returns emptyList()
         every { mediaProxyService.searchWithTrailingYear("Kolu Pabi S02E03") } returns listOf(MediaItem("Kolu Pabi S02E03", type = MediaType.Movie))
 
-        assertThat(searchController.searchTorrents("Kolu Pabi S02E03", null, null, null, null, null, null)).contains("Kolu Pabi S02E03 [Movie]")
+        assertThat(searchController.queryPage("Kolu Pabi S02E03", null, null, null, null, null, null)).contains("<strong>Kolu Pabi S02E03</strong></a><div class=\"meta\">Movie</div>")
     }
 
     @Test
@@ -147,6 +147,6 @@ internal class SearchControllerFormParametersTest {
 
         val response = searchController.downloadTorrentToMultifileHoster("", null, " ", null)
 
-        assertThat(response.body).doesNotContain("queued instead")
+        assertThat(response.headers.getFirst(org.springframework.http.HttpHeaders.LOCATION)).isEqualTo("./progress?message=Nothing+to+download")
     }
 }

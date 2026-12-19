@@ -6,7 +6,7 @@ import boat.web.admin.FileBrowserController
 import boat.web.admin.LibraryCleanupController
 import boat.web.admin.RenameRunController
 import boat.Application
-import boat.web.InfoController
+import boat.web.ProgressController
 import boat.web.QueueController
 import boat.web.SearchController
 import boat.jobs.DownloadMonitor
@@ -55,7 +55,7 @@ internal class ApplicationStartupTest : BoatSpringTest() {
     @Test
     fun shouldStartWithAllItsParts() {
         listOf(
-            SearchController::class, QueueController::class, InfoController::class,
+            SearchController::class, QueueController::class, ProgressController::class,
             AdminController::class, FileBrowserController::class, LibraryCleanupController::class, DuplicateController::class, RenameRunController::class)
             .forEach { assertThat(context.getBeansOfType(it.java)).describedAs(it.simpleName).hasSize(1) }
         assertThat(context.getBeansOfType(DownloadMonitor::class.java)).hasSize(1)

@@ -10,10 +10,8 @@ import boat.web.TitleQueries.splitSearchListEntry
 import boat.web.TitleQueries.splitSeasonEpisode
 import boat.web.WebPages.describe
 import boat.web.WebPages.mediaDatabaseLink
-import boat.web.WebPages.redirectToInfo
-import boat.web.WebPages.switchToProgress
-import boat.web.WebPages.switchToSearch
-import boat.web.WebPages.switchToSearchList
+import boat.web.WebPages.Section
+import boat.web.WebPages.redirectToProgress
 import boat.web.WebPages.urlEncode
 import boat.web.WebPages.webPage
 import com.google.gson.Gson
@@ -27,20 +25,20 @@ import org.springframework.web.bind.annotation.RestController
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
 import kotlinx.html.a
-import kotlinx.html.br
+import kotlinx.html.div
+import kotlinx.html.h1
+import kotlinx.html.p
 import kotlinx.html.checkBoxInput
 import kotlinx.html.form
-import kotlinx.html.h2
 import kotlinx.html.id
 import kotlinx.html.label
-import kotlinx.html.resetInput
 import kotlinx.html.submitInput
 import kotlinx.html.textArea
 import java.io.PrintWriter
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 
-/** The search of a list of titles, whose selection is queued, and the queue buttons of the info page. */
+/** The search of a list of titles, whose selection is queued, and the queue buttons of the progress page. */
 @RestController
 class QueueController(
     private val mediaProxyService: MediaProxyService,
@@ -95,21 +93,14 @@ class QueueController(
     }
 
     @GetMapping("/boat/searchList")
-    fun searchList(authentication: Authentication? = null): String = webPage {
-        h2 { +"Here to serve you" }
+    fun searchList(authentication: Authentication? = null): String = webPage("Search a list", Section.LIST) {
+        h1 { +"Search a list" }
         form(action = "./queueList", method = FormMethod.post) {
-            target = "_blank"
-            +"Titles (one per line, at most ${maxSearchListLines(authentication)}), a series optionally with a season like S02, you select what is queued on the next page:"
-            br()
-            textArea(rows = "25", cols = "25") { id = "qqq"; name = "qqq" }
-            br()
-            resetInput { value = "Reset" }
-            +" "
-            submitInput { value = "Preview" }
+            label { htmlFor = "qqq"; +"Titles, one per line (at most ${maxSearchListLines(authentication)}). A series can have a season like S02." }
+            textArea(rows = "12") { id = "qqq"; name = "qqq"; required = true }
+            p(classes = "meta") { +"Nothing is queued yet: the next page shows what was found, you select what is queued." }
+            submitInput(classes = "primary") { value = "Preview" }
         }
-        br()
-        switchToSearch()
-        switchToProgress()
     }
 
     /**
@@ -139,21 +130,18 @@ class QueueController(
             lines.size > maxLines -> "${lines.size} lines, at most $maxLines titles at once"
             else -> null
         }
-        page.webPage {
-            if (error != null) return@webPage run { +"Error: $error" }
+        page.webPage("Search a list", Section.LIST) {
+            if (error != null) return@webPage run { p(classes = "warn") { +"Error: $error" } }
             val (titles, noTitles) = lines.partition { isPlausibleTitle(it) }
-            +"Looking up ${titles.size} title(s), the button to queue them follows after the last one."
-            br()
+            h1 { +"Select what to queue" }
+            p(classes = "muted") { +"Looking up ${titles.size} title(s), the button to queue them follows after the last one." }
             form(action = "./queueConfirm", method = FormMethod.post) {
                 page.flush()
                 val found = lookUpAll(titles, page)
                 if (page.checkError()) return@form
-                if (noTitles.isNotEmpty()) { +"${noTitles.size} line(s) skipped which are no titles."; br() }
-                if (found > 0) submitInput { value = "Queue selected" } else { +"Nothing to queue."; br() }
+                if (noTitles.isNotEmpty()) p(classes = "muted") { +"${noTitles.size} line(s) skipped which are no titles." }
+                if (found > 0) submitInput(classes = "primary") { value = "Queue selected" } else p { +"Nothing to queue." }
             }
-            br()
-            switchToSearchList()
-            switchToProgress()
         }
     }
 
@@ -169,14 +157,13 @@ class QueueController(
                     .getOrNull()
                     ?.takeIf { decodeSelection(encodeSelection(it)) != null }
                 if (item == null) {
-                    +"Not found, not queued: "
-                    a(href = "./query?qq=${urlEncode(line)}", target = "_blank") { +line }
-                    br()
+                    div(classes = "item warn") { +"Not found, not queued: "; a(href = "./query?qq=${urlEncode(line)}") { +line } }
                 } else if (shown.add(listOf(item.id, item.type, item.season, item.episode))) {
                     found++
-                    label { checkBoxInput(name = "item") { value = encodeSelection(item); checked = true }; +" ${describe(item)}" }
-                    item.databaseUrl()?.let { +" "; mediaDatabaseLink(it) }
-                    br()
+                    div(classes = "item") {
+                        label { checkBoxInput(name = "item") { value = encodeSelection(item); checked = true }; +" ${describe(item)}" }
+                        item.databaseUrl()?.let { +" "; mediaDatabaseLink(it) }
+                    }
                 }
                 // true if the browser is gone, the rest doesn't have to be looked up then
                 if (page.checkError()) break
@@ -208,20 +195,20 @@ class QueueController(
         val mediaItems = selections.orEmpty().take(maxSearchListLines(authentication)).mapNotNull { decodeSelection(it) }
         queueService.addAll(mediaItems)
         logger.info("queued {} titles of a list: {}", mediaItems.size, mediaItems)
-        return redirectToInfo("queued ${mediaItems.size} title(s)")
+        return redirectToProgress("queued ${mediaItems.size} title(s)")
     }
 
     @PostMapping("/boat/queueRemove")
     fun removeFromQueue(@RequestParam(value = "id") id: String): ResponseEntity<Void> {
         logger.info("remove from queue request received: {}", id)
         queueService.removeById(id)
-        return redirectToInfo("removed $id from the queue")
+        return redirectToProgress("removed $id from the queue")
     }
 
     @PostMapping("/boat/queueClear")
     fun clearQueue(): ResponseEntity<Void> {
         val removed = queueService.clear()
         logger.info("cleared the queue, {} entries removed", removed)
-        return redirectToInfo("removed $removed entries from the queue")
+        return redirectToProgress("removed $removed entries from the queue")
     }
 }

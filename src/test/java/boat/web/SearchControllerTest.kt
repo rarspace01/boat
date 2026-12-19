@@ -43,7 +43,7 @@ internal class SearchControllerTest {
     private fun search(items: List<MediaItem>, seasons: Map<MediaItem, Int?> = emptyMap()): String {
         every { mediaProxyService.searchWithTrailingYear("x") } returns items
         every { mediaProxyService.seasonCountOf(any()) } answers { seasons[firstArg()] }
-        return searchController.searchTorrents("x", null, null, null, null, null, null)
+        return searchController.queryPage("x", null, null, null, null, null, null)
     }
 
     @Test
@@ -54,7 +54,7 @@ internal class SearchControllerTest {
         assertThat(html).contains("href=\"https://thetvdb.com/dereferrer/series/334824\"")
         assertThat(html).contains("href=\"https://www.themoviedb.org/tv/2316\"")
         // after the title, which still starts a normal search
-        assertThat(html).contains("<a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\">Daca (2021) [Movie] {tmdb-438631}</a> <a href=\"https://www.themoviedb.org/movie/438631\"")
+        assertThat(html).contains("<a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\"><strong>Daca (2021)</strong></a><div class=\"meta\">Movie · {tmdb-438631} · <a href=\"https://www.themoviedb.org/movie/438631\"")
     }
 
     @Test
@@ -65,10 +65,10 @@ internal class SearchControllerTest {
         val html = search(listOf(withPoster, tvdbPoster, office))
 
         // the poster left of the title selects the title like the title itself, a result without one is shown as before
-        assertThat(html).contains("<div class=\"media-result\"><a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\"><img alt=\"\" src=\"https://image.tmdb.org/t/p/w185/abc.jpg\" class=\"poster\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div><a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\">Daca (2021)")
+        assertThat(html).contains("<div class=\"item\"><a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\" aria-hidden=\"true\" tabindex=\"-1\"><img alt=\"\" src=\"https://image.tmdb.org/t/p/w185/abc.jpg\" class=\"poster\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a><div class=\"main\"><a href=\"?t=Daca&amp;y=2021&amp;mid=%7Btmdb-438631%7D&amp;mt=Movie\"><strong>Daca (2021)")
         assertThat(html).contains("src=\"https://artworks.thetvdb.com/banners/posters/1.jpg\"")
         assertThat(html.split("<img ")).hasSize(3)
-        assertThat(html).contains("{tmdb-2316}</a> <a href=\"https://www.themoviedb.org/tv/2316\" target=\"_blank\" rel=\"noopener noreferrer\">TMDB</a><br>")
+        assertThat(html).contains("<div class=\"item\"><div class=\"main\"><a href=\"?t=The+Osugol&amp;my=2005&amp;mid=%7Btmdb-2316%7D&amp;mt=Series\"><strong>")
     }
 
     @Test
@@ -89,10 +89,10 @@ internal class SearchControllerTest {
     fun shouldOfferTheSeasonsOfASeries() {
         val html = search(listOf(dark, daca), mapOf(dark to 3))
 
-        assertThat(html).contains("</a> <a href=\"https://thetvdb.com/dereferrer/series/334824\" target=\"_blank\" rel=\"noopener noreferrer\">TVDB</a> <a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=1\">S1</a> <a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=2\">S2</a> <a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=3\">S3</a>")
+        assertThat(html).contains("<a href=\"https://thetvdb.com/dereferrer/series/334824\" target=\"_blank\" rel=\"noopener noreferrer\">TVDB</a></div><div><a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\" class=\"chip\">All seasons</a><a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=1\" class=\"chip\">S1</a><a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=2\" class=\"chip\">S2</a><a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=3\" class=\"chip\">S3</a></div>")
         assertThat(html).doesNotContain("s=4")
         // the title itself searches the whole series, movies have no seasons
-        assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\">Dobi (2017) [Series] {tvdb-334824}</a>")
+        assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\"><strong>Dobi (2017)</strong></a><div class=\"meta\">Series · {tvdb-334824} · ")
         assertThat(html.substringAfter("Daca").substringBefore("<br>")).doesNotContain(">S1<")
     }
 
@@ -100,7 +100,7 @@ internal class SearchControllerTest {
     fun shouldOfferAllSeasonsOfASeriesWithMoreThanTenSeasons() {
         val html = search(listOf(dark), mapOf(dark to 17))
 
-        (1..17).forEach { season -> assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=$season\">S$season</a>") }
+        (1..17).forEach { season -> assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=$season\" class=\"chip\">S$season</a>") }
         assertThat(html).doesNotContain("s=18")
     }
 
@@ -109,7 +109,7 @@ internal class SearchControllerTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S11") } returns emptyList()
 
-        searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 11)
+        searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 11)
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S11") }
     }
@@ -136,7 +136,7 @@ internal class SearchControllerTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S02") } returns emptyList()
 
-        searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
+        searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
 
         // the search engines search for the season, what they find is not filtered by season afterwards
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S02") }
@@ -147,7 +147,7 @@ internal class SearchControllerTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi") } returns emptyList()
 
-        searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)
+        searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi") }
     }
@@ -156,7 +156,7 @@ internal class SearchControllerTest {
     fun shouldSearchForTheSeasonWhenSearchingAgainDespiteExistingFiles() {
         every { libraryIndex.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 3/Dobi.S03E01.mkv")
 
-        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
 
         assertThat(html).contains("?q=Dobi+S03&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\"")
     }
@@ -170,21 +170,21 @@ internal class SearchControllerTest {
         )
         every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
 
-        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)).doesNotContain("We already found some files")
+        assertThat(searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)).doesNotContain("Already in the library")
         verify { torrentSearchEngineService.searchTorrents("Dobi S02", any(), any()) }
-        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 2)).doesNotContain("We already found some files")
+        assertThat(searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 2)).doesNotContain("Already in the library")
         verify { torrentSearchEngineService.searchTorrents("Dobi S03E02", any(), any()) }
-        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)).contains("We already found some files", "Season 3/Dobi.S03E01.mkv")
-        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 1)).contains("We already found some files")
+        assertThat(searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)).contains("Already in the library", "Season 3/Dobi.S03E01.mkv")
+        assertThat(searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 1)).contains("Already in the library")
     }
 
     @Test
     fun shouldOfferTheSearchStringToChangeWithTheResults() {
         every { torrentSearchEngineService.searchTorrents("Dobi \"S03\"") } returns emptyList()
 
-        val html = searchController.searchTorrents(null, null, null, "Dobi \"S03\"", "{tvdb-334824}", "Series", null)
+        val html = searchController.queryPage(null, null, null, "Dobi \"S03\"", "{tvdb-334824}", "Series", null)
 
-        assertThat(html).contains("<form action=\"./query\" method=\"get\">", "name=\"q\" value=\"Dobi &quot;S03&quot;\"", "name=\"mid\" value=\"{tvdb-334824}\"", "name=\"mt\" value=\"Series\"")
+        assertThat(html).contains("<form action=\"./query\" method=\"get\" role=\"search\">", "name=\"q\" id=\"q\" value=\"Dobi &quot;S03&quot;\"", "name=\"mid\" value=\"{tvdb-334824}\"", "name=\"mt\" value=\"Series\"")
     }
 
     @Test
@@ -215,7 +215,7 @@ internal class SearchControllerTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S03", null, 2017) } returns emptyList()
 
-        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, 2017)
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, 2017)
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S03", null, 2017) }
         assertThat(html).contains("name=\"my\" value=\"2017\"")
@@ -225,7 +225,7 @@ internal class SearchControllerTest {
     fun shouldKeepTheYearWhenSearchingAgainDespiteExistingFiles() {
         every { libraryIndex.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi/Season 1/Dobi.S01E01.mkv")
 
-        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null, 2017)
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", null, 2017)
 
         assertThat(html).contains("?q=Dobi&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;my=2017\"")
     }
@@ -235,9 +235,9 @@ internal class SearchControllerTest {
         every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(daca, dark)
         every { mediaProxyService.seasonCountOf(any()) } returns 6
 
-        val html = searchController.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
+        val html = searchController.queryPage("Dobi S05E11", null, null, null, null, null, null)
 
-        assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=5&amp;e=11\">Dobi (2017) [Series] {tvdb-334824} S05E11</a>")
+        assertThat(html).contains("<a href=\"?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=5&amp;e=11\"><strong>Dobi (2017) S05E11</strong></a>")
         // movies have no season
         assertThat(html).doesNotContain("Daca")
     }
@@ -247,9 +247,9 @@ internal class SearchControllerTest {
         every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(dark)
         every { mediaProxyService.seasonCountOf(any()) } returns 6
 
-        val html = searchController.searchTorrents("Dobi S05", null, null, null, null, null, null)
+        val html = searchController.queryPage("Dobi S05", null, null, null, null, null, null)
 
-        assertThat(html).contains("?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=5\">Dobi (2017) [Series] {tvdb-334824} S05</a>")
+        assertThat(html).contains("?t=Dobi&amp;my=2017&amp;mid=%7Btvdb-334824%7D&amp;mt=Series&amp;s=5\"><strong>Dobi (2017) S05</strong></a>")
     }
 
     @Test
@@ -258,7 +258,7 @@ internal class SearchControllerTest {
         every { mediaProxyService.searchWithTrailingYear("Dobi") } returns listOf(daca)
         every { mediaProxyService.seasonCountOf(any()) } returns null
 
-        val html = searchController.searchTorrents("Dobi S05E11", null, null, null, null, null, null)
+        val html = searchController.queryPage("Dobi S05E11", null, null, null, null, null, null)
 
         assertThat(html).contains("Daca")
         assertThat(html).doesNotContain("&s=5")
@@ -269,7 +269,7 @@ internal class SearchControllerTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents("Dobi S05E11", null, 2017) } returns emptyList()
 
-        searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 5, 2017, 11)
+        searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 5, 2017, 11)
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S05E11", null, 2017) }
     }
@@ -279,7 +279,7 @@ internal class SearchControllerTest {
         every { libraryIndex.findExistingFiles(any()) } returns emptyList()
         every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
 
-        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2, 2017)
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2, 2017)
 
         // a link to the page which asks first, it doesn't subscribe itself
         assertThat(html).contains("<a href=\"./subscribe?t=Dobi&amp;y=2017&amp;mid=%7Btvdb-334824%7D&amp;s=2\">🔔 Subscribe to S02</a>")
@@ -289,9 +289,9 @@ internal class SearchControllerTest {
     fun shouldOfferToSubscribeOnThePageOfASeasonWithFilesInTheLibrary() {
         every { libraryIndex.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi {tvdb-334824}/Season 3/Dobi.S03E01.mkv")
 
-        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
 
-        assertThat(html).contains("We already found some files", "./subscribe?t=Dobi&amp;mid=%7Btvdb-334824%7D&amp;s=3")
+        assertThat(html).contains("Already in the library", "./subscribe?t=Dobi&amp;mid=%7Btvdb-334824%7D&amp;s=3")
     }
 
     @Test
@@ -300,10 +300,10 @@ internal class SearchControllerTest {
         every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
 
         // the whole series, an episode, a movie, a series without its id
-        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)).doesNotContain("Subscribe")
-        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2, null, 3)).doesNotContain("Subscribe")
-        assertThat(searchController.searchTorrents(null, "Daca", 2021, null, "{tmdb-438631}", "Movie", null)).doesNotContain("Subscribe")
-        assertThat(searchController.searchTorrents(null, "Dobi", null, null, null, "Series", 2)).doesNotContain("Subscribe")
+        assertThat(searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)).doesNotContain("Subscribe")
+        assertThat(searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2, null, 3)).doesNotContain("Subscribe")
+        assertThat(searchController.queryPage(null, "Daca", 2021, null, "{tmdb-438631}", "Movie", null)).doesNotContain("Subscribe")
+        assertThat(searchController.queryPage(null, "Dobi", null, null, null, "Series", 2)).doesNotContain("Subscribe")
         // nor on the list of titles
         assertThat(search(listOf(dark), mapOf(dark to 3))).doesNotContain("Subscribe")
     }
