@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service
 import java.time.Instant
 
 /**
- * The transfers in MongoDB. They are changed by several threads (the status updates, the uploads, the info page), so
+ * The transfers in MongoDB. They are changed by several threads (the status updates, the uploads, the progress page), so
  * they are versioned ([Transfer.version]): [save] fails instead of overwriting a change made since the transfer was read.
  */
 @Service

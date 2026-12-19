@@ -368,7 +368,7 @@ class DriveUploader(
      * update). After that it is marked as failed and its files stay on the multifilehoster.
      */
     private fun handleFailedUploadToDrive(transfer: Transfer, reason: String = "upload to drive failed") {
-        // a transfer deleted meanwhile (e.g. on the info page) stays deleted
+        // a transfer deleted meanwhile (e.g. on the progress page) stays deleted
         transferService.updateTransfer(transfer.id) { currentTransfer ->
             currentTransfer.uploadFailed(reason)
         }?.takeIf { it.transferStatus == TransferStatus.UPLOAD_TO_DRIVE_FAILED }?.let {

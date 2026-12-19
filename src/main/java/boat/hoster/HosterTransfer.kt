@@ -34,7 +34,7 @@ data class HosterTransfer(
     val fileId: String = "",
 ) {
 
-    /** For the logs and the source of the info page, plain text. */
+    /** For the logs and the source of the system status page, plain text. */
     override fun toString(): String =
         "HosterTransfer[$name, $source" + (if (size.isNotEmpty()) ", $size" else "") +
             (if (remoteId.isNotEmpty()) ", remote $remoteId" else "") +

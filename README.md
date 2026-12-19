@@ -129,6 +129,18 @@ without verification, calls to the multifilehosters, TMDB, TVDB, GitHub and ever
 rclone verifies certificates as well, set `RCLONE_NO_CHECK_CERTIFICATE=true` in `boat.cfg` (or as environment
 variable) to pass `--no-check-certificate`, e.g. for a webdav remote with a self-signed certificate.
 
+## Pages
+
+Every page is a single request without scripts, stylesheets or fonts to fetch, compressed a few KB, so it loads on a
+slow mobile connection, and it follows the light or dark mode of the device.
+
+- *Search* (`/boat/search`): a movie or series, then its releases, the best first and the recommended one marked. A
+  download leads to the progress page.
+- *List* (`/boat/searchList`): many titles at once, see below.
+- *Progress* (`/boat/progress`): the transfers of all users (downloading, waiting, failed) with a button to restart or
+  delete each, the queue and the subscriptions. It refreshes itself every 30 seconds while something is downloading.
+- The system status (search engines, hosters, traffic and space left) is in the admin panel (`/boat/admin/status`).
+
 ## Search list and queue
 
 The search list takes up to 100 titles (admins: 1000), one per line, optionally with the year. It shows the movie or series of every
@@ -138,7 +150,7 @@ already downloaded. A title has to match, lines without a match are listed and n
 queue job drops an entry without such a match instead of searching torrents for its text. An entry is only dropped
 when TMDB/TVDB or the search engines really answered: if they can't be asked (no engine answers, the APIs are down) it
 stays in the queue, the next entries go first and it is tried again after 15 minutes. Entries can be removed one
-by one or all at once on the info page.
+by one or all at once on the progress page (`/boat/progress`).
 
 ## Subscriptions to seasons
 
@@ -151,7 +163,7 @@ is downloaded as soon as a torrent shows up. The checks run where the queue runs
 
 A subscription ends by itself when every episode of the season is in the library and no more will come (a later season
 is listed, or the last episode aired 30 days ago). It gives up 90 days after the last episode aired if episodes are
-still missing then. The info page lists the subscriptions with what their last check found and a button to stop each;
+still missing then. The progress page lists the subscriptions with what their last check found and a button to stop each;
 episodes it already queued stay in the queue.
 
 ## Duplicates in the library

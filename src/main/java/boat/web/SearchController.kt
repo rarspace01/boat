@@ -9,20 +9,22 @@ import boat.library.LibraryIndex
 import boat.download.TransferCommands
 import boat.rename.MovieNameParser
 import boat.search.SearchHit
-import boat.releases.ReleaseNames
+import boat.search.TorrentRating
 import boat.releases.ReleaseNames.removeSpecialCharacters
 import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
+import boat.transfer.TransferService
 import boat.web.TitleQueries.splitSeasonEpisode
 import boat.web.SubscriptionController.Companion.subscribeLink
 import boat.web.WebPages.POSTER_HOSTS
+import boat.web.WebPages.Section
+import boat.web.WebPages.describe
 import boat.web.WebPages.mediaDatabaseLink
 import boat.web.WebPages.parseMediaType
-import boat.web.WebPages.switchToProgress
-import boat.web.WebPages.switchToSearch
-import boat.web.WebPages.switchToSearchList
+import boat.web.WebPages.seeOther
 import boat.web.WebPages.urlEncode
 import boat.web.WebPages.webPage
+import jakarta.servlet.http.HttpServletResponse
 import org.apache.logging.log4j.util.Strings
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -31,27 +33,35 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
+import kotlinx.html.InputType
 import kotlinx.html.a
-import kotlinx.html.b
 import kotlinx.html.body
-import kotlinx.html.br
+import kotlinx.html.button
+import kotlinx.html.details
 import kotlinx.html.div
 import kotlinx.html.form
-import kotlinx.html.h2
+import kotlinx.html.h1
 import kotlinx.html.head
 import kotlinx.html.hiddenInput
 import kotlinx.html.html
+import kotlinx.html.id
 import kotlinx.html.img
+import kotlinx.html.input
+import kotlinx.html.label
+import kotlinx.html.li
 import kotlinx.html.meta
 import kotlinx.html.p
-import kotlinx.html.resetInput
 import kotlinx.html.stream.createHTML
-import kotlinx.html.submitInput
+import kotlinx.html.strong
+import kotlinx.html.summary
 import kotlinx.html.textInput
+import kotlinx.html.ul
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import java.util.Locale
 
 /** The search of a single title: the media lookup, the releases and the download of one to a hoster. */
 @RestController
@@ -63,6 +73,8 @@ class SearchController(
     private val queueService: QueueService,
     private val jobs: DownloadMonitor,
     private val workers: Workers = Workers.SHARED,
+    /** For the summary of the progress on the search page, none without it. */
+    private val transferService: TransferService? = null,
 ) {
 
     companion object {
@@ -71,15 +83,29 @@ class SearchController(
         /** A media search with at most this many results shows their posters, more would make the page long and slow. */
         const val MAX_RESULTS_WITH_POSTER = 3
 
+        /** The results shown at first, the others are behind "Show all". */
+        const val FIRST_RESULTS = 25
+
         /** The poster of a media item to show, null if it has none or it is not on one of the [POSTER_HOSTS]. */
         internal fun posterUrl(mediaItem: MediaItem): String? =
             mediaItem.posterUrl?.takeIf { url -> POSTER_HOSTS.any { url.startsWith("$it/") } }
+
+        /** The one to recommend of the [torrents], in their order: the first without a warning, null if all have one. */
+        internal fun recommendedIndex(torrents: List<SearchHit>, mediaYear: Int?): Int? =
+            torrents.indexOfFirst { hit ->
+                TorrentRating.yearMatchOf(hit.name, mediaYear) != TorrentRating.YearMatch.MISMATCH && !TorrentRating.isTooSmall(hit.name, hit.sizeInMB)
+            }.takeIf { it >= 0 }
     }
 
+    /** Answers without a login, the health check of the container asks it. A browser goes on to the search. */
     @GetMapping("/")
-    fun index(): String {
-        return "Greetings from Spring Boot!"
+    fun index(): String = createHTML(prettyPrint = false).html {
+        head { meta { httpEquiv = "Refresh"; content = "0; url=./boat/search" } }
+        body { p { +"boat is running, "; a(href = "./boat/search") { +"search" }; +"." } }
     }
+
+    @GetMapping("/boat")
+    fun boat(): ResponseEntity<Void> = seeOther("./boat/search")
 
     @GetMapping("/search")
     fun searchRedirect(): String = createHTML(prettyPrint = false).html {
@@ -89,40 +115,48 @@ class SearchController(
 
     /** Not linked from the other pages. */
     @GetMapping("/boat/direct")
-    fun direct(): String = webPage {
-        h2 { +"Here to serve you" }
+    fun direct(): String = webPage("Download links") {
+        h1 { +"Download links" }
         form(action = "./download", method = FormMethod.post) {
-            target = "_blank"
-            +"Direct download URL (multiple seperate by comma):"
-            br()
-            textInput(name = "dd")
-            br()
-            resetInput { value = "Reset" }
-            +" "
-            submitInput { value = "Download" }
+            label { htmlFor = "dd"; +"Direct download URLs, separated by commas" }
+            div(classes = "bar") {
+                textInput(name = "dd") { id = "dd"; required = true; attributes["autocomplete"] = "off" }
+                button(type = ButtonType.submit, classes = "primary") { +"Download" }
+            }
         }
-        br()
-        switchToSearch()
-        switchToSearchList()
-        switchToProgress()
     }
 
     @GetMapping("/boat/search")
-    fun search(): String = webPage {
-        h2 { +"Here to serve you" }
-        form(action = "./query", method = FormMethod.get) {
-            target = "_blank"
-            +"Title:"
-            br()
-            textInput(name = "qq")
-            br()
-            resetInput { value = "Reset" }
-            +" "
-            submitInput { value = "Search" }
+    fun search(@RequestParam(value = "message", required = false) message: String? = null): String {
+        val summary = transferService?.let { transfers ->
+            runCatching { ProgressController.summaryText(transfers.getAll(), queueService.getQueue().size) }
+                .onFailure { logger.warn("the summary of the progress is unknown: {}", it.toString()) }
+                .getOrNull()
         }
-        br()
-        switchToSearchList()
-        switchToProgress()
+        return webPage("Search", Section.SEARCH, message) {
+            h1 { +"Search" }
+            titleSearchForm(null, autofocus = true)
+            p(classes = "meta") { +"A title, a title with its year like \"Daca 2021\", or an episode like \"Dobi S01E02\"." }
+            summary?.takeIf { it.isNotEmpty() }?.let { p { a(href = "./progress") { +it } } }
+            p(classes = "meta") { +"Many titles at once? "; a(href = "./searchList") { +"Search a list" } }
+        }
+    }
+
+    /** The search of a movie or series by its title, [value] to change an earlier one. */
+    private fun FlowContent.titleSearchForm(value: String?, autofocus: Boolean = false) {
+        form(action = "./query", method = FormMethod.get) {
+            attributes["role"] = "search"
+            label { htmlFor = "qq"; +"Movie or series" }
+            div(classes = "bar") {
+                input(type = InputType.search, name = "qq") {
+                    id = "qq"; required = true
+                    value?.let { this.value = it }
+                    if (autofocus) this.autoFocus = true
+                    attributes["autocomplete"] = "off"; attributes["enterkeyhint"] = "search"
+                }
+                button(type = ButtonType.submit, classes = "primary") { +"Search" }
+            }
+        }
     }
 
     /**
@@ -130,6 +164,9 @@ class SearchController(
      * 1. qq: look up the title via [MediaProxyService] and let the user pick a media item
      * 2. t (+ y) + mid + mt: check for already downloaded files of the selected media item
      * 3. q + mid + mt: search torrents, download links carry the remote media id (e.g. {tmdb-123}) and media type
+     *
+     * The torrent search takes seconds, so the page is written while it happens: the header and the search form first,
+     * then the results (see [queryPage]).
      */
     @RequestMapping("/boat/query")
     fun searchTorrents(
@@ -142,7 +179,31 @@ class SearchController(
         @RequestParam(value = "s", required = false) selectedSeason: Int?,
         @RequestParam(value = "my", required = false) selectedMediaYear: Int? = null,
         @RequestParam(value = "e", required = false) selectedEpisode: Int? = null,
-    ): String {
+        response: HttpServletResponse,
+    ) {
+        response.contentType = "text/html;charset=UTF-8"
+        // nginx collects an answer before it passes it on unless told otherwise
+        response.setHeader("X-Accel-Buffering", "no")
+        val page = response.writer
+        writeQuery(
+            page, { page.flush() }, mediaSearchString, selectedTitle, selectedYear, searchString, remoteMediaId, mediaTypeString,
+            selectedSeason, selectedMediaYear, selectedEpisode,
+        )
+    }
+
+    /** The page of [searchTorrents] as a whole, as it is written. */
+    internal fun queryPage(
+        mediaSearchString: String?, selectedTitle: String?, selectedYear: Int?, searchString: String?, remoteMediaId: String?,
+        mediaTypeString: String?, selectedSeason: Int?, selectedMediaYear: Int? = null, selectedEpisode: Int? = null,
+    ): String = buildString {
+        writeQuery(this, {}, mediaSearchString, selectedTitle, selectedYear, searchString, remoteMediaId, mediaTypeString, selectedSeason, selectedMediaYear, selectedEpisode)
+    }
+
+    private fun writeQuery(
+        page: Appendable, flush: () -> Unit,
+        mediaSearchString: String?, selectedTitle: String?, selectedYear: Int?, searchString: String?, remoteMediaId: String?,
+        mediaTypeString: String?, selectedSeason: Int?, selectedMediaYear: Int?, selectedEpisode: Int?,
+    ) {
         val startTime = System.currentTimeMillis()
         val mediaId = remoteMediaId?.ifBlank { null }
         val mediaType = parseMediaType(mediaTypeString)
@@ -150,8 +211,8 @@ class SearchController(
         val mediaYear = selectedMediaYear ?: selectedYear
         val midParam = (if (mediaId != null) "&mid=" + urlEncode(mediaId) else "") + (mediaType?.let { "&mt=${it.name}" } ?: "") +
                 (mediaYear?.let { "&my=$it" } ?: "")
-        return if (!searchString.isNullOrBlank()) {
-            torrentResults(searchString, mediaId, mediaType, mediaYear, startTime)
+        if (!searchString.isNullOrBlank()) {
+            page.torrentResults(flush, searchString, mediaId, mediaType, mediaYear, startTime)
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
             val episode = selectedEpisode?.takeIf { it > 0 && season != null }
@@ -165,70 +226,98 @@ class SearchController(
             // like the queue: of a season only the files of that season (and episode) count
             val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode)
             if (existingFiles.isNotEmpty()) {
-                webPage {
+                page.webPage("Already in the library", Section.SEARCH) {
                     subscribe()
-                    +"We already found some files:"
-                    existingFiles.forEach { br(); +it }
-                    br()
-                    +"Still want to search? "
-                    a(href = "?q=" + urlEncode(torrentSearchString) + midParam) { +"Yes" }
+                    h1 { +"Already in the library" }
+                    p { +"These files of $torrentSearchString are in the library:" }
+                    ul { existingFiles.forEach { li { +it } } }
+                    p { a(href = "?q=" + urlEncode(torrentSearchString) + midParam, classes = "button") { +"Search anyway" } }
                 }
             } else {
-                torrentResults(torrentSearchString, mediaId, mediaType, mediaYear, startTime, subscribe)
+                page.torrentResults(flush, torrentSearchString, mediaId, mediaType, mediaYear, startTime, subscribe)
             }
         } else if (!mediaSearchString.isNullOrBlank()) {
-            // "Dobi S05E11" is a series with a season and an episode, not a title the databases know
-            val seasonEpisode = splitSeasonEpisode(mediaSearchString)
-            val seriesOfSeasonSearch = seasonEpisode?.let { (title, _, _) ->
-                mediaProxyService.searchWithTrailingYear(title).filter { it.type == boat.media.MediaType.Series }
-            }.orEmpty()
-            val preselected = seasonEpisode?.takeIf { seriesOfSeasonSearch.isNotEmpty() }?.let { it.second to it.third }
-            val mediaItems = if (preselected != null) seriesOfSeasonSearch else mediaProxyService.searchWithTrailingYear(mediaSearchString)
-            logger.info(
-                "Took: [{}]ms for media search [{}] found [{}]", System.currentTimeMillis() - startTime,
-                mediaSearchString, mediaItems.size
-            )
-            // the searches don't tell the number of seasons of a series, its details do
-            // in parallel, with the other requests to the media databases
-            val seasonCounts = mediaItems.map { workers.mediaLookups.submit<Int?> { mediaProxyService.seasonCountOf(it) } }.map { it.get() }
-            webPage {
-                +(if (mediaItems.isEmpty()) "No media found." else "Select a title:")
-                br()
+            page.mediaResults(flush, mediaSearchString, startTime)
+        } else {
+            page.webPage("Search", Section.SEARCH, "Nothing to search, enter a title.") { titleSearchForm(null, autofocus = true) }
+        }
+    }
+
+    /** The movies and series [mediaSearchString] finds, to select one of them, below the search form to change it. */
+    private fun Appendable.mediaResults(flush: () -> Unit, mediaSearchString: String, startTime: Long) = webPage("Select a title", Section.SEARCH) {
+        titleSearchForm(mediaSearchString)
+        p(classes = "searching muted") { +"Looking up “$mediaSearchString”…" }
+        flush()
+        // "Dobi S05E11" is a series with a season and an episode, not a title the databases know
+        val seasonEpisode = splitSeasonEpisode(mediaSearchString)
+        val seriesOfSeasonSearch = seasonEpisode?.let { (title, _, _) ->
+            mediaProxyService.searchWithTrailingYear(title).filter { it.type == boat.media.MediaType.Series }
+        }.orEmpty()
+        val preselected = seasonEpisode?.takeIf { seriesOfSeasonSearch.isNotEmpty() }?.let { it.second to it.third }
+        val mediaItems = if (preselected != null) seriesOfSeasonSearch else mediaProxyService.searchWithTrailingYear(mediaSearchString)
+        logger.info(
+            "Took: [{}]ms for media search [{}] found [{}]", System.currentTimeMillis() - startTime,
+            mediaSearchString, mediaItems.size
+        )
+        // the searches don't tell the number of seasons of a series, its details do
+        // in parallel, with the other requests to the media databases
+        val seasonCounts = mediaItems.map { workers.mediaLookups.submit<Int?> { mediaProxyService.seasonCountOf(it) } }.map { it.get() }
+        div(classes = "results") {
+            if (mediaItems.isEmpty()) {
+                p { +"No movie or series found for “$mediaSearchString”. Check the spelling, or try the original title." }
+            } else {
+                h1 { +"Select a title" }
                 mediaItems.forEachIndexed { index, item ->
                     mediaItemLine(item, seasonCounts[index], preselected, withPoster = mediaItems.size <= MAX_RESULTS_WITH_POSTER)
                 }
             }
-        } else {
-            webPage { +"Error: nothing to search" }
         }
     }
 
-    /** The torrents [searchString] finds, below the search form to change it and [header]. */
-    private fun torrentResults(
-        searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?, startTime: Long,
+    /** The torrents [searchString] finds, below [header] and the search form to change it. */
+    private fun Appendable.torrentResults(
+        flush: () -> Unit, searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?, startTime: Long,
         header: FlowContent.() -> Unit = {},
-    ): String {
+    ) = webPage(searchString, Section.SEARCH) {
+        header()
+        torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
+        p(classes = "searching muted") { +"Searching the torrent sites for “$searchString”…" }
+        flush()
         val torrentList = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
-        logger.info(
-            "Took: [{}]ms for [{}]{} found [{}]", System.currentTimeMillis() - startTime, searchString,
-            mediaId ?: "", torrentList.size
-        )
-        return webPage {
-            header()
-            torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
-            torrentList.forEach { searchHitEntry(it, mediaId, mediaType, mediaYear) }
+        val millis = System.currentTimeMillis() - startTime
+        logger.info("Took: [{}]ms for [{}]{} found [{}]", millis, searchString, mediaId ?: "", torrentList.size)
+        div(classes = "results") {
+            if (torrentList.isEmpty()) {
+                p { +"No releases found for “$searchString”. A shorter search, without the year or the episode, may find more." }
+                return@div
+            }
+            p(classes = "muted") { +("${torrentList.size} releases in %.1f s, the best first".format(Locale.ROOT, millis / 1000.0)) }
+            val recommended = recommendedIndex(torrentList, mediaYear)
+            torrentList.take(FIRST_RESULTS).forEachIndexed { index, hit -> searchHitEntry(hit, mediaId, mediaType, mediaYear, recommended = index == recommended) }
+            if (torrentList.size > FIRST_RESULTS) {
+                details {
+                    summary { +"Show all ${torrentList.size} releases" }
+                    torrentList.drop(FIRST_RESULTS).forEach { searchHitEntry(it, mediaId, mediaType, mediaYear) }
+                }
+            }
         }
     }
 
     /** The torrent search string to change before searching again, the media item (if any) stays with the downloads. */
     private fun FlowContent.torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int? = null) {
         form(action = "./query", method = FormMethod.get) {
-            textInput(name = "q") { value = searchString }
-            mediaId?.let { hiddenInput(name = "mid") { value = it } }
-            mediaType?.let { hiddenInput(name = "mt") { value = it.name } }
-            mediaYear?.let { hiddenInput(name = "my") { value = "$it" } }
-            +" "
-            submitInput { value = "Search torrents" }
+            attributes["role"] = "search"
+            label { htmlFor = "q"; +"Releases of" }
+            div(classes = "bar") {
+                input(type = InputType.search, name = "q") {
+                    id = "q"; value = searchString; required = true
+                    attributes["autocomplete"] = "off"; attributes["enterkeyhint"] = "search"
+                }
+                mediaId?.let { hiddenInput(name = "mid") { value = it } }
+                mediaType?.let { hiddenInput(name = "mt") { value = it.name } }
+                mediaYear?.let { hiddenInput(name = "my") { value = "$it" } }
+                button(type = ButtonType.submit) { +"Search" }
+            }
         }
     }
 
@@ -241,40 +330,38 @@ class SearchController(
         // the year of a movie is part of the search, the one of a series only rates the releases (most have none in their name)
         val itemYearParam = mediaItem.year?.let { if (mediaItem.type == boat.media.MediaType.Movie) "&y=$it" else "&my=$it" } ?: ""
         val searchLink = "?t=" + urlEncode(mediaItem.title) + itemYearParam + itemMidParam
+        val isSeries = mediaItem.type == boat.media.MediaType.Series
         // a search with a season (and episode) like "Dobi S05E11" searches exactly that
-        val titleLink = if (mediaItem.type == boat.media.MediaType.Series && preselected != null) {
-            "$searchLink&s=${preselected.first}" + (preselected.second?.let { "&e=$it" } ?: "")
-        } else searchLink
-        fun FlowContent.line() {
-            a(href = titleLink) {
-                +(mediaItem.title +
-                        (mediaItem.year?.let { " ($it)" } ?: "") +
-                        (mediaItem.type?.let { " [$it]" } ?: "") +
-                        (mediaItem.id?.let { " $it" } ?: "") +
-                        (preselected?.takeIf { mediaItem.type == boat.media.MediaType.Series }
-                            ?.let { " S%02d".format(it.first) + (it.second?.let { e -> "E%02d".format(e) } ?: "") } ?: ""))
-            }
-            mediaItem.databaseUrl()?.let { +" "; mediaDatabaseLink(it) }
-            if (seasonCount != null && seasonCount > 0) {
-                (1..seasonCount).forEach { season -> +" "; a(href = "$searchLink&s=$season") { +"S$season" } }
-            }
-        }
-        // a small poster left of the title, it also selects the title. No referrer: the poster hosts don't need to know what was searched
-        val poster = posterUrl(mediaItem)?.takeIf { withPoster }
-        if (poster == null) {
-            line()
-            br()
-        } else {
-            div(classes = "media-result") {
+        val preselectedText = preselected?.takeIf { isSeries }?.let { " S%02d".format(it.first) + (it.second?.let { e -> "E%02d".format(e) } ?: "") }
+        val titleLink = if (preselectedText != null) "$searchLink&s=${preselected.first}" + (preselected.second?.let { "&e=$it" } ?: "") else searchLink
+        div(classes = "item") {
+            // a small poster left of the title, it also selects the title. No referrer: the poster hosts don't need to know what was searched
+            posterUrl(mediaItem)?.takeIf { withPoster }?.let { poster ->
                 a(href = titleLink) {
+                    attributes["aria-hidden"] = "true"; attributes["tabindex"] = "-1"
                     img(src = poster, alt = "", classes = "poster") { attributes["loading"] = "lazy"; attributes["referrerpolicy"] = "no-referrer" }
                 }
-                div { line() }
+            }
+            div(classes = "main") {
+                a(href = titleLink) { strong { +(mediaItem.title + (mediaItem.year?.let { " ($it)" } ?: "") + (preselectedText ?: "")) } }
+                div(classes = "meta") {
+                    +listOfNotNull(mediaItem.type?.toString(), mediaItem.id).joinToString(" · ")
+                    mediaItem.databaseUrl()?.let { +" · "; mediaDatabaseLink(it) }
+                }
+                if (isSeries && seasonCount != null && seasonCount > 0) {
+                    div {
+                        a(href = searchLink, classes = "chip") { +"All seasons" }
+                        (1..seasonCount).forEach { season -> a(href = "$searchLink&s=$season", classes = "chip") { +"S$season" } }
+                    }
+                }
             }
         }
     }
 
-    /** Only POST, a GET could come from a link a native app hands to the browser (see [boat.security.CrossSiteRequestFilter]). */
+    /**
+     * Adds the torrent (or the direct download links) and goes on to the progress page, which tells what happened.
+     * Only POST, a GET could come from a link a native app hands to the browser (see [boat.security.CrossSiteRequestFilter]).
+     */
     @PostMapping("/boat/download")
     fun downloadTorrentToMultifileHoster(
         @RequestParam(value = "d", required = false) downloadUri: String?,
@@ -294,17 +381,19 @@ class SearchController(
         val torrentsToBeDownloaded = torrentSearchEngineService.refreshCacheStateAndStats(uris.filter { it.isNotBlank() }.map { SearchHit.of(it) })
         val mediaId = remoteMediaId?.ifBlank { null }
         val mediaType = parseMediaType(mediaTypeString)
-        val queued = torrentsToBeDownloaded.filterNot { transferCommands.addTorrentToTransfer(it, mediaId, mediaType) }
-            .map { queueInstead(it, mediaId, mediaType) }
+        val (added, notAdded) = torrentsToBeDownloaded.partition { transferCommands.addTorrentToTransfer(it, mediaId, mediaType) }
+        val queued = notAdded.map { queueInstead(it, mediaId, mediaType) }
         // the sync job sends them to the hoster, not this request (docs/adr/0001-concurrency.md)
         jobs.requestSync()
-        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(webPage {
-            if (queued.isNotEmpty()) {
-                b { +"no hoster can take it now (cached without seeders and no traffic left where it is cached, or too big), queued instead: $queued" }
-                br()
-            }
-            switchToProgress()
-        })
+        val message = listOfNotNull(
+            added.takeIf { it.isNotEmpty() }?.let { hits -> "Added " + hits.joinToString(", ") { it.releaseName } },
+            queued.takeIf { it.isNotEmpty() }?.let { items ->
+                "No hoster can take it right now (cached without seeders and no traffic left where it is cached, or too big), queued instead: " +
+                        items.joinToString(", ") { describe(it) }
+            },
+        ).joinToString(". ").ifEmpty { "Nothing to download" }
+        return ResponseEntity.status(org.springframework.http.HttpStatus.SEE_OTHER)
+            .header(org.springframework.http.HttpHeaders.LOCATION, "./progress?message=" + urlEncode(message)).build()
     }
 
     /** Queues the title of a torrent which can't be added now, the queue looks for it again later. */

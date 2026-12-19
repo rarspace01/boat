@@ -10,9 +10,8 @@ import boat.subscription.SubscriptionProcessor.CheckResult
 import boat.subscription.SubscriptionService
 import boat.web.WebPages.describe
 import boat.web.WebPages.mediaId
-import boat.web.WebPages.redirectToInfo
-import boat.web.WebPages.switchToProgress
-import boat.web.WebPages.switchToSearch
+import boat.web.WebPages.Section
+import boat.web.WebPages.redirectToProgress
 import boat.web.WebPages.urlEncode
 import boat.web.WebPages.webPage
 import kotlinx.html.FlowContent
@@ -21,7 +20,8 @@ import kotlinx.html.a
 import kotlinx.html.b
 import kotlinx.html.br
 import kotlinx.html.form
-import kotlinx.html.h2
+import kotlinx.html.h1
+import kotlinx.html.p
 import kotlinx.html.hiddenInput
 import kotlinx.html.submitInput
 import org.springframework.http.ResponseEntity
@@ -33,7 +33,7 @@ import java.time.LocalDate
 
 /**
  * The subscriptions to seasons: the link on the page of a season leads to a page which asks first ([subscribe]), only
- * its button subscribes ([subscribeConfirm]). The info page lists them with a button to stop each.
+ * its button subscribes ([subscribeConfirm]). The progress page lists them with a button to stop each.
  */
 @RestController
 class SubscriptionController(
@@ -57,9 +57,10 @@ class SubscriptionController(
         /** The link to subscribe to [season] of the series [title] [mediaId], on the page of the season. */
         internal fun FlowContent.subscribeLink(title: String, year: Int?, mediaId: String, season: Int) {
             val href = "./subscribe?t=" + urlEncode(title) + (year?.let { "&y=$it" } ?: "") + "&mid=" + urlEncode(mediaId) + "&s=$season"
-            a(href = href) { +"🔔 Subscribe to S%02d".format(season) }
-            +": download its new and missing episodes automatically"
-            br()
+            p(classes = "banner") {
+                a(href = href) { +"🔔 Subscribe to S%02d".format(season) }
+                +": download its new and missing episodes automatically"
+            }
         }
 
         /** "6/10 aired, 5 in the library", the episodes of a check. */
@@ -74,55 +75,48 @@ class SubscriptionController(
         @RequestParam(value = "mid", required = false) mediaId: String?,
         @RequestParam(value = "s", required = false) season: Int?,
     ): String {
-        val item = seasonOf(title, year, mediaId, season) ?: return webPage { +"Error: no season of a series to subscribe to" }
+        val item = seasonOf(title, year, mediaId, season) ?: return webPage("Subscribe", Section.SEARCH, "Error: no season of a series to subscribe to") {}
         val subscription = Subscription.of(item)!!
         val existing = subscriptionService.get(subscription.id)
         val progress = if (existing == null) subscriptionProcessor.progressOf(subscription) else null
-        return webPage {
-            h2 { +"Subscribe to S%02d of %s?".format(subscription.season, describe(item.copy(season = null))) }
-            +"Series:"
-            mediaId(item)
-            br()
+        return webPage("Subscribe", Section.SEARCH) {
+            h1 { +"Subscribe to S%02d of %s?".format(subscription.season, describe(item.copy(season = null))) }
+            p(classes = "meta") { +"Series:"; mediaId(item) }
             when {
-                existing != null -> {
-                    +"This season is already subscribed to, the "; a(href = "./info") { +"info page" }; +" lists it."
-                    br()
+                existing != null -> p {
+                    +"This season is already subscribed to, "; a(href = "./progress") { +"Progress" }; +" lists it."
                 }
-                progress != null && progress.isComplete(today()) -> {
+                progress != null && progress.isComplete(today()) -> p {
                     +"The library already has all ${progress.listed.size} episodes of the season, there is nothing to subscribe to."
-                    br()
                 }
                 else -> {
                     progressLines(progress)
-                    +"New episodes are searched every few hours until the season is complete in the library."
-                    br()
+                    p { +"New episodes are searched every few hours until the season is complete in the library." }
                     form(action = "./subscribeConfirm", method = FormMethod.post) {
                         hiddenInput(name = "t") { value = item.title }
                         item.year?.let { hiddenInput(name = "y") { value = "$it" } }
                         hiddenInput(name = "mid") { value = subscription.mediaId }
                         hiddenInput(name = "s") { value = "${subscription.season}" }
-                        submitInput { value = "Subscribe" }
+                        submitInput(classes = "primary") { value = "Subscribe" }
                     }
                 }
             }
-            br()
-            switchToSearch()
-            switchToProgress()
         }
     }
 
     private fun FlowContent.progressLines(progress: SeasonProgress?) {
         if (progress == null) {
-            +"TMDB/TVDB can't tell the episodes of the season right now, they are checked again after subscribing."
-            br()
+            p { +"TMDB/TVDB can't tell the episodes of the season right now, they are checked again after subscribing." }
             return
         }
-        +progressText(progress.listed.size, progress.aired.size, progress.inLibrary.size)
-        if (progress.downloading.isNotEmpty()) +", ${progress.downloading.size} downloading"
-        br()
+        p {
+            +progressText(progress.listed.size, progress.aired.size, progress.inLibrary.size)
+            if (progress.downloading.isNotEmpty()) +", ${progress.downloading.size} downloading"
+        }
         val missing = progress.missing
-        if (missing.isEmpty()) +"Nothing is missing right now." else { b { +"${missing.size}" }; +" missing episode(s) would be queued now: ${missing.joinToString(", ") { "E%02d".format(it) }}" }
-        br()
+        p {
+            if (missing.isEmpty()) +"Nothing is missing right now." else { b { +"${missing.size}" }; +" missing episode(s) would be queued now: ${missing.joinToString(", ") { "E%02d".format(it) }}" }
+        }
     }
 
     @PostMapping("/boat/subscribeConfirm")
@@ -132,10 +126,10 @@ class SubscriptionController(
         @RequestParam(value = "mid", required = false) mediaId: String?,
         @RequestParam(value = "s", required = false) season: Int?,
     ): ResponseEntity<Void> {
-        val item = seasonOf(title, year, mediaId, season) ?: return redirectToInfo("no season of a series to subscribe to")
+        val item = seasonOf(title, year, mediaId, season) ?: return redirectToProgress("no season of a series to subscribe to")
         val subscription = Subscription.of(item)!!
         val name = "S%02d of %s".format(subscription.season, subscription.title)
-        if (!subscriptionService.add(subscription)) return redirectToInfo("$name is already subscribed to")
+        if (!subscriptionService.add(subscription)) return redirectToProgress("$name is already subscribed to")
         logger.info("subscribed to {}", subscription.id)
         val result = runCatching { subscriptionProcessor.check(subscription) }
             .onFailure { logger.warn("couldn't check the new subscription {}", subscription.id, it) }
@@ -145,12 +139,12 @@ class SubscriptionController(
             is CheckResult.Ended -> "${result.reason}, no subscription needed"
             else -> "subscribed to $name, its episodes are checked later"
         }
-        return redirectToInfo(message)
+        return redirectToProgress(message)
     }
 
     @PostMapping("/boat/subscriptionRemove")
     fun removeSubscription(@RequestParam(value = "id") id: String): ResponseEntity<Void> {
         logger.info("remove subscription request received: {}", id)
-        return redirectToInfo(if (subscriptionService.remove(id)) "stopped the subscription $id" else "there is no subscription $id")
+        return redirectToProgress(if (subscriptionService.remove(id)) "stopped the subscription $id" else "there is no subscription $id")
     }
 }

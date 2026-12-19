@@ -6,6 +6,7 @@ import boat.search.SearchHit
 import boat.hoster.HosterTransfer
 
 import boat.transfer.Transfer
+import boat.web.TransferHtml.transferEntry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -36,8 +37,8 @@ internal class SearchHitHtmlEscapeTest {
 
     @Test
     fun shouldShowTheHostersWhichHaveTheTorrentCached() {
-        assertThat(html { searchHitEntry(SearchHit("name", cached = listOf("Premiumize", "Alldebrid"))) }).contains("⚡[P, A]")
-        assertThat(html { searchHitEntry(SearchHit("name", cached = listOf("Alldebrid"))) }).contains("⚡[A]")
+        assertThat(html { searchHitEntry(SearchHit("name", cached = listOf("Premiumize", "Alldebrid"))) }).contains("⚡ cached at Premiumize, Alldebrid")
+        assertThat(html { searchHitEntry(SearchHit("name", cached = listOf("Alldebrid"))) }).contains("⚡ cached at Alldebrid")
         assertThat(html { searchHitEntry(SearchHit("name")) }).doesNotContain("⚡")
     }
 
@@ -82,13 +83,20 @@ internal class SearchHitHtmlEscapeTest {
     }
 
     @Test
-    fun shouldShowRemoteMediaIdVisiblyOnTransfer() {
+    fun shouldKeepTheRemoteMediaIdOfATransferInTheSource() {
         val withId = html { transferEntry(Transfer(hosterName = "Some Title", remoteMediaId = "tmdb-27205")) }
         val escaped = html { transferEntry(Transfer(hosterName = "x", remoteMediaId = "<script>")) }
 
-        assertThat(withId.replace(Regex("<!--.*?-->"), "")).contains("(tmdb-27205)")
+        assertThat(withId).contains("MID:[tmdb-27205]")
+        assertThat(withId.replace(Regex("<!--.*?-->"), "")).doesNotContain("tmdb-27205")
         assertThat(escaped).doesNotContain("<script>")
-        assertThat(html { transferEntry(Transfer(hosterName = "x")) }.replace(Regex("<!--.*?-->"), "")).doesNotContain("<small>")
+    }
+
+    @Test
+    fun shouldShowWhyATransferFailedEscaped() {
+        val page = html { transferEntry(Transfer(hosterName = "x", transferStatus = boat.transfer.TransferStatus.ERROR, feedbackMessage = evil)) }
+
+        assertThat(page.replace(Regex("<!--.*?-->"), "")).contains("&lt;script&gt;").doesNotContain("<script>", "<img")
     }
 
     @Test
@@ -98,7 +106,7 @@ internal class SearchHitHtmlEscapeTest {
         val same = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.2011.S01", magnetUri = magnet), "{tvdb-1}", boat.media.MediaType.Series, 2011) }
         val unknown = html { searchHitEntry(SearchHit(name = "Dobi.x.Dobi.1999.S01", magnetUri = magnet), "{tvdb-1}", boat.media.MediaType.Series) }
 
-        assertThat(other).contains("⚠ 1999 is not 2011", "onsubmit=\"${WebPages.CONFIRM_OTHER_YEAR_SCRIPT}\"")
+        assertThat(other).contains("⚠ 1999 is not 2011, probably another title", "onsubmit=\"${WebPages.CONFIRM_OTHER_YEAR_SCRIPT}\"")
         assertThat(same).doesNotContain("⚠", "onsubmit")
         assertThat(unknown).doesNotContain("⚠", "onsubmit")
     }

@@ -47,14 +47,14 @@ data class Transfer(
     @Version
     var version: Long? = null,
 ) {
-    /** For the logs, plain text. The info page shows it as html (`boat.web.toHtml`). */
+    /** For the logs, plain text. The progress page shows it as html. */
     override fun toString(): String =
         "Transfer[$id, $name, ${transferStatus.name}, ${percentageString}, ${source.take(1)}" +
             (remoteId?.let { ", remote $it" } ?: "") + (remoteMediaId?.let { ", $it" } ?: "") +
             (feedbackMessage?.let { ", \"$it\"" } ?: "") + "]"
 
     /**
-     * "<media title> | <hoster name>", or the hoster name without a media title, as the info page and the logs show it.
+     * "<media title> | <hoster name>", or the hoster name without a media title, as the progress page and the logs show it.
      * It is saved too, through its getter, so a document always has the name which belongs to its two parts, and an
      * older version of boat, which only knows the name, can still read it. What is read from the database is ignored:
      * the two parts are the data ([boat.transfer.TransferService.splitNamesOfOlderTransfers] fills them in once).
@@ -83,7 +83,7 @@ data class Transfer(
     internal val percentageString: String
         get() = String.format("%.2f%%", progressInPercentage * 100.0)
 
-    /** The size after the progress on the info page, empty if it is unknown (0). */
+    /** The size after the progress on the progress page, empty if it is unknown (0). */
     internal fun printSize(): String =
         if (sizeInBytes > 0) ", " + humanReadableByteCountBinary(sizeInBytes) else ""
 

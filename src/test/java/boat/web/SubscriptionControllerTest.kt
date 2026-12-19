@@ -38,7 +38,7 @@ internal class SubscriptionControllerTest {
         assertThat(page).contains("Subscribe to S02 of Dobi (2017) [Series]?", "6/10 aired, 4 in the library", "<b>2</b> missing episode(s) would be queued now: E04, E06")
         assertThat(page).contains(
             "<form action=\"./subscribeConfirm\" method=\"post\"><input type=\"hidden\" name=\"t\" value=\"Dobi\"><input type=\"hidden\" name=\"y\" value=\"2017\">" +
-                    "<input type=\"hidden\" name=\"mid\" value=\"{tvdb-1}\"><input type=\"hidden\" name=\"s\" value=\"2\"><input type=\"submit\" value=\"Subscribe\">",
+                    "<input type=\"hidden\" name=\"mid\" value=\"{tvdb-1}\"><input type=\"hidden\" name=\"s\" value=\"2\"><input type=\"submit\" class=\"primary\" value=\"Subscribe\">",
         )
         // asking changes nothing
         verify(exactly = 0) { subscriptionService.add(any()) }
@@ -85,7 +85,7 @@ internal class SubscriptionControllerTest {
         val response = controller.subscribeConfirm("Dobi", 2017, "{tvdb-1}", 2)
 
         assertThat(response.statusCode.value()).isEqualTo(303)
-        assertThat(response.headers.location.toString()).isEqualTo("./info?message=subscribed+to+S02+of+Dobi%2C+2+episode%28s%29+queued")
+        assertThat(response.headers.location.toString()).isEqualTo("./progress?message=subscribed+to+S02+of+Dobi%2C+2+episode%28s%29+queued")
         verify { subscriptionService.add(match { it.copy(createdAt = season2.createdAt) == season2 }) }
         verify { subscriptionProcessor.check(match { it.id == "{tvdb-1} S02" && it.title == "Dobi" && it.year == 2017 }) }
     }

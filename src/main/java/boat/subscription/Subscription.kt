@@ -24,7 +24,7 @@ data class Subscription(
     val createdAt: Instant = Instant.now(),
     /** The last check of the episodes, null before the first one. */
     val lastCheckedAt: Instant? = null,
-    /** What the last check found, for the info page: the episodes TVDB lists of the season, aired, in the library. */
+    /** What the last check found, for the progress page: the episodes TVDB lists of the season, aired, in the library. */
     val episodes: Int? = null,
     val aired: Int? = null,
     val inLibrary: Int? = null,

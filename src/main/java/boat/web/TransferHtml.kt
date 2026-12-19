@@ -1,22 +1,142 @@
 package boat.web
 
+import boat.core.Formatting.humanReadableByteCountBinary
 import boat.transfer.Transfer
+import boat.transfer.TransferStatus
+import boat.web.WebPages.CONFIRM_DELETE_SCRIPT
 import boat.web.html.sourceComment
+import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
-import kotlinx.html.br
-import kotlinx.html.small
+import kotlinx.html.FormMethod
+import kotlinx.html.button
+import kotlinx.html.classes
+import kotlinx.html.div
+import kotlinx.html.form
+import kotlinx.html.hiddenInput
+import kotlinx.html.onSubmit
+import kotlinx.html.progress
+import kotlinx.html.strong
+import kotlinx.html.title
+import java.time.Duration
 
-/** The line of the transfer on the info page, the ids are in a comment. Names come from search engines and hosters, kotlinx.html escapes them. */
-fun FlowContent.transferEntry(transfer: Transfer) = with(transfer) {
-    br()
-    +"["
-    sourceComment(" ID:[$id]RID:[$remoteId]MID:[$remoteMediaId]MT:[$mediaType] ")
-    +"$name"
-    // the remote media id (e.g. tmdb-27205) next to the name, so it can be checked on the info page
-    remoteMediaId?.takeIf { it.isNotBlank() }?.let { +" "; small { +"($it)" } }
-    +(",🏠${source.take(1)},${transferStatus.string},$type,$percentageString" + printSize())
-    sourceComment(" MSG: $feedbackMessage ")
-    +(printDuration() + printSpeed())
-    sourceComment(" ,$updated ")
-    +"]"
+/** How the progress page shows the transfers: by what a user waits for, in words, not by the status of the hosters. */
+object TransferHtml {
+
+    /** The groups of the progress page, in their order. */
+    enum class Group(val heading: String, val statuses: Set<TransferStatus>) {
+        ACTIVE(
+            "Downloading", setOf(
+                TransferStatus.ADDED_TO_MULTIHOSTER, TransferStatus.DOWNLOADING_TO_MULTIHOSTER, TransferStatus.UPLOADING_TO_MULTIHOSTER,
+                TransferStatus.UPLOADING_TO_DRIVE,
+            )
+        ),
+        WAITING(
+            "Waiting", setOf(
+                TransferStatus.NONE, TransferStatus.ADDED, TransferStatus.SERVER_ERROR, TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.UNKNOWN,
+            )
+        ),
+        FAILED("Failed or removed", setOf(TransferStatus.ERROR, TransferStatus.UPLOAD_TO_DRIVE_FAILED, TransferStatus.DELETED));
+
+        companion object {
+            fun of(status: TransferStatus): Group = entries.first { status in it.statuses }
+        }
+    }
+
+    /** The statuses whose transfers still change by themselves, the progress page reloads itself while there is one. */
+    val CHANGING: Set<TransferStatus> = Group.ACTIVE.statuses + Group.WAITING.statuses
+
+    /** The longest message of a failed transfer which is shown, the rest is cut off. */
+    private const val MAX_MESSAGE_LENGTH = 300
+
+    /** What the transfer waits for or does, in words. */
+    fun statusText(transfer: Transfer): String {
+        val hoster = transfer.source.takeIf { it.any(Char::isLetter) } ?: "the hoster"
+        return when (transfer.transferStatus) {
+            TransferStatus.NONE, TransferStatus.ADDED -> "Waiting for $hoster"
+            TransferStatus.ADDED_TO_MULTIHOSTER -> "Added at $hoster"
+            TransferStatus.DOWNLOADING_TO_MULTIHOSTER -> "Downloading at $hoster"
+            TransferStatus.UPLOADING_TO_MULTIHOSTER -> "Finishing at $hoster"
+            TransferStatus.READY_TO_BE_DOWNLOADED -> "Ready at $hoster, waits for the upload to the library"
+            TransferStatus.UPLOADING_TO_DRIVE -> "Uploading to the library"
+            TransferStatus.UPLOAD_TO_DRIVE_FAILED -> "The upload to the library failed, the files are kept at $hoster"
+            TransferStatus.ERROR -> "Failed"
+            TransferStatus.SERVER_ERROR -> "$hoster didn't take it, it is tried again"
+            TransferStatus.DELETED -> "Removed at $hoster"
+            TransferStatus.UNKNOWN -> "$hoster doesn't tell its status"
+        }
+    }
+
+    /** "about 12 min", "about 2 h 05 min", "about 3 days", null if it is unknown. */
+    fun timeLeftText(eta: Duration): String? {
+        if (eta.isZero || eta.isNegative) return null
+        val minutes = eta.toMinutes()
+        return when {
+            minutes < 1 -> "less than a minute"
+            minutes < 60 -> "about $minutes min"
+            eta.toDays() < 2 -> "about ${eta.toHours()} h %02d min".format(minutes % 60)
+            else -> "about ${eta.toDays()} days"
+        }
+    }
+
+    /** "45% · 1.12 GiB · about 12 min · 3.20 MiB/s", what is known of it. */
+    fun detailsText(transfer: Transfer): String = with(transfer) {
+        val showsProgress = transferStatus in Group.ACTIVE.statuses && progressInPercentage > 0
+        listOfNotNull(
+            "%.0f%%".format(progressInPercentage * 100).takeIf { showsProgress },
+            sizeInBytes.takeIf { it > 0 }?.let { humanReadableByteCountBinary(it) },
+            timeLeftText(eta).takeIf { transferStatus in Group.ACTIVE.statuses },
+            speedBytesPerSecond.takeIf { it > 0 && transferStatus in Group.ACTIVE.statuses }?.let { humanReadableByteCountBinary(it) + "/s" },
+        ).joinToString(" · ")
+    }
+
+    /**
+     * A transfer of the progress page: its title, the release, what it does in words with a progress bar, why it failed,
+     * and the buttons to restart and delete it (not while it uploads). Names come from search engines and hosters,
+     * kotlinx.html escapes them. The ids are only in the source of the page.
+     */
+    fun FlowContent.transferEntry(transfer: Transfer) = with(transfer) {
+        div(classes = "item") {
+            div(classes = "main") {
+                sourceComment(" ID:[$id]RID:[$remoteId]MID:[$remoteMediaId]MT:[$mediaType] ")
+                strong { +(mediaTitle?.takeIf { it.isNotBlank() } ?: hosterName) }
+                if (!mediaTitle.isNullOrBlank()) div(classes = "meta") { +hosterName }
+                val group = Group.of(transferStatus)
+                div {
+                    if (group == Group.FAILED) classes = setOf("warn")
+                    +statusText(transfer)
+                    detailsText(transfer).takeIf { it.isNotEmpty() }?.let { span -> +" · $span" }
+                }
+                if (group == Group.ACTIVE && progressInPercentage > 0) {
+                    progress {
+                        max = "100"; value = "%.1f".format(java.util.Locale.ROOT, progressInPercentage * 100)
+                        +"%.0f%%".format(progressInPercentage * 100)
+                    }
+                }
+                val message = feedbackMessage?.takeIf { it.isNotBlank() }
+                if (message != null && (group == Group.FAILED || transferStatus == TransferStatus.SERVER_ERROR)) {
+                    div(classes = "meta") { +(if (message.length > MAX_MESSAGE_LENGTH) message.take(MAX_MESSAGE_LENGTH) + "…" else message) }
+                } else if (message != null) {
+                    sourceComment(" MSG: $message ")
+                }
+                sourceComment(" ,$updated ")
+            }
+            transferControls(transfer)
+        }
+    }
+
+    /** Restart and delete buttons of a transfer, not while it is uploading to the drive. */
+    fun FlowContent.transferControls(transfer: Transfer) {
+        if (transfer.transferStatus == TransferStatus.UPLOADING_TO_DRIVE) return
+        div(classes = "actions") {
+            form(action = "./transferRestart", method = FormMethod.post) {
+                hiddenInput(name = "id") { value = transfer.id }
+                button(type = ButtonType.submit, classes = "icon") { title = "restart"; attributes["aria-label"] = "restart"; +"↻" }
+            }
+            form(action = "./transferDelete", method = FormMethod.post) {
+                onSubmit = CONFIRM_DELETE_SCRIPT
+                hiddenInput(name = "id") { value = transfer.id }
+                button(type = ButtonType.submit, classes = "icon") { title = "delete"; attributes["aria-label"] = "delete"; +"🗑" }
+            }
+        }
+    }
 }
