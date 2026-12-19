@@ -34,6 +34,12 @@ internal class SecurityConfigurationTest {
     }
 
     @Test
+    fun shouldAllowTheConfirmationOfStoppingASubscription() {
+        // the sha256 of WebPages.CONFIRM_STOP_SUBSCRIPTION_SCRIPT, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-lfe4AWSKPGxx3ruHTRIlnazkWi7WwZeeIbkzfmpeuIA='")
+    }
+
+    @Test
     fun shouldAllowTheConfirmationOfDeletingAndQueueingAFile() {
         // the sha256 of AdminPages.CONFIRM_DELETE_AND_QUEUE_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-vsDPdPL7vAtuZEH9NoxPbKnSf4q5AdB6GGukHvPukj0='")

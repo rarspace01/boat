@@ -9,6 +9,9 @@ import boat.library.CloudService
 import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.queue.QueueService
+import boat.subscription.Subscription
+import boat.subscription.SubscriptionService
+import boat.media.MediaType
 import boat.core.Mode
 import boat.download.DriveUploader
 import boat.hoster.HosterGateway
@@ -41,10 +44,11 @@ internal class InfoControllerTest {
     private val transferService: TransferService = mockk(relaxed = true)
     private val configurationService: ConfigurationService = mockk(relaxed = true)
     private val shutdownService: ShutdownService = mockk(relaxed = true)
+    private val subscriptionService: SubscriptionService = mockk(relaxed = true)
 
     private val infoController = InfoController(
         torrentSearchEngineService, cloudService, hosterGateway, driveUploader, transferCommands, queueService, libraryIndex,
-        transferService, configurationService, shutdownService,
+        transferService, configurationService, shutdownService, subscriptionService,
     )
 
     private fun engine(name: String): TorrentSearchEngine = mockk(relaxed = true) { every { this@mockk.toString() } returns name }
@@ -97,6 +101,22 @@ internal class InfoControllerTest {
 
         assertThat(page).contains("<a href=\"./admin\">Admin</a>", "SpaceLeft: unknown", "target folder: ❌")
         assertThat(page).doesNotContain("<b></b>")
+    }
+
+    @Test
+    fun shouldListTheSubscriptionsWithAButtonToStopEach() {
+        val checked = Subscription.of(MediaItem("Dobi", year = 2017, type = MediaType.Series, id = "{tvdb-1}", season = 2))!!
+            .copy(lastCheckedAt = java.time.Instant.parse("2026-12-19T12:00:00Z"), episodes = 10, aired = 6, inLibrary = 5)
+        val new = Subscription.of(MediaItem("Other <b>", type = MediaType.Series, id = "{tmdb-2}", season = 1))!!
+        every { subscriptionService.getAll() } returns listOf(checked, new)
+
+        val page = infoController.info("")
+
+        assertThat(page).contains("Subscriptions [2]:", "Dobi [2017] [Series] S02", "6/10 aired, 5 in the library · checked 2026-12-19", "Other &lt;b&gt; [Series] S01", "not checked yet")
+        assertThat(page).contains(
+            "<form action=\"./subscriptionRemove\" method=\"post\" class=\"transfer-control\" onsubmit=\"${WebPages.CONFIRM_STOP_SUBSCRIPTION_SCRIPT}\">" +
+                    "<input type=\"hidden\" name=\"id\" value=\"{tvdb-1} S02\">",
+        )
     }
 
     @Test

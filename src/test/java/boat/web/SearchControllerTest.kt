@@ -273,4 +273,38 @@ internal class SearchControllerTest {
 
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S05E11", null, 2017) }
     }
+
+    @Test
+    fun shouldOfferToSubscribeOnThePageOfASeason() {
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
+        every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
+
+        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2, 2017)
+
+        // a link to the page which asks first, it doesn't subscribe itself
+        assertThat(html).contains("<a href=\"./subscribe?t=Dobi&amp;y=2017&amp;mid=%7Btvdb-334824%7D&amp;s=2\">🔔 Subscribe to S02</a>")
+    }
+
+    @Test
+    fun shouldOfferToSubscribeOnThePageOfASeasonWithFilesInTheLibrary() {
+        every { libraryIndex.findExistingFiles(any()) } returns listOf("remote:Series-Shows/D/Dobi {tvdb-334824}/Season 3/Dobi.S03E01.mkv")
+
+        val html = searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3)
+
+        assertThat(html).contains("We already found some files", "./subscribe?t=Dobi&amp;mid=%7Btvdb-334824%7D&amp;s=3")
+    }
+
+    @Test
+    fun shouldOfferToSubscribeOnlyToASeasonOfASeries() {
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
+        every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
+
+        // the whole series, an episode, a movie, a series without its id
+        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)).doesNotContain("Subscribe")
+        assertThat(searchController.searchTorrents(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2, null, 3)).doesNotContain("Subscribe")
+        assertThat(searchController.searchTorrents(null, "Daca", 2021, null, "{tmdb-438631}", "Movie", null)).doesNotContain("Subscribe")
+        assertThat(searchController.searchTorrents(null, "Dobi", null, null, null, "Series", 2)).doesNotContain("Subscribe")
+        // nor on the list of titles
+        assertThat(search(listOf(dark), mapOf(dark to 3))).doesNotContain("Subscribe")
+    }
 }

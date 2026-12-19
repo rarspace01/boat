@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 import boat.core.ConfigurationService
 import boat.download.TransferCleanup
 import boat.queue.QueueProcessor
+import boat.subscription.SubscriptionProcessor
 
 /**
  * The jobs, and only the schedule of them: each runs the step of its part, at most one run of a job at a time (see
@@ -39,6 +40,7 @@ class DownloadMonitor(
     private val transferCleanup: TransferCleanup,
     private val transferSync: TransferSync,
     private val driveUploader: DriveUploader,
+    private val subscriptionProcessor: SubscriptionProcessor,
 ) {
     /**
      * The `@Async` jobs which are running. A job is skipped while its last run is still going (each runs on a thread of
@@ -146,6 +148,16 @@ class DownloadMonitor(
         }
     }
 
+    /** Queues the new and missing episodes of the subscribed seasons, where the queue runs. */
+    @Async
+    @Scheduled(fixedRate = (SECONDS_BETWEEN_SUBSCRIPTION_CHECKS * 1000).toLong(), initialDelay = 60 * 10 * 1000)
+    fun checkSubscriptions() {
+        if (cloudService.isTargetFolderReady && configurationService.isSearchMode()) runExclusively("checkSubscriptions") {
+            logger.info("checkSubscriptions()")
+            subscriptionProcessor.checkAll()
+        }
+    }
+
     @Scheduled(fixedRate = (SECONDS_BETWEEN_CLEAR_TRANSFER_POLLING * 1000).toLong())
     fun clearTransferAndTorrentsWithErrors() {
         if (configurationService.isDownloadMode()) {
@@ -163,6 +175,7 @@ class DownloadMonitor(
         private const val SECONDS_BETWEEN_TRANSFER_POLLING = 30
         private const val SECONDS_BETWEEN_VERSION_CHECK = 60 * 60
         private const val SECONDS_BETWEEN_QUEUE_POLLING = 30
+        private const val SECONDS_BETWEEN_SUBSCRIPTION_CHECKS = 60 * 60 * 3
         private const val SECONDS_BETWEEN_SEARCH_ENGINE_POLLING = 240
         private const val SECONDS_BETWEEN_CLEAR_TRANSFER_POLLING = 3600
         private const val SECONDS_BETWEEN_FILE_CACHE_REFRESH = 60 * 60 * 6

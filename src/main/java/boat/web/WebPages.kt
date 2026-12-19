@@ -25,6 +25,9 @@ object WebPages {
 
     const val CONFIRM_CLEAR_QUEUE_SCRIPT = "return confirm('Remove all entries from the queue?')"
 
+    /** On the remove button of a subscription of the info page, the episodes it queued stay in the queue. */
+    const val CONFIRM_STOP_SUBSCRIPTION_SCRIPT = "return confirm('Stop this subscription? Episodes it already queued stay in the queue.')"
+
     /** The hosts the posters may come from, the Content-Security-Policy allows images only from them ([SecurityConfiguration]). */
     val POSTER_HOSTS = listOf("https://image.tmdb.org", "https://artworks.thetvdb.com")
 
