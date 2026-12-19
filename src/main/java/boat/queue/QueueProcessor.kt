@@ -272,6 +272,15 @@ class QueueProcessor(
         others.forEach { removeFromQueue(it) }
     }
 
+    /**
+     * Queues [mediaItems] again, e.g. what a torrent which turned out to be a fake was meant for: the search leaves the
+     * fake out now and finds another release. One which is queued already keeps its place.
+     */
+    fun queueAgain(mediaItems: List<MediaItem>) {
+        logger.info("queued again: {}", mediaItems)
+        queueService.addAll(mediaItems)
+    }
+
     private fun removeFromQueue(mediaItem: MediaItem) {
         queueService.remove(mediaItem)
     }

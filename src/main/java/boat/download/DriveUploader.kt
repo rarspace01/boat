@@ -74,6 +74,13 @@ class DriveUploader(
 
     private val localStatusStorage = ConcurrentHashMap<String, String>()
 
+    /**
+     * Gets what a rejected fake was meant for ([wantedAgain]), so it is searched again: an entry of the queue left the
+     * queue when its torrent was added. The queue sets it, it is above the downloads.
+     */
+    @Volatile
+    var onFakeRelease: (List<MediaItem>) -> Unit = {}
+
     @Volatile
     var transfersWithUploadStatus: List<HosterTransfer> = emptyList()
 
@@ -139,6 +146,7 @@ class DriveUploader(
 
                 if (isFakeRelease(transferToBeDownloaded, mediaItem, filesFromTorrent)) {
                     rejectFakeRelease(transferToBeDownloaded, remoteTorrent, filesFromTorrent)
+                    queueAgain(wantedAgain(transferToBeDownloaded, mediaItem), transferToBeDownloaded)
                     return null
                 }
 
@@ -264,6 +272,29 @@ class DriveUploader(
             .onFailure { log.error("could not delete the fake [{}] at the hoster: {}", transfer.hosterName, it.message) }
         transferService.updateTransfer(transfer.id) { it.fakeRelease(reason) }
         localStatusStorage.remove(remoteTorrent.torrentId)
+    }
+
+    /**
+     * What the fake [transfer] was meant for: the movie, the season the queue added a pack for ([Transfer.season]),
+     * the episodes or the season its name tells. Nothing if the title is unknown, or for a series whose name tells no
+     * season: the whole series isn't searched again for it.
+     */
+    internal fun wantedAgain(transfer: Transfer, mediaItem: MediaItem?): List<MediaItem> {
+        val title = mediaItem?.copy(season = null, episode = null) ?: return emptyList()
+        if (title.type != MediaType.Series) return listOf(title)
+        transfer.season?.let { return listOf(title.copy(season = it)) }
+        val episodes = SeasonRelease.episodesOf(transfer.hosterName)
+        if (episodes.isNotEmpty()) return episodes.map { (season, episode) -> title.copy(season = season, episode = episode) }
+        return listOfNotNull(SeasonRelease.seasonOf(transfer.hosterName)?.let { title.copy(season = it) })
+    }
+
+    private fun queueAgain(wanted: List<MediaItem>, transfer: Transfer) {
+        if (wanted.isEmpty()) {
+            log.info("not queueing [{}] again, it is unknown what it was meant for", transfer.hosterName)
+            return
+        }
+        runCatching { onFakeRelease(wanted) }
+            .onFailure { log.error("could not queue {} again after the fake [{}]: {}", wanted, transfer.hosterName, it.message) }
     }
 
     private fun isSingleFileDownload(torrentFiles: List<TorrentFile>): Boolean {
