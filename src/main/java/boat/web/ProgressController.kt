@@ -146,6 +146,7 @@ class ProgressController(
         val queue = queueService.getQueue()
         // reloads itself while something changes, without the message of the last action
         val changing = transfers.any { it.transferStatus in TransferHtml.CHANGING }
+        val isAdmin = AdminController.isAdmin(authentication)
         return webPage(
             "Progress", Section.PROGRESS, message,
             refreshSeconds = REFRESH_SECONDS.takeIf { changing }, refreshUrl = "./progress".takeIf { changing },
@@ -158,12 +159,12 @@ class ProgressController(
                 val ofGroup = byGroup[group].orEmpty()
                 if (ofGroup.isEmpty()) return@forEach
                 h2 { +"${group.heading} (${ofGroup.size})" }
-                ofGroup.forEach { transferEntry(it) }
+                ofGroup.forEach { transferEntry(it, showHoster = isAdmin) }
             }
             queue(queue)
             subscriptions(subscriptionService.getAll())
             if (changing) p(classes = "meta") { +"This page updates itself every $REFRESH_SECONDS s." }
-            if (AdminController.isAdmin(authentication)) {
+            if (isAdmin) {
                 p { a(href = "./admin") { +"Admin" }; +" · "; a(href = "./admin/status") { +"System status" } }
             }
         }
