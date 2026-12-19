@@ -50,19 +50,32 @@ class MediaProxyService(
          */
         fun airedEpisodes(
             theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService, remoteMediaId: String, today: LocalDate,
-        ): Set<Pair<Int, Int>>? {
+        ): Set<Pair<Int, Int>>? =
+            episodeTable(theMovieDataBaseService, theTVDBService, remoteMediaId)
+                ?.filter { episode -> episode.aired?.let { !it.isAfter(today) } == true }
+                ?.map { it.season to it.episode }?.toSet()
+                ?.ifEmpty { null }
+
+        /**
+         * All episodes (no specials) of the series [remoteMediaId] which TVDB lists, aired or not, in the aired order of
+         * TVDB (see [airedEpisodes]). Null if the database doesn't know the series.
+         */
+        fun episodeTable(
+            theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService, remoteMediaId: String,
+        ): List<TheTVDBService.EpisodeNumbers>? {
             val (provider, id) = REMOTE_MEDIA_ID_PATTERN.matchEntire(remoteMediaId.trim())?.destructured ?: return null
             val tvdbId = if (provider.lowercase() == "tvdb") id else theMovieDataBaseService.tvdbIdOfSeries(id) ?: return null
-            return theTVDBService.episodeNumberTable(tvdbId)
-                .filter { episode -> episode.aired?.let { !it.isAfter(today) } == true }
-                .map { it.season to it.episode }.toSet()
-                .ifEmpty { null }
+            return theTVDBService.episodeNumberTable(tvdbId).ifEmpty { null }
         }
     }
 
     /** The aired episodes of the series [remoteMediaId], see [Companion.airedEpisodes]. */
     fun airedEpisodes(remoteMediaId: String, today: LocalDate = LocalDate.now()): Set<Pair<Int, Int>>? =
         airedEpisodes(theMovieDataBaseService, theTVDBService, remoteMediaId, today)
+
+    /** All listed episodes of the series [remoteMediaId], aired or not, see [Companion.episodeTable]. */
+    fun episodeTable(remoteMediaId: String): List<TheTVDBService.EpisodeNumbers>? =
+        episodeTable(theMovieDataBaseService, theTVDBService, remoteMediaId)
 
     private val logger by LoggerDelegate()
 

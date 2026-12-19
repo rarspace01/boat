@@ -14,6 +14,7 @@ import boat.releases.ReleaseNames.removeSpecialCharacters
 import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
 import boat.web.TitleQueries.splitSeasonEpisode
+import boat.web.SubscriptionController.Companion.subscribeLink
 import boat.web.WebPages.POSTER_HOSTS
 import boat.web.WebPages.mediaDatabaseLink
 import boat.web.WebPages.parseMediaType
@@ -150,23 +151,22 @@ class SearchController(
         val midParam = (if (mediaId != null) "&mid=" + urlEncode(mediaId) else "") + (mediaType?.let { "&mt=${it.name}" } ?: "") +
                 (mediaYear?.let { "&my=$it" } ?: "")
         return if (!searchString.isNullOrBlank()) {
-            val torrentList = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
-            logger.info(
-                "Took: [{}]ms for [{}]{} found [{}]", System.currentTimeMillis() - startTime, searchString,
-                mediaId ?: "", torrentList.size
-            )
-            webPage {
-                torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
-                torrentList.forEach { searchHitEntry(it, mediaId, mediaType, mediaYear) }
-            }
+            torrentResults(searchString, mediaId, mediaType, mediaYear, startTime)
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
             val episode = selectedEpisode?.takeIf { it > 0 && season != null }
+            // the page of a season of a series offers to subscribe to it, the link asks before it subscribes
+            val subscribe: FlowContent.() -> Unit = {
+                if (mediaType == boat.media.MediaType.Series && mediaId != null && season != null && episode == null) {
+                    subscribeLink(selectedTitle, mediaYear, mediaId, season)
+                }
+            }
             val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
             // like the queue: of a season only the files of that season (and episode) count
             val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode)
             if (existingFiles.isNotEmpty()) {
                 webPage {
+                    subscribe()
                     +"We already found some files:"
                     existingFiles.forEach { br(); +it }
                     br()
@@ -174,7 +174,7 @@ class SearchController(
                     a(href = "?q=" + urlEncode(torrentSearchString) + midParam) { +"Yes" }
                 }
             } else {
-                searchTorrents(null, null, null, torrentSearchString, mediaId, mediaType?.name, null, mediaYear)
+                torrentResults(torrentSearchString, mediaId, mediaType, mediaYear, startTime, subscribe)
             }
         } else if (!mediaSearchString.isNullOrBlank()) {
             // "Dobi S05E11" is a series with a season and an episode, not a title the databases know
@@ -200,6 +200,23 @@ class SearchController(
             }
         } else {
             webPage { +"Error: nothing to search" }
+        }
+    }
+
+    /** The torrents [searchString] finds, below the search form to change it and [header]. */
+    private fun torrentResults(
+        searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?, startTime: Long,
+        header: FlowContent.() -> Unit = {},
+    ): String {
+        val torrentList = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
+        logger.info(
+            "Took: [{}]ms for [{}]{} found [{}]", System.currentTimeMillis() - startTime, searchString,
+            mediaId ?: "", torrentList.size
+        )
+        return webPage {
+            header()
+            torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
+            torrentList.forEach { searchHitEntry(it, mediaId, mediaType, mediaYear) }
         }
     }
 

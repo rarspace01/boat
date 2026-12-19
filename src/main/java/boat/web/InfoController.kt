@@ -6,6 +6,8 @@ import boat.queue.QueueService
 import boat.library.CloudService
 import boat.library.LibraryIndex
 import boat.queue.QueueEntry
+import boat.subscription.Subscription
+import boat.subscription.SubscriptionService
 import boat.transfer.Transfer
 import boat.transfer.TransferStatus
 import boat.download.DriveUploader
@@ -23,6 +25,7 @@ import boat.core.Parallel.await
 import boat.core.PropertiesHelper
 import boat.web.WebPages.CONFIRM_CLEAR_QUEUE_SCRIPT
 import boat.web.WebPages.CONFIRM_DELETE_SCRIPT
+import boat.web.WebPages.CONFIRM_STOP_SUBSCRIPTION_SCRIPT
 import boat.web.WebPages.backToSearchButton
 import boat.web.WebPages.describe
 import boat.web.WebPages.mediaId
@@ -50,6 +53,8 @@ import kotlinx.html.hiddenInput
 import kotlinx.html.onSubmit
 import kotlinx.html.title
 import java.lang.management.ManagementFactory
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 
 /** The info page: the status of boat, its transfers and its queue, and the buttons of the transfers. */
@@ -65,6 +70,7 @@ class InfoController(
     private val transferService: TransferService,
     private val configurationService: ConfigurationService,
     private val shutdownService: ShutdownService,
+    private val subscriptionService: SubscriptionService,
 ) {
 
     companion object {
@@ -89,6 +95,33 @@ class InfoController(
                 form(action = "./queueRemove", method = FormMethod.post, classes = "transfer-control") {
                     hiddenInput(name = "id") { value = QueueEntry.idOf(item) }
                     button(type = ButtonType.submit) { title = "remove"; +"🗑" }
+                }
+            }
+        }
+
+        private val CHECK_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
+
+        /** The subscribed seasons with what their last check found, each with a button to stop it. */
+        internal fun FlowContent.subscriptions(subscriptions: List<Subscription>) {
+            br()
+            +"Subscriptions [${subscriptions.size}]:"
+            subscriptions.forEach { subscription ->
+                br()
+                val item = subscription.toMediaItem()
+                +describe(item, yearInBrackets = true)
+                mediaId(item)
+                val episodes = subscription.episodes
+                val aired = subscription.aired
+                val inLibrary = subscription.inLibrary
+                if (episodes != null && aired != null && inLibrary != null) {
+                    +(" · " + SubscriptionController.progressText(episodes, aired, inLibrary))
+                }
+                +(" · " + (subscription.lastCheckedAt?.let { "checked " + CHECK_TIME.format(it) } ?: "not checked yet"))
+                +" "
+                form(action = "./subscriptionRemove", method = FormMethod.post, classes = "transfer-control") {
+                    onSubmit = CONFIRM_STOP_SUBSCRIPTION_SCRIPT
+                    hiddenInput(name = "id") { value = subscription.id }
+                    button(type = ButtonType.submit) { title = "stop the subscription"; +"🗑" }
                 }
             }
         }
@@ -149,6 +182,7 @@ class InfoController(
             br()
             sourceComment(" D [${hosterTransfers.size}]: $hosterTransfers ")
             queue(queueService.getQueue())
+            subscriptions(subscriptionService.getAll())
         }
     }
 

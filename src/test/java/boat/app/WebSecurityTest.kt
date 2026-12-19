@@ -6,6 +6,7 @@ import boat.SecurityConfiguration
 import boat.media.MediaItem
 import boat.media.MediaType
 import boat.queue.QueueService
+import boat.subscription.SubscriptionService
 import boat.security.User
 import boat.security.UserRepository
 import boat.security.CachedAuthenticationProvider
@@ -35,6 +36,9 @@ internal class WebSecurityTest : BoatSpringTest() {
 
     @Autowired
     lateinit var queueService: QueueService
+
+    @Autowired
+    lateinit var subscriptionService: SubscriptionService
 
     private val client: HttpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
 
@@ -172,6 +176,28 @@ internal class WebSecurityTest : BoatSpringTest() {
         queueService.add(MediaItem("Another Osugol"))
         assertThat(post("/boat/queueClear", emptyMap()).statusCode()).isEqualTo(303)
         assertThat(queueService.getQueue()).isEmpty()
+    }
+
+    @Test
+    fun shouldSubscribeAndStopOverTheForms() {
+        // the page which asks only shows, the database isn't asked here (FakeWeb answers nothing)
+        val ask = get("/boat/subscribe?t=Dobi&y=2017&mid=%7Btvdb-1%7D&s=2", asUser, "Sec-Fetch-Site" to "same-origin")
+        assertThat(ask.statusCode()).isEqualTo(200)
+        assertThat(ask.body()).contains("Subscribe to S02 of Dobi (2017) [Series]?", "action=\"./subscribeConfirm\"")
+        assertThat(subscriptionService.getAll()).isEmpty()
+
+        val subscribed = post("/boat/subscribeConfirm", mapOf("t" to "Dobi", "y" to "2017", "mid" to "{tvdb-1}", "s" to "2"))
+        assertThat(subscribed.statusCode()).isEqualTo(303)
+        assertThat(subscriptionService.getAll().map { it.id }).containsExactly("{tvdb-1} S02")
+        assertThat(get("/boat/info", asUser).body()).contains("Subscriptions [1]:", "Dobi [2017] [Series] S02")
+
+        // only from boat's own pages
+        assertThat(post("/boat/subscriptionRemove", mapOf("id" to "{tvdb-1} S02"), asUser, "Sec-Fetch-Site" to "cross-site").statusCode()).isEqualTo(403)
+        assertThat(subscriptionService.getAll()).hasSize(1)
+
+        val stopped = post("/boat/subscriptionRemove", mapOf("id" to "{tvdb-1} S02"))
+        assertThat(stopped.statusCode()).isEqualTo(303)
+        assertThat(subscriptionService.getAll()).isEmpty()
     }
 
     @Test

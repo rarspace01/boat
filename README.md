@@ -140,6 +140,20 @@ when TMDB/TVDB or the search engines really answered: if they can't be asked (no
 stays in the queue, the next entries go first and it is tried again after 15 minutes. Entries can be removed one
 by one or all at once on the info page.
 
+## Subscriptions to seasons
+
+The page of a season of a series (the `S2` link of a search result) has a *Subscribe* link. It opens a page which
+shows what the season has (episodes listed by TVDB, aired, in the library) and which episodes would be queued, only its
+button subscribes. Every 3 hours, and right after subscribing, the aired episodes which the library doesn't have and no
+transfer downloads are queued; with nothing of the season yet the season is queued, so a season pack is taken if there
+is one. An episode the queue finds no torrent for leaves the queue as usual and is queued again by the next check, so it
+is downloaded as soon as a torrent shows up. The checks run where the queue runs and wait until the library is read.
+
+A subscription ends by itself when every episode of the season is in the library and no more will come (a later season
+is listed, or the last episode aired 30 days ago). It gives up 90 days after the last episode aired if episodes are
+still missing then. The info page lists the subscriptions with what their last check found and a button to stop each;
+episodes it already queued stay in the queue.
+
 ## Duplicates in the library
 
 The admin panel lists them (*Check for duplicates*), from the cached file list: it neither reads the videos nor changes

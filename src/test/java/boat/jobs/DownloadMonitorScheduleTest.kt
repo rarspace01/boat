@@ -12,6 +12,7 @@ import boat.hoster.HosterGateway
 import boat.download.TransferCommands
 import boat.download.TransferSync
 import boat.queue.QueueProcessor
+import boat.subscription.SubscriptionProcessor
 import boat.download.TransferCleanup
 import boat.core.ConfigurationService
 import boat.transfer.TransferService
@@ -45,6 +46,7 @@ internal class DownloadMonitorScheduleTest {
     private val httpHelper: HttpHelper = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk(relaxed = true)
     private val shutdownService: ShutdownService = mockk(relaxed = true)
+    private val subscriptionProcessor: SubscriptionProcessor = mockk(relaxed = true)
 
     private val onTransferReady = slot<() -> Unit>()
     private lateinit var downloadMonitor: DownloadMonitor
@@ -55,7 +57,7 @@ internal class DownloadMonitorScheduleTest {
         downloadMonitor = DownloadMonitor(
             torrentSearchEngineService, cloudService, libraryIndex, configurationService, httpHelper, shutdownService,
             QueueProcessor(torrentSearchEngineService, libraryIndex, queueService, transferService, mediaProxyService, hosters, commands),
-            TransferCleanup(transferService, hosters), transferSync, driveUploader,
+            TransferCleanup(transferService, hosters), transferSync, driveUploader, subscriptionProcessor,
         )
     }
 
@@ -211,5 +213,21 @@ internal class DownloadMonitorScheduleTest {
 
         verify(exactly = 0) { hosters.getRemainingTrafficInMB() }
         verify(exactly = 0) { commands.addQueuedTorrentToTransfer(any(), any(), any()) }
+    }
+
+    @Test
+    fun shouldCheckTheSubscriptionsWhereTheQueueRuns() {
+        every { cloudService.isTargetFolderReady } returns true
+        mode(search = false, download = true)
+        downloadMonitor.checkSubscriptions()
+        verify(exactly = 0) { subscriptionProcessor.checkAll() }
+
+        mode(search = true, download = false)
+        downloadMonitor.checkSubscriptions()
+        verify(exactly = 1) { subscriptionProcessor.checkAll() }
+
+        every { cloudService.isTargetFolderReady } returns false
+        downloadMonitor.checkSubscriptions()
+        verify(exactly = 1) { subscriptionProcessor.checkAll() }
     }
 }

@@ -61,7 +61,7 @@ internal class DownloadMonitorTest {
         downloadMonitor = DownloadMonitor(
             torrentSearchEngineService, cloudService, libraryIndex, configurationService, httpHelper, shutdownService,
             QueueProcessor(torrentSearchEngineService, libraryIndex, queueService, transferService, mediaProxyService, hosters, commands),
-            TransferCleanup(transferService, hosters), transferSync, driveUploader,
+            TransferCleanup(transferService, hosters), transferSync, driveUploader, mockk(relaxed = true),
         )
         every { cloudService.isTargetFolderReady } returns true
         every { configurationService.isSearchMode() } returns true

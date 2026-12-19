@@ -49,13 +49,14 @@ internal class WebControllerTest {
     private val transferService: TransferService = mockk()
     private val configurationService: ConfigurationService = mockk()
     private val shutdownService: boat.jobs.ShutdownService = mockk()
+    private val subscriptionService: boat.subscription.SubscriptionService = mockk(relaxed = true)
     private val jobs: DownloadMonitor = mockk(relaxed = true)
 
     private val searchController = SearchController(torrentSearchEngineService, mediaProxyService, libraryIndex, transferCommands, queueService, jobs)
     private val queueController = QueueController(mediaProxyService, queueService)
     private val infoController = InfoController(
         torrentSearchEngineService, cloudService, hosterGateway, driveUploader, transferCommands, queueService, libraryIndex,
-        transferService, configurationService, shutdownService,
+        transferService, configurationService, shutdownService, subscriptionService,
     )
 
     @Test
