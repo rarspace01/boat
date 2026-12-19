@@ -91,7 +91,7 @@ object SeasonRelease {
     /**
      * The title of the release [name] if it starts with the series [title] and goes on, null otherwise. That is a
      * tagline ("Dobi A Nice Tagline 2022 S01E01") or a sister series with a longer title ("Dobi Fana S05E11"), which
-     * has the same seasons and episodes: only the databases can tell, see `QueueProcessor`.
+     * has the same seasons and episodes: only the databases can tell, see `SeriesReleases`.
      */
     fun longerTitleOf(name: String, title: String): String? {
         val titleWords = titleWordsOf(title)

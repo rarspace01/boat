@@ -10,7 +10,6 @@ import boat.hoster.HosterGateway
 import boat.download.QueuedTorrentResult
 import boat.download.TransferCommands
 import boat.download.TransferMatching
-import boat.releases.SeasonRelease
 import boat.hoster.HosterTransfer
 import boat.releases.ReleaseNames
 import boat.releases.ReleaseNames.removeSpecialCharacters
@@ -39,6 +38,8 @@ class QueueProcessor(
      * because the search engines or TMDB/TVDB couldn't be asked. The others go first meanwhile.
      */
     private val deferredEntries = ConcurrentHashMap<String, Instant>()
+
+    private val seriesReleases = SeriesReleases(mediaProxyService)
 
     private fun defer(mediaItem: MediaItem, until: Instant) {
         deferredEntries[QueueEntry.idOf(mediaItem)] = until
@@ -150,15 +151,10 @@ class QueueProcessor(
                 defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                 return false
             }
-            val found = search.torrents
-            val ofTheEntry = when {
-                season == null -> found
-                episode != null -> found.filter { SeasonRelease.isEpisode(it.releaseName, season, episode) }
-                else -> found.filter { SeasonRelease.isSeason(it.releaseName, season) }
-            }
-            val torrents = if (season == null) ofTheEntry else ofTheSeries(ofTheEntry, cleanedTitle, remoteMediaId)
+            val torrents = if (season == null) search.torrents
+            else seriesReleases.ofTheEntry(search.torrents, cleanedTitle, remoteMediaId, season, episode).orNullIfUnknown()
             if (torrents == null) {
-                logger.warn("TMDB/TVDB couldn't tell if the torrents of [{}] are of another series, {} stays in the queue and is tried again in {} min",
+                logger.warn("TMDB/TVDB couldn't tell the names of the series, so not if the torrents of [{}] are of it, {} stays in the queue and is tried again in {} min",
                     torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
                 defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                 return false
@@ -211,43 +207,17 @@ class QueueProcessor(
         return false
     }
 
-    /**
-     * The [torrents] of the series [title] ([SeasonRelease.isOfSeries]), in their order. One whose title goes on after
-     * the series title ([SeasonRelease.longerTitleOf]) is a tagline, unless TMDB/TVDB has a series of that title with
-     * another id than [remoteMediaId]: a sister series has the same seasons and episodes. Null if none is left and
-     * the databases couldn't be asked about some of them.
-     */
-    private fun ofTheSeries(torrents: List<SearchHit>, title: String, remoteMediaId: String?): List<SearchHit>? {
-        val lookups = HashMap<String, MediaProxyService.ExactMatch>()
-        var unknown = false
-        val ofTheSeries = torrents.filter { torrent ->
-            if (SeasonRelease.isOfSeries(torrent.releaseName, title)) return@filter true
-            val longerTitle = SeasonRelease.longerTitleOf(torrent.releaseName, title) ?: return@filter false
-            val match = lookups.getOrPut(longerTitle) { mediaProxyService.lookUpExactMatch(longerTitle, null) }
-            val otherSeries = match.item?.takeIf { it.type == MediaType.Series && it.id != remoteMediaId }
-            when {
-                otherSeries != null -> {
-                    logger.info("[{}] is of the series {}, not of [{}]", torrent.name, otherSeries, title)
-                    false
-                }
-                !match.complete -> {
-                    unknown = true
-                    false
-                }
-                else -> true
-            }
-        }
-        return if (ofTheSeries.isEmpty() && unknown) null else ofTheSeries
-    }
+    /** The releases, null if none is left and some were left out because TMDB/TVDB couldn't tell the names of the series. */
+    private fun SeriesReleases.Found.orNullIfUnknown(): List<SearchHit>? = releases.takeUnless { it.isEmpty() && namesUnknown }
 
     /**
      * The season packs [searchString] finds of the series [title], like the queue takes a season. Null if it couldn't
-     * be searched, or TMDB/TVDB couldn't tell if the packs are of another series ([ofTheSeries]).
+     * be searched, or TMDB/TVDB couldn't tell the names of the series ([SeriesReleases]).
      */
     private fun seasonPacks(searchString: String, imdbId: String?, season: Int, title: String, remoteMediaId: String?): List<SearchHit>? {
         val search = torrentSearchEngineService.search(searchString, imdbId)
         if (!search.couldSearch) return null
-        return ofTheSeries(search.torrents.filter { SeasonRelease.isSeason(it.releaseName, season) }, title, remoteMediaId)
+        return seriesReleases.ofTheEntry(search.torrents, title, remoteMediaId, season, null).orNullIfUnknown()
     }
 
     /** The aired episodes of [season] of the series [remoteMediaId], null if TMDB/TVDB don't know them or can't be asked. */
