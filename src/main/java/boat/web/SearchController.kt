@@ -5,6 +5,7 @@ import boat.jobs.DownloadMonitor
 import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.queue.QueueService
+import boat.queue.SeriesReleases
 import boat.library.LibraryIndex
 import boat.download.TransferCommands
 import boat.rename.MovieNameParser
@@ -76,6 +77,7 @@ class SearchController(
     /** For the summary of the progress on the search page, none without it. */
     private val transferService: TransferService? = null,
 ) {
+    private val seriesReleases = SeriesReleases(mediaProxyService)
 
     companion object {
         private val logger by LoggerDelegate()
@@ -209,8 +211,7 @@ class SearchController(
         val mediaType = parseMediaType(mediaTypeString)
         val season = selectedSeason?.takeIf { it > 0 }
         val mediaYear = selectedMediaYear ?: selectedYear
-        val midParam = (if (mediaId != null) "&mid=" + urlEncode(mediaId) else "") + (mediaType?.let { "&mt=${it.name}" } ?: "") +
-                (mediaYear?.let { "&my=$it" } ?: "")
+        val midParam = mediaParams(mediaId, mediaType, mediaYear)
         if (!searchString.isNullOrBlank()) {
             page.torrentResults(flush, searchString, mediaId, mediaType, mediaYear, startTime)
         } else if (!selectedTitle.isNullOrBlank()) {
@@ -234,7 +235,9 @@ class SearchController(
                     p { a(href = "?q=" + urlEncode(torrentSearchString) + midParam, classes = "button") { +"Search anyway" } }
                 }
             } else {
-                page.torrentResults(flush, torrentSearchString, mediaId, mediaType, mediaYear, startTime, subscribe)
+                // like the queue: of a season of a series only its releases, the search box searches without this filter
+                val ofTheSeason = season?.takeIf { mediaType == boat.media.MediaType.Series }?.let { ReleaseFilter(cleanedTitle, mediaId, it, episode) }
+                page.torrentResults(flush, torrentSearchString, mediaId, mediaType, mediaYear, startTime, subscribe, ofTheSeason)
             }
         } else if (!mediaSearchString.isNullOrBlank()) {
             page.mediaResults(flush, mediaSearchString, startTime)
@@ -278,20 +281,41 @@ class SearchController(
     private fun Appendable.torrentResults(
         flush: () -> Unit, searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?, startTime: Long,
         header: FlowContent.() -> Unit = {},
+        filter: ReleaseFilter? = null,
     ) = webPage(searchString, Section.SEARCH) {
         header()
         torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
         p(classes = "searching muted") { +"Searching the torrent sites for “$searchString”…" }
         flush()
-        val torrentList = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
+        val allFound = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
+        val filtered = filter?.let { seriesReleases.ofTheEntry(allFound, it.title, it.remoteMediaId, it.season, it.episode) }
+        val torrentList = filtered?.releases ?: allFound
+        val hidden = allFound.size - torrentList.size
         val millis = System.currentTimeMillis() - startTime
-        logger.info("Took: [{}]ms for [{}]{} found [{}]", millis, searchString, mediaId ?: "", torrentList.size)
+        logger.info("Took: [{}]ms for [{}]{} found [{}], hid [{}]", millis, searchString, mediaId ?: "", allFound.size, hidden)
         div(classes = "results") {
+            // the relaxed search on request: the same search without the filter, the downloads keep the media id
+            val showAll: FlowContent.() -> Unit = {
+                if (filter != null) {
+                    +" "
+                    val what = if (filter.episode != null) "other episodes or series" else "single episodes or other series"
+                    val more = if (hidden > 0) " ($hidden hidden, of $what)" else ""
+                    a(href = "?q=" + urlEncode(searchString) + mediaParams(mediaId, mediaType, mediaYear)) { +"Search without the filter$more" }
+                    if (filtered?.namesUnknown == true) +". TMDB/TVDB couldn't tell the names of the series, releases with a longer title are among the hidden ones"
+                }
+            }
             if (torrentList.isEmpty()) {
-                p { +"No releases found for “$searchString”. A shorter search, without the year or the episode, may find more." }
+                p {
+                    +"No releases found for “$searchString”. A shorter search, without the year or the episode, may find more."
+                    showAll()
+                }
                 return@div
             }
-            p(classes = "muted") { +("${torrentList.size} releases in %.1f s, the best first".format(Locale.ROOT, millis / 1000.0)) }
+            p(classes = "muted") {
+                +("${torrentList.size} releases in %.1f s, the best first".format(Locale.ROOT, millis / 1000.0))
+                if (filter != null) +"."
+                showAll()
+            }
             val recommended = recommendedIndex(torrentList, mediaYear)
             torrentList.take(FIRST_RESULTS).forEachIndexed { index, hit -> searchHitEntry(hit, mediaId, mediaType, mediaYear, recommended = index == recommended) }
             if (torrentList.size > FIRST_RESULTS) {
@@ -302,6 +326,12 @@ class SearchController(
             }
         }
     }
+
+    /** The releases of a season ([episode] if not null) of a series to show, see [SeriesReleases]. */
+    private data class ReleaseFilter(val title: String, val remoteMediaId: String?, val season: Int, val episode: Int?)
+
+    private fun mediaParams(mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?): String =
+        (mediaId?.let { "&mid=" + urlEncode(it) } ?: "") + (mediaType?.let { "&mt=${it.name}" } ?: "") + (mediaYear?.let { "&my=$it" } ?: "")
 
     /** The torrent search string to change before searching again, the media item (if any) stays with the downloads. */
     private fun FlowContent.torrentSearchForm(searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int? = null) {

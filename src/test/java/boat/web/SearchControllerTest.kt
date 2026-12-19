@@ -16,6 +16,7 @@ import boat.hoster.HosterGateway
 import boat.download.TransferCommands
 import boat.core.ConfigurationService
 import boat.transfer.TransferService
+import boat.search.SearchHit
 import boat.search.TorrentSearchEngineService
 import io.mockk.every
 import io.mockk.mockk
@@ -138,8 +139,63 @@ internal class SearchControllerTest {
 
         searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
 
-        // the search engines search for the season, what they find is not filtered by season afterwards
+        // the search engines search for the season, the page shows what of it the queue would take
         verify(exactly = 1) { torrentSearchEngineService.searchTorrents("Dobi S02") }
+    }
+
+    private fun theSeasonSearchFinds(searchString: String, vararg names: String) {
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
+        every { torrentSearchEngineService.searchTorrents(searchString, any(), any()) } returns names.map { SearchHit(name = it) }
+    }
+
+    @Test
+    fun shouldShowOnlyTheReleasesOfTheSelectedSeasonOfTheSeriesLikeTheQueue() {
+        theSeasonSearchFinds("Dobi S02", "Dobi S02 1080p", "Dobi Fana S02 1080p", "Dobi S02E01 720p", "Dobi A Nice Tagline S02 WEB", "Dobi S03 1080p")
+        every { mediaProxyService.seriesNames("{tvdb-334824}") } returns listOf("Dobi", "Dobi: A Nice Tagline")
+
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
+
+        assertThat(html).contains("Dobi S02 1080p", "Dobi A Nice Tagline S02 WEB", "2 releases")
+        assertThat(html).doesNotContain("Dobi Fana S02 1080p", "Dobi S02E01 720p", "Dobi S03 1080p")
+        // the search without the filter shows them all
+        assertThat(html).contains("<a href=\"?q=Dobi+S02&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\">Search without the filter (3 hidden, of single episodes or other series)</a>")
+    }
+
+    @Test
+    fun shouldShowOnlyTheReleasesOfTheSelectedEpisode() {
+        theSeasonSearchFinds("Dobi S03E02", "Dobi S03E02 1080p", "Dobi S03E03 1080p", "Dobi S03 1080p")
+
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 3, null, 2)
+
+        assertThat(html).contains("Dobi S03E02 1080p", "Search without the filter (2 hidden, of other episodes or series)")
+        assertThat(html).doesNotContain("Dobi S03E03 1080p", "Dobi S03 1080p")
+    }
+
+    @Test
+    fun shouldTellWhatIsHiddenIfNothingOfTheSeasonIsLeft() {
+        theSeasonSearchFinds("Dobi S02", "Dobi Fana S02 1080p")
+        every { mediaProxyService.seriesNames("{tvdb-334824}") } returns emptyList()
+
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
+
+        assertThat(html).contains("No releases found", "Search without the filter (1 hidden, of single episodes or other series)", "TMDB/TVDB couldn't tell the names of the series")
+    }
+
+    @Test
+    fun shouldNotFilterTheReleasesOfASearchStringOrOfTheWholeSeries() {
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
+        every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns listOf(SearchHit(name = "Dobi Fana S02 1080p"))
+
+        assertThat(searchController.queryPage(null, null, null, "Dobi S02", "{tvdb-334824}", "Series", null)).contains("Dobi Fana S02 1080p")
+        assertThat(searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", null)).contains("Dobi Fana S02 1080p")
+    }
+
+    @Test
+    fun shouldOfferTheSearchWithoutTheFilterEvenIfNothingIsHidden() {
+        theSeasonSearchFinds("Dobi S02", "Dobi S02 1080p")
+
+        assertThat(searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2))
+            .contains("<a href=\"?q=Dobi+S02&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\">Search without the filter</a>")
     }
 
     @Test

@@ -267,6 +267,32 @@ class MediaProxyService(
         if (candidates.size > 1 && !nameHint.isNullOrBlank()) MediaRanking.rankResults(nameHint, candidates).firstOrNull() ?: candidates.first()
         else candidates.first()
 
+    private val seriesNames = details<List<String>>()
+
+    /**
+     * The names the series [remoteMediaId] (`{tvdb-123}`) is known under: its title, original title and the aliases of
+     * TVDB, or the alternative titles of TMDB. Empty if the series is unknown or the database couldn't be asked; only a
+     * found series is kept, for a day.
+     */
+    fun seriesNames(remoteMediaId: String): List<String> {
+        val (provider, id) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim())?.destructured ?: return emptyList()
+        val key = "${provider.lowercase()}-$id"
+        return seriesNames.get(key) {
+            try {
+                val names = if (provider.lowercase() == "tvdb") {
+                    theTVDBService.findById(id)?.let { listOfNotNull(it.title, it.originalTitle) + it.aliases.orEmpty() }
+                } else {
+                    theMovieDataBaseService.findById(id, MediaType.Series)
+                        ?.let { listOfNotNull(it.title, it.originalTitle) + theMovieDataBaseService.seriesAlternativeTitles(id) }
+                }
+                names?.filter { it.isNotBlank() }?.distinct()?.takeIf { it.isNotEmpty() }
+            } catch (e: Exception) {
+                logger.warn("couldn't get the names of {}: {}", remoteMediaId, e.message)
+                null
+            }
+        } ?: emptyList()
+    }
+
     private val imdbIds = details<String>()
 
     /**
