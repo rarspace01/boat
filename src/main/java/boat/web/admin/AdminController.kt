@@ -119,6 +119,7 @@ class AdminController(
             "./admin/orphanSubtitles" to "Orphan subtitles",
             "./admin/reencode" to "Re-encode estimate",
             "./admin/hosterLimit" to "Hoster transfer limit",
+            "./admin/fakeReleases" to "Blocked releases",
         )
     }
 
