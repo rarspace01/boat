@@ -62,6 +62,15 @@ internal class ProgressControllerTest {
     }
 
     @Test
+    fun shouldNotNameTheHosterOfATransferWhichWasNotSentYet() {
+        every { transferService.getAll() } returns listOf(Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.ADDED))
+
+        val page = controller.progress(null)
+
+        assertThat(page).contains("Waiting for the hoster").doesNotContain("Waiting for Torbox")
+    }
+
+    @Test
     fun shouldReloadItselfOnlyWhileSomethingChanges() {
         every { transferService.getAll() } returns listOf(Transfer(hosterName = "a", transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER))
         assertThat(controller.progress("Added a")).contains("<meta http-equiv=\"refresh\" content=\"30; url=./progress\">", "Added a")

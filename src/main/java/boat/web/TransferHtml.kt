@@ -52,7 +52,8 @@ object TransferHtml {
     fun statusText(transfer: Transfer): String {
         val hoster = transfer.source.takeIf { it.any(Char::isLetter) } ?: "the hoster"
         return when (transfer.transferStatus) {
-            TransferStatus.NONE, TransferStatus.ADDED -> "Waiting for $hoster"
+            // not sent yet, the hoster it is meant for can still change
+            TransferStatus.NONE, TransferStatus.ADDED -> "Waiting for the hoster"
             TransferStatus.ADDED_TO_MULTIHOSTER -> "Added at $hoster"
             TransferStatus.DOWNLOADING_TO_MULTIHOSTER -> "Downloading at $hoster"
             TransferStatus.UPLOADING_TO_MULTIHOSTER -> "Finishing at $hoster"
