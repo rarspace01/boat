@@ -64,6 +64,32 @@ class LibraryIndex internal constructor(
 
         private const val LETTERS = "abcdefghijklmnopqrstuvwxyz+0"
 
+        private val remoteMediaIdPattern = "\\{?(tmdb|tvdb)-(\\d+)}?".toRegex(RegexOption.IGNORE_CASE)
+        private val remoteMediaIdInPathPattern = "\\{(tmdb|tvdb)-(\\d+)}".toRegex(RegexOption.IGNORE_CASE)
+
+        /**
+         * True if the [path] of a file found by its title is of another title than [remoteMediaId] (`{tmdb-123}`,
+         * `{tvdb-456}`) of the [type]: it names another id of the same database, or is in the folder of the other type
+         * (a show for a movie). Only a series counts a file with an id of the other database, it moves from its TMDB id
+         * to its TVDB id; a TVDB id is always a series. False without [remoteMediaId] or if it can't be told.
+         */
+        internal fun isOfAnotherTitle(path: String, remoteMediaId: String?, type: TorrentType? = null): Boolean {
+            val (provider, id) = remoteMediaId?.let { remoteMediaIdPattern.matchEntire(it.trim()) }?.destructured ?: return false
+            // a TVDB id is always a series
+            val knownType = type ?: TorrentType.SERIES_SHOWS.takeIf { provider.equals("tvdb", ignoreCase = true) }
+            val otherType = when (knownType) {
+                TorrentType.MOVIES -> TorrentType.SERIES_SHOWS
+                TorrentType.SERIES_SHOWS -> TorrentType.MOVIES
+                else -> null
+            }
+            if (otherType != null && "/${otherType.type}/" in "/$path") return true
+            val ids = remoteMediaIdInPathPattern.findAll(path).map { it.groupValues[1].lowercase() to it.groupValues[2] }.toSet()
+            if (provider.lowercase() to id in ids) return false
+            // the id of the other database may be the same series, before or after it moved to its TVDB id
+            val maybeTheSameSeries = knownType != TorrentType.MOVIES && (knownType == TorrentType.SERIES_SHOWS || ids.any { it.first == "tvdb" })
+            return ids.any { (otherProvider, _) -> otherProvider == provider.lowercase() || !maybeTheSameSeries }
+        }
+
         private fun newListingCache(): Cache<String, List<String>> =
             Caffeine.newBuilder().expireAfterWrite(Caches.LIBRARY_LISTINGS).build()
 
@@ -177,10 +203,16 @@ class LibraryIndex internal constructor(
      * which hold that episode (the series or other episodes of it existing doesn't count), in any folder of the show and
      * also in a double episode ("S01E02-E03"). Then only the id is looked for if there is one, the title of a series is
      * often part of others.
+     *
+     * A file found by the title which is of another title ([isOfAnotherTitle]) doesn't count: one with another id,
+     * like the remake of another year, or of the other [type], a show of the same name for a movie. One without an id
+     * can't be told apart and counts.
      */
-    fun findExistingFilesOf(title: String, remoteMediaId: String?, season: Int? = null, episode: Int? = null): List<String> =
+    fun findExistingFilesOf(
+        title: String, remoteMediaId: String?, season: Int? = null, episode: Int? = null, type: TorrentType? = null,
+    ): List<String> =
         when {
-            season == null -> findExistingFiles(listOfNotNull(title, remoteMediaId))
+            season == null -> findExistingFiles(listOfNotNull(title, remoteMediaId)).filterNot { isOfAnotherTitle(it, remoteMediaId, type) }
             // the name of the file tells the episode, wherever it is in the show, also as part of a double episode
             episode != null -> findExistingFiles(listOf(remoteMediaId ?: title))
                 .filter { SeasonRelease.holdsEpisode(it.substringAfterLast('/'), season, episode) }
