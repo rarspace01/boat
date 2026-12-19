@@ -55,4 +55,13 @@ internal class SeasonReleaseTest {
         assertThat(SeasonRelease.holdsEpisode("Bogabo.S07E02-E03.mkv", 7, 4)).isFalse()
         assertThat(SeasonRelease.holdsEpisode("Bogabo.S07E13.mkv", 7, 3)).isFalse()
     }
+
+    @Test
+    fun shouldTellTheOneSeasonOfARelease() {
+        assertThat(SeasonRelease.seasonOf("Kolu.Pabi.S04.1080p")).isEqualTo(4)
+        assertThat(SeasonRelease.seasonOf("Kolu Pabi Season 2 1080p")).isEqualTo(2)
+        assertThat(SeasonRelease.seasonOf("Kolu.Pabi.S04E01.1080p")).isNull()
+        assertThat(SeasonRelease.seasonOf("Kolu.Pabi.S01-S04.1080p")).isNull()
+        assertThat(SeasonRelease.seasonOf("Kolu.Pabi.1080p")).isNull()
+    }
 }

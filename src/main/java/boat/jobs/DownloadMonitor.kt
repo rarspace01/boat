@@ -61,6 +61,8 @@ class DownloadMonitor(
     }
 
     init {
+        // what a fake was meant for is searched again, the search leaves the fake out now
+        driveUploader.onFakeRelease = { mediaItems -> queueProcessor.queueAgain(mediaItems) }
         // on a thread of its own: an upload takes hours and must not hold up the status updates
         transferSync.onTransferReady = {
             Parallel.async {

@@ -13,6 +13,7 @@ import boat.jobs.DownloadMonitor
 import boat.rename.RenameRunCommand
 import boat.library.CloudService
 import boat.media.MediaItem
+import boat.media.MediaType
 import boat.queue.QueueService
 import boat.queue.QueueEntry
 import boat.transfer.Transfer
@@ -75,6 +76,16 @@ internal class ApplicationStartupTest : BoatSpringTest() {
         context.getBean(FakeReleases::class.java).markFake(hash, fake.name, "no video in the files: a.exe")
 
         assertThat(context.getBean(TorrentSearchEngineService::class.java).withoutKnownFakes(listOf(fake))).isEmpty()
+    }
+
+    @Test
+    fun shouldQueueWhatAFakeWasMeantForAgain() {
+        val episode = MediaItem("Kolu Pabi", year = 2020, type = MediaType.Series, id = "{tvdb-77}", season = 1, episode = 2)
+
+        uploader.onFakeRelease(listOf(episode))
+
+        assertThat(queueService.getQueue()).contains(episode)
+        queueService.remove(episode)
     }
 
     @Test

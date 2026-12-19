@@ -33,6 +33,12 @@ object SeasonRelease {
         return episodes.map { season to it }
     }
 
+    /** The one season a release of a whole season names ("S07", "Season 7"), null for an episode, a range or none. */
+    fun seasonOf(name: String): Int? {
+        if (rangePattern.containsMatchIn(name) || episodePattern.containsMatchIn(name)) return null
+        return seasonPattern.findAll(name).map { it.groupValues[1].toInt() }.toSet().singleOrNull()?.takeIf { it > 0 }
+    }
+
     /** True if the file [name] holds this episode, alone ([isEpisode]) or in a double episode like "S01E02-E03". */
     fun holdsEpisode(name: String, season: Int, episode: Int): Boolean =
         isEpisode(name, season, episode) || (season to episode) in episodesOf(name)
