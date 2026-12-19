@@ -66,6 +66,11 @@ internal abstract class RepositoryContractTest {
             .containsExactly("abcdef0123456789abcdef0123456789abcdef01")
         assertThat(fakes.fakesOf(emptyList())).isEmpty()
         assertThat(fakeReleaseRepository.count()).isEqualTo(1)
+        assertThat(fakes.all().map { it.name }).containsExactly("Kolu.Pabi.S01E02")
+
+        assertThat(fakes.unmark("ABCDEF0123456789ABCDEF0123456789ABCDEF01")).isTrue()
+        assertThat(fakes.unmark("abcdef0123456789abcdef0123456789abcdef01")).isFalse()
+        assertThat(fakes.all()).isEmpty()
     }
 
     @Test

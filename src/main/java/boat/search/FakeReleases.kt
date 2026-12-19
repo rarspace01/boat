@@ -18,6 +18,12 @@ interface FakeReleases {
     /** The torrent of [infoHash] is a fake, [reason] tells why (e.g. the files it has). */
     fun markFake(infoHash: String, name: String, reason: String)
 
+    /** All fakes, the latest found first. */
+    fun all(): List<FakeRelease> = emptyList()
+
+    /** The torrent of [infoHash] is no fake after all, the search shows it again. False if it wasn't one. */
+    fun unmark(infoHash: String): Boolean = false
+
     companion object {
         /** Knows no fakes and keeps none. */
         val NONE: FakeReleases = object : FakeReleases {
@@ -50,6 +56,16 @@ class StoredFakeReleases(private val repository: FakeReleaseRepository) : FakeRe
     override fun markFake(infoHash: String, name: String, reason: String) {
         log.warn("[{}] {} is a fake: {}", name, infoHash, reason)
         repository.save(FakeRelease(infoHash.lowercase(), name, reason))
+    }
+
+    override fun all(): List<FakeRelease> = repository.findAll().sortedByDescending { it.foundAt }
+
+    override fun unmark(infoHash: String): Boolean {
+        val id = infoHash.lowercase()
+        if (!repository.existsById(id)) return false
+        repository.deleteById(id)
+        log.info("{} is no fake anymore", id)
+        return true
     }
 
     companion object {
