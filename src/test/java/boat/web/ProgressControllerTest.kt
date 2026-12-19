@@ -51,7 +51,7 @@ internal class ProgressControllerTest {
         val page = controller.progress(null)
 
         assertThat(page).contains(
-            "Downloading (1)", "<strong>Kolu Pabi</strong>", "Kolu.Pabi.S01E02.1080p", "Downloading at Torbox · 45% · about 12 min",
+            "Downloading (1)", "<strong>Kolu Pabi</strong>", "Kolu.Pabi.S01E02.1080p", "Downloading at the hoster · 45% · about 12 min",
             "<progress max=\"100\" value=\"45.0\">",
             "Waiting (1)", "Ready at Premiumize, waits for the upload to the library",
             "Failed or removed (1)", "class=\"warn\">Failed", "no video in the files, a fake: setup.exe",

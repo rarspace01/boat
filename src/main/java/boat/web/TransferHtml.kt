@@ -55,7 +55,7 @@ object TransferHtml {
             // not sent yet, the hoster it is meant for can still change
             TransferStatus.NONE, TransferStatus.ADDED -> "Waiting for the hoster"
             TransferStatus.ADDED_TO_MULTIHOSTER -> "Added at $hoster"
-            TransferStatus.DOWNLOADING_TO_MULTIHOSTER -> "Downloading at $hoster"
+            TransferStatus.DOWNLOADING_TO_MULTIHOSTER -> "Downloading at the hoster"
             TransferStatus.UPLOADING_TO_MULTIHOSTER -> "Finishing at $hoster"
             TransferStatus.READY_TO_BE_DOWNLOADED -> "Ready at $hoster, waits for the upload to the library"
             TransferStatus.UPLOADING_TO_DRIVE -> "Uploading to the library"
