@@ -9,6 +9,11 @@ interface MultifileHoster {
     fun getTransfers(): List<HosterTransfer>
     /** The [SearchHit.torrentId]s of those of the [torrents] the hoster has cached. */
     fun cachedTorrentIds(torrents: List<SearchHit>): Set<String>
+    /**
+     * Like [cachedTorrentIds], with the names of the files of each cached torrent if the hoster lists them (null
+     * otherwise): a torrent without a video is a fake.
+     */
+    fun cachedTorrentFiles(torrents: List<SearchHit>): Map<String, List<String>?> = cachedTorrentIds(torrents).associateWith { null }
     fun delete(transfer: HosterTransfer)
     fun getFiles(torrent: HosterTransfer): List<TorrentFile>
     fun getPrio(): Int

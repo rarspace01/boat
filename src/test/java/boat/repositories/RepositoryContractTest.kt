@@ -24,6 +24,8 @@ import java.time.temporal.ChronoUnit
 import boat.queue.QueueRepository
 import boat.security.UserRepository
 import boat.transfer.TransferRepository
+import boat.search.FakeReleaseRepository
+import boat.search.StoredFakeReleases
 
 /**
  * What boat stores in MongoDB and asks it for, through the repositories and the services on top of them. Runs against
@@ -38,6 +40,7 @@ internal abstract class RepositoryContractTest {
     private lateinit var queueRepository: QueueRepository
     private lateinit var transferRepository: TransferRepository
     private lateinit var userRepository: UserRepository
+    private lateinit var fakeReleaseRepository: FakeReleaseRepository
 
     @BeforeEach
     fun emptyDatabase() {
@@ -47,10 +50,23 @@ internal abstract class RepositoryContractTest {
         queueRepository = factory.getRepository(QueueRepository::class.java)
         transferRepository = factory.getRepository(TransferRepository::class.java)
         userRepository = factory.getRepository(UserRepository::class.java)
+        fakeReleaseRepository = factory.getRepository(FakeReleaseRepository::class.java)
     }
 
     // MongoDB keeps milliseconds
     private fun now() = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+
+    @Test
+    fun shouldKeepTheFakesByTheirInfoHash() {
+        val fakes = StoredFakeReleases(fakeReleaseRepository)
+        fakes.markFake("ABCDEF0123456789ABCDEF0123456789ABCDEF01", "Kolu.Pabi.S01E02", "no video in the files: a.exe")
+        fakes.markFake("abcdef0123456789abcdef0123456789abcdef01", "Kolu.Pabi.S01E02", "no video in the files: a.exe")
+
+        assertThat(fakes.fakesOf(listOf("abcdef0123456789abcdef0123456789abcdef01", "0".repeat(40))))
+            .containsExactly("abcdef0123456789abcdef0123456789abcdef01")
+        assertThat(fakes.fakesOf(emptyList())).isEmpty()
+        assertThat(fakeReleaseRepository.count()).isEqualTo(1)
+    }
 
     @Test
     fun shouldListTheQueueInTheOrderOfItsSequence() {

@@ -10,10 +10,13 @@ internal class HosterGatewayCacheStateTest {
 
     private fun hit(index: Int) = SearchHit("E", name = "Release.$index", magnetUri = "magnet:?xt=urn:btih:" + String.format("%040x", index))
 
-    private fun hoster(name: String, prio: Int, cachedIds: (List<SearchHit>) -> Set<String>): MultifileHoster = mockk {
+    private fun hoster(name: String, prio: Int, cachedIds: (List<SearchHit>) -> Set<String>): MultifileHoster =
+        hosterWithFiles(name, prio) { hits -> cachedIds(hits).associateWith { null } }
+
+    private fun hosterWithFiles(name: String, prio: Int, cachedFiles: (List<SearchHit>) -> Map<String, List<String>?>): MultifileHoster = mockk {
         every { getName() } returns name
         every { getPrio() } returns prio
-        every { cachedTorrentIds(any()) } answers { cachedIds(firstArg()) }
+        every { cachedTorrentFiles(any()) } answers { cachedFiles(firstArg()) }
     }
 
     @Test
@@ -48,5 +51,20 @@ internal class HosterGatewayCacheStateTest {
         val gateway = HosterGateway(listOf(hoster("Hoster", 1) { emptySet() }))
 
         assertThat(gateway.getCachedStateOfTorrents(hits).single()).isSameAs(hits.single())
+    }
+
+    @Test
+    fun shouldTakeTheFilesFromTheFirstHosterWhichListsThem() {
+        val hits = listOf(hit(1), hit(2))
+        val gateway = HosterGateway(listOf(
+            hoster("First", 1) { setOf(it[0].torrentId) },
+            hosterWithFiles("Second", 2) { mapOf(it[0].torrentId to listOf("a.exe")) },
+        ))
+
+        val result = gateway.getCachedStateOfTorrents(hits)
+
+        assertThat(result.map { it.fileNames }).containsExactly(listOf("a.exe"), null)
+        assertThat(result[0].hasNoVideo).isTrue()
+        assertThat(result[0].cached).containsExactly("First", "Second")
     }
 }

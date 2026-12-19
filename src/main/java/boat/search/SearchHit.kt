@@ -1,6 +1,7 @@
 package boat.search
 
 import boat.releases.MagnetUris
+import boat.releases.MediaExtensions
 import boat.releases.ReleaseNames
 import java.util.Date
 
@@ -24,6 +25,8 @@ data class SearchHit(
     val statsVerified: Boolean = false,
     /** The names of the hosters which have it cached. */
     val cached: List<String> = emptyList(),
+    /** The names of the files of the torrent, if a hoster which has it cached listed them, null if unknown. */
+    val fileNames: List<String>? = null,
     val searchRating: Double = 0.0,
     /** How the rating came about, as plain text, the search results have it in a comment. */
     val debugRating: String = "",
@@ -38,6 +41,10 @@ data class SearchHit(
      */
     val torrentId: String
         get() = infoHash ?: magnetUri.ifEmpty { null } ?: "hit-$source-$name"
+
+    /** A hoster listed the files of the torrent and none is a video: a fake named like a release. */
+    val hasNoVideo: Boolean
+        get() = fileNames?.let { MediaExtensions.hasNoVideo(it) } ?: false
 
     val sizeInBytes: Long
         get() = (sizeInMB * 1024 * 1024).toLong()
