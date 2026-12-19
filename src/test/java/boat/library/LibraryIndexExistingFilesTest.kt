@@ -128,4 +128,79 @@ internal class LibraryIndexExistingFilesTest {
         assertThat(episode(1, null)).hasSize(2)
         assertThat(episode(3, null)).isEmpty()
     }
+
+    @Test
+    fun shouldNotCountTheFilesOfAnotherTitleOfTheSameNameWithAnotherId() {
+        val moviesPath = libraryIndex.letterFolderOf("N", TorrentType.MOVIES)
+        every { cloudFileService.getFilesInPath(moviesPath) } returns listOf(
+            "Nuk Bogabo (2001) {tmdb-120}/Nuk Bogabo (2001) {tmdb-120}.mkv",
+            "Nuk Bogabo (1978) {tmdb-123}/Nuk Bogabo (1978) {tmdb-123}.mkv",
+            "Nuk.Bogabo.1978.1080p.mkv",
+        ).map { moviesPath + it }
+
+        val found = libraryIndex.findExistingFilesOf("Nuk Bogabo", "{tmdb-123}")
+
+        // the remake has another id, a file without an id can't be told apart
+        assertThat(found.map { it.substringAfterLast('/') }).containsExactly("Nuk Bogabo (1978) {tmdb-123}.mkv", "Nuk.Bogabo.1978.1080p.mkv")
+    }
+
+    @Test
+    fun shouldNotCountTheShowOfAnotherSeriesOfTheSameName() {
+        val seriesPath = libraryIndex.letterFolderOf("D", TorrentType.SERIES_SHOWS)
+        every { cloudFileService.getFilesInPath(seriesPath) } returns listOf(
+            "Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv",
+            "Dobi (2017) {tvdb-2}/Season 1/Dobi.S01E01.mkv",
+        ).map { seriesPath + it }
+
+        assertThat(libraryIndex.findExistingFilesOf("Dobi", "{tvdb-2}").single()).contains("{tvdb-2}")
+        assertThat(libraryIndex.findExistingFilesOf("Dobi", "{tvdb-3}")).isEmpty()
+    }
+
+    @Test
+    fun shouldCountAFileWithAnIdOfTheOtherDatabase() {
+        // a series moves from its TMDB id to its TVDB id, the ids of two databases can't be compared
+        assertThat(LibraryIndex.isOfAnotherTitle("Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv", "{tmdb-5}")).isFalse()
+        assertThat(LibraryIndex.isOfAnotherTitle("Movies/D/Dobi (2001) {tmdb-120}.mkv", "tmdb-120")).isFalse()
+        assertThat(LibraryIndex.isOfAnotherTitle("Movies/D/Dobi (2001) {tmdb-120}.mkv", "{TMDB-12}")).isTrue()
+        assertThat(LibraryIndex.isOfAnotherTitle("Movies/D/Dobi (2001) {tmdb-120}.mkv", null)).isFalse()
+        assertThat(LibraryIndex.isOfAnotherTitle("Movies/D/Dobi.2001.mkv", "{tmdb-12}")).isFalse()
+    }
+
+    @Test
+    fun shouldNotCountTheOtherMoviesOrAShowOfTheSameNameForAMovie() {
+        // like a search for the movie of 1978 finds the movies and the show which start like it
+        val moviesPath = libraryIndex.letterFolderOf("N", TorrentType.MOVIES)
+        val seriesPath = libraryIndex.letterFolderOf("N", TorrentType.SERIES_SHOWS)
+        every { cloudFileService.getFilesInPath(moviesPath) } returns listOf(
+            "Nuk Bogabo The Fana (2001) {tmdb-120}.1080p.mkv",
+            "Nuk Bogabo (1978) {tmdb-123}.mkv",
+        ).map { moviesPath + it }
+        every { cloudFileService.getFilesInPath(seriesPath) } returns listOf(
+            "Nuk Bogabo The Kevu {tvdb-367}/Season 1/Nuk Bogabo The Kevu.S01E01.mkv",
+            "Nuk Bogabo Unnamed/Season 1/Nuk Bogabo Unnamed.S01E01.mkv",
+        ).map { seriesPath + it }
+
+        val found = libraryIndex.findExistingFilesOf("Nuk Bogabo", "{tmdb-123}", type = TorrentType.MOVIES)
+
+        assertThat(found.map { it.substringAfterLast('/') }).containsExactly("Nuk Bogabo (1978) {tmdb-123}.mkv")
+        // without the type a show with a TVDB id may be a series moved from its TMDB id
+        assertThat(libraryIndex.findExistingFilesOf("Nuk Bogabo", "{tmdb-123}")).hasSize(3)
+    }
+
+    @Test
+    fun shouldTellTheTitleOfAFileByItsTypeAndIds() {
+        val show = "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv"
+        val movie = "Movies/D/Dobi (2001) {tmdb-120}.mkv"
+        // a movie: any other id, and any show, is another title
+        assertThat(LibraryIndex.isOfAnotherTitle(show, "{tmdb-5}", TorrentType.MOVIES)).isTrue()
+        assertThat(LibraryIndex.isOfAnotherTitle("Series-Shows/D/Dobi/Season 1/Dobi.S01E01.mkv", "{tmdb-5}", TorrentType.MOVIES)).isTrue()
+        assertThat(LibraryIndex.isOfAnotherTitle(movie, "{tmdb-120}", TorrentType.MOVIES)).isFalse()
+        // a series: a movie is another title, the id of the other database may be the same show
+        assertThat(LibraryIndex.isOfAnotherTitle(movie, "{tvdb-1}", TorrentType.SERIES_SHOWS)).isTrue()
+        assertThat(LibraryIndex.isOfAnotherTitle(show, "{tmdb-5}", TorrentType.SERIES_SHOWS)).isFalse()
+        assertThat(LibraryIndex.isOfAnotherTitle("Series-Shows/D/Dobi {tmdb-5}/Season 1/Dobi.S01E01.mkv", "{tvdb-1}", TorrentType.SERIES_SHOWS)).isFalse()
+        assertThat(LibraryIndex.isOfAnotherTitle(show, "{tvdb-2}", TorrentType.SERIES_SHOWS)).isTrue()
+        // a TVDB id is a series, a movie with a TMDB id isn't it
+        assertThat(LibraryIndex.isOfAnotherTitle(movie, "{tvdb-1}")).isTrue()
+    }
 }

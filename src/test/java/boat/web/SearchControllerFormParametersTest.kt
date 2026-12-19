@@ -8,6 +8,7 @@ import boat.media.MediaProxyService
 import boat.media.MediaType
 import boat.queue.QueueService
 import boat.search.TorrentSearchEngineService
+import boat.releases.TorrentType
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -32,7 +33,7 @@ internal class SearchControllerFormParametersTest {
     @BeforeEach
     fun setUp() {
         every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
-        every { libraryIndex.findExistingFilesOf(any(), any(), any(), any()) } returns emptyList()
+        every { libraryIndex.findExistingFilesOf(any(), any(), any(), any(), any()) } returns emptyList()
     }
 
     @Test
@@ -90,7 +91,7 @@ internal class SearchControllerFormParametersTest {
 
     @Test
     fun shouldOfferTheSearchWithTheMediaOfTheFilesFound() {
-        every { libraryIndex.findExistingFilesOf("Kolu Pabi", "{tvdb-5}", 2, 3) } returns listOf("Series-Shows/K/Kolu Pabi/Season 2/Kolu Pabi.S02E03.mkv")
+        every { libraryIndex.findExistingFilesOf("Kolu Pabi", "{tvdb-5}", 2, 3, TorrentType.SERIES_SHOWS) } returns listOf("Series-Shows/K/Kolu Pabi/Season 2/Kolu Pabi.S02E03.mkv")
 
         val html = searchController.queryPage(null, "Kolu Pabi", null, null, "{tvdb-5}", "Series", 2, 2001, 3)
 

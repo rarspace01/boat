@@ -13,6 +13,7 @@ import boat.download.TransferMatching
 import boat.hoster.HosterTransfer
 import boat.releases.ReleaseNames
 import boat.releases.ReleaseNames.removeSpecialCharacters
+import boat.releases.TorrentType
 import boat.search.SearchHit
 import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
@@ -140,7 +141,13 @@ class QueueProcessor(
         val episode = mediaItem.episode?.takeIf { season != null }
         val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") +
                 (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
-        val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode)
+        // a file of another type or with another id is of another title of the same name
+        val libraryType = when (mediaType) {
+            MediaType.Movie -> TorrentType.MOVIES
+            MediaType.Series -> TorrentType.SERIES_SHOWS
+            else -> null
+        }
+        val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode, libraryType)
         if (existingFiles.isEmpty()) {
             val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
             val search = torrentSearchEngineService.search(torrentSearchString, imdbId)

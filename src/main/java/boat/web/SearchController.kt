@@ -12,6 +12,7 @@ import boat.rename.MovieNameParser
 import boat.search.SearchHit
 import boat.search.TorrentRating
 import boat.releases.ReleaseNames.removeSpecialCharacters
+import boat.releases.TorrentType
 import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
 import boat.transfer.TransferService
@@ -225,7 +226,13 @@ class SearchController(
             }
             val torrentSearchString = cleanedTitle + (selectedYear?.let { " $it" } ?: "") + (season?.let { " S%02d".format(it) + (episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
             // like the queue: of a season only the files of that season (and episode) count
-            val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode)
+            // a file of another type or with another id is of another title of the same name
+            val libraryType = when (mediaType) {
+                boat.media.MediaType.Movie -> TorrentType.MOVIES
+                boat.media.MediaType.Series -> TorrentType.SERIES_SHOWS
+                else -> null
+            }
+            val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode, libraryType)
             if (existingFiles.isNotEmpty()) {
                 page.webPage("Already in the library", Section.SEARCH) {
                     subscribe()
