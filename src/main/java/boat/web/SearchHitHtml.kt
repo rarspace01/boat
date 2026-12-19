@@ -58,8 +58,8 @@ internal fun qualityTags(name: String): List<String> {
 }
 
 /**
- * A search result with its download form: the name, what it is (size, quality, cached at a hoster), the warnings
- * (another year, far too small for its name) and, closed, the seeders, the rating and the files. [recommended] marks
+ * A search result with its download form: the name, what it is (size, quality, cached), the warnings
+ * (another year, far too small for its name) and, closed, the hosters it is cached at, the seeders, the rating and the files. [recommended] marks
  * the best one. Everything from the search engines is text, kotlinx.html escapes it.
  */
 fun FlowContent.searchHitEntry(
@@ -73,7 +73,7 @@ fun FlowContent.searchHitEntry(
             div(classes = "meta") {
                 if (recommended) span(classes = "chip ok") { +"Recommended" }
                 qualityTags(name).forEach { span(classes = "chip") { +it } }
-                if (cached.isNotEmpty()) span(classes = "chip ok") { +"⚡ cached at ${cached.joinToString(", ")}" }
+                if (cached.isNotEmpty()) span(classes = "chip ok") { +"⚡ cached" }
                 if (isVerified) span(classes = "chip") { +"✅ trusted" }
                 +listOf(size, source).filter { it.isNotBlank() }.joinToString(" · ")
             }
@@ -84,6 +84,7 @@ fun FlowContent.searchHitEntry(
             }
             details {
                 summary { +"More" }
+                if (cached.isNotEmpty()) div(classes = "meta") { +"Cached at ${cached.joinToString(", ")}" }
                 div(classes = "meta") {
                     val seedRatio = if (leecher > 0) seeder.toDouble() / leecher.toDouble() else seeder.toDouble()
                     +("Seeders $seeder · leechers $leecher · ratio %.2f".format(Locale.ROOT, seedRatio) + if (statsVerified) " (from the tracker)" else "")

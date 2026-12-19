@@ -36,9 +36,11 @@ internal class SearchHitHtmlEscapeTest {
     }
 
     @Test
-    fun shouldShowTheHostersWhichHaveTheTorrentCached() {
-        assertThat(html { searchHitEntry(SearchHit("name", cached = listOf("Premiumize", "Alldebrid"))) }).contains("⚡ cached at Premiumize, Alldebrid")
-        assertThat(html { searchHitEntry(SearchHit("name", cached = listOf("Alldebrid"))) }).contains("⚡ cached at Alldebrid")
+    fun shouldShowThatTheTorrentIsCachedAndTheHostersUnderMore() {
+        val html = html { searchHitEntry(SearchHit("name", cached = listOf("Premiumize", "Alldebrid"))) }
+
+        assertThat(html).contains("<span class=\"chip ok\">⚡ cached</span>", "<summary>More</summary><div class=\"meta\">Cached at Premiumize, Alldebrid</div>")
+        assertThat(html.substringBefore("<details>")).doesNotContain("Premiumize")
         assertThat(html { searchHitEntry(SearchHit("name")) }).doesNotContain("⚡")
     }
 
