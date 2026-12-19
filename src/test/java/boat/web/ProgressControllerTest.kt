@@ -53,7 +53,7 @@ internal class ProgressControllerTest {
         assertThat(page).contains(
             "Downloading (1)", "<strong>Kolu Pabi</strong>", "Kolu.Pabi.S01E02.1080p", "Downloading at the hoster · 45% · about 12 min",
             "<progress max=\"100\" value=\"45.0\">",
-            "Waiting (1)", "Ready at Premiumize, waits for the upload to the library",
+            "Waiting (1)", "Ready at the hoster, waits for the upload to the library",
             "Failed or removed (1)", "class=\"warn\">Failed", "no video in the files, a fake: setup.exe",
             "1 downloading · 1 waiting · 1 failed",
         )
@@ -62,12 +62,17 @@ internal class ProgressControllerTest {
     }
 
     @Test
-    fun shouldNotNameTheHosterOfATransferWhichWasNotSentYet() {
-        every { transferService.getAll() } returns listOf(Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.ADDED))
+    fun shouldNameTheHosterOfATransferToTheAdminsOnly() {
+        every { transferService.getAll() } returns listOf(
+            Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.ADDED),
+            Transfer(hosterName = "Kolu.Pabi.S01E02", source = "Premiumize", transferStatus = TransferStatus.SERVER_ERROR),
+        )
+        val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
 
         val page = controller.progress(null)
 
-        assertThat(page).contains("Waiting for the hoster").doesNotContain("Waiting for Torbox")
+        assertThat(page).contains("Waiting for the hoster<", "The hoster didn't take it, it is tried again<").doesNotContain("Torbox", "Premiumize")
+        assertThat(controller.progress(null, admin)).contains("Waiting for the hoster (Torbox)", "The hoster didn't take it, it is tried again (Premiumize)")
     }
 
     @Test

@@ -48,24 +48,26 @@ object TransferHtml {
     /** The longest message of a failed transfer which is shown, the rest is cut off. */
     private const val MAX_MESSAGE_LENGTH = 300
 
-    /** What the transfer waits for or does, in words. */
-    fun statusText(transfer: Transfer): String {
-        val hoster = transfer.source.takeIf { it.any(Char::isLetter) } ?: "the hoster"
-        return when (transfer.transferStatus) {
-            // not sent yet, the hoster it is meant for can still change
-            TransferStatus.NONE, TransferStatus.ADDED -> "Waiting for the hoster"
-            TransferStatus.ADDED_TO_MULTIHOSTER -> "Added at $hoster"
-            TransferStatus.DOWNLOADING_TO_MULTIHOSTER -> "Downloading at the hoster"
-            TransferStatus.UPLOADING_TO_MULTIHOSTER -> "Finishing at $hoster"
-            TransferStatus.READY_TO_BE_DOWNLOADED -> "Ready at $hoster, waits for the upload to the library"
-            TransferStatus.UPLOADING_TO_DRIVE -> "Uploading to the library"
-            TransferStatus.UPLOAD_TO_DRIVE_FAILED -> "The upload to the library failed, the files are kept at $hoster"
-            TransferStatus.ERROR -> "Failed"
-            TransferStatus.SERVER_ERROR -> "$hoster didn't take it, it is tried again"
-            TransferStatus.DELETED -> "Removed at $hoster"
-            TransferStatus.UNKNOWN -> "$hoster doesn't tell its status"
-        }
+    /**
+     * What the transfer waits for or does, in words. It doesn't name the hoster: which one has the transfer doesn't
+     * matter to the user, and before it is sent the hoster can still change. [hosterOf] tells it, for the admins.
+     */
+    fun statusText(transfer: Transfer): String = when (transfer.transferStatus) {
+        TransferStatus.NONE, TransferStatus.ADDED -> "Waiting for the hoster"
+        TransferStatus.ADDED_TO_MULTIHOSTER -> "Added at the hoster"
+        TransferStatus.DOWNLOADING_TO_MULTIHOSTER -> "Downloading at the hoster"
+        TransferStatus.UPLOADING_TO_MULTIHOSTER -> "Finishing at the hoster"
+        TransferStatus.READY_TO_BE_DOWNLOADED -> "Ready at the hoster, waits for the upload to the library"
+        TransferStatus.UPLOADING_TO_DRIVE -> "Uploading to the library"
+        TransferStatus.UPLOAD_TO_DRIVE_FAILED -> "The upload to the library failed, the files are kept at the hoster"
+        TransferStatus.ERROR -> "Failed"
+        TransferStatus.SERVER_ERROR -> "The hoster didn't take it, it is tried again"
+        TransferStatus.DELETED -> "Removed at the hoster"
+        TransferStatus.UNKNOWN -> "The hoster doesn't tell its status"
     }
+
+    /** The name of the hoster which has the transfer or is meant to get it, null if it has none. */
+    fun hosterOf(transfer: Transfer): String? = transfer.source.takeIf { it.any(Char::isLetter) }
 
     /** "about 12 min", "about 2 h 05 min", "about 3 days", null if it is unknown. */
     fun timeLeftText(eta: Duration): String? {
@@ -92,10 +94,10 @@ object TransferHtml {
 
     /**
      * A transfer of the progress page: its title, the release, what it does in words with a progress bar, why it failed,
-     * and the buttons to restart and delete it (not while it uploads). Names come from search engines and hosters,
-     * kotlinx.html escapes them. The ids are only in the source of the page.
+     * and the buttons to restart and delete it (not while it uploads), with [showHoster] which hoster it is. Names come
+     * from search engines and hosters, kotlinx.html escapes them. The ids are only in the source of the page.
      */
-    fun FlowContent.transferEntry(transfer: Transfer) = with(transfer) {
+    fun FlowContent.transferEntry(transfer: Transfer, showHoster: Boolean = false) = with(transfer) {
         div(classes = "item") {
             div(classes = "main") {
                 sourceComment(" ID:[$id]RID:[$remoteId]MID:[$remoteMediaId]MT:[$mediaType] ")
@@ -105,6 +107,8 @@ object TransferHtml {
                 div {
                     if (group == Group.FAILED) classes = setOf("warn")
                     +statusText(transfer)
+                    // for the admins, which hoster it is
+                    hosterOf(transfer)?.takeIf { showHoster && transferStatus != TransferStatus.UPLOADING_TO_DRIVE }?.let { +" ($it)" }
                     detailsText(transfer).takeIf { it.isNotEmpty() }?.let { span -> +" · $span" }
                 }
                 if (group == Group.ACTIVE && progressInPercentage > 0) {
