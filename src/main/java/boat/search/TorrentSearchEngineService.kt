@@ -23,6 +23,8 @@ class TorrentSearchEngineService(
     val torrentInfoService: TorrentInfoService,
     searchEngines: List<TorrentSearchEngine>,
     workers: Workers = Workers.SHARED,
+    /** The torrents found to be fakes, they are left out. */
+    private val fakeReleases: FakeReleases = FakeReleases.NONE,
 ) {
 
     companion object {
@@ -131,7 +133,7 @@ class TorrentSearchEngineService(
             logger.warn("no search engine answers, [{}] couldn't be searched", searchString)
             return SearchResult(emptyList(), couldSearch = false)
         }
-        val candidates = refreshCacheStateAndStats(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))
+        val candidates = withoutFakes(refreshCacheStateAndStats(withoutKnownFakes(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))))
 
         // the search engines return as many results as they have, only now the list is cut to what is shown
         return SearchResult(rankResults(candidates, searchString, mediaYear).take(MAX_SEARCH_RESULTS), couldSearch = true)
@@ -233,7 +235,32 @@ class TorrentSearchEngineService(
             logger.warn("the cache state of {} torrents doesn't match them, it is left out", torrents.size)
             return withStats
         }
-        return withStats.zip(cachedState) { stats, cache -> stats.copy(cached = cache.cached) }
+        return withStats.zip(cachedState) { stats, cache -> stats.copy(cached = cache.cached, fileNames = cache.fileNames) }
+    }
+
+    /** Leaves out the torrents already known as fakes ([FakeReleases]), before the hosters and trackers are asked for them. */
+    internal fun withoutKnownFakes(torrents: List<SearchHit>): List<SearchHit> {
+        val fakes = runCatching { fakeReleases.fakesOf(torrents.mapNotNull { it.infoHash?.lowercase() }) }
+            .onFailure { logger.warn("the known fakes are unknown, none is left out: {}", it.toString()) }
+            .getOrDefault(emptySet())
+        if (fakes.isEmpty()) return torrents
+        val (known, others) = torrents.partition { it.infoHash?.lowercase() in fakes }
+        logger.info("left out {} known fakes: {}", known.size, known.map { it.name })
+        return others
+    }
+
+    /**
+     * Leaves out the torrents whose files a hoster listed and which have no video ([SearchHit.hasNoVideo]), they are
+     * kept as fakes so that they are left out at once the next time, also where no hoster has them cached.
+     */
+    internal fun withoutFakes(torrents: List<SearchHit>): List<SearchHit> {
+        val (fakes, others) = torrents.partition { it.hasNoVideo }
+        fakes.forEach { fake ->
+            val infoHash = fake.infoHash ?: return@forEach
+            runCatching { fakeReleases.markFake(infoHash, fake.releaseName, "no video in the files listed by ${fake.cached}: ${fake.fileNames}") }
+                .onFailure { logger.warn("could not keep [{}] as a fake: {}", fake.name, it.toString()) }
+        }
+        return others
     }
 
     /** The better rated one of torrents with the same info hash, in the order of the first one. */

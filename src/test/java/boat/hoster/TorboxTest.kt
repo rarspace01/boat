@@ -204,7 +204,7 @@ internal class TorboxTest {
         val cached = SearchHit(name = "a", magnetUri = "magnet:?xt=urn:btih:${hashA.uppercase()}&dn=a")
         val notCached = SearchHit(name = "b", magnetUri = "magnet:?xt=urn:btih:$hashB&dn=b")
         val withoutHash = SearchHit(name = "c", magnetUri = "")
-        answerGet("torrents/checkcached?format=list&hash=$hashA,$hashB", success("""[{"name":"a","size":1,"hash":"$hashA"}]"""))
+        answerGet("torrents/checkcached?format=list&list_files=true&hash=$hashA,$hashB", success("""[{"name":"a","size":1,"hash":"$hashA"}]"""))
 
         assertThat(torbox.cachedTorrentIds(listOf(cached, notCached, withoutHash))).containsExactly(cached.torrentId)
     }
@@ -212,11 +212,26 @@ internal class TorboxTest {
     @Test
     fun shouldReadTheCacheCheckAsObjectAndWithNothingCached() {
         val hit = SearchHit(name = "a", magnetUri = "magnet:?xt=urn:btih:$hashA&dn=a")
-        answerGet("torrents/checkcached?format=list&hash=$hashA", success("""{"$hashA":{"name":"a","size":1,"hash":"$hashA"}}"""))
+        answerGet("torrents/checkcached?format=list&list_files=true&hash=$hashA", success("""{"$hashA":{"name":"a","size":1,"hash":"$hashA"}}"""))
         assertThat(torbox.cachedTorrentIds(listOf(hit))).containsExactly(hit.torrentId)
 
-        answerGet("torrents/checkcached?format=list&hash=$hashA", success("null"))
+        answerGet("torrents/checkcached?format=list&list_files=true&hash=$hashA", success("null"))
         assertThat(torbox.cachedTorrentIds(listOf(hit))).isEmpty()
+    }
+
+    @Test
+    fun shouldTellTheFilesOfTheCachedHits() {
+        val withFiles = SearchHit(name = "a", magnetUri = "magnet:?xt=urn:btih:$hashA&dn=a")
+        val withoutFiles = SearchHit(name = "b", magnetUri = "magnet:?xt=urn:btih:$hashB&dn=b")
+        answerGet(
+            "torrents/checkcached?format=list&list_files=true&hash=$hashA,$hashB",
+            success("""[{"name":"a","size":1,"hash":"$hashA","files":[{"name":"a/a.exe","size":1},{"short_name":"a.txt","size":1}]},
+                {"name":"b","size":1,"hash":"$hashB","files":[]}]"""),
+        )
+
+        assertThat(torbox.cachedTorrentFiles(listOf(withFiles, withoutFiles)))
+            .containsEntry(withFiles.torrentId, listOf("a/a.exe", "a.txt"))
+            .containsEntry(withoutFiles.torrentId, null)
     }
 
     @Test

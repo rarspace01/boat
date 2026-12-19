@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.releases.MediaExtensions
 import java.io.File
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -24,14 +25,9 @@ object FileAttributes {
 
     val movieExtraPattern = "(?i)(?<=^|[^a-zA-Z0-9])(?:sample|trailer|trailers|featurette|featurettes|extra|extras|bonus|behind[\\s_.-]?the[\\s_.-]?scenes|deleted[\\s_.-]scenes?|interviews?)(?=[^a-zA-Z0-9]|$)".toRegex()
 
-    val subtitleExtensions = setOf("srt", "sub", "idx", "ass", "ssa", "vtt", "sup")
+    val subtitleExtensions = MediaExtensions.subtitle
 
-    val videoExtensions = setOf(
-        "mkv", "mp4", "avi", "m4v", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "webm", "flv", "divx", "ogm",
-        // containers of older rips, broadcasts, cameras and recorders
-        "mts", "m2t", "tp", "trp", "3gp", "3g2", "rm", "rmvb", "asf", "f4v", "qt", "ogv", "mk3d", "wtv", "mxf", "evo",
-        "amv", "mpe", "m2v", "nsv", "nuv", "ty", "pva", "viv", "vp3", "svq3", "dv", "fli", "bivx", "xvid"
-    )
+    val videoExtensions = MediaExtensions.video
 
     internal val languageCodes = java.util.Locale.getISOLanguages().flatMap { listOfNotNull(it, runCatching { java.util.Locale.of(it).isO3Language }.getOrNull()) }.toSet() +
             setOf("alb", "arm", "baq", "bur", "chi", "cze", "dut", "fre", "geo", "ger", "gre", "ice", "mac", "mao", "may", "per", "rum", "slo", "tib", "wel")

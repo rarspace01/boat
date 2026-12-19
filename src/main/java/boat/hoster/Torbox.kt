@@ -134,22 +134,35 @@ class Torbox(
         return data(call("torrents/requestdl?$parameters"))?.asString()?.takeIf { it.startsWith("http") }
     }
 
+    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> = cachedTorrentFiles(torrents).keys
+
     /**
-     * Asks TorBox which of the hits it has cached, by their info hashes, [MAX_HASHES_PER_CHECK] at a time (the hashes
-     * go in the url). Hits without an info hash can't be asked for.
+     * Asks TorBox which of the hits it has cached, with their files, by their info hashes, [MAX_HASHES_PER_CHECK] at a
+     * time (the hashes go in the url). Hits without an info hash can't be asked for.
      */
-    override fun cachedTorrentIds(torrents: List<SearchHit>): Set<String> {
+    override fun cachedTorrentFiles(torrents: List<SearchHit>): Map<String, List<String>?> {
         val hitsByHash = torrents.mapNotNull { hit -> hit.infoHash?.lowercase()?.let { it to hit.torrentId } }.toMap()
         return hitsByHash.keys.chunked(MAX_HASHES_PER_CHECK).flatMap { hashes ->
-            cachedHashes(hashes).mapNotNull { hitsByHash[it] }
-        }.toSet()
+            cachedFilesByHash(hashes).mapNotNull { (hash, files) -> hitsByHash[hash]?.let { it to files } }
+        }.toMap()
     }
 
-    private fun cachedHashes(hashes: List<String>): Set<String> {
-        val data = data(call("torrents/checkcached?format=list&hash=" + hashes.joinToString(","))) ?: return emptySet()
+    /** The cached ones of the [hashes] with the names of their files, null if TorBox listed none. */
+    private fun cachedFilesByHash(hashes: List<String>): Map<String, List<String>?> {
+        val data = data(call("torrents/checkcached?format=list&list_files=true&hash=" + hashes.joinToString(","))) ?: return emptyMap()
         // a list in format "list", an object keyed by hash otherwise; nothing cached may come as null
         val entries = if (data.isArray) data.toList() else data.properties().map { it.value }
-        return entries.mapNotNull { it.path("hash").asString().lowercase().takeIf { hash -> hash.isNotBlank() } }.toSet()
+        return entries.mapNotNull { entry ->
+            val hash = entry.path("hash").asString().lowercase().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            hash to fileNamesOf(entry)
+        }.toMap()
+    }
+
+    private fun fileNamesOf(entry: JsonNode): List<String>? {
+        val files = entry.path("files").takeIf { it.isArray && !it.isEmpty } ?: return null
+        return files.mapNotNull { file ->
+            (file.path("name").asString().takeIf { it.isNotBlank() } ?: file.path("short_name").asString().takeIf { it.isNotBlank() })
+        }.ifEmpty { null }
     }
 
     override fun delete(transfer: HosterTransfer) {

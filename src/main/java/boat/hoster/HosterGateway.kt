@@ -33,12 +33,17 @@ class HosterGateway(
 
     private val cachedRemainingTraffic = Expiring<Map<String, Double>>(Caches.HOSTER_TRAFFIC)
 
-    /** The hits in the same order, as copies which name the hosters that have them [SearchHit.cached]. */
+    /**
+     * The hits in the same order, as copies which name the hosters that have them [SearchHit.cached], with the
+     * [SearchHit.fileNames] of the first of them which listed the files.
+     */
     override fun getCachedStateOfTorrents(torrents: List<SearchHit>): List<SearchHit> {
-        val cachedIdsByHoster = multifileHosterList.map { it.getName() to it.cachedTorrentIds(torrents) }
+        val cachedFilesByHoster = multifileHosterList.map { it.getName() to it.cachedTorrentFiles(torrents) }
         return torrents.map { hit ->
-            val hostersHavingIt = cachedIdsByHoster.filter { (_, ids) -> hit.torrentId in ids }.map { (name, _) -> name }
-            if (hostersHavingIt.isEmpty()) hit else hit.copy(cached = hit.cached + hostersHavingIt)
+            val havingIt = cachedFilesByHoster.filter { (_, files) -> hit.torrentId in files }
+            if (havingIt.isEmpty()) return@map hit
+            val fileNames = hit.fileNames ?: havingIt.firstNotNullOfOrNull { (_, files) -> files[hit.torrentId] }
+            hit.copy(cached = hit.cached + havingIt.map { (name, _) -> name }, fileNames = fileNames)
         }
     }
 

@@ -20,6 +20,8 @@ import boat.transfer.TransferStatus
 import boat.hoster.HosterGateway
 import boat.download.DriveUploader
 import boat.transfer.TransferService
+import boat.search.FakeReleases
+import boat.search.SearchHit
 import boat.search.TorrentSearchEngineService
 import org.assertj.core.api.Assertions.assertThat
 import org.bson.Document
@@ -64,6 +66,15 @@ internal class ApplicationStartupTest : BoatSpringTest() {
         assertThat(context.getBean(CloudService::class.java).isTargetFolderReady).isTrue
         // the fake rclone is used for the uploads too
         assertThat(uploader.isRcloneInstalled()).isTrue
+    }
+
+    @Test
+    fun shouldLeaveOutTheStoredFakesInTheSearch() {
+        val hash = "fedcba9876543210fedcba9876543210fedcba98"
+        val fake = SearchHit("E", name = "Kolu.Pabi.S01E02", magnetUri = "magnet:?xt=urn:btih:$hash")
+        context.getBean(FakeReleases::class.java).markFake(hash, fake.name, "no video in the files: a.exe")
+
+        assertThat(context.getBean(TorrentSearchEngineService::class.java).withoutKnownFakes(listOf(fake))).isEmpty()
     }
 
     @Test

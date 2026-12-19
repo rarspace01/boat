@@ -4,6 +4,7 @@ import boat.rename.FileAttributes.decodeIfEncoded
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.FileAttributes.videoExtensions
 import boat.core.TorrentFile
+import boat.releases.MediaExtensions
 
 /**
  * Tells the files of a series torrent which are no episodes: images, nfo, txt, checksums and the like. Only videos and
@@ -20,12 +21,17 @@ object NonMediaFiles {
         return files.filterNot { isVideo(it) || isSubtitle(it) }.toSet()
     }
 
+    /** Whether none of the [files] is a video, see [MediaExtensions.hasNoVideo]. */
+    fun hasNoVideo(files: List<TorrentFile>): Boolean = MediaExtensions.hasNoVideo(files.map { nameOf(it) })
+
+    /** The name of the file at the hoster, else the one in its url. */
+    fun nameOf(file: TorrentFile): String = file.name?.takeIf { it.isNotBlank() } ?: DownloadFileNames.extractFileNameFromUrl(file.url)
+
     private fun isVideo(file: TorrentFile) = extension(file) in videoExtensions
 
     private fun isSubtitle(file: TorrentFile) = extension(file) in subtitleExtensions
 
     private fun extension(file: TorrentFile): String {
-        val name = file.name?.takeIf { it.isNotBlank() } ?: DownloadFileNames.extractFileNameFromUrl(file.url)
-        return decodeIfEncoded(name).substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        return decodeIfEncoded(nameOf(file)).substringAfterLast('/').substringAfterLast('.', "").lowercase()
     }
 }

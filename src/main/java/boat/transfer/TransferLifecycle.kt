@@ -29,6 +29,7 @@ import java.time.Instant
  *                       UPLOAD_TO_DRIVE_FAILED ◀── upload failed (no retries left) ── UPLOADING_TO_DRIVE ┘
  * ```
  *
+ * A ready transfer whose files hold no video is a fake, it goes to [ERROR] instead of being uploaded.
  * The sync with the hoster sets whatever the hoster says (also [ERROR], [DELETED], [UNKNOWN]), a restart starts again
  * from [ADDED] or, if the hoster still has the files, from [READY_TO_BE_DOWNLOADED]. Each transition sets the status
  * together with what belongs to it: the counters of the retries, the progress, [Transfer.errorSince] and the message.
@@ -145,6 +146,16 @@ object TransferLifecycle {
         moveTo(READY_TO_BE_DOWNLOADED)
         feedbackMessage = "$reason, retry $failedUploadsToDrive/$MAX_UPLOAD_TO_DRIVE_RETRIES"
         return false
+    }
+
+    /**
+     * The files at the hoster hold no video, the torrent is a fake named like a release (e.g. an exe): nothing is
+     * uploaded and nothing is tried again.
+     */
+    fun Transfer.fakeRelease(reason: String) {
+        resetProgress()
+        moveTo(ERROR)
+        feedbackMessage = reason
     }
 
     /** The process was stopped while the upload ran, it starts again. */

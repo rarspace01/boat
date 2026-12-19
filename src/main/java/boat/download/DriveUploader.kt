@@ -7,10 +7,13 @@ import boat.library.CloudService
 import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.media.MediaType
+import boat.releases.MagnetUris
 import boat.releases.SeasonRelease
+import boat.search.FakeReleases
 import boat.library.LibraryIndex
 import boat.transfer.Transfer
 import boat.transfer.TransferLifecycle
+import boat.transfer.TransferLifecycle.fakeRelease
 import boat.transfer.TransferLifecycle.restart
 import boat.transfer.TransferLifecycle.uploadFailed
 import boat.transfer.TransferLifecycle.uploadInterrupted
@@ -50,6 +53,8 @@ class DriveUploader(
     private val mediaProxyService: MediaProxyService,
     private val rcloneUploader: RcloneUploader,
     private val settings: BoatSettings,
+    /** Where a torrent without a video is kept as a fake, so the search leaves it out. */
+    private val fakeReleases: FakeReleases = FakeReleases.NONE,
 ) {
 
     private val isDownloadInProgress = AtomicBoolean(false)
@@ -129,6 +134,11 @@ class DriveUploader(
                     // might be a temporary hoster failure, so it is retried like a failed upload, but not forever
                     log.warn("No files found to download for transfer: {}", transferToBeDownloaded)
                     handleFailedUploadToDrive(transferToBeDownloaded, "no files found at the multifilehoster")
+                    return null
+                }
+
+                if (isFakeRelease(transferToBeDownloaded, mediaItem, filesFromTorrent)) {
+                    rejectFakeRelease(transferToBeDownloaded, remoteTorrent, filesFromTorrent)
                     return null
                 }
 
@@ -227,6 +237,33 @@ class DriveUploader(
             }
             return null
         }
+    }
+
+    /**
+     * A transfer of a movie or a series whose files hold no video is a fake named like a release (e.g. an exe). One
+     * which is neither may be anything, its files are uploaded as they are.
+     */
+    private fun isFakeRelease(transfer: Transfer, mediaItem: MediaItem?, files: List<TorrentFile>): Boolean =
+        (mediaItem != null || transfer.mediaType != null) && NonMediaFiles.hasNoVideo(files)
+
+    /**
+     * Nothing of a fake is uploaded: its torrent is deleted at the hoster, the transfer is an error which isn't tried
+     * again, and the search leaves the torrent out from now on, so the queue or a subscription doesn't pick it again.
+     */
+    private fun rejectFakeRelease(transfer: Transfer, remoteTorrent: HosterTransfer, files: List<TorrentFile>) {
+        val fileNames = files.map { NonMediaFiles.nameOf(it).substringAfterLast('/') }
+        val reason = "no video in the files, a fake: " + fileNames.take(MAX_LISTED_FAKE_FILES).joinToString(", ") +
+            if (fileNames.size > MAX_LISTED_FAKE_FILES) ", ..." else ""
+        log.warn("not uploading [{}], {}", transfer.hosterName, reason)
+        val infoHash = MagnetUris.infoHash(transfer.uri) ?: remoteTorrent.infoHash
+        if (infoHash != null) {
+            runCatching { fakeReleases.markFake(infoHash, transfer.hosterName, reason) }
+                .onFailure { log.error("could not keep [{}] as a fake: {}", transfer.hosterName, it.message) }
+        }
+        runCatching { hosters.delete(remoteTorrent) }
+            .onFailure { log.error("could not delete the fake [{}] at the hoster: {}", transfer.hosterName, it.message) }
+        transferService.updateTransfer(transfer.id) { it.fakeRelease(reason) }
+        localStatusStorage.remove(remoteTorrent.torrentId)
     }
 
     private fun isSingleFileDownload(torrentFiles: List<TorrentFile>): Boolean {
@@ -472,5 +509,7 @@ class DriveUploader(
         private val log by LoggerDelegate()
         const val MAX_UPLOAD_TO_DRIVE_RETRIES = TransferLifecycle.MAX_UPLOAD_TO_DRIVE_RETRIES
         private const val RCLONE_CHECK_MINUTES = 5L
+        /** How many files of a fake its message names. */
+        private const val MAX_LISTED_FAKE_FILES = 5
     }
 }
