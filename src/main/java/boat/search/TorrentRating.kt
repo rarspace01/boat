@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Consumer
 import java.util.stream.Collectors
 import boat.releases.ReleaseNames
+import boat.releases.SeasonRelease
 import boat.releases.TorrentType
 
 /** How well a release fits a search, and the releases which are filtered out or rated down. */
@@ -33,6 +34,30 @@ object TorrentRating {
             "dvd[ ._-]?[59]|dvd[ ._-]?r|video[ ._-]ts|(?:full|complete)[ ._-]*dvd)(?![a-z0-9])"
     )
     const val FULL_DISC_RATING_FACTOR = 0.1
+
+    /**
+     * A release far too small for what its name says ("Title.S01E02.1080p" of 3 MB) is mostly a fake, e.g. a program
+     * named like the release. It comes after the real releases but is not filtered, it might be all there is.
+     */
+    const val TOO_SMALL_RATING_FACTOR = 0.1
+
+    /** What a release name says it is, for the size it should at least have ([minimumSizeInMB]). */
+    internal enum class ReleaseKind { EPISODE, SEASON, MOVIE }
+
+    /**
+     * The least size in MB of a release, by its resolution: far below what even small x265 releases have (a 20
+     * minute episode in 480p has about 60 MB), so only clear outliers are rated down.
+     */
+    private val minimumSizesInMB = mapOf(
+        ReleaseKind.EPISODE to Triple(30.0, 80.0, 300.0),
+        ReleaseKind.SEASON to Triple(90.0, 240.0, 900.0),
+        ReleaseKind.MOVIE to Triple(150.0, 400.0, 1500.0),
+    )
+    private val uhdRegex = Regex("(?<![a-z0-9])(?:2160p|4k|uhd)(?![a-z0-9])")
+    private val fullHdRegex = Regex("(?<![a-z0-9])1080[pi](?![a-z0-9])")
+    // "5x11", the episodes like "S05E11" are told by SeasonRelease
+    private val crossEpisodeRegex = Regex("(?<![a-z0-9])[0-9]{1,2}x[0-9]{2,3}(?![a-z0-9])")
+    private val seasonRangeRegex = Regex("(?<![a-z0-9])s[0-9]{1,2}[ ._]*-[ ._]*s?[0-9]{1,2}(?![a-z0-9])")
 
     const val SIZE_UPPER_LIMIT = 15000.0
     const val SEED_RATIO_UPPER_LIMIT = 5.0
@@ -162,6 +187,10 @@ object TorrentRating {
             searchRating *= FULL_DISC_RATING_FACTOR
             debugAdditional += "💿"
         }
+        if (isTooSmall(torrentName, torrent.sizeInMB)) {
+            searchRating *= TOO_SMALL_RATING_FACTOR
+            debugAdditional += "🪶"
+        }
         if (yearMatch == YearMatch.MISMATCH) {
             searchRating *= YEAR_MISMATCH_RATING_FACTOR
             debugAdditional += "📅❌"
@@ -230,6 +259,42 @@ object TorrentRating {
         aiUpscaleRegex.containsMatchIn(torrentName.lowercase(Locale.ROOT)) && !aiWordRegex.containsMatchIn(searchName.lowercase(Locale.ROOT))
 
     internal fun isFullDisc(torrentName: String): Boolean = fullDiscRegex.containsMatchIn(torrentName.lowercase(Locale.ROOT))
+
+    /**
+     * What the release name says it is: episodes ("S01E02", "S01E02-E03" two, "5x11"), a season ("S01", "Season 1",
+     * "S01-S03"), or a movie (a year and nothing of a series). Null if the name doesn't tell.
+     */
+    internal fun releaseKindOf(torrentName: String): Pair<ReleaseKind, Int>? {
+        val lowerCased = torrentName.lowercase(Locale.ROOT)
+        val episodes = SeasonRelease.episodesOf(torrentName)
+        return when {
+            episodes.isNotEmpty() -> ReleaseKind.EPISODE to episodes.size
+            crossEpisodeRegex.containsMatchIn(lowerCased) -> ReleaseKind.EPISODE to 1
+            SeasonRelease.seasonOf(torrentName) != null || seasonRangeRegex.containsMatchIn(lowerCased) -> ReleaseKind.SEASON to 1
+            releaseYears(torrentName).isNotEmpty() && ReleaseNames.determineTypeOfMedia(ReleaseNames.prepareTorrentName(torrentName)) != TorrentType.SERIES_SHOWS ->
+                ReleaseKind.MOVIE to 1
+            else -> null
+        }
+    }
+
+    /** The least size in MB a release of this name should have, null if the name doesn't tell what it is. */
+    internal fun minimumSizeInMB(torrentName: String): Double? {
+        val (kind, count) = releaseKindOf(torrentName) ?: return null
+        val (base, fullHd, uhd) = minimumSizesInMB.getValue(kind)
+        val lowerCased = torrentName.lowercase(Locale.ROOT)
+        val minimum = when {
+            uhdRegex.containsMatchIn(lowerCased) -> uhd
+            fullHdRegex.containsMatchIn(lowerCased) -> fullHd
+            else -> base
+        }
+        return minimum * count
+    }
+
+    /** Far too small for what its name says, see [TOO_SMALL_RATING_FACTOR]. An unknown size (0) tells nothing. */
+    internal fun isTooSmall(torrentName: String, sizeInMB: Double): Boolean {
+        if (sizeInMB <= 0) return false
+        return minimumSizeInMB(torrentName)?.let { sizeInMB < it } ?: false
+    }
 
     private fun isBadQualityName(torrentNameLowerCased: String) =
         torrentNameLowerCased.contains(badQualityRegex)
