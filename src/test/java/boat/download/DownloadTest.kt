@@ -1,5 +1,6 @@
 package boat.download
 
+import boat.hoster.TestHosters
 import java.time.Duration
 import java.time.Instant
 import boat.library.CloudFileService
@@ -17,6 +18,7 @@ import boat.core.HttpHelper
 import boat.library.RcloneProgress
 import boat.library.RcloneUploader
 import io.mockk.Runs
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -25,16 +27,16 @@ import io.mockk.unmockkObject
 import io.mockk.slot
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import boat.library.LibraryIndex
 import org.springframework.dao.OptimisticLockingFailureException
 import boat.rename.EpisodeParser
 import boat.rename.LibraryPaths
-import boat.hoster.Alldebrid
 import boat.hoster.HosterTransfer
-import boat.hoster.Premiumize
 
 internal class DownloadTest {
 
@@ -53,19 +55,30 @@ internal class DownloadTest {
         every { transferService.getById(any()) } answers { transfers.firstOrNull { it.id == firstArg<String>() } }
     }
 
+    companion object {
+        // the target paths are stubbed by some tests, the others get the real ones. Mocking the objects instruments
+        // their classes, once for all tests: before each test it took longer than most tests themselves
+        @JvmStatic
+        @BeforeAll
+        fun mockTheObjects() = mockkObject(LibraryPaths, EpisodeParser)
+
+        @JvmStatic
+        @AfterAll
+        fun unmockTheObjects() = unmockkObject(LibraryPaths, EpisodeParser)
+    }
+
     @AfterEach
     fun afterEach() {
-        unmockkObject(LibraryPaths, EpisodeParser)
+        // what a test stubbed answers for the next one as the real objects again
+        clearMocks(LibraryPaths, EpisodeParser)
     }
 
     @BeforeEach
     fun beforeEach() {
-        // the target paths are stubbed by some tests, the others get the real ones
-        mockkObject(LibraryPaths, EpisodeParser)
         every { httpHelper.getPage(match { it.contains("account/info") }, anyNullable(), any(), any()) } returns "{\"limit_used\": 0.1}"
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
         download = DownloadParts(
-            listOf(Premiumize(httpHelper), Alldebrid(httpHelper)),
+            listOf(TestHosters.premiumize(httpHelper), TestHosters.alldebrid(httpHelper) { boat.core.BoatSettings().alldebridApiKey }),
             transferService,
             cloudService,
             libraryIndex,

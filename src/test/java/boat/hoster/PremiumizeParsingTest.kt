@@ -14,7 +14,7 @@ import java.time.Duration
 internal class PremiumizeParsingTest {
 
     private val httpHelper: HttpHelper = mockk(relaxed = true)
-    private val premiumize = Premiumize(httpHelper)
+    private val premiumize = TestHosters.premiumize(httpHelper)
 
     private fun torrents(count: Int): List<SearchHit> = (0 until count).map { index ->
         SearchHit("Test", magnetUri = "magnet:?xt=urn:btih:" + String.format("%040x", index) + "&dn=Torrent$index")
