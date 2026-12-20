@@ -26,6 +26,8 @@ import boat.security.UserRepository
 import boat.transfer.TransferRepository
 import boat.search.FakeReleaseRepository
 import boat.search.StoredFakeReleases
+import boat.subtitles.MongoSubtitleDownloadStore
+import boat.subtitles.SubtitleDownloadQueue
 
 /**
  * What boat stores in MongoDB and asks it for, through the repositories and the services on top of them. Runs against
@@ -71,6 +73,33 @@ internal abstract class RepositoryContractTest {
         assertThat(fakes.unmark("ABCDEF0123456789ABCDEF0123456789ABCDEF01")).isTrue()
         assertThat(fakes.unmark("abcdef0123456789abcdef0123456789abcdef01")).isFalse()
         assertThat(fakes.all()).isEmpty()
+    }
+
+    @Test
+    fun shouldKeepTheSubtitleDownloadQueueAcrossARestart() {
+        val store = MongoSubtitleDownloadStore(template)
+        fun item(episode: Int) = SubtitleDownloadQueue.Item("Series-Shows/D/Dobi/Dobi.S01E0$episode.mkv", "en", episode.toLong(), false, sync = episode == 3)
+        SubtitleDownloadQueue(store).apply {
+            add(listOf(item(1), item(2), item(3), item(4)))
+            done(item(1), "Dobi.S01E01.en.srt", now())
+            rejected(item(3), "fits only 12 % after syncing", 0.12, now())
+            requeue(item(2))
+            drop(item(4))
+            paused = true
+            resumeAt = Instant.parse("2026-12-21T06:01:00Z")
+        }
+
+        val queue = SubtitleDownloadQueue(store)
+
+        assertThat(queue.next()).isEqualTo(item(2))
+        assertThat(queue.size).isEqualTo(1)
+        assertThat(queue.downloadedCount).isEqualTo(1)
+        assertThat(queue.downloaded(item(3).relativePath).single().fit).isEqualTo(0.12)
+        assertThat(queue.paused).isTrue()
+        assertThat(queue.resumeAt).isEqualTo(Instant.parse("2026-12-21T06:01:00Z"))
+        queue.clear()
+        assertThat(SubtitleDownloadQueue(store).size).isZero()
+        assertThat(template.getCollection("subtitle_downloads").countDocuments()).isEqualTo(2)
     }
 
     @Test
