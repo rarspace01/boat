@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import kotlinx.html.BODY
+import kotlinx.html.MAIN
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
@@ -148,7 +148,7 @@ class FileBrowserController(
     }
 
     /** False if the browser is gone, the rest doesn't have to be listed then. */
-    private fun BODY.moviesWithoutId(output: PrintWriter, root: String): Boolean {
+    private fun MAIN.moviesWithoutId(output: PrintWriter, root: String): Boolean {
         val movies = TorrentType.MOVIES.type
         h3 { +"Movie files without ID" }
         if (output.checkError()) return false
@@ -199,7 +199,7 @@ class FileBrowserController(
      * The show folders are in the letter folders, some directly in the series folder. A file next to them is loose, it
      * belongs to no show.
      */
-    private fun BODY.seriesWithoutId(output: PrintWriter, root: String): Boolean {
+    private fun MAIN.seriesWithoutId(output: PrintWriter, root: String): Boolean {
         val series = TorrentType.SERIES_SHOWS.type
         h3 { +"Series folders and loose files without ID" }
         if (output.checkError()) return false

@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import kotlinx.html.BODY
+import kotlinx.html.MAIN
 import kotlinx.html.ButtonType
 import kotlinx.html.FORM
 import kotlinx.html.FlowContent
@@ -113,7 +113,7 @@ class RenameRunController(
     }
 
     /** Writes the files of the running [preview] as it finds them, until it is done or the browser is gone. */
-    private fun BODY.runningPreview(output: PrintWriter, running: RenameRunService.State.Running, preview: RenameRunService.State.Previewed) {
+    private fun MAIN.runningPreview(output: PrintWriter, running: RenameRunService.State.Running, preview: RenameRunService.State.Previewed) {
         renameAllForm(preview)
         var end: RenameRunService.State? = null
         renameForm(preview) {

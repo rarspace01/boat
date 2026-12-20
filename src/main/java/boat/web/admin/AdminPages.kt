@@ -1,8 +1,9 @@
 package boat.web.admin
 
-import boat.web.html.page
 import boat.library.LibraryIndex
-import kotlinx.html.BODY
+import kotlinx.html.MAIN
+import boat.web.html.Section
+import boat.web.html.layoutPage
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
@@ -101,17 +102,16 @@ object AdminPages {
         a(href = "../admin") { +"Back to admin" }
     }
 
-    private const val CSS = """
-body { font-size: 1.5em; overflow-wrap: break-word; word-wrap: break-word; }
-input[type="text"], input[type="password"] { font-size: 1em; box-sizing: border-box; }
-@media (min-width: 800px) { body { font-size: 1em; } }
-"""
+    /**
+     * An admin page, laid out like the other pages with the admin section marked. [base] is the way to `/boat/`: the
+     * admin pages are below `/boat/admin/`, only the start page (`/boat/admin`) is next to the others.
+     */
+    internal fun adminPage(title: String = "Admin", message: String? = null, base: String = "../", content: MAIN.() -> Unit): String =
+        layoutPage(title, Section.ADMIN, message, isAdmin = true, base = base, content = content)
 
-    /** An admin page, see [boat.web.html.page]. */
-    internal fun adminPage(content: BODY.() -> Unit): String = page(CSS, "boat admin", content = content)
-
-    /** An admin page written while it is built, see [boat.web.html.page]. */
-    internal fun Appendable.adminPage(content: BODY.() -> Unit) = page(CSS, "boat admin", content = content)
+    /** An admin page written while it is built, see [adminPage]. */
+    internal fun Appendable.adminPage(title: String = "Admin", content: MAIN.() -> Unit) =
+        layoutPage(title, Section.ADMIN, isAdmin = true, base = "../", content = content)
 
     // 303, so reloading the page doesn't send the form again
     internal fun seeOther(location: String): ResponseEntity<Void> =

@@ -13,7 +13,7 @@ import boat.transfer.TransferService
 import boat.web.TransferHtml.transferEntry
 import boat.web.WebPages.CONFIRM_CLEAR_QUEUE_SCRIPT
 import boat.web.WebPages.CONFIRM_STOP_SUBSCRIPTION_SCRIPT
-import boat.web.WebPages.Section
+import boat.web.html.Section
 import boat.web.WebPages.describe
 import boat.web.WebPages.mediaId
 import boat.web.WebPages.redirectToProgress
@@ -176,7 +176,7 @@ class ProgressController(
         val isAdmin = AdminController.isAdmin(authentication)
         return webPage(
             "Progress", Section.PROGRESS, message,
-            refreshSeconds = REFRESH_SECONDS.takeIf { changing }, refreshUrl = "./progress".takeIf { changing },
+            refreshSeconds = REFRESH_SECONDS.takeIf { changing }, refreshUrl = "./progress".takeIf { changing }, isAdmin = isAdmin,
         ) {
             h1 { +"Progress" }
             summaryText(transfers, queue.size).takeIf { it.isNotEmpty() }?.let { p(classes = "muted") { +it } }
@@ -202,7 +202,8 @@ class ProgressController(
                 p(classes = "meta") { +"This page updates itself every $REFRESH_SECONDS s." }
             }
             if (isAdmin) {
-                p { a(href = "./admin") { +"Admin" }; +" · "; a(href = "./admin/status") { +"System status" } }
+                // the admin pages are linked in the header
+                p { a(href = "./admin/status") { +"System status" } }
             }
         }
     }

@@ -10,7 +10,7 @@ import boat.web.TitleQueries.splitSearchListEntry
 import boat.web.TitleQueries.splitSeasonEpisode
 import boat.web.WebPages.describe
 import boat.web.WebPages.mediaDatabaseLink
-import boat.web.WebPages.Section
+import boat.web.html.Section
 import boat.web.WebPages.redirectToProgress
 import boat.web.WebPages.urlEncode
 import boat.web.WebPages.webPage
