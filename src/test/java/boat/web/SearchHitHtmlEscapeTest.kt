@@ -97,7 +97,7 @@ internal class SearchHitHtmlEscapeTest {
         val escaped = html { transferEntry(Transfer(hosterName = "x", remoteMediaId = "<script>"), forAdmin = true) }
 
         assertThat(html { transferEntry(transfer, forAdmin = true) })
-            .contains("id t-1 · remote r-1 · media tmdb-1 (Movie) · updated 2026-01-02 03:04 UTC · message: running")
+            .contains("<details class=\"meta\" data-debug=\"t-1\"><summary>debug</summary>id t-1 · remote r-1 · media tmdb-1 (Movie) · updated 2026-01-02 03:04 UTC · message: running</details>")
         // the id is in the forms of the buttons, not in the text
         assertThat(html { transferEntry(transfer) }.substringBefore("<div class=\"actions\">")).doesNotContain("t-1", "r-1", "tmdb-1", "running", "<!--")
         assertThat(escaped).doesNotContain("<script>")

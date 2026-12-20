@@ -75,12 +75,15 @@ class ProgressController(
         /**
          * Replaces the section of the running downloads (`#downloading`) every [DOWNLOADING_REFRESH_SECONDS] with what
          * `./progress/downloading` gives, and stops when that is empty: nothing is downloading any more, the reload of
-         * the page every [REFRESH_SECONDS] shows where it went. The script is always the same, so the Content Security
+         * the page every [REFRESH_SECONDS] shows where it went. The "debug" details of the admins that are open stay
+         * open. The script is always the same, so the Content Security
          * Policy allows it by its hash ([boat.SecurityConfiguration]).
          */
         const val DOWNLOADING_REFRESH_SCRIPT = "(function(){var t=setInterval(function(){" +
             "fetch('./progress/downloading',{cache:'no-store'}).then(function(r){if(!r.ok)throw r.status;return r.text()})" +
-            ".then(function(h){var s=document.getElementById('downloading');if(!s)return;if(h){s.outerHTML=h}else{s.remove();clearInterval(t)}})" +
+            ".then(function(h){var s=document.getElementById('downloading');if(!s)return;if(!h){s.remove();clearInterval(t);return}" +
+            "var o=[].map.call(s.querySelectorAll('details[open]'),function(d){return d.dataset.debug});s.outerHTML=h;" +
+            "var n=document.getElementById('downloading');o.forEach(function(i){var d=n.querySelector('details[data-debug=\"'+i+'\"]');if(d)d.open=true})})" +
             ".catch(function(){})},${DOWNLOADING_REFRESH_SECONDS * 1000})})()"
 
         /** The running downloads with their progress, in the element the [DOWNLOADING_REFRESH_SCRIPT] replaces. */

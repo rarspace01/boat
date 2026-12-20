@@ -10,12 +10,14 @@ import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
 import kotlinx.html.button
 import kotlinx.html.classes
+import kotlinx.html.details
 import kotlinx.html.div
 import kotlinx.html.form
 import kotlinx.html.hiddenInput
 import kotlinx.html.onSubmit
 import kotlinx.html.progress
 import kotlinx.html.strong
+import kotlinx.html.summary
 import kotlinx.html.title
 import java.time.Duration
 
@@ -115,7 +117,7 @@ object TransferHtml {
     /**
      * A transfer of the progress page: its title, the release, what it does in words with a progress bar, why it failed,
      * and the buttons to restart and delete it (not while it uploads). For admins ([forAdmin]) also which hoster it is,
-     * its ids, the last message of the hoster and when it was updated ([adminDetailsText]). Names come from search
+     * and, collapsed under "debug", its ids, the last message of the hoster and when it was updated ([adminDetailsText]). Names come from search
      * engines and hosters, kotlinx.html escapes them.
      */
     fun FlowContent.transferEntry(transfer: Transfer, forAdmin: Boolean = false) = with(transfer) {
@@ -141,7 +143,14 @@ object TransferHtml {
                 if (message != null && showsMessage(transfer)) {
                     div(classes = "meta") { +(if (message.length > MAX_MESSAGE_LENGTH) message.take(MAX_MESSAGE_LENGTH) + "…" else message) }
                 }
-                if (forAdmin) div(classes = "meta") { +adminDetailsText(transfer) }
+                if (forAdmin) {
+                    // collapsed, the downloads keep it open when they update themselves
+                    details(classes = "meta") {
+                        attributes["data-debug"] = id
+                        summary { +"debug" }
+                        +adminDetailsText(transfer)
+                    }
+                }
             }
             transferControls(transfer)
         }
