@@ -297,19 +297,9 @@ class SubtitleDownloadService internal constructor(
 
         fun percent(fit: Double): Int = Math.round(fit * 100).toInt()
 
-        /**
-         * The best of the subtitles found by id in [language] for syncing to the video [videoName]: no forced ones, the
-         * release most like the video first ([SubtitleQueries.similarity]), then the ones without the sounds written
-         * out, then the one downloaded most. Null if there is none.
-         */
+        /** The best of the subtitles found by id in [language] for syncing to the video [videoName], see [SubtitleQueries.rankedById]. */
         internal fun bestById(matches: List<SubtitleMatch>, language: String, videoName: String): SubtitleMatch? =
-            matches.filter { !it.hashMatch && it.language == language && !it.foreignPartsOnly && it.fileId != null }
-                .sortedWith(
-                    compareByDescending<SubtitleMatch> { SubtitleQueries.similarity(videoName, it.release) }
-                        .thenBy { it.hearingImpaired }
-                        .thenByDescending { it.downloadCount }
-                )
-                .firstOrNull()
+            SubtitleQueries.rankedById(matches.filter { !it.hashMatch && it.language == language }, videoName).firstOrNull()
 
         /** "Video.en.srt" next to the video, "Video.en.sdh.srt" with the sounds written out; the format of [fileName] if it is a subtitle. */
         internal fun target(video: File, item: SubtitleDownloadQueue.Item, fileName: String? = null): File {

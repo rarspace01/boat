@@ -86,6 +86,41 @@ internal class SubtitleLookupServiceTest {
     }
 
     @Test
+    fun `should look several videos up at a time and tell how long hashing and asking took`() {
+        val sent = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val client = FakeOpenSubtitlesTransport.client(FakeOpenSubtitlesTransport({ request -> sent += request.url; HttpHelper.PageResponse(200, match) }))
+        val videos = (1..20).map { video("Series-Shows/D/Dobi/e$it.mkv") }
+        // the mount takes a while for each hash
+        val slowHash: (File) -> String? = { Thread.sleep(100); it.nameWithoutExtension }
+        val service = SubtitleLookupService(client, cache, { it.run() }, { now }, slowHash, { null }, workers = 4)
+
+        val start = System.nanoTime()
+        service.lookup(base, videos, listOf("en"))
+
+        // one at a time it would take 2 s
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(1500))
+        assertThat(sent).hasSize(20)
+        assertThat(videos).allMatch { service.result(it, 1) != null }
+        assertThat(done(service).done).isEqualTo(20)
+        assertThat(done(service).hashMillis).isBetween(100L, 1000L)
+        assertThat(done(service).searchMillis).isNotNull()
+    }
+
+    @Test
+    fun `should keep only the best few subtitles found by id`() {
+        val releases = (1..12).joinToString(",") { """{"attributes":{"language":"de","download_count":$it,"release":"Dobi.S01E01.HDTV-X$it","files":[{"file_id":$it}]}}""" } +
+                """,{"attributes":{"language":"de","download_count":0,"release":"Dobi.S01E01.1080p.WEB.h264-GRP","files":[{"file_id":99}]}}"""
+        answers = listOf(HttpHelper.PageResponse(200, none), HttpHelper.PageResponse(200, """{"data":[$releases]}"""))
+        val path = video("Series-Shows/D/Dobi {tmdb-1}/Season 1/Dobi.S01E01.1080p.WEB.h264-GRP.mkv")
+        val service = service(query = { SubtitleQueries.of(it) { null } })
+
+        service.lookup(base, listOf(path), listOf("de"))
+
+        // the release of the video first, then the ones downloaded most
+        assertThat(service.result(path, 1)?.matches?.map { it.fileId }).containsExactly(99L, 12L, 11L, 10L, 9L)
+    }
+
+    @Test
     fun `should look a video up again when the search by id fails`() {
         answers = listOf(HttpHelper.PageResponse(200, none), HttpHelper.PageResponse(500, ""))
         val path = video("Movies/Kebi (2001) {tmdb-5}/Kebi.mkv")
