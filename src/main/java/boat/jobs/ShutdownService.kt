@@ -10,7 +10,8 @@ import kotlin.system.exitProcess
 import boat.transfer.TransferService
 
 /**
- * Ends the process for a restart (the deployment calls `/boat/shutdown`, the version check finds a new release), but not
+ * Ends the process for a restart (the deployment calls `/boat/shutdown`, the version check finds a new release, an admin
+ * restarts it, see [boat.web.admin.RestartController]), but not
  * in the middle of an upload: the file would start again from 0 after the restart, which costs traffic at the hoster.
  * It waits until no transfer is uploading, at most [maxWait]; meanwhile no new upload starts ([isShuttingDown]).
  */
@@ -47,6 +48,22 @@ class ShutdownService internal constructor(
             exit(0)
         }
         return if (uploading) "shutting down/restarting after the running upload (at most ${maxWait.toMinutes()} min)" else "shutting down/restarting"
+    }
+
+    /**
+     * Ends the process right away, also while an upload runs or a shutdown waits for it: the upload is cut off and starts
+     * again from 0 after the restart ([boat.download.DriveUploader.resumeInterruptedUploads]).
+     */
+    @Synchronized
+    fun shutdownNow(reason: String): String {
+        shuttingDown = true
+        logger.warn("shutdown now ({}){}", reason, if (isUploading()) ", the running upload is cut off" else "")
+        thread(name = "shutdown-now") {
+            // the answer of the request goes out first
+            Thread.sleep(minOf(1000, pollInterval.toMillis()))
+            exit(0)
+        }
+        return "restarting now"
     }
 
     private fun isUploading(): Boolean =

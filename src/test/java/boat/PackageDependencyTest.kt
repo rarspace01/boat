@@ -207,6 +207,7 @@ class PackageDependencyTest {
             "boat.web -> boat.web.html",
             "boat.web.admin -> boat.core",
             "boat.web.admin -> boat.hoster",
+            "boat.web.admin -> boat.jobs",
             "boat.web.admin -> boat.library",
             "boat.web.admin -> boat.media",
             "boat.web.admin -> boat.queue",

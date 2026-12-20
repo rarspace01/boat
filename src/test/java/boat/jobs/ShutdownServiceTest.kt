@@ -58,4 +58,17 @@ internal class ShutdownServiceTest {
 
         assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
     }
+
+    @Test
+    fun shouldShutDownNowDespiteTheRunningUpload() {
+        every { transferService.getAll() } returns listOf(uploading())
+        val service = service()
+
+        // also while a shutdown waits for the upload
+        service.shutdownWhenNoUploadIsRunning("test")
+        assertThat(service.shutdownNow("test")).isEqualTo("restarting now")
+
+        assertThat(service.isShuttingDown).isTrue
+        assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
+    }
 }

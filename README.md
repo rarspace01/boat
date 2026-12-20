@@ -145,7 +145,8 @@ on a slow mobile connection, and it follows the light or dark mode of the device
 - *Status* (`/boat/status`): the version, the library, the search cache, the search engines, the traffic left at the
   hosters and the caches, for every user. Admins also see the hosters by name and the torrents at them.
   `/boat/admin/status` redirects there.
-- *Admin* (`/boat/admin`, admins only): the users, clearing the media cache and the tools for the library, the hosters and blocked releases.
+- *Admin* (`/boat/admin`, admins only): the users, clearing the media cache, a restart (after a running upload, or
+  forced) and the tools for the library, the hosters and blocked releases.
 
 ## Search list and queue
 

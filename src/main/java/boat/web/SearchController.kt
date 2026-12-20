@@ -112,12 +112,12 @@ class SearchController(
             }.takeIf { it >= 0 }
     }
 
-    /** Answers without a login, the health check of the container asks it. A browser goes on to the search. */
-    @GetMapping("/")
-    fun index(): String = createHTML(prettyPrint = false).html {
-        head { meta { httpEquiv = "Refresh"; content = "0; url=./boat/search" } }
-        body { p { +"boat is running, "; a(href = "./boat/search") { +"search" }; +"." } }
-    }
+    /**
+     * Answers without a login, the health check of the container asks it. A plain "ok" without the name of boat or a
+     * link, so a bot probing the address learns nothing about what runs there; the pages are at `/boat/search`.
+     */
+    @GetMapping("/", produces = [MediaType.TEXT_PLAIN_VALUE])
+    fun index(): String = "ok"
 
     @GetMapping("/boat")
     fun boat(): ResponseEntity<Void> = seeOther("./boat/search")

@@ -42,6 +42,8 @@ object AdminPages {
     internal fun urlEncode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
 
     // the scripts of the admin pages, allowed by their hashes in boat.SecurityConfiguration.CONTENT_SECURITY_POLICY
+    /** On the forced restart of the admin page, a running upload starts again from the beginning. */
+    const val CONFIRM_RESTART_NOW_SCRIPT = "return confirm('Restart now? A running upload is cut off and starts again from the beginning.')"
     const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
     const val CONFIRM_DELETE_AND_QUEUE_SCRIPT = "return confirm('Delete this file from the library and queue the title again?')"
     const val CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT = "return confirm('Delete these subtitles? They have no video of the same name, so Plex and VLC don\\'t use them.')"
