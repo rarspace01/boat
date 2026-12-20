@@ -9,6 +9,7 @@ import boat.queue.SeriesReleases
 import boat.library.LibraryIndex
 import boat.download.TransferCommands
 import boat.rename.MovieNameParser
+import boat.releases.SeasonRelease
 import boat.search.SearchHit
 import boat.search.TorrentRating
 import boat.releases.ReleaseNames.removeSpecialCharacters
@@ -94,9 +95,20 @@ class SearchController(
             mediaItem.posterUrl?.takeIf { url -> POSTER_HOSTS.any { url.startsWith("$it/") } }
 
         /** The one to recommend of the [torrents], in their order: the first without a warning, null if all have one. */
-        internal fun recommendedIndex(torrents: List<SearchHit>, mediaYear: Int?): Int? =
+        /**
+         * The aired episodes a season pack doesn't have by its files ([SeasonRelease.missingEpisodes]), null if it is no
+         * season pack or that can't be told.
+         */
+        internal fun missingEpisodesOf(hit: SearchHit, airedEpisodes: Map<Int, List<Int>>?): List<Int>? {
+            val season = SeasonRelease.seasonOf(hit.name) ?: return null
+            val aired = airedEpisodes?.get(season) ?: return null
+            return SeasonRelease.missingEpisodes(hit.fileNames, season, aired)
+        }
+
+        internal fun recommendedIndex(torrents: List<SearchHit>, mediaYear: Int?, airedEpisodes: Map<Int, List<Int>>? = null): Int? =
             torrents.indexOfFirst { hit ->
-                TorrentRating.yearMatchOf(hit.name, mediaYear) != TorrentRating.YearMatch.MISMATCH && !TorrentRating.isTooSmall(hit.name, hit.sizeInMB)
+                TorrentRating.yearMatchOf(hit.name, mediaYear) != TorrentRating.YearMatch.MISMATCH && !TorrentRating.isTooSmall(hit.name, hit.sizeInMB) &&
+                    missingEpisodesOf(hit, airedEpisodes).isNullOrEmpty()
             }.takeIf { it >= 0 }
     }
 
@@ -284,6 +296,18 @@ class SearchController(
         }
     }
 
+    /**
+     * The aired episodes of the series [mediaId] by season, to tell incomplete season packs ([missingEpisodesOf]). Only
+     * asked if a season pack lists its files, null if TMDB/TVDB don't know them.
+     */
+    private fun airedEpisodesForPacks(torrents: List<SearchHit>, mediaId: String?, mediaType: boat.media.MediaType?): Map<Int, List<Int>>? {
+        if (mediaType != boat.media.MediaType.Series || mediaId.isNullOrBlank()) return null
+        if (torrents.none { SeasonRelease.seasonOf(it.name) != null && !it.fileNames.isNullOrEmpty() }) return null
+        return runCatching { mediaProxyService.airedEpisodes(mediaId) }
+            .onFailure { logger.warn("couldn't get the episodes of {}: {}", mediaId, it.message) }.getOrNull()
+            ?.groupBy({ it.first }, { it.second })
+    }
+
     /** The torrents [searchString] finds, below [header] and the search form to change it. */
     private fun Appendable.torrentResults(
         flush: () -> Unit, searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?, startTime: Long,
@@ -323,12 +347,15 @@ class SearchController(
                 if (filter != null) +"."
                 showAll()
             }
-            val recommended = recommendedIndex(torrentList, mediaYear)
-            torrentList.take(FIRST_RESULTS).forEachIndexed { index, hit -> searchHitEntry(hit, mediaId, mediaType, mediaYear, recommended = index == recommended) }
+            val aired = airedEpisodesForPacks(torrentList, mediaId, mediaType)
+            val recommended = recommendedIndex(torrentList, mediaYear, aired)
+            torrentList.take(FIRST_RESULTS).forEachIndexed { index, hit ->
+                searchHitEntry(hit, mediaId, mediaType, mediaYear, recommended = index == recommended, missingEpisodes = missingEpisodesOf(hit, aired))
+            }
             if (torrentList.size > FIRST_RESULTS) {
                 details {
                     summary { +"Show all ${torrentList.size} releases" }
-                    torrentList.drop(FIRST_RESULTS).forEach { searchHitEntry(it, mediaId, mediaType, mediaYear) }
+                    torrentList.drop(FIRST_RESULTS).forEach { searchHitEntry(it, mediaId, mediaType, mediaYear, missingEpisodes = missingEpisodesOf(it, aired)) }
                 }
             }
         }

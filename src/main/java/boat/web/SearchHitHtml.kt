@@ -1,5 +1,6 @@
 package boat.web
 
+import boat.releases.SeasonRelease
 import boat.media.MediaType
 import boat.search.SearchHit
 import boat.search.TorrentRating
@@ -59,11 +60,12 @@ internal fun qualityTags(name: String): List<String> {
 
 /**
  * A search result with its download form: the name, what it is (size, quality, cached), the warnings
- * (another year, far too small for its name) and, closed, the search engine which found it, the hosters it is cached at, the seeders, the rating and the files. [recommended] marks
+ * (another year, far too small for its name, a season pack which misses aired episodes: [missingEpisodes]) and, closed, the search engine which found it, the hosters it is cached at, the seeders, the rating and the files. [recommended] marks
  * the best one. Everything from the search engines is text, kotlinx.html escapes it.
  */
 fun FlowContent.searchHitEntry(
     hit: SearchHit, remoteMediaId: String? = null, mediaType: MediaType? = null, mediaYear: Int? = null, recommended: Boolean = false,
+    missingEpisodes: List<Int>? = null,
 ) = with(hit) {
     val otherYear = TorrentRating.yearMatchOf(name, mediaYear) == TorrentRating.YearMatch.MISMATCH
     val tooSmall = TorrentRating.isTooSmall(name, sizeInMB)
@@ -78,6 +80,9 @@ fun FlowContent.searchHitEntry(
                 +size
             }
             if (otherYear) div(classes = "warn") { +"⚠ ${TorrentRating.releaseYears(name).joinToString("/")} is not $mediaYear, probably another title" }
+            if (!missingEpisodes.isNullOrEmpty()) {
+                div(classes = "warn") { +"⚠ Incomplete season, its files miss ${SeasonRelease.episodeRangesText(missingEpisodes)}" }
+            }
             if (tooSmall) {
                 val minimum = TorrentRating.minimumSizeInMB(name)?.let { " (less than %.0f MB)".format(Locale.ROOT, it) } ?: ""
                 div(classes = "warn") { +"⚠ Far too small for its name$minimum, probably a fake" }

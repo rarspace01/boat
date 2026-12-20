@@ -82,4 +82,30 @@ internal class SeasonReleaseTest {
         // a title of tags and years only says nothing
         assertThat(SeasonRelease.namesTitle("Anything 2026", "2026")).isTrue()
     }
+
+    private val incompletePack = (1..5).map { "Dobi Fana S04 720p/Dobi.Fana.S04E%02d.720p.mkv".format(it) } + "Dobi Fana S04 720p/info.nfo"
+
+    @Test
+    fun shouldTellTheEpisodesInTheFilesOfASeasonPack() {
+        assertThat(SeasonRelease.episodesInFiles(incompletePack, 4)).containsExactlyInAnyOrder(1, 2, 3, 4, 5)
+        // a double episode, and a sample of another season isn't counted
+        assertThat(SeasonRelease.episodesInFiles(listOf("Dobi.S04E01-E02.mkv", "Dobi.S03E09.sample.mkv", "Dobi.S04E03.srt"), 4))
+            .containsExactlyInAnyOrder(1, 2)
+        // unknown files, or files not named by their episode, can't tell
+        assertThat(SeasonRelease.episodesInFiles(null, 4)).isNull()
+        assertThat(SeasonRelease.episodesInFiles(listOf("Dobi Season 4/01.mkv", "Dobi Season 4/02.mkv"), 4)).isNull()
+    }
+
+    @Test
+    fun shouldTellTheAiredEpisodesASeasonPackMisses() {
+        assertThat(SeasonRelease.missingEpisodes(incompletePack, 4, (1..9).toList())).containsExactly(6, 7, 8, 9)
+        assertThat(SeasonRelease.missingEpisodes(incompletePack, 4, (1..5).toList())).isEmpty()
+        assertThat(SeasonRelease.missingEpisodes(null, 4, (1..9).toList())).isNull()
+    }
+
+    @Test
+    fun shouldWriteEpisodesInRanges() {
+        assertThat(SeasonRelease.episodeRangesText(listOf(9, 6, 7, 8, 11, 13, 14))).isEqualTo("E06-E09, E11, E13-E14")
+        assertThat(SeasonRelease.episodeRangesText(listOf(3))).isEqualTo("E03")
+    }
 }

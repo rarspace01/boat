@@ -157,7 +157,8 @@ class QueueProcessor(
                 defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                 return false
             }
-            var result = commands.addQueuedTorrentToTransfer(torrents, remoteMediaId, mediaType, season)
+            val complete = if (season != null && episode == null) completeSeasonPacks(torrents, remoteMediaId, season) else torrents
+            var result = commands.addQueuedTorrentToTransfer(complete, remoteMediaId, mediaType, season)
             if (result == QueuedTorrentResult.NothingDownloadable && season != null && episode != null) {
                 // the season pack has the episode too, the upload leaves out the episodes the library has
                 val packSearchString = cleanedTitle + " S%02d".format(season)
@@ -168,10 +169,10 @@ class QueueProcessor(
                     defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                     return false
                 }
-                result = commands.addQueuedTorrentToTransfer(packs, remoteMediaId, mediaType, season)
+                result = commands.addQueuedTorrentToTransfer(packsWithEpisode(packs, season, episode), remoteMediaId, mediaType, season)
                 if (result is QueuedTorrentResult.Added) {
                     logger.info("no torrent found for [{}], took the season pack [{}] instead", torrentSearchString, result.torrent.name)
-                    removeOtherEpisodesOfTheSeason(mediaItem, season)
+                    removeOtherEpisodesOfTheSeason(mediaItem, season, result.torrent)
                 }
             }
             if (result == QueuedTorrentResult.NothingDownloadable && season != null && episode == null) {
@@ -184,7 +185,7 @@ class QueueProcessor(
                     return false
                 }
             }
-            if (result is QueuedTorrentResult.Added && season != null && episode == null) removeOtherEpisodesOfTheSeason(mediaItem, season)
+            if (result is QueuedTorrentResult.Added && season != null && episode == null) removeOtherEpisodesOfTheSeason(mediaItem, season, result.torrent)
             when (result) {
                 is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
                 QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
@@ -243,11 +244,44 @@ class QueueProcessor(
         }
     }
 
-    /** The season pack added for one queued episode (or for the season) has the other episodes of the season too. */
-    private fun removeOtherEpisodesOfTheSeason(mediaItem: MediaItem, season: Int) {
+    /**
+     * The season [packs] which have the [episode]: a pack whose files are known ([SeasonRelease.episodesInFiles]) and
+     * don't have it is left out, it wouldn't bring the episode.
+     */
+    private fun packsWithEpisode(packs: List<SearchHit>, season: Int, episode: Int): List<SearchHit> {
+        val (with, without) = packs.partition { SeasonRelease.episodesInFiles(it.fileNames, season)?.contains(episode) != false }
+        if (without.isNotEmpty()) {
+            logger.info("left out {} season packs whose files don't have S%02dE%02d: {}".format(season, episode), without.size, without.take(5).map { it.name })
+        }
+        return with
+    }
+
+    /**
+     * The season [torrents] which have all aired episodes of the [season]: one whose files miss some
+     * ([SeasonRelease.missingEpisodes]) is left out. Without a complete one the episodes are queued one by one, and an
+     * episode takes such a pack again if it has it ([packsWithEpisode]).
+     */
+    private fun completeSeasonPacks(torrents: List<SearchHit>, remoteMediaId: String?, season: Int): List<SearchHit> {
+        if (torrents.none { SeasonRelease.episodesInFiles(it.fileNames, season) != null }) return torrents
+        val aired = airedEpisodesOf(remoteMediaId, season)?.takeIf { it.isNotEmpty() } ?: return torrents
+        val (complete, incomplete) = torrents.partition { SeasonRelease.missingEpisodes(it.fileNames, season, aired).isNullOrEmpty() }
+        incomplete.forEach { pack ->
+            logger.info("left out the incomplete season pack [{}], its files miss {}", pack.name,
+                SeasonRelease.episodeRangesText(SeasonRelease.missingEpisodes(pack.fileNames, season, aired).orEmpty()))
+        }
+        return complete
+    }
+
+    /**
+     * The season [pack] added for one queued episode (or for the season) has the other episodes of the season too, those
+     * its files are known not to have stay queued.
+     */
+    private fun removeOtherEpisodesOfTheSeason(mediaItem: MediaItem, season: Int, pack: SearchHit) {
+        val inThePack = SeasonRelease.episodesInFiles(pack.fileNames, season)
         val others = queueService.getQueue().filter { other ->
             other.season == season && other.episode != null && other.episode != mediaItem.episode &&
-                (if (mediaItem.id.isNullOrBlank()) other.title == mediaItem.title else other.id == mediaItem.id)
+                (if (mediaItem.id.isNullOrBlank()) other.title == mediaItem.title else other.id == mediaItem.id) &&
+                (inThePack == null || other.episode in inThePack)
         }
         if (others.isEmpty()) return
         logger.info("the season pack has {} more queued episodes of season {}, removed them from the queue", others.size, season)

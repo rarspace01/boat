@@ -590,6 +590,55 @@ internal class DownloadMonitorTest {
         verify(exactly = 0) { queueService.remove(nextEpisode) }
     }
 
+    private fun packFiles(name: String, season: Int, episodes: IntRange) = episodes.map { "$name/Dobi.S%02dE%02d.1080p.mkv".format(season, it) }
+
+    @Test
+    fun shouldNotTakeASeasonPackWhoseFilesDontHaveTheEpisode() {
+        val incomplete = SearchHit(name = "Dobi S05 720p", fileNames = packFiles("Dobi S05 720p", 5, 1..5))
+        val unknownFiles = SearchHit(name = "Dobi S05 1080p")
+        searchingTheEpisodeFinds()
+        every { torrentSearchEngineService.search(packTarget, any()) } returns found(listOf(incomplete, unknownFiles))
+        theHostersTake(unknownFiles)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(unknownFiles), "{tvdb-1}", MediaType.Series, 5) }
+        verify(exactly = 1) { queueService.remove(dobiEpisode) }
+    }
+
+    @Test
+    fun shouldKeepTheQueuedEpisodesTheSeasonPackDoesntHave() {
+        val pack = SearchHit(name = "Dobi S05 1080p", fileNames = packFiles("Dobi S05 1080p", 5, 1..12))
+        val inThePack = dobiEpisode.copy(episode = 3)
+        val notInThePack = dobiEpisode.copy(episode = 13)
+        searchingTheEpisodeFinds()
+        every { queueService.getQueue() } returns listOf(dobiEpisode, inThePack, notInThePack)
+        every { torrentSearchEngineService.search(packTarget, any()) } returns found(listOf(pack))
+        theHostersTake(pack)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { queueService.remove(dobiEpisode) }
+        verify(exactly = 1) { queueService.remove(inThePack) }
+        verify(exactly = 0) { queueService.remove(notInThePack) }
+    }
+
+    @Test
+    fun shouldLeaveOutAnIncompleteSeasonPackForAQueuedSeason() {
+        val wholeSeason = MediaItem(title = "Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2)
+        val incomplete = SearchHit(name = "Dobi S02 720p", fileNames = packFiles("Dobi S02 720p", 2, 1..2))
+        val complete = SearchHit(name = "Dobi S02 1080p", fileNames = packFiles("Dobi S02 1080p", 2, 1..3))
+        val unknownFiles = SearchHit(name = "Dobi S02 2160p")
+        every { queueService.getQueue() } returns listOf(wholeSeason)
+        every { libraryIndex.findExistingFiles(listOf("{tvdb-1}")) } returns emptyList()
+        every { torrentSearchEngineService.search("Dobi S02", any()) } returns found(listOf(incomplete, complete, unknownFiles))
+        every { mediaProxyService.airedEpisodes("{tvdb-1}", any()) } returns setOf(2 to 1, 2 to 2, 2 to 3, 3 to 1)
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(complete, unknownFiles), "{tvdb-1}", MediaType.Series, 2) }
+    }
+
     @Test
     fun shouldNotTakeTheSeasonPackOfASisterSeries() {
         val sister = SearchHit(name = "Dobi.Fana.S05.1080p")

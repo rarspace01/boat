@@ -33,6 +33,36 @@ object SeasonRelease {
         return episodes.map { season to it }
     }
 
+    /**
+     * The episodes of [season] which the video files of a season pack hold, by the names of the files. Null if the
+     * [fileNames] are unknown (only a hoster which has the torrent cached lists them) or none of them names its episode,
+     * then they can't tell.
+     */
+    fun episodesInFiles(fileNames: List<String>?, season: Int): Set<Int>? =
+        fileNames.orEmpty().filter { MediaExtensions.isVideo(it) }
+            .flatMap { episodesOf(it.substringAfterLast('/')) }
+            .filter { it.first == season }.map { it.second }.toSet()
+            .ifEmpty { null }
+
+    /**
+     * The [aired] episodes of [season] which a season pack with the [fileNames] doesn't have, empty if it has all of them,
+     * null if its files can't tell ([episodesInFiles]).
+     */
+    fun missingEpisodes(fileNames: List<String>?, season: Int, aired: Collection<Int>): List<Int>? =
+        episodesInFiles(fileNames, season)?.let { held -> aired.filter { it !in held }.distinct().sorted() }
+
+    /** "E06-E09, E11", the [episodes] with the ones in a row as a range. */
+    fun episodeRangesText(episodes: List<Int>): String {
+        val ranges = mutableListOf<IntRange>()
+        episodes.distinct().sorted().forEach { episode ->
+            val last = ranges.lastOrNull()
+            if (last != null && last.last + 1 == episode) ranges[ranges.lastIndex] = last.first..episode else ranges += episode..episode
+        }
+        return ranges.joinToString(", ") { range ->
+            "E%02d".format(range.first) + if (range.last > range.first) "-E%02d".format(range.last) else ""
+        }
+    }
+
     /** The one season a release of a whole season names ("S07", "Season 7"), null for an episode, a range or none. */
     fun seasonOf(name: String): Int? {
         if (rangePattern.containsMatchIn(name) || episodePattern.containsMatchIn(name)) return null
