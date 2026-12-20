@@ -52,7 +52,7 @@ import java.time.format.DateTimeFormatter
 /**
  * The progress page: the transfers of all users, by what they wait for, the queue and the subscriptions, with their
  * buttons. It only reads the database, the hosters aren't asked, so it loads quickly. The status of boat itself is on
- * the admin pages (`/boat/admin/status`).
+ * the status page ([StatusController]).
  */
 @RestController
 class ProgressController(
@@ -75,20 +75,23 @@ class ProgressController(
         /**
          * Replaces the section of the running downloads (`#downloading`) every [DOWNLOADING_REFRESH_SECONDS] with what
          * `./progress/downloading` gives, and stops when that is empty: nothing is downloading any more, the reload of
-         * the page every [REFRESH_SECONDS] shows where it went. The script is always the same, so the Content Security
+         * the page every [REFRESH_SECONDS] shows where it went. The "debug" details of the admins that are open stay
+         * open. The script is always the same, so the Content Security
          * Policy allows it by its hash ([boat.SecurityConfiguration]).
          */
         const val DOWNLOADING_REFRESH_SCRIPT = "(function(){var t=setInterval(function(){" +
             "fetch('./progress/downloading',{cache:'no-store'}).then(function(r){if(!r.ok)throw r.status;return r.text()})" +
-            ".then(function(h){var s=document.getElementById('downloading');if(!s)return;if(h){s.outerHTML=h}else{s.remove();clearInterval(t)}})" +
+            ".then(function(h){var s=document.getElementById('downloading');if(!s)return;if(!h){s.remove();clearInterval(t);return}" +
+            "var o=[].map.call(s.querySelectorAll('details[open]'),function(d){return d.dataset.debug});s.outerHTML=h;" +
+            "var n=document.getElementById('downloading');o.forEach(function(i){var d=n.querySelector('details[data-debug=\"'+i+'\"]');if(d)d.open=true})})" +
             ".catch(function(){})},${DOWNLOADING_REFRESH_SECONDS * 1000})})()"
 
         /** The running downloads with their progress, in the element the [DOWNLOADING_REFRESH_SCRIPT] replaces. */
-        internal fun FlowContent.downloading(downloading: List<Transfer>, showHoster: Boolean) {
+        internal fun FlowContent.downloading(downloading: List<Transfer>, forAdmin: Boolean) {
             div {
                 id = "downloading"
                 h2 { +"${TransferHtml.Group.ACTIVE.heading} (${downloading.size})" }
-                downloading.forEach { transferEntry(it, showHoster = showHoster) }
+                downloading.forEach { transferEntry(it, forAdmin = forAdmin) }
             }
         }
 
@@ -187,12 +190,12 @@ class ProgressController(
                 val ofGroup = byGroup[group].orEmpty()
                 if (ofGroup.isEmpty()) return@forEach
                 if (group == TransferHtml.Group.ACTIVE) {
-                    downloading(ofGroup, showHoster = isAdmin)
+                    downloading(ofGroup, forAdmin = isAdmin)
                     script { unsafe { raw(DOWNLOADING_REFRESH_SCRIPT) } }
                     return@forEach
                 }
                 h2 { +"${group.heading} (${ofGroup.size})" }
-                ofGroup.forEach { transferEntry(it, showHoster = isAdmin) }
+                ofGroup.forEach { transferEntry(it, forAdmin = isAdmin) }
             }
             queue(queue)
             subscriptions(subscriptionService.getAll())
@@ -200,10 +203,6 @@ class ProgressController(
                 p(classes = "meta") { +"The downloads update themselves every $DOWNLOADING_REFRESH_SECONDS s, the page every $REFRESH_SECONDS s." }
             } else if (changing) {
                 p(classes = "meta") { +"This page updates itself every $REFRESH_SECONDS s." }
-            }
-            if (isAdmin) {
-                // the admin pages are linked in the header
-                p { a(href = "./admin/status") { +"System status" } }
             }
         }
     }
@@ -216,7 +215,7 @@ class ProgressController(
     fun downloading(authentication: Authentication? = null): String {
         val downloading = transferService.getAll().filter { TransferHtml.Group.of(it.transferStatus) == TransferHtml.Group.ACTIVE }
         if (downloading.isEmpty()) return ""
-        return createHTML(prettyPrint = false).div { downloading(downloading, showHoster = AdminController.isAdmin(authentication)) }
+        return createHTML(prettyPrint = false).div { downloading(downloading, forAdmin = AdminController.isAdmin(authentication)) }
             .removePrefix("<div>").removeSuffix("</div>")
     }
 

@@ -1,17 +1,12 @@
 package boat.web.admin
 
-import boat.core.Caches
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.TIME_FORMAT
-import boat.web.admin.AdminPages.durationText
 import boat.web.admin.AdminPages.redirectToAdmin
-import boat.media.MediaCache
 import boat.media.MediaProxyService
-import boat.library.LibraryIndex
 import boat.security.User
 import boat.security.UserRepository
 import boat.security.CachedAuthenticationProvider
-import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
@@ -38,8 +33,8 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * The admin page (only for users with the role ADMIN, see [boat.SecurityConfiguration]): the users, the status of the
- * search engines and caches, and the links to the other admin pages ([FileBrowserController],
+ * The admin page (only for users with the role ADMIN, see [boat.SecurityConfiguration]): the users, clearing the media
+ * cache and the links to the other admin pages ([FileBrowserController],
  * [LibraryCleanupController], [DuplicateController], [RenameRunController], [EpisodeCheckController], [ReencodeController]).
  */
 @RestController
@@ -49,8 +44,6 @@ class AdminController(
     private val passwordEncoder: PasswordEncoder,
     private val cachedAuthenticationProvider: CachedAuthenticationProvider,
     private val mediaProxyService: MediaProxyService,
-    private val libraryIndex: LibraryIndex,
-    private val torrentSearchEngineService: TorrentSearchEngineService,
 ) {
     companion object {
         private val logger by LoggerDelegate()
@@ -65,32 +58,6 @@ class AdminController(
         /** Null until the user logged in the first time after the last login was introduced. */
         internal fun lastLoginText(lastLogin: Instant?): String = lastLogin?.let { TIME_FORMAT.format(it) } ?: "unknown"
 
-        /** What each cache keeps how long, see [Caches]. */
-        internal fun FlowContent.caches() {
-            Caches.ALL.forEach { +"${it.name}: ${durationText(it.ttl)}"; br() }
-        }
-
-        internal fun FlowContent.cacheStatistics(stats: MediaCache.Statistics) {
-            +"entries: ${stats.entries} of ${stats.maxEntries} (${stats.expiredEntries} expired)"; br()
-            +"media items: ${stats.items}"; br()
-            +"oldest entry: ${stats.oldestCachedAt?.let { TIME_FORMAT.format(Instant.ofEpochMilli(it)) } ?: "none"}"; br()
-        }
-
-        /**
-         * When the search cache (the listings of the letter folders of the library) was built last and how long that took,
-         * and since when a build is running.
-         */
-        internal fun FlowContent.searchCache(last: LibraryIndex.Refresh?, runningSince: Instant?, now: Instant) {
-            if (last == null) {
-                +"not built yet since the start"
-            } else {
-                +("last build: ${TIME_FORMAT.format(last.finishedAt)}, took ${durationText(last.duration)} for ${last.folders} folders" +
-                        if (last.folders > 0) " (${durationText(last.duration.dividedBy(last.folders.toLong()))} per folder)" else "")
-            }
-            br()
-            runningSince?.let { +"building since ${TIME_FORMAT.format(it)} (${durationText(Duration.between(it, now))})"; br() }
-        }
-
         internal fun FlowContent.userStatistics(users: List<User>, now: Instant) {
             fun loggedInWithin(days: Long) = users.count { user -> user.lastLogin?.let { it >= now.minus(Duration.ofDays(days)) } == true }
             +"admins: ${users.count { ADMIN_ROLE in it.roles }}"; br()
@@ -98,17 +65,7 @@ class AdminController(
             +"no login known: ${users.count { it.lastLogin == null }}"; br()
         }
 
-        internal fun FlowContent.searchEngineTimes(times: TorrentSearchEngineService.ResponseTimes?) {
-            if (times == null) {
-                +"not measured yet"; br()
-                return
-            }
-            +"checked: ${TIME_FORMAT.format(times.measuredAt)}"; br()
-            times.engines.forEach { +"${it.engine}: ${it.millis} ms"; br() }
-        }
-
         private val ADMIN_PAGES = listOf(
-            "./admin/status" to "System status",
             "./admin/files" to "Browse library",
             "./admin/missingIds" to "Check for missing IDs",
             "./admin/duplicates" to "Check for duplicates",
@@ -132,14 +89,8 @@ class AdminController(
             userForm("./admin/addUser", "password", "add")
             h3 { +"Reset password" }
             userForm("./admin/resetPassword", "new password", "reset")
-            h3 { +"Active search engines" }
-            searchEngineTimes(torrentSearchEngineService.responseTimes)
-            h3 { +"Search cache" }
-            searchCache(libraryIndex.lastRefresh, libraryIndex.refreshStartedAt, Instant.now())
             h3 { +"Media cache" }
-            cacheStatistics(mediaProxyService.cacheStatistics())
-            h3 { +"Caches" }
-            caches()
+            // what is in the caches is on the status page
             form(action = "./admin/clearMediaCache", method = FormMethod.post) {
                 button(type = ButtonType.submit) { +"clear media cache" }
             }

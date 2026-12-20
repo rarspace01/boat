@@ -60,6 +60,6 @@ internal class SecurityConfigurationTest {
     @Test
     fun shouldAllowTheScriptWhichUpdatesTheRunningDownloadsToLoadThemFromBoatOnly() {
         // the sha256 of ProgressController.DOWNLOADING_REFRESH_SCRIPT, the content of a script element, update it when the text changes
-        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-UpA6F2uXxSBfsIre94EPm85xqXkydSSef/Pq7sQK1fM='", "connect-src 'self';")
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-GP/OATirkU0lTrrdW1HQkOO86qSeA7SIdWF88tHYiec='", "connect-src 'self';")
     }
 }

@@ -140,10 +140,9 @@ internal class ProgressControllerTest {
         val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
 
         val adminPage = controller.progress(null, admin)
-        assertThat(adminPage).contains("<a href=\"./admin/status\">System status</a>")
         // in the header, next to the sections
         assertThat(adminPage.substringAfter("<header>").substringBefore("</header>"))
-            .contains("<a href=\"./progress\" aria-current=\"page\">Progress</a><a href=\"./admin\">Admin</a>")
+            .contains("<a href=\"./progress\" aria-current=\"page\">Progress</a><a href=\"./status\">Status</a><a href=\"./admin\">Admin</a>")
         assertThat(controller.progress(null)).doesNotContain("./admin")
     }
 

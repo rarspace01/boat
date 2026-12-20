@@ -150,7 +150,9 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(admin.body()).contains("Users [2]", "admin (USER, ADMIN)")
         assertThat(get("/boat/progress", asAdmin).body()).contains("<a href=\"./admin\">Admin</a>")
         assertThat(get("/boat/admin/status", asUser).statusCode()).isEqualTo(403)
-        assertThat(get("/boat/admin/status", asAdmin).body()).contains("MODE: BOTH", "target folder: ✅")
+        assertThat(get("/boat/admin/status", asAdmin).location()).isEqualTo("../status")
+        assertThat(get("/boat/status", asUser).body()).contains("mode: BOTH", "target folder: ✅").doesNotContain("hosters for downloads")
+        assertThat(get("/boat/status", asAdmin).body()).contains("hosters for downloads")
     }
 
     @Test

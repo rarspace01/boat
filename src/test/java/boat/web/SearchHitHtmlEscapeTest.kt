@@ -1,7 +1,6 @@
 package boat.web
 
 import boat.web.html.html
-import boat.web.html.sourceComment
 import boat.search.SearchHit
 import boat.hoster.HosterTransfer
 
@@ -60,19 +59,18 @@ internal class SearchHitHtmlEscapeTest {
     }
 
     @Test
-    fun shouldEscapeTheTorrentsOfTheHostersOnTheInfoPage() {
-        // the info page lists them in an html comment, the progress of Premiumize is the json value as it is
+    fun shouldEscapeTheTorrentsOfTheHostersOnTheStatusPage() {
+        // the progress of Premiumize is the json value as it is
         val torrent = HosterTransfer("name", remoteId = "<b>id</b>", remoteStatusText = "<i>status</i>", remoteProgress = evil)
 
-        assertThat(html { sourceComment(" D [1]: ${listOf(torrent)} ") }.removeSuffix("-->")).doesNotContain("-->", "<img", "<script>", "<b>id", "<i>status")
+        assertThat(html { +torrent.toString() }).doesNotContain("<img", "<script>", "<b>id", "<i>status")
     }
 
     @Test
     fun shouldEscapeTransferFieldsInHtml() {
-        val html = html { transferEntry(Transfer(hosterName = evil, feedbackMessage = evil, source = "<s>")) }
+        val html = html { transferEntry(Transfer(hosterName = evil, feedbackMessage = evil, source = "<s>"), forAdmin = true) }
 
-        assertThat(html).doesNotContain("<script>", "<img", "<s>", "--><img")
-        assertThat(html.substringAfter("-->").substringBefore("<!--")).contains("&lt;script&gt;")
+        assertThat(html).doesNotContain("<script>", "<img", "<s>", "<!--").contains("&lt;script&gt;", "message: ")
     }
 
     @Test
@@ -93,12 +91,15 @@ internal class SearchHitHtmlEscapeTest {
     }
 
     @Test
-    fun shouldKeepTheRemoteMediaIdOfATransferInTheSource() {
-        val withId = html { transferEntry(Transfer(hosterName = "Some Title", remoteMediaId = "tmdb-27205")) }
-        val escaped = html { transferEntry(Transfer(hosterName = "x", remoteMediaId = "<script>")) }
+    fun shouldShowTheIdsOfATransferToTheAdminsOnly() {
+        val transfer = Transfer(id = "t-1", hosterName = "Some Title", remoteId = "r-1", remoteMediaId = "tmdb-1", mediaType = boat.media.MediaType.Movie,
+            updated = java.time.Instant.parse("2026-01-02T03:04:05Z"), feedbackMessage = "running")
+        val escaped = html { transferEntry(Transfer(hosterName = "x", remoteMediaId = "<script>"), forAdmin = true) }
 
-        assertThat(withId).contains("MID:[tmdb-27205]")
-        assertThat(withId.replace(Regex("<!--.*?-->"), "")).doesNotContain("tmdb-27205")
+        assertThat(html { transferEntry(transfer, forAdmin = true) })
+            .contains("<details class=\"meta\" data-debug=\"t-1\"><summary>debug</summary>id t-1 · remote r-1 · media tmdb-1 (Movie) · updated 2026-01-02 03:04 UTC · message: running</details>")
+        // the id is in the forms of the buttons, not in the text
+        assertThat(html { transferEntry(transfer) }.substringBefore("<div class=\"actions\">")).doesNotContain("t-1", "r-1", "tmdb-1", "running", "<!--")
         assertThat(escaped).doesNotContain("<script>")
     }
 
@@ -106,7 +107,7 @@ internal class SearchHitHtmlEscapeTest {
     fun shouldShowWhyATransferFailedEscaped() {
         val page = html { transferEntry(Transfer(hosterName = "x", transferStatus = boat.transfer.TransferStatus.ERROR, feedbackMessage = evil)) }
 
-        assertThat(page.replace(Regex("<!--.*?-->"), "")).contains("&lt;script&gt;").doesNotContain("<script>", "<img")
+        assertThat(page).contains("&lt;script&gt;").doesNotContain("<script>", "<img")
     }
 
     @Test
