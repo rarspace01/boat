@@ -10,7 +10,7 @@ import boat.subscription.SubscriptionProcessor.CheckResult
 import boat.subscription.SubscriptionService
 import boat.web.WebPages.describe
 import boat.web.WebPages.mediaId
-import boat.web.WebPages.Section
+import boat.web.html.Section
 import boat.web.WebPages.redirectToProgress
 import boat.web.WebPages.urlEncode
 import boat.web.WebPages.webPage

@@ -19,7 +19,7 @@ import boat.transfer.TransferService
 import boat.web.TitleQueries.splitSeasonEpisode
 import boat.web.SubscriptionController.Companion.subscribeLink
 import boat.web.WebPages.POSTER_HOSTS
-import boat.web.WebPages.Section
+import boat.web.html.Section
 import boat.web.WebPages.describe
 import boat.web.WebPages.mediaDatabaseLink
 import boat.web.WebPages.parseMediaType

@@ -25,7 +25,6 @@ import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
 import kotlinx.html.a
-import kotlinx.html.b
 import kotlinx.html.br
 import kotlinx.html.button
 import kotlinx.html.form
@@ -127,10 +126,8 @@ class AdminController(
     @GetMapping("")
     fun admin(@RequestParam(value = "message", required = false) message: String?): String {
         val users = userRepository.findAll().sortedBy { it.username }
-        return adminPage {
-            message?.takeIf { it.isNotBlank() }?.let { b { +it }; br() }
-            a(href = "./progress") { +"Back to progress" }
-            ADMIN_PAGES.forEach { (href, text) -> +" "; a(href = href) { +text } }
+        return adminPage(message = message, base = "./") {
+            ADMIN_PAGES.forEachIndexed { index, (href, text) -> if (index > 0) +" "; a(href = href) { +text } }
             h3 { +"Add user" }
             userForm("./admin/addUser", "password", "add")
             h3 { +"Reset password" }

@@ -20,6 +20,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.core.context.SecurityContextHolder
 import java.time.Duration
 
 /** The progress page `/boat/progress`: the transfers of all users, the queue and the subscriptions. */
@@ -138,8 +139,28 @@ internal class ProgressControllerTest {
     fun shouldLinkTheAdminPagesForAdminsOnly() {
         val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
 
-        assertThat(controller.progress(null, admin)).contains("<a href=\"./admin\">Admin</a>", "<a href=\"./admin/status\">System status</a>")
+        val adminPage = controller.progress(null, admin)
+        assertThat(adminPage).contains("<a href=\"./admin/status\">System status</a>")
+        // in the header, next to the sections
+        assertThat(adminPage.substringAfter("<header>").substringBefore("</header>"))
+            .contains("<a href=\"./progress\" aria-current=\"page\">Progress</a><a href=\"./admin\">Admin</a>")
         assertThat(controller.progress(null)).doesNotContain("./admin")
+    }
+
+    @Test
+    fun shouldLinkTheAdminPagesInTheHeaderOfEveryPageForTheAdminOfTheRequest() {
+        val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
+        val user = UsernamePasswordAuthenticationToken("user", null, listOf(SimpleGrantedAuthority("ROLE_USER")))
+        try {
+            SecurityContextHolder.getContext().authentication = admin
+            assertThat(WebPages.webPage("Search", boat.web.html.Section.SEARCH) {}.substringBefore("</header>")).contains("<a href=\"./admin\">Admin</a>")
+            SecurityContextHolder.getContext().authentication = user
+            assertThat(WebPages.webPage("Search", boat.web.html.Section.SEARCH) {}).doesNotContain("./admin")
+        } finally {
+            SecurityContextHolder.clearContext()
+        }
+        // outside of a request
+        assertThat(WebPages.webPage("Search", boat.web.html.Section.SEARCH) {}).doesNotContain("./admin")
     }
 
     @Test

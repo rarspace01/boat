@@ -44,6 +44,8 @@ internal class StatusControllerTest {
             "InActiveSearchEngines: [SleepingEngine]", "BlockedSearchEngines: [BlockedEngine]", "TrafficLeft: HosterA: 2.00 GiB",
             "SpaceLeft: 3.00 GiB", "Torrents at the hosters: 0", "Back to admin",
         )
+        // laid out like the other pages, one folder further down
+        assertThat(controller.status()).contains("<a href=\"../progress\">Progress</a>", "<a href=\"../admin\" aria-current=\"page\">Admin</a>")
     }
 
     @Test

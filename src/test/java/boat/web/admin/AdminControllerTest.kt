@@ -79,6 +79,14 @@ internal class AdminControllerTest {
     }
 
     @Test
+    fun shouldBeLaidOutLikeTheOtherPages() {
+        assertThat(controller.admin("Added user dobi")).contains(
+            "<a href=\"./progress\">Progress</a>", "<a href=\"./admin\" aria-current=\"page\">Admin</a>",
+            "<div class=\"banner\" role=\"status\">Added user dobi</div>",
+        ).doesNotContain("Back to progress")
+    }
+
+    @Test
     fun shouldShowTheResponseTimesOfTheSearchEngines() {
         assertThat(html { searchEngineTimes(null) }).contains("not measured yet")
 
