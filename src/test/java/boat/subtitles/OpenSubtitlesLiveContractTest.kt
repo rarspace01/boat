@@ -72,7 +72,7 @@ internal class OpenSubtitlesLiveContractTest {
             "Api-Key" to settings.openSubtitlesApiKey!!, "User-Agent" to OpenSubtitles.USER_AGENT, "Accept" to "application/json"))
         assertThat(hashAnswer.status).`as`("HTTP status of the search by hash: ${hashAnswer.page.take(300)}").isBetween(200, 299)
         // an episode the example hash was uploaded for
-        val episode = read(hashAnswer.page, "subtitles").path("data")
+        val episode = read(hashAnswer.page, "subtitles").path("data").values()
             .map { it.path("attributes").path("feature_details") }
             .firstOrNull { it.path("feature_type").asString().equals("Episode", ignoreCase = true) }
         assertThat(episode).`as`("an episode of the example hash in ${hashAnswer.page.take(1500)}").isNotNull()
