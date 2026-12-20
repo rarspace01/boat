@@ -5,7 +5,6 @@ import boat.releases.MagnetUris
 import boat.search.FakeReleases
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.seeOther
 import boat.web.admin.AdminPages.urlEncode
 import kotlinx.html.ButtonType
@@ -50,7 +49,6 @@ class FakeReleaseController(private val fakeReleases: FakeReleases) {
 
     @GetMapping("/fakeReleases")
     fun fakeReleasesPage(@RequestParam(value = "message", required = false) message: String?): String = adminPage {
-        backToAdmin()
         h3 { +"Blocked releases" }
         message?.takeIf { it.isNotBlank() }?.let { p { b { +it } } }
         p {

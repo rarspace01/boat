@@ -2,7 +2,6 @@ package boat.web.admin
 
 import boat.web.admin.AdminPages.CONFIRM_CLEAN_DUPLICATES_SCRIPT
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.deleteFileForm
 import boat.web.admin.AdminPages.folderLink
@@ -75,7 +74,6 @@ class DuplicateController(
         response.setHeader("X-Accel-Buffering", "no")
         val output = response.writer
         output.adminPage {
-            backToAdmin()
             h3 { +"Duplicates" }
             val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
             cleanupStart(root)
@@ -138,8 +136,6 @@ class DuplicateController(
     /** The progress of the cleanup, its preview with the button which deletes, or what was deleted. */
     @GetMapping("/duplicateCleanup")
     fun duplicateCleanupPage(): String = adminPage {
-        backToAdmin()
-        +" "
         a(href = "./duplicates") { +"Duplicates" }
         h3 { +"Duplicate cleanup" }
         when (val state = duplicateCleanup.state) {

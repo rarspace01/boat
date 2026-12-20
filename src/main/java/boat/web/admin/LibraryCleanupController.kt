@@ -3,7 +3,6 @@ package boat.web.admin
 import boat.web.admin.AdminPages.CONFIRM_DELETE_AND_QUEUE_SCRIPT
 import boat.web.admin.AdminPages.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.deleteFileForm
 import boat.web.admin.AdminPages.folderLink
 import boat.web.admin.AdminPages.forgetListingOf
@@ -91,7 +90,6 @@ class LibraryCleanupController(
     /** The empty folders of the library, nothing is deleted before the button is pressed. */
     @GetMapping("/emptyFolders")
     fun emptyFoldersPage(): String = adminPage {
-        backToAdmin()
         h3 { +"Empty folders" }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
         val empty = findEmptyFolders(root) ?: return@adminPage run { +"the library can't be listed" }
@@ -156,7 +154,6 @@ class LibraryCleanupController(
      */
     @GetMapping("/orphanSubtitles")
     fun orphanSubtitlesPage(): String = adminPage {
-        backToAdmin()
         h3 { +"Subtitles without a video" }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
         val (orphans, failed) = findOrphanSubtitles(root)
@@ -224,7 +221,6 @@ class LibraryCleanupController(
     /** The files above [TorrentComparator.HUGE_SIZE_IN_MB] (40 GB), largest first, with the buttons to delete them. */
     @GetMapping("/largeFiles")
     fun largeFilesPage(): String = adminPage {
-        backToAdmin()
         val heading = "Files above $HUGE_SIZE_IN_GB GB"
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { h3 { +heading }; +"RCLONEDIR is not set" }
         val files = cloudFileService.listFilesWithSizeRecursively(root) ?: return@adminPage run { h3 { +heading }; +"the library can't be listed" }

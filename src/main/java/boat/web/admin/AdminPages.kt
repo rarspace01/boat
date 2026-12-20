@@ -98,10 +98,6 @@ object AdminPages {
         a(href = filesLink(relativePath), target = "_blank") { title = "open the folder"; +"📁" }
     }
 
-    internal fun FlowContent.backToAdmin() {
-        a(href = "../admin") { +"Back to admin" }
-    }
-
     /**
      * An admin page, laid out like the other pages with the admin section marked. [base] is the way to `/boat/`: the
      * admin pages are below `/boat/admin/`, only the start page (`/boat/admin`) is next to the others.

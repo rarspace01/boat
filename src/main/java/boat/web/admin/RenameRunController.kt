@@ -5,7 +5,6 @@ import boat.web.admin.AdminPages.CONFIRM_RENAME_ALL_SCRIPT
 import boat.web.admin.AdminPages.CONFIRM_RENAME_SCRIPT
 import boat.web.admin.AdminPages.RENAME_PROGRESS_SCRIPT
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.forgetListingOf
 import boat.web.admin.AdminPages.localLibrary
@@ -77,7 +76,6 @@ class RenameRunController(
         response.setHeader("X-Accel-Buffering", "no")
         val output = response.writer
         output.adminPage {
-            backToAdmin()
             h3 { +"Rename run" }
             val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
             val isLocal = localLibrary(root) != null

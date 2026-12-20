@@ -42,10 +42,12 @@ internal class StatusControllerTest {
         assertThat(controller.status()).contains(
             "MODE: SEARCH", "target folder: ✅", "search Cache: ❌", "ActiveSearchEngines: [ActiveEngine]",
             "InActiveSearchEngines: [SleepingEngine]", "BlockedSearchEngines: [BlockedEngine]", "TrafficLeft: HosterA: 2.00 GiB",
-            "SpaceLeft: 3.00 GiB", "Torrents at the hosters: 0", "Back to admin",
+            "SpaceLeft: 3.00 GiB", "Torrents at the hosters: 0",
         )
         // laid out like the other pages, one folder further down
         assertThat(controller.status()).contains("<a href=\"../progress\">Progress</a>", "<a href=\"../admin\" aria-current=\"page\">Admin</a>")
+            // the way back to the admin page is the header
+            .doesNotContain("Back to admin")
     }
 
     @Test

@@ -10,7 +10,6 @@ import boat.library.CloudService
 import boat.library.LibraryIndex
 import boat.search.TorrentSearchEngineService
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.html.sourceComment
 import kotlinx.html.br
 import kotlinx.html.h3
@@ -44,7 +43,6 @@ class StatusController(
         val startDate = Date(ManagementFactory.getRuntimeMXBean().startTime)
         val blockedSearchEngines = torrentSearchEngineService.blockedSearchEngines
         return adminPage {
-            backToAdmin()
             h3 { +"System status" }
             +"v:${PropertiesHelper.version} started: $startDate"
             br(); +"MODE: ${configurationService.getServiceMode()}"
