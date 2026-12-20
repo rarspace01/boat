@@ -9,6 +9,7 @@ import boat.download.QueuedTorrentResult
 import boat.download.TransferCommands
 import boat.releases.ReleaseNames
 import boat.releases.ReleaseNames.removeSpecialCharacters
+import boat.releases.SeasonRelease
 import boat.releases.TorrentType
 import boat.search.SearchHit
 import boat.search.TorrentSearchEngineService
@@ -146,8 +147,10 @@ class QueueProcessor(
                 defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                 return false
             }
-            val torrents = if (season == null) search.torrents
-            else seriesReleases.ofTheEntry(search.torrents, cleanedTitle, remoteMediaId, season, episode).orNullIfUnknown()
+            val torrents = if (season == null) {
+                // a series is named in many ways ("Title: Season 1" and "Title S01"), only the name of a movie is checked
+                if (mediaType == MediaType.Movie) ofTheTitle(search.torrents, cleanedTitle, matchedMediaItem.originalTitle) else search.torrents
+            } else seriesReleases.ofTheEntry(search.torrents, cleanedTitle, remoteMediaId, season, episode).orNullIfUnknown()
             if (torrents == null) {
                 logger.warn("TMDB/TVDB couldn't tell the names of the series, so not if the torrents of [{}] are of it, {} stays in the queue and is tried again in {} min",
                     torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
@@ -200,6 +203,20 @@ class QueueProcessor(
         }
         removeFromQueue(mediaItem)
         return false
+    }
+
+    /**
+     * The [torrents] whose name names the [title] or the [originalTitle] ([SeasonRelease.namesTitle]): the search also
+     * finds names which only have the words of the title inside other words or apart, and rates them as well.
+     */
+    private fun ofTheTitle(torrents: List<SearchHit>, title: String, originalTitle: String?): List<SearchHit> {
+        val titles = listOfNotNull(title, originalTitle?.let { removeSpecialCharacters(it) }?.takeIf { it.isNotBlank() })
+        // a release without a name can't tell
+        val (named, others) = torrents.partition { torrent ->
+            torrent.releaseName.isBlank() || titles.any { SeasonRelease.namesTitle(torrent.releaseName, it) }
+        }
+        if (others.isNotEmpty()) logger.info("left out {} releases which don't name [{}]: {}", others.size, titles.joinToString("] or ["), others.take(5).map { it.releaseName })
+        return named
     }
 
     /** The releases, null if none is left and some were left out because TMDB/TVDB couldn't tell the names of the series. */

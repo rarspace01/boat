@@ -125,6 +125,21 @@ internal class DownloadMonitorTest {
     }
 
     @Test
+    fun shouldTakeOnlyReleasesWhichNameTheMovie() {
+        val queueItem = MediaItem(title = "Dobi Fana", originalTitle = "Kevu Pabi", year = 2026, type = MediaType.Movie, id = "{tmdb-1}")
+        val scattered = SearchHit(name = "My Dobi Friends Secret Fanatic 2026 720p")
+        val named = SearchHit(name = "Dobi.Fana.2026.1080p")
+        val original = SearchHit(name = "Kevu Pabi 2026 1080p")
+        every { queueService.getQueue() } returns listOf(queueItem)
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
+        every { torrentSearchEngineService.search("Dobi Fana 2026") } returns found(listOf(scattered, named, original))
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(named, original), "{tmdb-1}", MediaType.Movie) }
+    }
+
+    @Test
     fun shouldSearchSeriesWithoutYearAndIncludeRemoteMediaId() {
         val queueItem = MediaItem(title = "Bacozami Bap: Season 1", year = 2008)
         val resolvedMedia = MediaItem(title = "Bacozami Bap: Season 1", year = 2008, type = MediaType.Series, id = "{tvdb-81189}")
