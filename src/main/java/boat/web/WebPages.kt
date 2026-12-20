@@ -29,6 +29,9 @@ object WebPages {
 
     const val CONFIRM_CLEAR_QUEUE_SCRIPT = "return confirm('Remove all entries from the queue?')"
 
+    /** On the block button of a search result: the search leaves the release out from then on. */
+    const val CONFIRM_BLOCK_FAKE_SCRIPT = "return confirm('Block this release as a fake? The search leaves it out from then on, it can be unblocked on the admin page of the blocked releases.')"
+
     /** On the remove button of a subscription of the progress page, the episodes it queued stay in the queue. */
     const val CONFIRM_STOP_SUBSCRIPTION_SCRIPT = "return confirm('Stop this subscription? Episodes it already queued stay in the queue.')"
 
@@ -49,7 +52,7 @@ object WebPages {
         layoutPage(title, section, message, isAdminRequest(), content = content)
 
     /** Whether the user of the request being answered is an admin, false outside of a request. */
-    private fun isAdminRequest(): Boolean = AdminController.isAdmin(SecurityContextHolder.getContext().authentication)
+    internal fun isAdminRequest(): Boolean = AdminController.isAdmin(SecurityContextHolder.getContext().authentication)
 
     internal fun urlEncode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
 

@@ -36,7 +36,8 @@ import java.net.URLDecoder
 
 /**
  * The torrents blocked as fakes ([FakeReleases]): the search leaves them out. A release blocked by mistake is unblocked
- * here, one the uploads don't catch (e.g. with a video which is no episode) is blocked by its magnet or info hash.
+ * here, one the uploads don't catch (e.g. with a video which is no episode) is blocked by its magnet or info hash, here or
+ * with the button of the search result.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -95,15 +96,16 @@ class FakeReleaseController(private val fakeReleases: FakeReleases) {
         @RequestParam("uri") uri: String,
         @RequestParam(value = "name", required = false) name: String?,
         authentication: Authentication?,
+        @RequestParam(value = "search", required = false) search: String? = null,
     ): ResponseEntity<Void> {
         val trimmed = uri.trim()
         val infoHash = MagnetUris.infoHash(trimmed) ?: trimmed.takeIf { it.matches(HEX_HASH) }?.lowercase()
-            ?: return redirect("not a magnet uri or an info hash: ${trimmed.take(100)}")
+            ?: return redirect("not a magnet uri or an info hash: ${trimmed.take(100)}", search)
         val releaseName = name?.trim()?.takeIf { it.isNotEmpty() }
             ?: MagnetUris.displayName(trimmed)?.let { URLDecoder.decode(it, Charsets.UTF_8) } ?: infoHash
         fakeReleases.markFake(infoHash, releaseName, "blocked by hand by ${authentication?.name ?: "an admin"}")
         logger.info("{} blocked {} by hand", authentication?.name, infoHash)
-        return redirect("blocked $releaseName")
+        return redirect("blocked $releaseName as a fake", search)
     }
 
     @PostMapping("/unblockFakeRelease")
@@ -113,5 +115,14 @@ class FakeReleaseController(private val fakeReleases: FakeReleases) {
         return redirect("unblocked $infoHash")
     }
 
-    private fun redirect(message: String): ResponseEntity<Void> = seeOther("./fakeReleases?message=" + urlEncode(message))
+    /**
+     * To the page of the blocked releases, which shows [message], or, blocked from a search result, back to the search
+     * of the query [search] (the parameters of `/boat/query`), which runs again without the release.
+     */
+    private fun redirect(message: String, search: String? = null): ResponseEntity<Void> {
+        // only the query of the search page: it can't lead to another page or site, nor break the header
+        val query = search?.trim()?.takeIf { it.isNotEmpty() && it.none { c -> c.isISOControl() || c == '#' } }
+            ?: return seeOther("./fakeReleases?message=" + urlEncode(message))
+        return seeOther("../query?" + query + "&message=" + urlEncode(message))
+    }
 }
