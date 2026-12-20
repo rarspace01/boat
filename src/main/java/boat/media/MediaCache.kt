@@ -1,14 +1,12 @@
 package boat.media
 
+import boat.core.AtomicFile
 import boat.core.BoatSettings
 import boat.core.LoggerDelegate
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -160,17 +158,7 @@ class MediaCache(
             if (!dirty && !force) return
             try {
                 entries.entries.removeIf { isObsolete(it.value) }
-                val file = File(fileName).absoluteFile
-                file.parentFile?.mkdirs()
-                // a kill while writing (the restart of a deploy) must not leave a broken file, which would drop the
-                // whole cache on the next start: written next to it first, then moved over it in one step
-                val temporary = File(file.parentFile, file.name + ".tmp")
-                temporary.bufferedWriter().use { gson.toJson(entries, it) }
-                try {
-                    Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                } catch (e: AtomicMoveNotSupportedException) {
-                    Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                }
+                AtomicFile.write(File(fileName)) { gson.toJson(entries, it) }
                 dirty = false
             } catch (e: Exception) {
                 logger.warn("Failed to save media cache to $fileName", e)

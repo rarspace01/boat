@@ -47,6 +47,14 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
     val tmdbApiKey: String? get() = value(TMDB_APIKEY)
     val tvdbApiKey: String? get() = value(TVDB_APIKEY)
 
+    /** The api key of OpenSubtitles.com, for the search of subtitles by the hash of a video. */
+    val openSubtitlesApiKey: String? get() = value(OPENSUBTITLES_APIKEY)
+
+    /** The languages subtitles are looked for in, as written ("en,de"), English if not set. */
+    val subtitleLanguages: List<String>
+        get() = value(SUBTITLE_LANGUAGES)?.split(',', ' ')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
+            ?: listOf(DEFAULT_SUBTITLE_LANGUAGE)
+
     /** `SEARCH`, `DOWNLOAD` or `BOTH` (the default, also for an invalid value, which is logged). */
     val mode: Mode
         get() = value(MODE)?.let { text ->
@@ -98,6 +106,8 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val TORBOX_APIKEY = "TORBOX_APIKEY"
         const val TMDB_APIKEY = "TMDB_APIKEY"
         const val TVDB_APIKEY = "TVDB_APIKEY"
+        const val OPENSUBTITLES_APIKEY = "OPENSUBTITLES_APIKEY"
+        const val SUBTITLE_LANGUAGES = "SUBTITLE_LANGUAGES"
         const val MODE = "MODE"
         const val CACHE_DIR = "CACHE_DIR"
         const val MEDIA_CACHE_TTL_DAYS = "MEDIA_CACHE_TTL_DAYS"
@@ -110,6 +120,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val DUPLICATE_CODEC_WEIGHT_PERCENT = "DUPLICATE_CODEC_WEIGHT_PERCENT"
         const val DUPLICATE_BETTER_CODEC_MARGIN_PERCENT = "DUPLICATE_BETTER_CODEC_MARGIN_PERCENT"
 
+        const val DEFAULT_SUBTITLE_LANGUAGE = "en"
         const val DEFAULT_MEDIA_CACHE_TTL_DAYS = 90L
         const val DEFAULT_MEDIA_CACHE_NOT_FOUND_TTL_DAYS = 7L
         const val DEFAULT_SEARCH_MAX_RESULTS_PER_ENGINE = 500

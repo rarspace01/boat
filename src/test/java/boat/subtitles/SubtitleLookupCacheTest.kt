@@ -1,0 +1,48 @@
+package boat.subtitles
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+
+internal class SubtitleLookupCacheTest {
+
+    private val now = Instant.parse("2026-12-20T12:00:00Z")
+    private val match = SubtitleMatch("en", null, false, false, 1, true, 7, null)
+
+    private fun lookup(matches: List<SubtitleMatch>, searchedAgo: Duration, languages: List<String> = listOf("en", "de")) =
+        SubtitleLookupCache.Lookup(100, 200, "8e245d9679d31e12", languages, now.minus(searchedAgo).toEpochMilli(), matches)
+
+    @Test
+    fun `should ask again for a changed file, other languages and after a while`() {
+        val found = lookup(listOf(match), Duration.ofDays(20))
+        assertThat(found.isValid(100, 200, listOf("en"), now)).isTrue()
+        assertThat(found.isValid(100, 201, listOf("en"), now)).isFalse()
+        assertThat(found.isValid(101, 200, listOf("en"), now)).isFalse()
+        assertThat(found.isValid(100, 200, listOf("fr"), now)).isFalse()
+        assertThat(lookup(listOf(match), Duration.ofDays(31)).isValid(100, 200, listOf("en"), now)).isFalse()
+        // nothing found yet: subtitles are often uploaded days later
+        assertThat(lookup(emptyList(), Duration.ofDays(6)).isValid(100, 200, listOf("en"), now)).isTrue()
+        assertThat(lookup(emptyList(), Duration.ofDays(8)).isValid(100, 200, listOf("en"), now)).isFalse()
+        assertThat(lookup(listOf(match), Duration.ofDays(8)).isValid(100, 200, listOf("de"), now)).isFalse()
+    }
+
+    @Test
+    fun `should keep the lookups after a restart`(@TempDir base: File) {
+        val file = SubtitleLookupCache.file(base.path)
+        val lookup = lookup(listOf(match), Duration.ZERO)
+        SubtitleLookupCache(file).apply { put("Series-Shows/D/Dobi/Dobi.S01E01.mkv", lookup) }.save()
+
+        assertThat(SubtitleLookupCache(file).get("Series-Shows/D/Dobi/Dobi.S01E01.mkv")).isEqualTo(lookup)
+        assertThat(file.name).isEqualTo(SubtitleLookupCache.FILE_NAME)
+    }
+
+    @Test
+    fun `should start empty from a broken file`(@TempDir base: File) {
+        val file = File(base, SubtitleLookupCache.FILE_NAME).apply { writeText("{broken") }
+
+        assertThat(SubtitleLookupCache(file).get("a.mkv")).isNull()
+    }
+}

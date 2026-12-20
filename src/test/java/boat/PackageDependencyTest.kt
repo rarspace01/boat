@@ -125,7 +125,7 @@ class PackageDependencyTest {
             setOf("boat.search.engines", "boat.library", "boat.transfer"),
             setOf("boat.hoster", "boat.rename"),
             setOf("boat.download", "boat.reencode"),
-            setOf("boat.queue"),
+            setOf("boat.queue", "boat.subtitles"),
             setOf("boat.subscription"),
             setOf("boat.jobs"),
             setOf("boat.web.admin"),
@@ -179,6 +179,7 @@ class PackageDependencyTest {
             "boat.reencode -> boat.core",
             "boat.reencode -> boat.releases",
             "boat.reencode -> boat.rename",
+            "boat.subtitles -> boat.core",
             "boat.rename -> boat.core",
             "boat.rename -> boat.library",
             "boat.rename -> boat.media",
@@ -216,6 +217,7 @@ class PackageDependencyTest {
             "boat.web.admin -> boat.rename",
             "boat.web.admin -> boat.search",
             "boat.web.admin -> boat.security",
+            "boat.web.admin -> boat.subtitles",
             "boat.web.admin -> boat.web.html",
         )
     }

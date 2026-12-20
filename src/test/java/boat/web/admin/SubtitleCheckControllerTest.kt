@@ -5,6 +5,9 @@ import boat.reencode.AnalysedFile
 import boat.reencode.MediaStreams
 import boat.reencode.ReencodeAnalysisService
 import boat.reencode.SubtitleStream
+import boat.subtitles.SubtitleLookupCache
+import boat.subtitles.SubtitleLookupService
+import boat.subtitles.SubtitleMatch
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -19,8 +22,16 @@ internal class SubtitleCheckControllerTest {
 
     private val analysis: ReencodeAnalysisService = mockk(relaxed = true)
     private var libraryRoot: String? = "remote:Library"
-    private val settings = BoatSettings { key -> libraryRoot.takeIf { key == BoatSettings.RCLONE_DIR } }
-    private val controller = SubtitleCheckController(analysis, settings)
+    private var languages: String? = null
+    private val settings = BoatSettings { key ->
+        when (key) {
+            BoatSettings.RCLONE_DIR -> libraryRoot
+            BoatSettings.SUBTITLE_LANGUAGES -> languages
+            else -> null
+        }
+    }
+    private val lookups: SubtitleLookupService = mockk(relaxed = true)
+    private val controller = SubtitleCheckController(analysis, settings, lookups)
 
     private fun streams(vararg subtitles: SubtitleStream) =
         MediaStreams("h264", 1920, 1080, 8_000_000, emptyList(), 2700.0, subtitles = subtitles.toList())
@@ -88,5 +99,73 @@ internal class SubtitleCheckControllerTest {
         assertThat(page).contains("read 1 of 0 videos found so far, still listing", "refresh", "stopSubtitleCheck", "Dobi: all 1 videos")
         controller.stopSubtitleCheck()
         verify { analysis.stop() }
+    }
+
+    private fun match(language: String, forced: Boolean = false) = SubtitleMatch(language, null, false, forced, 1, true, 7, "Dobi S01E02")
+
+    private fun lookup(vararg matches: SubtitleMatch, languages: List<String> = listOf("en", "de")) =
+        SubtitleLookupCache.Lookup(1000, 1, "8e245d9679d31e12", languages, 0, matches.toList())
+
+    private val twoEpisodes = listOf(
+        AnalysedFile("Series-Shows/D/Dobi/Dobi.S01E01.mkv", 1000, streams()),
+        AnalysedFile("Series-Shows/D/Dobi/Dobi.S01E02.mkv", 1000, streams()),
+    )
+
+    @Test
+    fun `should ask for the api key of OpenSubtitles`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns analysed(twoEpisodes)
+        every { lookups.isConfigured } returns false
+
+        assertThat(controller.subtitlesPage()).contains("Set OPENSUBTITLES_APIKEY").doesNotContain("lookupSubtitles")
+    }
+
+    @Test
+    fun `should show the hash matches of the videos looked up, forced ones don't count`(@TempDir base: File) {
+        libraryRoot = base.path
+        languages = "en,ger"
+        every { analysis.state } returns analysed(twoEpisodes)
+        every { lookups.isConfigured } returns true
+        every { lookups.state } returns SubtitleLookupService.State.Done(Instant.now(), 2, 2, 0, 0, listOf("en", "de"), stopped = false, problem = null)
+        every { lookups.result("Series-Shows/D/Dobi/Dobi.S01E01.mkv", 1000) } returns lookup(match("de", forced = true))
+        every { lookups.result("Series-Shows/D/Dobi/Dobi.S01E02.mkv", 1000) } returns lookup(match("en"), match("en"), match("de"))
+
+        val page = controller.subtitlesPage()
+
+        assertThat(page).contains(
+            "Look up the 2 videos", "English (en), German (de)", "1 of 2 videos looked up have a hash match", "1 with a hash match",
+            "Dobi.S01E01.mkv – no hash match", "hash match: en (2), de", "(Dobi S01E02)",
+        )
+        // looked up in English and German only, not for French
+        assertThat(controller.subtitlesPage(language = "fr")).doesNotContain("hash match:")
+    }
+
+    @Test
+    fun `should look up the videos without subtitles in the language chosen`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns analysed(
+            twoEpisodes + AnalysedFile("Series-Shows/K/Kebi/Kebi.S01E01.mkv", 1000, streams(SubtitleStream("subrip", "ger"))),
+        )
+        every { lookups.lookup(any(), any(), any()) } returns true
+
+        val response = controller.lookupSubtitles(language = "de")
+
+        verify { lookups.lookup(base, listOf("Series-Shows/D/Dobi/Dobi.S01E01.mkv", "Series-Shows/D/Dobi/Dobi.S01E02.mkv"), listOf("de")) }
+        assertThat(response.headers[HttpHeaders.LOCATION]).containsExactly("./subtitles?language=de")
+        controller.lookupSubtitles()
+        // without a language the ones of SUBTITLE_LANGUAGES, English if it isn't set
+        verify { lookups.lookup(base, any(), listOf("en")) }
+    }
+
+    @Test
+    fun `should show how far the lookup is, with a stop button`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns analysed(twoEpisodes)
+        every { lookups.isConfigured } returns true
+        every { lookups.state } returns SubtitleLookupService.State.Running(Instant.now(), total = 2, languages = listOf("en"))
+
+        assertThat(controller.subtitlesPage()).contains("looked up 0 of 2 videos", "stopSubtitleLookup", "refresh", "disabled")
+        controller.stopSubtitleLookup()
+        verify { lookups.stop() }
     }
 }
