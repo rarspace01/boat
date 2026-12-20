@@ -45,7 +45,8 @@ sealed interface SubtitleQuery {
 
 /** What a search gave. */
 sealed interface SubtitleSearch {
-    data class Found(val matches: List<SubtitleMatch>) : SubtitleSearch
+    /** [complete] false if OpenSubtitles had more than one page (50) of subtitles: the others are missing. */
+    data class Found(val matches: List<SubtitleMatch>, val complete: Boolean = true) : SubtitleSearch
 
     /** Too many requests (429), also after trying again: OpenSubtitles wants a longer break. */
     data class RateLimited(val retryAfterSeconds: Long?) : SubtitleSearch
@@ -192,11 +193,22 @@ class OpenSubtitles internal constructor(
         return search(key, url) { it }
     }
 
+    /**
+     * The subtitles of [hash] and of the movie or episode [query] in [languages], with one request: the hash matches
+     * ([SubtitleMatch.hashMatch]) first, then the others of [query]. OpenSubtitles answers with one page of 50, a
+     * movie with more subtitles than that may miss hash matches: see [SubtitleSearch.Found.complete].
+     */
+    fun searchByHashAndId(hash: String, query: SubtitleQuery, languages: Collection<String>): SubtitleSearch {
+        val key = apiKey() ?: return SubtitleSearch.Refused(0)
+        val url = idSearchUrl(query, languages, hash) ?: return searchByHash(hash, languages)
+        return search(key, url) { it }
+    }
+
     private fun search(key: String, url: String, keep: (List<SubtitleMatch>) -> List<SubtitleMatch>): SubtitleSearch {
         val response = send { transport.get(url, headers(key)) }
             ?: return SubtitleSearch.Failed("gave up waiting for the turn of a request to OpenSubtitles")
         return when (response.status) {
-            in 200..299 -> parse(response.page)?.let { matches -> SubtitleSearch.Found(keep(matches)) }
+            in 200..299 -> parse(response.page)?.let { matches -> SubtitleSearch.Found(keep(matches), isComplete(response.page, matches.size)) }
                 ?: SubtitleSearch.Failed("the answer of OpenSubtitles can't be read")
             429 -> SubtitleSearch.RateLimited(response.retryAfterSeconds)
             401, 403 -> SubtitleSearch.Refused(response.status)
@@ -261,9 +273,14 @@ class OpenSubtitles internal constructor(
             return "$API_URL/subtitles?" + parameters.entries.joinToString("&") { (name, value) -> name + "=" + encode(value) }
         }
 
-        /** The search by id, sorted like [searchUrl]. Null for an IMDb id which isn't one. */
-        internal fun idSearchUrl(query: SubtitleQuery, languages: Collection<String>): String? {
+        /**
+         * The search by id, sorted like [searchUrl], with the [hash] of the video too if given (without
+         * `moviehash_match`: the hash matches come first, then the other subtitles of [query]). Null for an IMDb id
+         * which isn't one.
+         */
+        internal fun idSearchUrl(query: SubtitleQuery, languages: Collection<String>, hash: String? = null): String? {
             val parameters = sortedMapOf("languages" to languages.map { it.lowercase() }.distinct().sorted().joinToString(","))
+            hash?.let { parameters["moviehash"] = it.lowercase() }
             when (query) {
                 is SubtitleQuery.Movie -> parameters["tmdb_id"] = query.tmdbId.toString()
                 is SubtitleQuery.EpisodeByImdb -> {
@@ -315,6 +332,13 @@ class OpenSubtitles internal constructor(
         }
 
         /** The subtitles of an answer of `/subtitles`, null if it isn't one. */
+        /** Whether the answer with [read] subtitles has all of them: OpenSubtitles tells how many there are. */
+        internal fun isComplete(json: String, read: Int): Boolean {
+            val root = runCatching { JsonParser.parseString(json) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return true
+            val total = root["total_count"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: return true
+            return total <= read
+        }
+
         internal fun parse(json: String): List<SubtitleMatch>? {
             val root = runCatching { JsonParser.parseString(json) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
             val data = root["data"]?.takeIf { it.isJsonArray }?.asJsonArray ?: return null

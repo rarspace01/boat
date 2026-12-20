@@ -63,11 +63,23 @@ internal class OpenSubtitlesTest {
     }
 
     @Test
+    fun `should tell whether an answer has all subtitles`() {
+        assertThat(OpenSubtitles.isComplete("""{"total_count":3,"data":[]}""", 3)).isTrue()
+        assertThat(OpenSubtitles.isComplete("""{"total_count":300,"data":[]}""", 50)).isFalse()
+        assertThat(OpenSubtitles.isComplete("""{"data":[]}""", 0)).isTrue()
+        val search = client(response = HttpHelper.PageResponse(200, """{"total_count":70,"data":[{"attributes":{"language":"en","files":[{"file_id":1}]}}]}"""))
+            .searchByHashAndId("8e245d9679d31e12", SubtitleQuery.Movie(603), listOf("en"))
+        assertThat((search as SubtitleSearch.Found).complete).isFalse()
+    }
+
+    @Test
     fun `should build the search by id of movies and episodes of TMDB`() {
         assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.Movie(603), listOf("de", "en")))
             .isEqualTo("https://api.opensubtitles.com/api/v1/subtitles?languages=de,en&tmdb_id=603")
         assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.EpisodeByTmdb(1399, 3, 9), listOf("en")))
             .isEqualTo("https://api.opensubtitles.com/api/v1/subtitles?episode_number=9&languages=en&parent_tmdb_id=1399&season_number=3")
+        assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.Movie(603), listOf("en"), hash = "8E245D9679D31E12"))
+            .isEqualTo("https://api.opensubtitles.com/api/v1/subtitles?languages=en&moviehash=8e245d9679d31e12&tmdb_id=603")
         assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.EpisodeByImdb("tt00", 1, 1), listOf("en"))).isNull()
         assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.EpisodeByImdb("nm123", 1, 1), listOf("en"))).isNull()
     }

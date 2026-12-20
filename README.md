@@ -252,7 +252,9 @@ and its first and last 64 KiB, so only 128 KiB of each file are read), in the la
 it; the page shows which videos have one and in which languages. For a language without a hash match it searches by the
 id in the folder name: a movie by its `{tmdb-…}`, an episode (`S01E02` in the file name) by the `{tmdb-…}` of its series
 or, as OpenSubtitles knows no TVDB ids, by the IMDb id TheTVDB tells for its `{tvdb-…}`. Those subtitles were timed on
-another release and are listed as "found by id". It only searches: nothing is downloaded, and the daily
+another release and are listed as "found by id". The hash and the id are asked for with one request; only when
+OpenSubtitles has more than one page (50) of subtitles for it and a language has no hash match, the hash is asked for
+alone as well. It only searches: nothing is downloaded, and the daily
 download limit of the account isn't touched. Four videos are looked up at a time (reading a hash on the mount and an answer of
 OpenSubtitles both take a while), the requests of all of them at most four a second (OpenSubtitles allows five from an
 address); they wait when OpenSubtitles asks for a break. The page shows how long the hash and the requests take per video.
