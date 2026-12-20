@@ -22,7 +22,8 @@ internal class OpenSubtitlesTest {
          "release":"Dobi.S01E02.720p.HDTV-OTHER","files":[{"file_id":7000003}]}}
     ]}"""
 
-    private val requests = mutableListOf<Pair<String, Map<String, String>>>()
+    private var transport = FakeOpenSubtitlesTransport.inTurn(HttpHelper.PageResponse(200, answer))
+    private val requests: List<Pair<String, Map<String, String>>> get() = transport.sent.map { it.url to it.headers }
     private val pauses = mutableListOf<Duration>()
 
     /** Answers with [responses] in turn, the last one again and again. */
@@ -30,10 +31,10 @@ internal class OpenSubtitlesTest {
         key: String? = "key",
         vararg responses: HttpHelper.PageResponse,
         rateLimiter: RateLimiter = TestHosters.noRateLimit("opensubtitles-test"),
-    ) = OpenSubtitles({ key }, { url, headers ->
-        requests += url to headers
-        responses.getOrElse(requests.size - 1) { responses.last() }
-    }, rateLimiter, { pauses += it })
+    ): OpenSubtitles {
+        transport = FakeOpenSubtitlesTransport.inTurn(*responses)
+        return FakeOpenSubtitlesTransport.client(transport, key, pauses = pauses, rateLimiter = rateLimiter)
+    }
 
     private fun client(key: String? = "key", response: HttpHelper.PageResponse) = client(key, *arrayOf(response))
 
@@ -111,5 +112,68 @@ internal class OpenSubtitlesTest {
         assertThat(openSubtitles.searchByHash("1", listOf("en"))).isInstanceOf(SubtitleSearch.Found::class.java)
         assertThat(openSubtitles.searchByHash("1", listOf("en"))).isInstanceOf(SubtitleSearch.Failed::class.java)
         assertThat(requests).hasSize(1)
+    }
+
+    private val login = OpenSubtitlesLogin("token", "vip-api.opensubtitles.com", java.time.Instant.EPOCH, 1000, vip = true)
+
+    @Test
+    fun `should log in with the user and ask the host the login names`() {
+        val openSubtitles = client("key", HttpHelper.PageResponse(200,
+            """{"user":{"allowed_downloads":1000,"level":"VIP Member","user_id":1,"vip":true},"base_url":"vip-api.opensubtitles.com","token":"secret","status":200}"""))
+
+        val result = openSubtitles.login()
+
+        assertThat((result as LoginResult.LoggedIn).login.apiHost).isEqualTo("vip-api.opensubtitles.com")
+        assertThat(result.login.token).isEqualTo("secret")
+        assertThat(result.login.allowedDownloads).isEqualTo(1000)
+        val sent = transport.sent.single()
+        assertThat(sent.url).isEqualTo("https://api.opensubtitles.com/api/v1/login")
+        assertThat(com.google.gson.JsonParser.parseString(sent.body).asJsonObject.get("username").asString).isEqualTo("user")
+    }
+
+    @Test
+    fun `should send the session to no other host than OpenSubtitles`() {
+        val elsewhere = OpenSubtitles.parseLogin("""{"base_url":"api.example.org","token":"secret"}""", java.time.Instant.EPOCH)
+        assertThat(elsewhere?.apiHost).isEqualTo("api.opensubtitles.com")
+        assertThat(OpenSubtitles.parseLogin("""{"base_url":"https://vip-api.opensubtitles.com/","token":"t"}""", java.time.Instant.EPOCH)?.apiHost)
+            .isEqualTo("vip-api.opensubtitles.com")
+        assertThat(OpenSubtitles.isOpenSubtitlesHost("evilopensubtitles.com")).isFalse()
+        assertThat(OpenSubtitles.parseLink("""{"link":"https://example.org/x.srt"}""")).isNull()
+        assertThat(OpenSubtitles.parseLink("""{"link":"http://www.opensubtitles.com/x.srt"}""")).isNull()
+    }
+
+    @Test
+    fun `should not log in without user and password`() {
+        val openSubtitles = FakeOpenSubtitlesTransport.client(transport, credentials = null)
+
+        assertThat(openSubtitles.canDownload).isFalse()
+        assertThat(openSubtitles.login()).isInstanceOf(LoginResult.Refused::class.java)
+        assertThat(transport.sent).isEmpty()
+    }
+
+    @Test
+    fun `should ask for a download with the session and fetch the file`() {
+        val openSubtitles = client("key", HttpHelper.PageResponse(200, """{"link":"https://www.opensubtitles.com/download/abc/x.srt",
+            "file_name":"Dobi.S01E02.srt","requests":3,"remaining":997,"message":"Your quota will be renewed in 07 hours",
+            "reset_time":"07 hours and 30 minutes","reset_time_utc":"2026-12-21T13:03:16.000Z"}"""))
+
+        val link = openSubtitles.downloadLink(7000001, login) as DownloadLink.Link
+
+        assertThat(link).isEqualTo(DownloadLink.Link("https://www.opensubtitles.com/download/abc/x.srt", "Dobi.S01E02.srt", 997,
+            java.time.Instant.parse("2026-12-21T13:03:16Z")))
+        val sent = transport.sent.single()
+        assertThat(sent.url).isEqualTo("https://vip-api.opensubtitles.com/api/v1/download")
+        assertThat(sent.body).isEqualTo("""{"file_id":7000001}""")
+        assertThat(sent.headers).containsEntry("Authorization", "Bearer token").containsEntry("Api-Key", "key")
+        assertThat(openSubtitles.fetchFile(link)?.toString(Charsets.UTF_8)).contains("Hello")
+    }
+
+    @Test
+    fun `should tell the daily limit, a lost session and a removed subtitle apart`() {
+        assertThat(client("key", HttpHelper.PageResponse(406, "")).downloadLink(1, login)).isEqualTo(DownloadLink.LimitReached)
+        assertThat(client("key", HttpHelper.PageResponse(401, "")).downloadLink(1, login)).isEqualTo(DownloadLink.LoggedOut)
+        assertThat(client("key", HttpHelper.PageResponse(410, "")).downloadLink(1, login)).isEqualTo(DownloadLink.Gone(410))
+        assertThat(client("key", HttpHelper.PageResponse(500, "")).downloadLink(1, login)).isInstanceOf(DownloadLink.Failed::class.java)
+        assertThat(client("key", HttpHelper.PageResponse(200, "{}")).downloadLink(1, login)).isInstanceOf(DownloadLink.Failed::class.java)
     }
 }

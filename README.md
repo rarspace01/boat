@@ -33,9 +33,10 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY`, `TORBOX_APIKEY` | | at least one multifilehoster, a warning is logged if none is set. AllDebrid and TorBox are only used with a key; TorBox (key from torbox.app/settings) gets new transfers after Premiumize and AllDebrid run out of traffic, and those it has cached. Its free plan counts as without traffic |
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
 | `OPENSUBTITLES_APIKEY` | | an api key of [opensubtitles.com](https://www.opensubtitles.com/consumers), to look the videos without subtitles up by their hash (admin panel, *Missing subtitles*) |
+| `OPENSUBTITLES_USER`, `OPENSUBTITLES_PASSWORD` | | the account of opensubtitles.com whose daily download limit the downloads of subtitles use (VIP: 1000 a day) |
 | `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
-| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
+| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`) and the queue of their downloads (`subtitleDownloads.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
@@ -252,6 +253,15 @@ download limit of the account isn't touched. The requests go one at a time, at m
 from an address) and wait when OpenSubtitles asks for a break, so a few thousand videos take well under an hour; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
 again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
 otherwise.
+
+With `OPENSUBTITLES_USER` and `OPENSUBTITLES_PASSWORD` set as well, the hash matches can be downloaded: per video and
+language the best one (no forced ones, those without the sounds written out first, then the one downloaded most) is
+written next to the video as `Video.en.srt` (`Video.en.sdh.srt` if there is only one with the sounds written out), the
+names Plex and VLC take. An existing subtitle file is never replaced, and the library has to be writable. Each download
+counts against the daily limit of the account (VIP: 1000), so the queue is worked through over days: when the downloads of
+the day are used up it waits until OpenSubtitles renews them and goes on by itself, also after a restart (the queue is
+kept in `subtitleDownloads.json`). It can be stopped, continued and cleared on the page. A login is valid for a day and
+only sent to OpenSubtitles. The page lists a downloaded video until the videos are read again.
 
 ## Tests
 

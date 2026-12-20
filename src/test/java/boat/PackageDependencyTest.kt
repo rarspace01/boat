@@ -180,6 +180,7 @@ class PackageDependencyTest {
             "boat.reencode -> boat.releases",
             "boat.reencode -> boat.rename",
             "boat.subtitles -> boat.core",
+            "boat.subtitles -> boat.releases",
             "boat.rename -> boat.core",
             "boat.rename -> boat.library",
             "boat.rename -> boat.media",
