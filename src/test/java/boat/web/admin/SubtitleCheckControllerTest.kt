@@ -137,7 +137,7 @@ internal class SubtitleCheckControllerTest {
 
         assertThat(page).contains(
             "Look up the 2 videos", "English (en), German (de)", "1 of 2 videos looked up have a hash match", "1 with a hash match",
-            "Dobi.S01E01.mkv – no hash match", "hash match: en (2), de", "(Dobi S01E02)",
+            "Dobi.S01E01.mkv – nothing found", "hash match: en (2), de", "(Dobi S01E02)",
         )
         // looked up in English and German only, not for French
         assertThat(controller.subtitlesPage(language = "fr")).doesNotContain("hash match:")
@@ -220,5 +220,38 @@ internal class SubtitleCheckControllerTest {
 
         verify { downloads.enqueue(listOf("Series-Shows/D/Dobi/Dobi.S01E01.mkv", "Series-Shows/D/Dobi/Dobi.S01E02.mkv"), listOf("en", "de")) }
         verify { downloads.pause(); downloads.resume(); downloads.clear() }
+        controller.downloadSubtitles(byId = true)
+        verify { downloads.enqueue(any(), listOf("en", "de"), true) }
+    }
+
+    @Test
+    fun `should offer to sync the subtitles found by id and show how well they fit`(@TempDir base: File) {
+        libraryRoot = base.path
+        languages = "en,de"
+        every { analysis.state } returns analysed(twoEpisodes)
+        every { lookups.isConfigured } returns true
+        every { lookups.state } returns SubtitleLookupService.State.Idle
+        every { downloads.canDownload } returns true
+        every { downloads.canSync } returns true
+        every { downloads.minimumFit } returns 0.3
+        every { downloads.rejectedCount } returns 1
+        val byId = SubtitleMatch("en", "Dobi.S01E01.WEB", false, false, 1, hashMatch = false, fileId = 8, feature = null)
+        every { lookups.result("Series-Shows/D/Dobi/Dobi.S01E01.mkv", 1000) } returns lookup(byId)
+        every { lookups.result("Series-Shows/D/Dobi/Dobi.S01E02.mkv", 1000) } returns lookup(byId)
+        every { downloads.downloaded("Series-Shows/D/Dobi/Dobi.S01E02.mkv") } returns listOf(
+            SubtitleDownloadQueue.Downloaded("en", "Dobi.S01E02.en.srt", 0, fit = 0.854),
+            SubtitleDownloadQueue.Downloaded("de", "", 0, fit = 0.1, rejected = "fits only 10 % after syncing"),
+        )
+
+        val page = controller.subtitlesPage()
+
+        assertThat(page).contains(
+            "2 more have subtitles found by id", "2 found by id", "Dobi.S01E01.mkv – found by id: en",
+            "Download and sync the subtitles found by id of 1 videos", "at least 30 %",
+            "downloaded: Dobi.S01E02.en.srt (synced, fits 85 %)", "not kept: de (fits only 10 % after syncing)",
+            "1 didn't fit after syncing",
+        )
+        every { downloads.canSync } returns false
+        assertThat(controller.subtitlesPage()).contains("Install ffsubsync").doesNotContain("Download and sync")
     }
 }

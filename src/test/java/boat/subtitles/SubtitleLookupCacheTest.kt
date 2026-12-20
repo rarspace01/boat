@@ -40,6 +40,23 @@ internal class SubtitleLookupCacheTest {
     }
 
     @Test
+    fun `should look a video without a hash match up again when it was looked up before the search by id`(@TempDir base: File) {
+        val file = File(base, SubtitleLookupCache.FILE_NAME).apply {
+            // as written before the search by id, without idSearched
+            writeText("""{"version":1,"lookups":{
+                "a.mkv":{"size":100,"modified":200,"hash":"h","languages":["en","de"],"searchedAt":${now.toEpochMilli()},"matches":[]},
+                "b.mkv":{"size":100,"modified":200,"hash":"h","languages":["en","de"],"searchedAt":${now.toEpochMilli()},
+                  "matches":[{"language":"en","hearingImpaired":false,"foreignPartsOnly":false,"downloadCount":1,"hashMatch":true,"fileId":7}]}}}""")
+        }
+        val cache = SubtitleLookupCache(file)
+
+        assertThat(cache.get("a.mkv")!!.isValid(100, 200, listOf("en"), now)).isFalse()
+        assertThat(cache.get("b.mkv")!!.isValid(100, 200, listOf("en"), now)).isTrue()
+        assertThat(cache.get("b.mkv")!!.isValid(100, 200, listOf("en", "de"), now)).isFalse()
+        assertThat(lookup(emptyList(), Duration.ZERO).isValid(100, 200, listOf("en"), now)).isTrue()
+    }
+
+    @Test
     fun `should start empty from a broken file`(@TempDir base: File) {
         val file = File(base, SubtitleLookupCache.FILE_NAME).apply { writeText("{broken") }
 

@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Downloads the subtitles the lookup ([SubtitleLookupService]) found by the hash of their video, so they were timed on
  * that very file, and writes them next to it ("Video.en.srt"), where Plex and VLC find them. An existing file is never
- * replaced.
+ * replaced. A subtitle found by id instead (timed on another release) is synced to the video with ffsubsync
+ * ([SubtitleSync]) first and only kept when it then lies on the speech of the video (`SUBTITLE_SYNC_MIN_FIT_PERCENT`).
  *
  * The account of OpenSubtitles may only download so many a day (VIP: 1000), so the [SubtitleDownloadQueue] is worked
  * through over days: when the downloads of today are used up it waits until OpenSubtitles renews them and then goes on
@@ -32,15 +33,19 @@ class SubtitleDownloadService internal constructor(
     private val library: () -> File?,
     private val executor: Executor,
     private val clock: () -> Instant,
+    private val sync: SubtitleSync = SubtitleSync(),
+    private val minFit: () -> Double = { BoatSettings.DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT / 100.0 },
 ) {
     @Autowired
-    constructor(openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings) : this(
+    constructor(openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings, sync: SubtitleSync) : this(
         openSubtitles,
         lookups,
         SubtitleDownloadQueue(SubtitleDownloadQueue.file(settings.cacheDir)),
         { settings.rcloneDir?.let(::File)?.takeIf { it.isAbsolute && it.isDirectory } },
         Executor { Thread.ofVirtual().start(it) },
         Instant::now,
+        sync,
+        { settings.subtitleSyncMinFitPercent / 100.0 },
     )
 
     private val running = AtomicBoolean()
@@ -65,6 +70,13 @@ class SubtitleDownloadService internal constructor(
     val isRunning: Boolean get() = running.get()
     val queued: Int get() = queue.size
     val downloadedCount: Int get() = queue.downloadedCount
+    val rejectedCount: Int get() = queue.rejectedCount
+
+    /** Whether ffsubsync is installed, the subtitles found by id can only be used with it. */
+    val canSync: Boolean get() = sync.isAvailable
+
+    /** The fit a synced subtitle needs to be kept, 0..1. */
+    val minimumFit: Double get() = minFit()
     val isPaused: Boolean get() = queue.paused
     val resumeAt: Instant? get() = queue.resumeAt
     val downloadedSinceStart: Int get() = downloadedThisRun.get()
@@ -75,14 +87,19 @@ class SubtitleDownloadService internal constructor(
 
     /**
      * Queues the best hash match of each of the [videos] (paths below the library) in each of the [languages] and
-     * starts. Only videos which were looked up have one. How many subtitles were added.
+     * starts. Only videos which were looked up have one. With [byId] (and ffsubsync installed) the best subtitle found by
+     * id is queued for the languages without a hash match, to be synced. How many subtitles were added.
      */
-    fun enqueue(videos: List<String>, languages: List<String>): Int {
+    fun enqueue(videos: List<String>, languages: List<String>, byId: Boolean = false): Int {
         val root = library() ?: return 0
+        val withSync = byId && canSync
         val items = videos.flatMap { relativePath ->
             val video = File(root, relativePath)
             val lookup = lookups.result(relativePath, video.length()) ?: return@flatMap emptyList()
-            languages.mapNotNull { language -> best(lookup.matches, language)?.let { item(relativePath, language, it) } }
+            languages.mapNotNull { language ->
+                best(lookup.matches, language)?.let { item(relativePath, language, it) }
+                    ?: if (withSync) bestById(lookup.matches, language, video.name)?.let { item(relativePath, language, it).copy(sync = true) } else null
+            }
         }
         val added = queue.add(items)
         if (added > 0) {
@@ -145,6 +162,8 @@ class SubtitleDownloadService internal constructor(
             val video = File(root, item.relativePath)
             if (!video.isFile) { queue.drop(item); continue }
             existing(video, item.language)?.let { queue.done(item, it.name, clock()); continue }
+            // checked before the download is asked for, which is counted
+            if (item.sync && !sync.isAvailable) return pauseWith("ffsubsync is not installed, the subtitles found by id can't be synced")
             val session = login?.takeIf { Duration.between(it.loggedInAt, clock()) < SESSION_RENEWAL } ?: when (val result = logIn()) {
                 is LoginResult.LoggedIn -> result.login
                 is LoginResult.Refused -> return pauseWith(result.reason)
@@ -160,6 +179,9 @@ class SubtitleDownloadService internal constructor(
                         // each download asked for is counted, so it isn't asked for again and again while the files can't be fetched
                         queue.requeue(item)
                         return breakWith("the subtitle file of ${item.relativePath} couldn't be fetched")
+                    } else if (item.sync) {
+                        syncAndWrite(video, item, bytes, link.fileName)?.let { return pauseWith(it) }
+                        failedInARow = 0
                     } else {
                         val written = write(bytes, target(video, item, link.fileName))
                             ?: return pauseWith("the subtitle couldn't be written next to ${item.relativePath}, is the library writable?")
@@ -186,6 +208,38 @@ class SubtitleDownloadService internal constructor(
         }
         logger.info("subtitle download: {} downloaded, {} queued{}", downloadedThisRun.get(), queue.size, if (queue.paused) ", stopped" else "")
         return null
+    }
+
+    /**
+     * Syncs the downloaded subtitle [bytes] to the [video] and writes it next to it if it then fits, else records it as
+     * rejected. A problem only the admin can fix, if there is one.
+     */
+    private fun syncAndWrite(video: File, item: SubtitleDownloadQueue.Item, bytes: ByteArray, fileName: String?): String? {
+        val work = Files.createTempDirectory("boat-subtitle-sync").toFile()
+        try {
+            val extension = fileName?.substringAfterLast('.', "")?.lowercase()?.takeIf { it in MediaExtensions.subtitle } ?: "srt"
+            val input = File(work, "subtitle.$extension").apply { writeBytes(bytes) }
+            val output = File(work, "synced.srt")
+            when (val result = sync.sync(video, input, output)) {
+                is SyncResult.Failed -> {
+                    logger.warn("the subtitle of {} couldn't be synced: {}", item.relativePath, result.reason)
+                    queue.rejected(item, result.reason, null, clock())
+                }
+                is SyncResult.Synced -> if (result.fit < minFit()) {
+                    logger.info("the subtitle of {} fits only {} % after syncing, it isn't kept", item.relativePath, percent(result.fit))
+                    queue.rejected(item, "fits only ${percent(result.fit)} % after syncing", result.fit, clock())
+                } else {
+                    val written = write(output.readBytes(), target(video, item, "synced.srt"))
+                        ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
+                    logger.info("synced the subtitle of {} by {} s, it fits {} %", item.relativePath, result.offsetSeconds, percent(result.fit))
+                    queue.done(item, written.name, clock(), result.fit)
+                    downloadedThisRun.incrementAndGet()
+                }
+            }
+            return null
+        } finally {
+            work.deleteRecursively()
+        }
     }
 
     private fun logIn(): LoginResult {
@@ -239,6 +293,22 @@ class SubtitleDownloadService internal constructor(
         internal fun best(matches: List<SubtitleMatch>, language: String): SubtitleMatch? =
             matches.filter { it.hashMatch && it.language == language && !it.foreignPartsOnly && it.fileId != null }
                 .sortedWith(compareBy<SubtitleMatch> { it.hearingImpaired }.thenByDescending { it.downloadCount })
+                .firstOrNull()
+
+        fun percent(fit: Double): Int = Math.round(fit * 100).toInt()
+
+        /**
+         * The best of the subtitles found by id in [language] for syncing to the video [videoName]: no forced ones, the
+         * release most like the video first ([SubtitleQueries.similarity]), then the ones without the sounds written
+         * out, then the one downloaded most. Null if there is none.
+         */
+        internal fun bestById(matches: List<SubtitleMatch>, language: String, videoName: String): SubtitleMatch? =
+            matches.filter { !it.hashMatch && it.language == language && !it.foreignPartsOnly && it.fileId != null }
+                .sortedWith(
+                    compareByDescending<SubtitleMatch> { SubtitleQueries.similarity(videoName, it.release) }
+                        .thenBy { it.hearingImpaired }
+                        .thenByDescending { it.downloadCount }
+                )
                 .firstOrNull()
 
         /** "Video.en.srt" next to the video, "Video.en.sdh.srt" with the sounds written out; the format of [fileName] if it is a subtitle. */

@@ -24,6 +24,22 @@ internal class SubtitleDownloadQueueTest {
     }
 
     @Test
+    fun `should not queue a synced subtitle again which didn't fit`() {
+        val queue = SubtitleDownloadQueue(null)
+        val synced = item(1).copy(sync = true)
+        queue.add(listOf(synced, item(2).copy(sync = true)))
+
+        queue.rejected(synced, "fits only 12 % after syncing", 0.12, Instant.EPOCH)
+        queue.done(item(2).copy(sync = true), "Dobi.S01E02.en.srt", Instant.EPOCH, 0.8)
+
+        assertThat(queue.add(listOf(item(1), item(2)))).isZero()
+        assertThat(queue.downloadedCount).isEqualTo(1)
+        assertThat(queue.rejectedCount).isEqualTo(1)
+        assertThat(queue.downloaded(item(1).relativePath).single().rejected).isEqualTo("fits only 12 % after syncing")
+        assertThat(queue.downloaded(item(2).relativePath).single().fit).isEqualTo(0.8)
+    }
+
+    @Test
     fun `should put a failing item behind the others`() {
         val queue = SubtitleDownloadQueue(null)
         queue.add(listOf(item(1), item(2)))

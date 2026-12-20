@@ -35,6 +35,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `OPENSUBTITLES_APIKEY` | | an api key of [opensubtitles.com](https://www.opensubtitles.com/consumers), to look the videos without subtitles up by their hash (admin panel, *Missing subtitles*) |
 | `OPENSUBTITLES_USER`, `OPENSUBTITLES_PASSWORD` | | the account of opensubtitles.com whose daily download limit the downloads of subtitles use (VIP: 1000 a day) |
 | `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
+| `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
 | `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`) and the queue of their downloads (`subtitleDownloads.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
@@ -248,7 +249,10 @@ weren't kept before). Nothing is changed.
 With `OPENSUBTITLES_APIKEY` set, the videos listed can be looked up on OpenSubtitles by their hash (the size of the file
 and its first and last 64 KiB, so only 128 KiB of each file are read), in the language chosen or else in
 `SUBTITLE_LANGUAGES`. A hash match is a subtitle which was uploaded with the hash of that very file, so it was timed on
-it; the page shows which videos have one and in which languages. It only searches: nothing is downloaded, and the daily
+it; the page shows which videos have one and in which languages. For a language without a hash match it searches by the
+id in the folder name: a movie by its `{tmdb-…}`, an episode (`S01E02` in the file name) by the `{tmdb-…}` of its series
+or, as OpenSubtitles knows no TVDB ids, by the IMDb id TheTVDB tells for its `{tvdb-…}`. Those subtitles were timed on
+another release and are listed as "found by id". It only searches: nothing is downloaded, and the daily
 download limit of the account isn't touched. The requests go one at a time, at most four a second (OpenSubtitles allows five
 from an address) and wait when OpenSubtitles asks for a break, so a few thousand videos take well under an hour; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
 again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
@@ -262,6 +266,16 @@ counts against the daily limit of the account (VIP: 1000), so the queue is worke
 the day are used up it waits until OpenSubtitles renews them and goes on by itself, also after a restart (the queue is
 kept in `subtitleDownloads.json`). It can be stopped, continued and cleared on the page. A login is valid for a day and
 only sent to OpenSubtitles. The page lists a downloaded video until the videos are read again.
+
+The subtitles found by id are only downloaded when asked for (a button of their own) and when
+[ffsubsync](https://github.com/smacke/ffsubsync) is installed (the Docker image has it, with `ffmpeg`): per video and
+language the release most like the file name (the same release group, source and resolution) is downloaded, synced to
+the speech of the video by ffsubsync (moved, and stretched for another frame rate) and only kept if it then fits at least
+`SUBTITLE_SYNC_MIN_FIT_PERCENT`. The fit compares how often subtitle and speech agree with how often they would by chance:
+a subtitle of the same cut fits far better than one of another cut or video (the default is a first guess); the page
+shows the fit of each synced subtitle, so the setting can be tuned. One which doesn't fit is not written and not downloaded again, it counts
+against the daily limit all the same. ffsubsync decodes the sound of the whole video, which on the mount means reading
+the whole file, a minute or more per video.
 
 ## Tests
 

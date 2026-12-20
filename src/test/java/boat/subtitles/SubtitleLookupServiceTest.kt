@@ -30,8 +30,11 @@ internal class SubtitleLookupServiceTest {
     private val cache = SubtitleLookupCache(null)
 
     // runs right away instead of on a thread of its own, the hash is the name of the file
-    private fun service(hash: (File) -> String? = { it.nameWithoutExtension }, executor: Executor = Executor { it.run() }) =
-        SubtitleLookupService(openSubtitles, cache, executor, { now }, hash)
+    private fun service(
+        hash: (File) -> String? = { it.nameWithoutExtension },
+        executor: Executor = Executor { it.run() },
+        query: (String) -> SubtitleQuery? = { null },
+    ) = SubtitleLookupService(openSubtitles, cache, executor, { now }, hash, query)
 
     private fun video(path: String) = File(base, path).apply { parentFile.mkdirs(); writeText("x") }.let { path }
 
@@ -58,6 +61,41 @@ internal class SubtitleLookupServiceTest {
         now = now.plus(Duration.ofDays(31))
         service.lookup(base, listOf(second), listOf("en"))
         assertThat(asked).hasSize(4)
+    }
+
+    @Test
+    fun `should search by id for the languages without a hash match`() {
+        val byId = """{"data":[{"attributes":{"language":"de","moviehash_match":false,"release":"Dobi.S01E01.WEB","files":[{"file_id":8}]}},
+            {"attributes":{"language":"en","moviehash_match":false,"files":[{"file_id":7}]}}]}"""
+        answers = listOf(HttpHelper.PageResponse(200, match), HttpHelper.PageResponse(200, byId))
+        val path = video("Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv")
+        val service = service(query = { SubtitleQueries.of(it) { "tt0000042" } })
+
+        service.lookup(base, listOf(path), listOf("en", "de"))
+
+        assertThat(asked).hasSize(2)
+        assertThat(asked[1]).contains("languages=de&parent_imdb_id=42&season_number=1")
+        // the hash match isn't there twice
+        assertThat(service.result(path, 1)?.matches?.map { it.fileId to it.hashMatch }).containsExactly(7L to true, 8L to false)
+
+        // all languages with a hash match: no search by id
+        answers = listOf(HttpHelper.PageResponse(200, match))
+        asked.clear()
+        service.lookup(base, listOf(video("Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E02.mkv")), listOf("en"))
+        assertThat(asked).hasSize(1)
+    }
+
+    @Test
+    fun `should look a video up again when the search by id fails`() {
+        answers = listOf(HttpHelper.PageResponse(200, none), HttpHelper.PageResponse(500, ""))
+        val path = video("Movies/Kebi (2001) {tmdb-5}/Kebi.mkv")
+        val service = service(query = { SubtitleQueries.of(it) { null } })
+
+        service.lookup(base, listOf(path), listOf("en"))
+
+        assertThat(asked[1]).contains("tmdb_id=5")
+        assertThat(done(service).failed).isEqualTo(1)
+        assertThat(service.result(path, 1)).isNull()
     }
 
     @Test

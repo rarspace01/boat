@@ -13,11 +13,30 @@ import java.time.Instant
  */
 class SubtitleDownloadQueue(private val file: File?) {
 
-    /** The subtitle [fileId] of OpenSubtitles for the video at [relativePath] in [language]. */
-    data class Item(val relativePath: String, val language: String, val fileId: Long, val hearingImpaired: Boolean)
+    /**
+     * The subtitle [fileId] of OpenSubtitles for the video at [relativePath] in [language]. [sync]: it was found by id,
+     * not by the hash of the video, and is synced to it before it is kept ([SubtitleSync]).
+     */
+    data class Item(
+        val relativePath: String,
+        val language: String,
+        val fileId: Long,
+        val hearingImpaired: Boolean,
+        val sync: Boolean = false,
+    )
 
-    /** A subtitle written next to its video, [fileName] in the folder of the video. */
-    data class Downloaded(val language: String, val fileName: String, val at: Long)
+    /**
+     * A subtitle written next to its video, [fileName] in the folder of the video. [fit] how well it lay on the speech
+     * after syncing (0..1, null if it wasn't synced). [rejected] why a synced one wasn't kept: then nothing was written
+     * and it isn't downloaded again.
+     */
+    data class Downloaded(
+        val language: String,
+        val fileName: String,
+        val at: Long,
+        val fit: Double? = null,
+        val rejected: String? = null,
+    )
 
     private class Content(
         val version: Int,
@@ -78,11 +97,18 @@ class SubtitleDownloadQueue(private val file: File?) {
     /** The next item to download, null if the queue is empty. */
     fun next(): Item? = synchronized(lock) { items.firstOrNull() }
 
-    /** The [item] was written as [fileName] (or a file of that name was there already). */
-    fun done(item: Item, fileName: String, at: Instant) = change {
+    /** The [item] was written as [fileName] (or a file of that name was there already), [fit] if it was synced. */
+    fun done(item: Item, fileName: String, at: Instant, fit: Double? = null) = change {
         items.remove(item)
         downloaded[item.relativePath] = downloaded[item.relativePath].orEmpty().filter { it.language != item.language } +
-                Downloaded(item.language, fileName, at.toEpochMilli())
+                Downloaded(item.language, fileName, at.toEpochMilli(), fit)
+    }
+
+    /** The synced [item] didn't fit its video ([reason]), it isn't kept nor downloaded again. */
+    fun rejected(item: Item, reason: String, fit: Double?, at: Instant) = change {
+        items.remove(item)
+        downloaded[item.relativePath] = downloaded[item.relativePath].orEmpty().filter { it.language != item.language } +
+                Downloaded(item.language, "", at.toEpochMilli(), fit, reason)
     }
 
     /** The [item] goes to the end of the queue, the others first. */
@@ -101,7 +127,11 @@ class SubtitleDownloadQueue(private val file: File?) {
     /** The subtitles downloaded for the video at [relativePath]. */
     fun downloaded(relativePath: String): List<Downloaded> = synchronized(lock) { downloaded[relativePath].orEmpty() }
 
-    val downloadedCount: Int get() = synchronized(lock) { downloaded.values.sumOf { it.size } }
+    /** The subtitles written, the rejected ones left out. */
+    val downloadedCount: Int get() = synchronized(lock) { downloaded.values.sumOf { list -> list.count { it.rejected == null } } }
+
+    /** The synced subtitles which didn't fit their video. */
+    val rejectedCount: Int get() = synchronized(lock) { downloaded.values.sumOf { list -> list.count { it.rejected != null } } }
 
     /** When the queue goes on by itself (the daily limit renewed, a break after failures), null for right away. */
     var resumeAt: Instant?

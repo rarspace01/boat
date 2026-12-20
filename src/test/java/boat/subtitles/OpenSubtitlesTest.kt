@@ -54,6 +54,25 @@ internal class OpenSubtitlesTest {
     }
 
     @Test
+    fun `should search by id with the parameters sorted and keep the subtitles of every release`() {
+        val search = client(response = HttpHelper.PageResponse(200, answer)).searchById(SubtitleQuery.EpisodeByImdb("tt0012345", 1, 2), listOf("en"))
+
+        assertThat(requests.single().first)
+            .isEqualTo("https://api.opensubtitles.com/api/v1/subtitles?episode_number=2&languages=en&parent_imdb_id=12345&season_number=1")
+        assertThat((search as SubtitleSearch.Found).matches.map { it.fileId }).containsExactly(7000001L, 7000002L, 7000003L)
+    }
+
+    @Test
+    fun `should build the search by id of movies and episodes of TMDB`() {
+        assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.Movie(603), listOf("de", "en")))
+            .isEqualTo("https://api.opensubtitles.com/api/v1/subtitles?languages=de,en&tmdb_id=603")
+        assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.EpisodeByTmdb(1399, 3, 9), listOf("en")))
+            .isEqualTo("https://api.opensubtitles.com/api/v1/subtitles?episode_number=9&languages=en&parent_tmdb_id=1399&season_number=3")
+        assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.EpisodeByImdb("tt00", 1, 1), listOf("en"))).isNull()
+        assertThat(OpenSubtitles.idSearchUrl(SubtitleQuery.EpisodeByImdb("nm123", 1, 1), listOf("en"))).isNull()
+    }
+
+    @Test
     fun `should tell a refused key, a rate limit and a failure apart`() {
         assertThat(client(response = HttpHelper.PageResponse(401, "")).searchByHash("1", listOf("en"))).isEqualTo(SubtitleSearch.Refused(401))
         assertThat(client(response = HttpHelper.PageResponse(0, "")).searchByHash("1", listOf("en"))).isInstanceOf(SubtitleSearch.Failed::class.java)
