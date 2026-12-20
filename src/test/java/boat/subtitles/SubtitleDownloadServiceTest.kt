@@ -34,7 +34,7 @@ internal class SubtitleDownloadServiceTest {
     private val lookupCache = SubtitleLookupCache(null)
     private val openSubtitles = FakeOpenSubtitlesTransport.client(transport, clock = { now })
     private val lookups = SubtitleLookupService(openSubtitles, lookupCache, { it.run() }, { now }, { null })
-    private val queueFile get() = File(base, "cache/${SubtitleDownloadQueue.FILE_NAME}")
+    private val queueStore = InMemorySubtitleDownloadStore()
 
     /** ffsubsync is a stand-in which logs this score, null: it isn't installed. */
     private var syncScore: Double? = null
@@ -44,7 +44,7 @@ internal class SubtitleDownloadServiceTest {
 
     // runs right away instead of on a thread of its own
     private fun service(executor: Executor = Executor { it.run() }) =
-        SubtitleDownloadService(openSubtitles, lookups, SubtitleDownloadQueue(queueFile), { library }, executor, { now }, sync, { 0.3 })
+        SubtitleDownloadService(openSubtitles, lookups, SubtitleDownloadQueue(queueStore), { library }, executor, { now }, sync, { 0.3 })
 
     private val srt = "1\n00:00:01,000 --> 00:00:04,000\nHello\n\n2\n00:01:36,500 --> 00:01:40,000\nWorld\n"
 
@@ -134,7 +134,7 @@ internal class SubtitleDownloadServiceTest {
         assertThat(service.queued).isEqualTo(2)
         assertThat(service.resumeAt).isEqualTo(reset.plus(Duration.ofMinutes(1)))
 
-        val fresh = SubtitleDownloadService(openSubtitles, lookups, SubtitleDownloadQueue(null), { library }, { it.run() }, { now })
+        val fresh = SubtitleDownloadService(openSubtitles, lookups, SubtitleDownloadQueue(InMemorySubtitleDownloadStore()), { library }, { it.run() }, { now })
         downloadsAsked = 1
         fresh.enqueue(listOf(episode(5)), listOf("en"))
         assertThat(fresh.resumeAt).isEqualTo(now.plus(Duration.ofHours(1)))
@@ -155,7 +155,7 @@ internal class SubtitleDownloadServiceTest {
     fun `should stop until it is started again when the login is refused`() {
         val refusing = FakeOpenSubtitlesTransport({ HttpHelper.PageResponse(401, "") })
         val client = FakeOpenSubtitlesTransport.client(refusing)
-        val service = SubtitleDownloadService(client, lookups, SubtitleDownloadQueue(null), { library }, { it.run() }, { now })
+        val service = SubtitleDownloadService(client, lookups, SubtitleDownloadQueue(InMemorySubtitleDownloadStore()), { library }, { it.run() }, { now })
 
         service.enqueue(listOf(episode(1)), listOf("en"))
 

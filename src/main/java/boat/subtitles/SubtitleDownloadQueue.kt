@@ -1,17 +1,20 @@
 package boat.subtitles
 
-import boat.core.AtomicFile
 import boat.core.LoggerDelegate
 import com.google.gson.Gson
 import java.io.File
 import java.time.Instant
 
 /**
- * The subtitles still to download and the ones downloaded, by the path of their video below the library root. Kept in
- * [file] (null only in memory) after every change, so a restart, also while the queue waits for the next day, goes on
- * where it was.
+ * The subtitles still to download and the ones downloaded (or rejected after syncing), by the path of their video below
+ * the library root. Kept in the [store] (MongoDB): it isn't a cache, a lost record of what was downloaded would cost
+ * downloads of the daily limit again. All of it is in memory as well, the page asks about every video it lists; every
+ * change is written through, so a restart, also while the queue waits for the next day, goes on where it was.
+ *
+ * The queue was kept in a file in `CACHE_DIR` before: a [legacyFile] is taken over once into an empty store and
+ * renamed to `….migrated`.
  */
-class SubtitleDownloadQueue(private val file: File?) {
+class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile: File? = null) {
 
     /**
      * The subtitle [fileId] of OpenSubtitles for the video at [relativePath] in [language]. [sync]: it was found by id,
@@ -38,7 +41,32 @@ class SubtitleDownloadQueue(private val file: File?) {
         val rejected: String? = null,
     )
 
-    private class Content(
+    private val lock = Any()
+    private val items = ArrayList<Item>()
+    private val downloaded = HashMap<String, List<Downloaded>>()
+    private var lastQueuedAt = 0L
+    private var state = SubtitleDownloadState()
+
+    init {
+        load()
+        legacyFile?.takeIf { it.isFile }?.let(::takeOver)
+    }
+
+    private fun load() {
+        try {
+            val records = store.records()
+            records.filter { it.queuedAt != null }.sortedBy { it.queuedAt }.forEach { items.add(it.item()) }
+            records.filter { it.queuedAt == null }.groupBy { it.relativePath }.forEach { (path, list) ->
+                downloaded[path] = list.map { Downloaded(it.language, it.fileName.orEmpty(), it.at ?: 0, it.fit, it.rejected) }
+            }
+            lastQueuedAt = records.mapNotNull { it.queuedAt }.maxOrNull() ?: 0
+            store.state()?.let { state = it }
+        } catch (e: Exception) {
+            logger.error("the subtitle download queue can't be read from MongoDB, starting empty: {}", e.message)
+        }
+    }
+
+    private class LegacyContent(
         val version: Int,
         val items: List<Item>?,
         val downloaded: Map<String, List<Downloaded>>?,
@@ -47,77 +75,106 @@ class SubtitleDownloadQueue(private val file: File?) {
         val resetAt: Long?,
     )
 
-    private val lock = Any()
-    private var items = ArrayList<Item>()
-    private var downloaded = HashMap<String, List<Downloaded>>()
-    private var resumeAtMillis: Long? = null
-    private var isPaused = false
-    private var resetAtMillis: Long? = null
-
-    init {
-        load()
-    }
-
-    private fun load() {
-        val source = file?.takeIf { it.isFile } ?: return
-        try {
-            val content = source.bufferedReader().use { gson.fromJson(it, Content::class.java) } ?: return
-            if (content.version != VERSION) return
-            items = ArrayList(content.items.orEmpty())
-            downloaded = HashMap(content.downloaded.orEmpty())
-            resumeAtMillis = content.resumeAt
-            isPaused = content.paused == true
-            resetAtMillis = content.resetAt
-        } catch (e: Exception) {
-            logger.warn("the subtitle download queue {} can't be read, starting empty: {}", source, e.message)
+    /** The queue of the file it was kept in before, into the store if that is empty; the file is renamed. */
+    private fun takeOver(file: File) {
+        synchronized(lock) {
+            if (items.isNotEmpty() || downloaded.isNotEmpty()) return
+            val content = runCatching { file.bufferedReader().use { gson.fromJson(it, LegacyContent::class.java) } }.getOrNull()
+            if (content == null || content.version != LEGACY_VERSION) {
+                logger.warn("the old subtitle download queue {} can't be read, it isn't taken over", file)
+                return
+            }
+            try {
+                val records = content.downloaded.orEmpty().flatMap { (path, list) ->
+                    list.map { SubtitleDownloadRecord(SubtitleDownloadRecord.id(path, it.language), path, it.language, 0, false,
+                        fileName = it.fileName, at = it.at, fit = it.fit, rejected = it.rejected) }
+                } + content.items.orEmpty().map { record(it, ++lastQueuedAt) }
+                store.insert(records)
+                state = SubtitleDownloadState(resumeAt = content.resumeAt, paused = content.paused == true, resetAt = content.resetAt)
+                store.save(state)
+                items.addAll(content.items.orEmpty())
+                downloaded.putAll(content.downloaded.orEmpty())
+                file.renameTo(File(file.parentFile, file.name + ".migrated"))
+                logger.info("took over {} queued and {} downloaded subtitles from {}", items.size, downloaded.values.sumOf { it.size }, file)
+            } catch (e: Exception) {
+                logger.error("the old subtitle download queue {} can't be taken over: {}", file, e.message)
+            }
         }
     }
 
-    private fun save() {
-        val target = file ?: return
-        try {
-            AtomicFile.write(target) { gson.toJson(Content(VERSION, items, downloaded, resumeAtMillis, isPaused, resetAtMillis), it) }
-        } catch (e: Exception) {
-            logger.warn("the subtitle download queue can't be written to {}: {}", target, e.message)
+    private fun SubtitleDownloadRecord.item() = Item(relativePath, language, fileId, hearingImpaired, sync)
+
+    private fun record(item: Item, queuedAt: Long) = SubtitleDownloadRecord(
+        SubtitleDownloadRecord.id(item.relativePath, item.language), item.relativePath, item.language, item.fileId,
+        item.hearingImpaired, item.sync, queuedAt = queuedAt,
+    )
+
+    /** A change in memory, then written to the store; a failed write is logged, the queue goes on. */
+    private fun <T> change(write: () -> Unit = {}, block: () -> T): T = synchronized(lock) {
+        block().also {
+            try {
+                write()
+            } catch (e: Exception) {
+                logger.warn("the subtitle download queue can't be written to MongoDB: {}", e.message)
+            }
         }
     }
-
-    private fun <T> change(block: () -> T): T = synchronized(lock) { block().also { save() } }
 
     /** Adds the [new] items whose video and language are neither queued nor downloaded, how many were added. */
-    fun add(new: List<Item>): Int = change {
-        val known = items.map { it.relativePath to it.language }.toHashSet()
-        val added = new.filter { item ->
-            downloaded[item.relativePath].orEmpty().none { it.language == item.language } && known.add(item.relativePath to item.language)
+    fun add(new: List<Item>): Int {
+        var added: List<Item> = emptyList()
+        return change({ store.insert(added.map { record(it, ++lastQueuedAt) }) }) {
+            val known = items.map { it.relativePath to it.language }.toHashSet()
+            added = new.filter { item ->
+                downloaded[item.relativePath].orEmpty().none { it.language == item.language } && known.add(item.relativePath to item.language)
+            }
+            items.addAll(added)
+            added.size
         }
-        items.addAll(added)
-        added.size
     }
 
     /** The next item to download, null if the queue is empty. */
     fun next(): Item? = synchronized(lock) { items.firstOrNull() }
 
-    /** The [item] was written as [fileName] (or a file of that name was there already), [fit] if it was synced. */
-    fun done(item: Item, fileName: String, at: Instant, fit: Double? = null) = change {
-        items.remove(item)
-        downloaded[item.relativePath] = downloaded[item.relativePath].orEmpty().filter { it.language != item.language } +
-                Downloaded(item.language, fileName, at.toEpochMilli(), fit)
+    private fun finish(item: Item, result: Downloaded) {
+        change({
+            store.save(record(item, 0).copy(queuedAt = null, fileName = result.fileName, at = result.at, fit = result.fit, rejected = result.rejected))
+        }) {
+            items.remove(item)
+            downloaded[item.relativePath] = downloaded[item.relativePath].orEmpty().filter { it.language != item.language } + result
+        }
     }
+
+    /** The [item] was written as [fileName] (or a file of that name was there already), [fit] if it was synced. */
+    fun done(item: Item, fileName: String, at: Instant, fit: Double? = null) =
+        finish(item, Downloaded(item.language, fileName, at.toEpochMilli(), fit))
 
     /** The synced [item] didn't fit its video ([reason]), it isn't kept nor downloaded again. */
-    fun rejected(item: Item, reason: String, fit: Double?, at: Instant) = change {
-        items.remove(item)
-        downloaded[item.relativePath] = downloaded[item.relativePath].orEmpty().filter { it.language != item.language } +
-                Downloaded(item.language, "", at.toEpochMilli(), fit, reason)
-    }
+    fun rejected(item: Item, reason: String, fit: Double?, at: Instant) =
+        finish(item, Downloaded(item.language, "", at.toEpochMilli(), fit, reason))
 
     /** The [item] goes to the end of the queue, the others first. */
-    fun requeue(item: Item) = change { if (items.remove(item)) items.add(item) }
+    fun requeue(item: Item) {
+        var moved = false
+        change({ if (moved) store.save(record(item, ++lastQueuedAt)) }) {
+            moved = items.remove(item)
+            if (moved) items.add(item)
+        }
+    }
 
     /** The [item] can't be downloaded (the video or the subtitle is gone), it leaves the queue. */
-    fun drop(item: Item) = change { items.remove(item) }
+    fun drop(item: Item) {
+        change({ store.delete(listOf(SubtitleDownloadRecord.id(item.relativePath, item.language))) }) { items.remove(item) }
+    }
 
-    fun clear() = change { items.clear(); resumeAtMillis = null }
+    fun clear() {
+        var ids: List<String> = emptyList()
+        change({ store.delete(ids); store.save(state) }) {
+            ids = items.map { SubtitleDownloadRecord.id(it.relativePath, it.language) }
+            items.clear()
+            state = state.copy(resumeAt = null)
+        }
+    }
 
     val size: Int get() = synchronized(lock) { items.size }
 
@@ -133,29 +190,32 @@ class SubtitleDownloadQueue(private val file: File?) {
     /** The synced subtitles which didn't fit their video. */
     val rejectedCount: Int get() = synchronized(lock) { downloaded.values.sumOf { list -> list.count { it.rejected != null } } }
 
+    private fun changeState(update: (SubtitleDownloadState) -> SubtitleDownloadState) =
+        change({ store.save(state) }) { state = update(state) }
+
     /** When the queue goes on by itself (the daily limit renewed, a break after failures), null for right away. */
     var resumeAt: Instant?
-        get() = synchronized(lock) { resumeAtMillis?.let(Instant::ofEpochMilli) }
-        set(value) = change { resumeAtMillis = value?.toEpochMilli() }
+        get() = synchronized(lock) { state.resumeAt?.let(Instant::ofEpochMilli) }
+        set(value) = changeState { it.copy(resumeAt = value?.toEpochMilli()) }
 
     /** Stopped by the admin: it only goes on when asked. */
     var paused: Boolean
-        get() = synchronized(lock) { isPaused }
-        set(value) = change { isPaused = value }
+        get() = synchronized(lock) { state.paused }
+        set(value) = changeState { it.copy(paused = value) }
 
     /** When OpenSubtitles last said the daily limit renews, for a refusal which doesn't say. */
     var resetAt: Instant?
-        get() = synchronized(lock) { resetAtMillis?.let(Instant::ofEpochMilli) }
-        set(value) = change { resetAtMillis = value?.toEpochMilli() }
+        get() = synchronized(lock) { state.resetAt?.let(Instant::ofEpochMilli) }
+        set(value) = changeState { it.copy(resetAt = value?.toEpochMilli()) }
 
     companion object {
         private val logger by LoggerDelegate()
         private val gson = Gson()
 
-        private const val VERSION = 1
+        private const val LEGACY_VERSION = 1
         const val FILE_NAME = "subtitleDownloads.json"
 
-        /** The queue file in `CACHE_DIR`, in the working directory if it isn't set. */
+        /** The file the queue was kept in before, in `CACHE_DIR` or the working directory. */
         fun file(cacheDir: String?): File = cacheDir?.takeIf { it.isNotBlank() }?.let { File(it, FILE_NAME) } ?: File(FILE_NAME)
     }
 }

@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * The account of OpenSubtitles may only download so many a day (VIP: 1000), so the [SubtitleDownloadQueue] is worked
  * through over days: when the downloads of today are used up it waits until OpenSubtitles renews them and then goes on
- * by itself ([resumeWhenDue]), also after a restart. Stopping it keeps the queue.
+ * by itself ([resumeWhenDue]), also after a restart (the queue is kept in MongoDB). Stopping it keeps the queue.
  */
 @Service
 class SubtitleDownloadService internal constructor(
@@ -37,10 +37,12 @@ class SubtitleDownloadService internal constructor(
     private val minFit: () -> Double = { BoatSettings.DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT / 100.0 },
 ) {
     @Autowired
-    constructor(openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings, sync: SubtitleSync) : this(
+    constructor(
+        openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings, sync: SubtitleSync, store: SubtitleDownloadStore,
+    ) : this(
         openSubtitles,
         lookups,
-        SubtitleDownloadQueue(SubtitleDownloadQueue.file(settings.cacheDir)),
+        SubtitleDownloadQueue(store, SubtitleDownloadQueue.file(settings.cacheDir)),
         { settings.rcloneDir?.let(::File)?.takeIf { it.isAbsolute && it.isDirectory } },
         Executor { Thread.ofVirtual().start(it) },
         Instant::now,
