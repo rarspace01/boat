@@ -41,6 +41,12 @@ object TorrentRating {
      */
     const val TOO_SMALL_RATING_FACTOR = 0.1
 
+    /**
+     * A season pack whose files miss aired episodes ([boat.releases.SeasonRelease.missingEpisodes]) comes after the
+     * complete ones but is not filtered, it might be all there is and it has the other episodes.
+     */
+    const val INCOMPLETE_SEASON_RATING_FACTOR = 0.3
+
     /** What a release name says it is, for the size it should at least have ([minimumSizeInMB]). */
     internal enum class ReleaseKind { EPISODE, SEASON, MOVIE }
 
@@ -207,6 +213,26 @@ object TorrentRating {
             debugAdditional
         )
         return torrent.copy(searchRating = searchRating, debugRating = debugRating)
+    }
+
+    /**
+     * The [torrents] rated down by [INCOMPLETE_SEASON_RATING_FACTOR] if [missingEpisodesOf] tells episodes they miss,
+     * sorted by the rating again ([TorrentComparator]). Only known once the hosters listed the files, so after
+     * [evaluateRating], and with the aired episodes of the series.
+     */
+    fun withIncompleteSeasonPenalty(torrents: List<SearchHit>, missingEpisodesOf: (SearchHit) -> List<Int>?): List<SearchHit> {
+        var penalized = false
+        val rated = torrents.map { torrent ->
+            if (missingEpisodesOf(torrent).isNullOrEmpty()) torrent else {
+                penalized = true
+                torrent.copy(
+                    searchRating = torrent.searchRating * INCOMPLETE_SEASON_RATING_FACTOR,
+                    debugRating = (torrent.debugRating + " * 🧩%.2f".format(Locale.ROOT, INCOMPLETE_SEASON_RATING_FACTOR)).trim(),
+                )
+            }
+        }
+        // the order of the search stays as it was if nothing changed
+        return if (penalized) rated.sortedWith(TorrentComparator) else rated
     }
 
     enum class YearMatch { MATCH, MISMATCH, UNKNOWN }
