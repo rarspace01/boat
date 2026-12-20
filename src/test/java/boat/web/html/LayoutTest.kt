@@ -12,7 +12,7 @@ internal class LayoutTest {
     fun shouldShowTheAdminSectionToAdminsOnly() {
         assertThat(header(layoutPage("Search", Section.SEARCH, isAdmin = true) {})).isEqualTo(
             "<nav aria-label=\"boat\"><a href=\"./search\" aria-current=\"page\">Search</a><a href=\"./searchList\">List</a>" +
-                "<a href=\"./progress\">Progress</a><a href=\"./admin\">Admin</a></nav>"
+                "<a href=\"./progress\">Progress</a><a href=\"./status\">Status</a><a href=\"./admin\">Admin</a></nav>"
         )
         assertThat(header(layoutPage("Search", Section.SEARCH) {})).doesNotContain("admin")
     }

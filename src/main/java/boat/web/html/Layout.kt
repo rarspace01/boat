@@ -17,6 +17,7 @@ enum class Section(val label: String, val href: String) {
     SEARCH("Search", "search"),
     LIST("List", "searchList"),
     PROGRESS("Progress", "progress"),
+    STATUS("Status", "status"),
     ADMIN("Admin", "admin"),
 }
 

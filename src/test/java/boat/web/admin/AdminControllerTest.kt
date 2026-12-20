@@ -1,9 +1,5 @@
 package boat.web.admin
 
-import boat.web.admin.AdminController.Companion.cacheStatistics
-import boat.web.admin.AdminController.Companion.caches
-import boat.web.admin.AdminController.Companion.searchCache
-import boat.web.admin.AdminController.Companion.searchEngineTimes
 import boat.web.admin.AdminController.Companion.userStatistics
 import boat.web.html.html
 import boat.media.MediaCache
@@ -19,7 +15,6 @@ import boat.security.CachedAuthenticationProvider
 import boat.rename.DuplicateCleanupService
 import boat.rename.DuplicateCleaner
 import boat.rename.RenameRunService
-import boat.search.TorrentSearchEngineService
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
@@ -45,7 +40,6 @@ internal class AdminControllerTest {
     private val mediaProxyService: MediaProxyService = mockk()
     private val cloudFileService: CloudFileService = mockk<CloudFileService>()
     private val libraryIndex: LibraryIndex = spyk(LibraryIndex(cloudFileService, BoatSettings { null }))
-    private val torrentSearchEngineService: TorrentSearchEngineService = mockk { every { responseTimes } returns null }
     private val contentRenamer: ContentRenamer = mockk()
     private val duplicateCleanup: DuplicateCleanupService = mockk(relaxed = true) {
         every { state } returns DuplicateCleanupService.State.Idle
@@ -56,7 +50,7 @@ internal class AdminControllerTest {
     private val queueService: boat.queue.QueueService = mockk(relaxed = true)
     private var libraryRoot: String? = "remote:Library"
     private val settings = BoatSettings { key -> libraryRoot.takeIf { key == BoatSettings.RCLONE_DIR } }
-    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService, libraryIndex, torrentSearchEngineService)
+    private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService)
     private val fileBrowser = FileBrowserController(cloudFileService, libraryIndex, contentRenamer, settings)
     private val libraryCleanup = LibraryCleanupController(cloudFileService, libraryIndex, mediaProxyService, queueService, settings)
     private val duplicateController = DuplicateController(cloudFileService, libraryIndex, duplicateCleanup, settings)
@@ -73,28 +67,11 @@ internal class AdminControllerTest {
     }
 
     @Test
-    fun shouldListTheCachesWithTheirTtl() {
-        assertThat(html { caches() }).contains("torrents at the hosters: 10.0 s", "free space: 10 min 00 s")
-        assertThat(controller.admin(null)).contains("<h3>Caches</h3>", "logins: 10 min 00 s")
-    }
-
-    @Test
     fun shouldBeLaidOutLikeTheOtherPages() {
         assertThat(controller.admin("Added user dobi")).contains(
             "<a href=\"./progress\">Progress</a>", "<a href=\"./admin\" aria-current=\"page\">Admin</a>",
             "<div class=\"banner\" role=\"status\">Added user dobi</div>",
         ).doesNotContain("Back to progress")
-    }
-
-    @Test
-    fun shouldShowTheResponseTimesOfTheSearchEngines() {
-        assertThat(html { searchEngineTimes(null) }).contains("not measured yet")
-
-        val times = TorrentSearchEngineService.ResponseTimes(
-            java.time.Instant.parse("2026-01-02T03:04:00Z"), listOf(TorrentSearchEngineService.ResponseTime("Knaben", 870))
-        )
-
-        assertThat(html { searchEngineTimes(times) }).contains("2026-01-02 03:04 UTC", "Knaben: 870 ms")
     }
 
     @Test
@@ -224,36 +201,6 @@ internal class AdminControllerTest {
         val html = controller.admin(null)
 
         assertThat(html).contains("last login: 2026-01-02 03:04 UTC", "last login: unknown")
-    }
-
-    @Test
-    fun shouldShowTheMediaCacheStatistics() {
-        every { userRepository.findAll() } returns emptyList()
-        every { mediaProxyService.cacheStatistics() } returns
-            MediaCache.Statistics(5, 100, 2, 17, java.time.Instant.parse("2026-01-02T03:04:05Z").toEpochMilli())
-
-        val html = controller.admin(null)
-
-        assertThat(html).contains("entries: 5 of 100 (2 expired)", "media items: 17", "oldest entry: 2026-01-02 03:04 UTC")
-        assertThat(html).contains("<h3>Search cache</h3>not built yet since the start")
-    }
-
-    @Test
-    fun shouldShowAnEmptyMediaCache() {
-        assertThat(html { cacheStatistics(MediaCache.Statistics(0, 100, 0, 0, null)) })
-            .contains("entries: 0 of 100", "oldest entry: none")
-    }
-
-    @Test
-    fun shouldShowHowLongTheSearchCacheTookToBuild() {
-        val now = java.time.Instant.parse("2026-02-01T12:00:00Z")
-        val last = LibraryIndex.Refresh(java.time.Instant.parse("2026-02-01T06:02:15Z"), java.time.Duration.ofSeconds(135), 56)
-
-        assertThat(html { searchCache(last, null, now) })
-            .contains("last build: 2026-02-01 06:02 UTC, took 2 min 15 s for 56 folders (2.4 s per folder)")
-            .doesNotContain("building since")
-        assertThat(html { searchCache(null, java.time.Instant.parse("2026-02-01T11:58:00Z"), now) })
-            .contains("not built yet since the start", "building since 2026-02-01 11:58 UTC (2 min 00 s)")
     }
 
     @Test

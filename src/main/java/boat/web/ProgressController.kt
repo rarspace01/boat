@@ -52,7 +52,7 @@ import java.time.format.DateTimeFormatter
 /**
  * The progress page: the transfers of all users, by what they wait for, the queue and the subscriptions, with their
  * buttons. It only reads the database, the hosters aren't asked, so it loads quickly. The status of boat itself is on
- * the admin pages (`/boat/admin/status`).
+ * the status page ([StatusController]).
  */
 @RestController
 class ProgressController(
@@ -200,10 +200,6 @@ class ProgressController(
                 p(classes = "meta") { +"The downloads update themselves every $DOWNLOADING_REFRESH_SECONDS s, the page every $REFRESH_SECONDS s." }
             } else if (changing) {
                 p(classes = "meta") { +"This page updates itself every $REFRESH_SECONDS s." }
-            }
-            if (isAdmin) {
-                // the admin pages are linked in the header
-                p { a(href = "./admin/status") { +"System status" } }
             }
         }
     }

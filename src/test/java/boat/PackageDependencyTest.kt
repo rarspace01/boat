@@ -193,6 +193,7 @@ class PackageDependencyTest {
             "boat.transfer -> boat.media",
             "boat.web -> boat.core",
             "boat.web -> boat.download",
+            "boat.web -> boat.hoster",
             "boat.web -> boat.jobs",
             "boat.web -> boat.library",
             "boat.web -> boat.media",
