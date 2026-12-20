@@ -105,6 +105,14 @@ class HosterGateway(
     }
 
     /**
+     * The active slots all hosters have left for a new transfer ([freeSlotsFor]): torrents which are finished or failed
+     * at a hoster don't take one, boat's transfers which wait to be sent to it do. Null if the hosters can't be asked
+     * for their torrents.
+     */
+    fun freeActiveSlots(transfers: List<Transfer>): Int? =
+        freeSlotsFor(transfers).takeIf { it.isNotEmpty() }?.values?.sumOf { it.coerceAtLeast(0) }
+
+    /**
      * How many more transfers [hoster] takes now: its active limit minus what it still works on. That is the larger of
      * what it lists as active ([listed], also torrents boat didn't add) and the transfers boat sent it which aren't ready
      * yet (a torrent the hoster only queued may not be listed yet).

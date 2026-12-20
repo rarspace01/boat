@@ -200,14 +200,15 @@ internal class DownloadMonitorScheduleTest {
     }
 
     @Test
-    fun shouldWaitWhileTooManyTorrentsAreActiveAtTheHoster() {
+    fun shouldWaitWhileNoHosterHasAFreeActiveSlot() {
         mode(search = true, download = false)
         every { cloudService.isTargetFolderReady } returns true
         every { queueService.getQueue() } returns listOf(mockk(relaxed = true))
         every { transferService.getAll() } returns emptyList()
-        every { hosters.hosterTransfers } returns (1..boat.queue.QueueProcessor.MAX_QUEUE_DOWNLOADS_LIMIT).map {
+        every { hosters.hosterTransfers } returns (1..20).map {
             HosterTransfer("test", name = "t$it", remoteTransferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
         }
+        every { hosters.freeActiveSlots(any()) } returns 1
 
         downloadMonitor.checkForQueueEntries()
 

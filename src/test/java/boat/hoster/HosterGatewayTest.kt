@@ -99,6 +99,40 @@ internal class HosterGatewayTest {
     }
 
     @Test
+    fun shouldCountOnlyTheTorrentsAHosterStillWorksOnAgainstItsSlots() {
+        val failedAndFinished = listOf(TransferStatus.ERROR, TransferStatus.UPLOAD_TO_DRIVE_FAILED, TransferStatus.READY_TO_BE_DOWNLOADED,
+            TransferStatus.UNKNOWN, TransferStatus.NONE).flatMap { status ->
+            List(10) { i -> HosterTransfer(source = "First", remoteId = "$status-$i", remoteTransferStatus = status) }
+        }
+        val first = hoster("First", 1, 900_000.0, transfers = failedAndFinished + active("First", 22))
+        every { first.getMaximumActiveTransfers() } returns 25
+
+        assertThat(HosterGateway(listOf(first)).freeActiveSlots(emptyList())).isEqualTo(3)
+        // boat's transfer which waits to be sent takes a slot too
+        assertThat(HosterGateway(listOf(first)).freeActiveSlots(listOf(Transfer(source = "First", transferStatus = TransferStatus.ADDED))))
+            .isEqualTo(2)
+    }
+
+    @Test
+    fun shouldAddUpTheFreeSlotsOfAllHosters() {
+        val full = hoster("First", 1, 900_000.0, transfers = active("First", 26))
+        val free = hoster("Second", 2, 100_000.0, transfers = active("Second", 28))
+        every { full.getMaximumActiveTransfers() } returns 25
+        every { free.getMaximumActiveTransfers() } returns 30
+
+        assertThat(HosterGateway(listOf(full, free)).freeActiveSlots(emptyList())).isEqualTo(2)
+        assertThat(HosterGateway(listOf(full)).freeActiveSlots(emptyList())).isEqualTo(0)
+    }
+
+    @Test
+    fun shouldNotKnowTheFreeSlotsIfTheHostersCantBeAsked() {
+        val failing = hoster("First", 1, 900_000.0)
+        every { failing.getTransfers() } throws java.io.IOException("offline")
+
+        assertThat(HosterGateway(listOf(failing)).freeActiveSlots(emptyList())).isNull()
+    }
+
+    @Test
     fun shouldNotAskAnyHosterForTheTransferOfAnUnknownOne() {
         val known = hoster("Known", 1, 0.0)
         val gateway = HosterGateway(listOf(known))
