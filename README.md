@@ -32,8 +32,10 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `RCLONEDIR` | | **required**, the rclone path of the library, e.g. `remote:Library`, or an absolute local folder (e.g. `/mnt/library`), which boat then lists itself without rclone |
 | `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY`, `TORBOX_APIKEY` | | at least one multifilehoster, a warning is logged if none is set. AllDebrid and TorBox are only used with a key; TorBox (key from torbox.app/settings) gets new transfers after Premiumize and AllDebrid run out of traffic, and those it has cached. Its free plan counts as without traffic |
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
+| `OPENSUBTITLES_APIKEY` | | an api key of [opensubtitles.com](https://www.opensubtitles.com/consumers), to look the videos without subtitles up by their hash (admin panel, *Missing subtitles*) |
+| `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
-| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
+| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
@@ -241,6 +243,15 @@ the same name is next to it ("Video.mkv" and "Video.en.srt", also in a `Subs` fo
 forced subtitles don't count. It is the same run as the re-encode estimate and needs `RCLONEDIR` to be a local folder
 as well: a file read before is only read again if it changed (once more after this check came, its subtitle tracks
 weren't kept before). Nothing is changed.
+
+With `OPENSUBTITLES_APIKEY` set, the videos listed can be looked up on OpenSubtitles by their hash (the size of the file
+and its first and last 64 KiB, so only 128 KiB of each file are read), in the language chosen or else in
+`SUBTITLE_LANGUAGES`. A hash match is a subtitle which was uploaded with the hash of that very file, so it was timed on
+it; the page shows which videos have one and in which languages. It only searches: nothing is downloaded, and the daily
+download limit of the account isn't touched. The requests go one at a time, at most four a second (OpenSubtitles allows five
+from an address) and wait when OpenSubtitles asks for a break, so a few thousand videos take well under an hour; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
+again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
+otherwise.
 
 ## Tests
 

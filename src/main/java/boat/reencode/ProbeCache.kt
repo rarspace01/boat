@@ -1,11 +1,9 @@
 package boat.reencode
 
+import boat.core.AtomicFile
 import boat.core.LoggerDelegate
 import com.google.gson.Gson
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.Objects
 
 /**
@@ -68,15 +66,7 @@ class ProbeCache(private val file: File?, private val saveEvery: Int = 500) {
             val current = entries ?: return
             if (unsaved == 0) return
             try {
-                target.parentFile?.mkdirs()
-                // written next to it first and then moved over it, a kill while writing must not leave a broken file
-                val temporary = File(target.parentFile, target.name + ".tmp")
-                temporary.bufferedWriter().use { gson.toJson(Content(VERSION, current), it) }
-                try {
-                    Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                }
+                AtomicFile.write(target) { gson.toJson(Content(VERSION, current), it) }
                 unsaved = 0
             } catch (e: Exception) {
                 logger.warn("the re-encode probe cache can't be written to {}: {}", target, e.message)

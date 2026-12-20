@@ -1,6 +1,6 @@
 name: Live tests
 
-# The tests tagged "live" talk to the real search engines, TMDB/TVDB and trackers. They are not part of the build,
+# The tests tagged "live" talk to the real search engines, TMDB/TVDB, trackers and OpenSubtitles. They are not part of the build,
 # sites go down and change, so they run once a week and on request.
 on:
   schedule:
@@ -36,6 +36,7 @@ jobs:
           PREMIUMIZE_APIKEY: ${{ secrets.PREMIUMIZE_APIKEY }}
           ALLDEBRID_APIKEY: ${{ secrets.ALLDEBRID_APIKEY }}
           TORBOX_APIKEY: ${{ secrets.TORBOX_APIKEY }}
+          OPENSUBTITLES_APIKEY: ${{ secrets.OPENSUBTITLES_APIKEY }}
           MONGO_URI: ${{ secrets.MONGO_URI }}
         run: ./gradlew liveTest
 
