@@ -100,6 +100,40 @@ object SeasonRelease {
         return releaseWords.joinToString(" ")
     }
 
+    /**
+     * True if the release [name] names the [title]: its words one after the other as whole words, somewhere in the name
+     * (a site or a group may be in front, the original title behind). Written together counts too ("Dobi.Fana" and
+     * "DobiFana"), a leading article of the title may be left out where the name starts. Not a name which only has the
+     * words of the title inside other words or apart ("My Dobi Friends Secret Fanatic" isn't "Dobi Fana"). What
+     * [titleWordsOf] leaves out doesn't count, a title without other words is in any name.
+     */
+    fun namesTitle(name: String, title: String): Boolean {
+        val releaseWords = titleWordsOf(name.replace(sitePrefixPattern, ""))
+        val titleWords = titleWordsOf(title)
+        if (titleWords.isEmpty()) return true
+        if (releaseWords.indices.any { startsWithTitle(releaseWords, it, titleWords) }) return true
+        // without its article only where the name starts: "Kevus Fana" isn't "The Fana"
+        val withoutArticle = titleWords.drop(1).takeIf { titleWords.size > 1 && titleWords.first() in articles } ?: return false
+        return startsWithTitle(releaseWords, 0, withoutArticle)
+    }
+
+    private val articles = setOf("the", "a", "an")
+
+    /**
+     * Whether the [releaseWords] from [start] on are the [titleWords], one by one or written together ("DobiFana" for
+     * "Dobi Fana", "Dobi Fana" for "DobiFana").
+     */
+    private fun startsWithTitle(releaseWords: List<String>, start: Int, titleWords: List<String>): Boolean {
+        if (releaseWords.subList(start, releaseWords.size).take(titleWords.size) == titleWords) return true
+        val joined = titleWords.joinToString("")
+        val run = StringBuilder()
+        for (word in releaseWords.subList(start, releaseWords.size)) {
+            run.append(word)
+            if (run.length >= joined.length) break
+        }
+        return run.toString() == joined
+    }
+
     private fun words(text: String): List<String> =
         ReleaseNames.removeSpecialCharacters(text.lowercase()).split(" ").filter { it.isNotEmpty() }
 

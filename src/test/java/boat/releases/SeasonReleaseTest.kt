@@ -64,4 +64,22 @@ internal class SeasonReleaseTest {
         assertThat(SeasonRelease.seasonOf("Kolu.Pabi.S01-S04.1080p")).isNull()
         assertThat(SeasonRelease.seasonOf("Kolu.Pabi.1080p")).isNull()
     }
+
+    @Test
+    fun shouldAcceptOnlyAReleaseWhichNamesTheTitle() {
+        listOf(
+            "Dobi Fana 2026 1080p WEB-DL", "Dobi.Fana.2026.1080p.BluRay.x264-GRP", "www.site.org - Dobi Fana 1980 1080p BluRay x264-OFT",
+            "Dobi Fana Kevu Pabi [1979, WEB-DL 1080p]", "[Group] Dobi Fana (2026) [1080p]", "DobiFana 2026 720p", "Dobi Fana Directors Cut 2026",
+        ).forEach { assertThat(SeasonRelease.namesTitle(it, "Dobi Fana")).`as`(it).isTrue() }
+        listOf(
+            // the words of the title only inside other words or apart
+            "My Dobi Friends Secret Fanatic 2026 720p TUBI WEB H264", "The Kevu's Fana Live at Pabi - 2026", "Dobi Kevu Fana 2026", "Fana Dobi 2026",
+        ).forEach { assertThat(SeasonRelease.namesTitle(it, if (it.startsWith("The")) "The Fana" else "Dobi Fana")).`as`(it).isFalse() }
+        // written apart in the release, together in the title
+        assertThat(SeasonRelease.namesTitle("Dobi.Fana.2026.1080p", "DobiFana")).isTrue()
+        // the release leaves out the article of the title
+        assertThat(SeasonRelease.namesTitle("Fana.2026.1080p", "The Fana")).isTrue()
+        // a title of tags and years only says nothing
+        assertThat(SeasonRelease.namesTitle("Anything 2026", "2026")).isTrue()
+    }
 }
