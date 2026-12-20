@@ -17,7 +17,7 @@ import java.time.Duration
 internal class PremiumizeErrorAnswersTest {
 
     private val httpHelper: HttpHelper = mockk(relaxed = true)
-    private val premiumize = Premiumize(httpHelper)
+    private val premiumize = TestHosters.premiumize(httpHelper)
 
     private val magnet = "magnet:?xt=urn:btih:" + "a".repeat(40) + "&dn=Kolu.Pabi"
 

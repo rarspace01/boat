@@ -1,5 +1,6 @@
 package boat.download
 
+import boat.hoster.TestHosters
 import boat.library.CloudFileService
 import boat.library.CloudService
 import boat.media.MediaProxyService
@@ -19,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import boat.library.LibraryIndex
 import boat.hoster.Alldebrid
-import boat.hoster.Premiumize
 
 /** Premiumize and AllDebrid together: each transfer stays with its own hoster and its traffic. */
 internal class DownloadTwoHostersTest {
@@ -39,7 +39,7 @@ internal class DownloadTwoHostersTest {
         every { httpHelper.getPage(match { it.contains("premiumize.me/account?") }) } returns "<html><body></body></html>"
         alldebrid("v4/user", """{"status":"success","data":{"user":{"isPremium":true,"isTrial":false}}}""")
         download = DownloadParts(
-            listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
+            listOf(TestHosters.premiumize(httpHelper), TestHosters.alldebrid(httpHelper)), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
     }
@@ -261,7 +261,7 @@ internal class DownloadTwoHostersTest {
         alldebridTrialWithGB(120.0)
         // the traffic is reused for a short time
         download = DownloadParts(
-            listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
+            listOf(TestHosters.premiumize(httpHelper), TestHosters.alldebrid(httpHelper)), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
         assertThat(addedTo(addQueued(alive("Ivakisaka.2010")))).isEqualTo("Alldebrid")
@@ -349,7 +349,7 @@ internal class DownloadTwoHostersTest {
 
         premiumizeTrafficLeftInGB(5.0)
         download = DownloadParts(
-            listOf(Premiumize(httpHelper), Alldebrid(httpHelper, { "key" })), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
+            listOf(TestHosters.premiumize(httpHelper), TestHosters.alldebrid(httpHelper)), transferService, cloudService, mockk<LibraryIndex>(relaxed = true),
             mockk<MediaProxyService>(relaxed = true), mockk<RcloneUploader>(relaxed = true)
         )
         assertThat(download.commands.addTorrentToTransfer(cachedAtPremiumize(seeders = 0))).isFalse

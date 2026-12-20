@@ -23,7 +23,12 @@ import java.util.regex.Pattern
  * goes in the `Authorization` header, so it is never part of an url; the endpoints which change something take their
  * parameters as POST form. Errors come as HTTP 200 with `"status": "error"`.
  */
-class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = BoatSettings()) : HttpUser(httpHelper), MultifileHoster {
+class Premiumize(
+    httpHelper: HttpHelper,
+    private val settings: BoatSettings = BoatSettings(),
+    /** Waits for the hoster, e.g. until an added transfer shows up in its list; the tests don't wait. */
+    private val pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) },
+) : HttpUser(httpHelper), MultifileHoster {
     private val apiKey: String get() = settings.premiumizeApiKey.orEmpty()
 
     private val jsonMapper = JsonMapper.builder().build()
@@ -39,7 +44,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         val createdId = extractCreatedId(response) ?: return AddTransferResult(response)
         var remoteTorrentsAfter = getTransfers()
         if (remoteTorrentsAfter.none { it.remoteId !in remoteIdsBefore }) {
-            Thread.sleep(2000)
+            pause(WAIT_FOR_ADDED_TRANSFER)
             remoteTorrentsAfter = getTransfers()
         }
         val remoteId = resolveRemoteId(uri, remoteIdsBefore, remoteTorrentsAfter, createdId)
@@ -335,7 +340,7 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         val form = torrents.joinToString("&") { Formatting.urlEncode("items[]") + "=" + Formatting.urlEncode(it.torrentId) }
         var pageContent = post("cache/check", form)
         if (Strings.isEmpty(pageContent)) {
-            Thread.sleep(100)
+            pause(WAIT_BEFORE_ASKING_THE_CACHE_AGAIN)
             pageContent = post("cache/check", form)
         }
         val jsonRoot = runCatching { JsonParser.parseString(pageContent) }.getOrNull()
@@ -366,6 +371,12 @@ class Premiumize(httpHelper: HttpHelper, private val settings: BoatSettings = Bo
         private const val API_URL = "https://www.premiumize.me/api/"
         private val SPEED_PATTERN = Regex("(\\d+(?:\\.\\d+)?)\\s*((?:[KMGT]i?)?B)/s", RegexOption.IGNORE_CASE)
         private const val MAXIMUM_QUERY_CACHE_SIZE = 100
+
+        /** An added transfer which isn't listed yet is looked for again after this. */
+        private val WAIT_FOR_ADDED_TRANSFER: Duration = Duration.ofSeconds(2)
+
+        /** The cache state is asked for again after this when the hoster answered nothing. */
+        private val WAIT_BEFORE_ASKING_THE_CACHE_AGAIN: Duration = Duration.ofMillis(100)
         private val log = LoggerFactory.getLogger(Premiumize::class.java)
         private val durationPattern = Regex("(\\d+)\\s*(day|hour|min|sec)", RegexOption.IGNORE_CASE)
     }

@@ -82,9 +82,11 @@ val gitHashProvider = providers.exec {
     commandLine("git", "rev-parse", "--verify", "--short", "HEAD")
 }
 
+// the plain jar (boat-plain.jar) carries no version in its name: the name is known while the build is configured, so a
+// version from git there would run git then and make every commit miss the configuration cache. The release is the
+// boot jar (boat.jar), its version is in version.properties (createProperties asks git only when it runs).
 tasks.jar {
     archiveBaseName.set("boat")
-    archiveVersion.set(gitVersionProvider.standardOutput.asText.map { it.trim() })
 }
 
 tasks.register("createProperties") {
