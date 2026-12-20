@@ -5,6 +5,8 @@ import boat.reencode.AnalysedFile
 import boat.reencode.MediaStreams
 import boat.reencode.ReencodeAnalysisService
 import boat.reencode.SubtitleStream
+import boat.subtitles.SubtitleDownloadQueue
+import boat.subtitles.SubtitleDownloadService
 import boat.subtitles.SubtitleLookupCache
 import boat.subtitles.SubtitleLookupService
 import boat.subtitles.SubtitleMatch
@@ -31,7 +33,8 @@ internal class SubtitleCheckControllerTest {
         }
     }
     private val lookups: SubtitleLookupService = mockk(relaxed = true)
-    private val controller = SubtitleCheckController(analysis, settings, lookups)
+    private val downloads: SubtitleDownloadService = mockk(relaxed = true)
+    private val controller = SubtitleCheckController(analysis, settings, lookups, downloads)
 
     private fun streams(vararg subtitles: SubtitleStream) =
         MediaStreams("h264", 1920, 1080, 8_000_000, emptyList(), 2700.0, subtitles = subtitles.toList())
@@ -167,5 +170,55 @@ internal class SubtitleCheckControllerTest {
         assertThat(controller.subtitlesPage()).contains("looked up 0 of 2 videos", "stopSubtitleLookup", "refresh", "disabled")
         controller.stopSubtitleLookup()
         verify { lookups.stop() }
+    }
+
+    @Test
+    fun `should ask for the user of OpenSubtitles to download`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns analysed(twoEpisodes)
+        every { lookups.isConfigured } returns true
+        every { lookups.state } returns SubtitleLookupService.State.Idle
+        every { downloads.canDownload } returns false
+
+        assertThat(controller.subtitlesPage()).contains("Set OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD").doesNotContain("downloadSubtitles")
+    }
+
+    @Test
+    fun `should offer to download the hash matches and show what was downloaded and when it goes on`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns analysed(twoEpisodes)
+        every { lookups.isConfigured } returns true
+        every { lookups.state } returns SubtitleLookupService.State.Idle
+        every { downloads.canDownload } returns true
+        every { lookups.result("Series-Shows/D/Dobi/Dobi.S01E01.mkv", 1000) } returns lookup(match("en"))
+        every { lookups.result("Series-Shows/D/Dobi/Dobi.S01E02.mkv", 1000) } returns lookup(match("en"))
+        every { downloads.downloaded("Series-Shows/D/Dobi/Dobi.S01E02.mkv") } returns
+                listOf(SubtitleDownloadQueue.Downloaded("en", "Dobi.S01E02.en.srt", 0))
+        every { downloads.queued } returns 3
+        every { downloads.downloadedCount } returns 1
+        every { downloads.remainingToday } returns 0
+        every { downloads.resumeAt } returns Instant.parse("2026-12-21T06:01:00Z")
+
+        val page = controller.subtitlesPage()
+
+        assertThat(page).contains(
+            "Download the hash matches of 1 videos", "Dobi.S01E02.mkv – downloaded: Dobi.S01E02.en.srt",
+            "3 queued, 1 downloaded, 0 left today", "Goes on at 2026-12-21 06:01 UTC", "resumeSubtitleDownload", "clearSubtitleDownloads",
+        )
+    }
+
+    @Test
+    fun `should queue the videos without subtitles in the languages looked up`(@TempDir base: File) {
+        libraryRoot = base.path
+        languages = "en,de"
+        every { analysis.state } returns analysed(twoEpisodes)
+
+        controller.downloadSubtitles()
+        controller.pauseSubtitleDownload()
+        controller.resumeSubtitleDownload()
+        controller.clearSubtitleDownloads()
+
+        verify { downloads.enqueue(listOf("Series-Shows/D/Dobi/Dobi.S01E01.mkv", "Series-Shows/D/Dobi/Dobi.S01E02.mkv"), listOf("en", "de")) }
+        verify { downloads.pause(); downloads.resume(); downloads.clear() }
     }
 }

@@ -50,6 +50,10 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
     /** The api key of OpenSubtitles.com, for the search of subtitles by the hash of a video. */
     val openSubtitlesApiKey: String? get() = value(OPENSUBTITLES_APIKEY)
 
+    /** The user of opensubtitles.com whose daily download limit the downloads of subtitles use. */
+    val openSubtitlesUser: String? get() = value(OPENSUBTITLES_USER)
+    val openSubtitlesPassword: String? get() = value(OPENSUBTITLES_PASSWORD)
+
     /** The languages subtitles are looked for in, as written ("en,de"), English if not set. */
     val subtitleLanguages: List<String>
         get() = value(SUBTITLE_LANGUAGES)?.split(',', ' ')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
@@ -107,6 +111,8 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val TMDB_APIKEY = "TMDB_APIKEY"
         const val TVDB_APIKEY = "TVDB_APIKEY"
         const val OPENSUBTITLES_APIKEY = "OPENSUBTITLES_APIKEY"
+        const val OPENSUBTITLES_USER = "OPENSUBTITLES_USER"
+        const val OPENSUBTITLES_PASSWORD = "OPENSUBTITLES_PASSWORD"
         const val SUBTITLE_LANGUAGES = "SUBTITLE_LANGUAGES"
         const val MODE = "MODE"
         const val CACHE_DIR = "CACHE_DIR"

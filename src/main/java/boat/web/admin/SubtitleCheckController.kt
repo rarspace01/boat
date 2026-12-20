@@ -5,6 +5,7 @@ import boat.core.LoggerDelegate
 import boat.reencode.AnalysedFile
 import boat.reencode.MissingSubtitles
 import boat.reencode.ReencodeAnalysisService
+import boat.subtitles.SubtitleDownloadService
 import boat.subtitles.SubtitleLookupService
 import boat.subtitles.SubtitleMatch
 import boat.web.admin.AdminPages.TIME_FORMAT
@@ -30,6 +31,7 @@ import kotlinx.html.meta
 import kotlinx.html.option
 import kotlinx.html.p
 import kotlinx.html.select
+import kotlinx.html.style
 import kotlinx.html.summary
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
@@ -43,7 +45,8 @@ import org.springframework.web.bind.annotation.RestController
  * The videos of a local library without subtitles ([MissingSubtitles]), in any language or in the one chosen. It shows
  * what the re-encode analysis ([ReencodeAnalysisService]) read with ffprobe, one run of it serves both pages, and starts
  * it. The videos without subtitles can be looked up on OpenSubtitles by their hash ([SubtitleLookupService]), which
- * tells which of them have a subtitle timed on that very file. Nothing in the library changes.
+ * tells which of them have a subtitle timed on that very file. Those can be downloaded ([SubtitleDownloadService]),
+ * which writes them next to their videos, over days if the daily limit of the account asks for it.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -51,6 +54,7 @@ class SubtitleCheckController(
     private val analysis: ReencodeAnalysisService,
     private val settings: BoatSettings,
     private val lookups: SubtitleLookupService,
+    private val downloads: SubtitleDownloadService,
 ) {
     companion object {
         private val logger by LoggerDelegate()
@@ -113,7 +117,7 @@ class SubtitleCheckController(
                 "read again if it changed. Forced subtitles don't count."
         else "The subtitle check needs RCLONEDIR to be a local folder, e.g. a mounted library.")
         br(); br()
-        if (lookups.state is SubtitleLookupService.State.Running && !isRunning) meta { httpEquiv = "refresh"; content = "10" }
+        if ((lookups.state is SubtitleLookupService.State.Running || downloads.isRunning) && !isRunning) meta { httpEquiv = "refresh"; content = "10" }
         when (state) {
             ReencodeAnalysisService.State.Idle -> +"Nothing read yet."
             is ReencodeAnalysisService.State.Failed -> +state.message
@@ -184,7 +188,11 @@ class SubtitleCheckController(
                     }
                     group.missing.forEach { path ->
                         +path.substringAfterLast('/')
-                        matchesOf(path)?.let { matches ->
+                        val downloaded = downloads.downloaded(path).filter { it.language in languages }
+                        val queued = languages.filter { downloads.isQueued(path, it) }
+                        if (downloaded.isNotEmpty()) +" – downloaded: ${downloaded.joinToString(", ") { it.fileName }}"
+                        if (queued.isNotEmpty()) +" – queued: ${queued.joinToString(", ")}"
+                        if (downloaded.isEmpty() && queued.isEmpty()) matchesOf(path)?.let { matches ->
                             +" – "
                             if (matches.isEmpty()) +"no hash match"
                             else b { +"hash match: ${matchesText(matches)}" }
@@ -237,6 +245,91 @@ class SubtitleCheckController(
             +(", a subtitle timed on that very file. The others may still have subtitles of another release, " +
                     "which need their timing checked.")
         }
+        download(missing, language, languages, matchesOf)
+    }
+
+    /** Downloading the hash matches: the button, the queue and how far it is. */
+    private fun FlowContent.download(missing: List<String>, language: String?, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?) {
+        h4 { +"Download" }
+        if (!downloads.canDownload) {
+            p { +"Set OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD (the account whose daily download limit is used, VIP: 1000) to download the hash matches." }
+            return
+        }
+        val toDownload = missing.count { path ->
+            matchesOf(path)?.any { it.fileId != null && !it.foreignPartsOnly } == true &&
+                    languages.any { lang -> downloads.downloaded(path).none { it.language == lang } && !downloads.isQueued(path, lang) }
+        }
+        form(action = "./downloadSubtitles", method = FormMethod.post) {
+            language?.let { hiddenInput(name = "language") { value = it } }
+            button(type = ButtonType.submit) { disabled = toDownload == 0; +"Download the hash matches of $toDownload videos" }
+            +(" in ${languages.joinToString(", ") { languageText(it) }}: one subtitle per video and language, written next to the " +
+                    "video as \"Video.en.srt\", an existing file is never replaced. When the downloads of the day are used up, " +
+                    "it goes on by itself when OpenSubtitles renews them.")
+        }
+        p {
+            +"${downloads.queued} queued, ${downloads.downloadedCount} downloaded"
+            if (downloads.downloadedSinceStart > 0) +" (${downloads.downloadedSinceStart} since boat started)"
+            downloads.remainingToday?.let { +", $it left today" }
+            +". "
+            val resumeAt = downloads.resumeAt
+            when {
+                downloads.isRunning -> +"Downloading, this page reloads itself. "
+                downloads.isPaused && downloads.queued > 0 -> b { +"Stopped. " }
+                resumeAt != null && downloads.queued > 0 -> +"Goes on at ${TIME_FORMAT.format(resumeAt)}. "
+            }
+            downloads.problem?.let { b { +"$it " } }
+        }
+        if (downloads.isRunning) {
+            form(action = "./pauseSubtitleDownload", method = FormMethod.post) {
+                language?.let { hiddenInput(name = "language") { value = it } }
+                button(type = ButtonType.submit) { +"Stop" }
+            }
+        } else if (downloads.queued > 0) {
+            form(action = "./resumeSubtitleDownload", method = FormMethod.post) {
+                style = "display:inline"
+                language?.let { hiddenInput(name = "language") { value = it } }
+                button(type = ButtonType.submit) { +"Continue" }
+            }
+            +" "
+            form(action = "./clearSubtitleDownloads", method = FormMethod.post) {
+                style = "display:inline"
+                language?.let { hiddenInput(name = "language") { value = it } }
+                button(type = ButtonType.submit) { +"Clear the queue" }
+            }
+        }
+    }
+
+    /** Queues the hash matches of the videos without subtitles (in [language]) and starts downloading them. */
+    @PostMapping("/downloadSubtitles")
+    fun downloadSubtitles(
+        @RequestParam(value = "language", required = false) language: String? = null,
+        authentication: Authentication? = null,
+    ): ResponseEntity<Void> {
+        val chosen = MissingSubtitles.language(language)
+        val added = downloads.enqueue(missingVideos(chosen), lookupLanguages(chosen))
+        logger.info("{} subtitles queued for download (admin {})", added, authentication?.name)
+        return seeOther(page(chosen))
+    }
+
+    /** Stops the download after the subtitle being downloaded, the queue is kept. */
+    @PostMapping("/pauseSubtitleDownload")
+    fun pauseSubtitleDownload(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+        downloads.pause()
+        return seeOther(page(MissingSubtitles.language(language)))
+    }
+
+    /** Goes on with the queue, at once unless it waits for the daily limit. */
+    @PostMapping("/resumeSubtitleDownload")
+    fun resumeSubtitleDownload(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+        downloads.resume()
+        return seeOther(page(MissingSubtitles.language(language)))
+    }
+
+    /** Empties the queue, what was downloaded stays. */
+    @PostMapping("/clearSubtitleDownloads")
+    fun clearSubtitleDownloads(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+        downloads.clear()
+        return seeOther(page(MissingSubtitles.language(language)))
     }
 
     /** Looks the videos without subtitles (in [language]) up on OpenSubtitles, nothing is downloaded. */

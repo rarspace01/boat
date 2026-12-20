@@ -36,7 +36,7 @@ internal class OpenSubtitlesLiveContractTest {
 
         // a redirect (unsorted parameters) would be answered with 301, not refused
         assertThat(response.status).`as`("HTTP status without a key").isIn(401, 403)
-        assertThat(OpenSubtitles({ "not a key" }, httpHelper::getPageResponse).searchByHash(exampleHash, listOf("en")))
+        assertThat(OpenSubtitles(BoatSettings.of(BoatSettings.OPENSUBTITLES_APIKEY to "not a key"), httpHelper).searchByHash(exampleHash, listOf("en")))
             .isInstanceOf(SubtitleSearch.Refused::class.java)
     }
 
@@ -60,7 +60,7 @@ internal class OpenSubtitlesLiveContractTest {
             assertThat(attributes.path("moviehash_match").asBoolean()).`as`("moviehash_match of $attributes").isTrue()
             assertThat(attributes.path("files").path(0).path("file_id").isNumber).`as`("file_id of $attributes").isTrue()
         }
-        assertThat(OpenSubtitles({ settings.openSubtitlesApiKey }, httpHelper::getPageResponse).searchByHash(exampleHash, listOf("en")))
+        assertThat(OpenSubtitles(settings, httpHelper).searchByHash(exampleHash, listOf("en")))
             .isInstanceOf(SubtitleSearch.Found::class.java)
     }
 }

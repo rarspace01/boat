@@ -1,7 +1,6 @@
 package boat.subtitles
 
 import boat.core.HttpHelper
-import boat.hoster.TestHosters
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -23,10 +22,10 @@ internal class SubtitleLookupServiceTest {
     private val asked = mutableListOf<String>()
     private var now = Instant.parse("2026-12-20T12:00:00Z")
 
-    private val openSubtitles = OpenSubtitles({ "key" }, { url, _ ->
-        asked += url
+    private val openSubtitles = FakeOpenSubtitlesTransport.client(FakeOpenSubtitlesTransport({ request ->
+        asked += request.url
         answers.getOrElse(asked.size - 1) { answers.last() }
-    }, TestHosters.noRateLimit("opensubtitles-test"), {})
+    }))
 
     private val cache = SubtitleLookupCache(null)
 
