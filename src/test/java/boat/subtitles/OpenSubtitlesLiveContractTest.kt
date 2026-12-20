@@ -12,7 +12,6 @@ import boat.hoster.LiveContract.assertFields
 import boat.hoster.LiveContract.read
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Tag
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -76,7 +75,7 @@ internal class OpenSubtitlesLiveContractTest {
         val episode = read(hashAnswer.page, "subtitles").path("data")
             .map { it.path("attributes").path("feature_details") }
             .firstOrNull { it.path("feature_type").asString().equals("Episode", ignoreCase = true) }
-        assumeTrue(episode != null, "the example hash has no episode on OpenSubtitles anymore: ${hashAnswer.page.take(500)}")
+        assertThat(episode).`as`("an episode of the example hash in ${hashAnswer.page.take(1500)}").isNotNull()
         val query = SubtitleQuery.EpisodeByImdb(episode!!.path("parent_imdb_id").asString(), episode.path("season_number").asInt(), episode.path("episode_number").asInt())
 
         val combined = client.searchByHashAndId(exampleHash, query, listOf("en")) as SubtitleSearch.Found
