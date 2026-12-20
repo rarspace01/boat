@@ -320,8 +320,12 @@ class SearchController(
         flush()
         val allFound = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
         val filtered = filter?.let { seriesReleases.ofTheEntry(allFound, it.title, it.remoteMediaId, it.season, it.episode) }
-        val torrentList = filtered?.releases ?: allFound
-        val hidden = allFound.size - torrentList.size
+        val shown = filtered?.releases ?: allFound
+        val hidden = allFound.size - shown.size
+        val aired = airedEpisodesForPacks(shown, mediaId, mediaType)
+        // a search for a whole season wants all of its episodes, an incomplete pack is rated down
+        val isSeasonSearch = filter != null && filter.episode == null
+        val torrentList = if (isSeasonSearch) TorrentRating.withIncompleteSeasonPenalty(shown) { missingEpisodesOf(it, aired) } else shown
         val millis = System.currentTimeMillis() - startTime
         logger.info("Took: [{}]ms for [{}]{} found [{}], hid [{}]", millis, searchString, mediaId ?: "", allFound.size, hidden)
         div(classes = "results") {
@@ -347,7 +351,6 @@ class SearchController(
                 if (filter != null) +"."
                 showAll()
             }
-            val aired = airedEpisodesForPacks(torrentList, mediaId, mediaType)
             val recommended = recommendedIndex(torrentList, mediaYear, aired)
             torrentList.take(FIRST_RESULTS).forEachIndexed { index, hit ->
                 searchHitEntry(hit, mediaId, mediaType, mediaYear, recommended = index == recommended, missingEpisodes = missingEpisodesOf(hit, aired))
