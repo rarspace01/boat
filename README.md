@@ -131,15 +131,21 @@ variable) to pass `--no-check-certificate`, e.g. for a webdav remote with a self
 
 ## Pages
 
-Every page is a single request without scripts, stylesheets or fonts to fetch, compressed a few KB, so it loads on a
-slow mobile connection, and it follows the light or dark mode of the device.
+Every page is a single request without stylesheets, fonts or script files to fetch, compressed a few KB, so it loads
+on a slow mobile connection, and it follows the light or dark mode of the device. The header links the sections:
 
 - *Search* (`/boat/search`): a movie or series, then its releases, the best first and the recommended one marked. A
-  download leads to the progress page.
+  season pack whose files miss aired episodes is flagged and, on the search for a season, rated down. A download leads
+  to the progress page.
 - *List* (`/boat/searchList`): many titles at once, see below.
 - *Progress* (`/boat/progress`): the transfers of all users (downloading, waiting, failed) with a button to restart or
-  delete each, the queue and the subscriptions. It refreshes itself every 30 seconds while something is downloading.
-- The system status (search engines, hosters, traffic and space left) is in the admin panel (`/boat/admin/status`).
+  delete each, the queue and the subscriptions. While something is downloading the downloads update themselves every
+  10 seconds and the page every 30 seconds. Admins also see the hoster of a transfer and, under "debug", its ids and
+  the last message of the hoster.
+- *Status* (`/boat/status`): the version, the library, the search cache, the search engines, the traffic left at the
+  hosters and the caches, for every user. Admins also see the hosters by name and the torrents at them.
+  `/boat/admin/status` redirects there.
+- *Admin* (`/boat/admin`, admins only): the users, clearing the media cache and the tools for the library, the hosters and blocked releases.
 
 ## Search list and queue
 
@@ -243,7 +249,8 @@ which needs Docker (skipped without it), and the same tests against the MongoDB 
 Every push to `main` is tagged and released by CI (`mathieudutour/github-tag-action`), the version is the latest tag.
 The bump follows [Conventional Commits](https://www.conventionalcommits.org): a patch by default, `feat: …` a minor
 and `feat!: …` or a `BREAKING CHANGE: …` line in the message a major one (`#major` isn't read). With a squash merge the
-title of the pull request is the subject of the commit.
+title of the pull request is the subject of the commit, a `BREAKING CHANGE: …` line has to be in the message of the
+squash commit (e.g. set when merging), not only in the commits of the branch.
 
 tested with:
 
