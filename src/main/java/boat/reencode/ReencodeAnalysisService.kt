@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * library. It needs the library as a local folder (e.g. an rclone mount) and takes long, so it runs on its own thread,
  * one at a time, and can be stopped. What was read so far is shown while it runs. What ffprobe read is kept in the
  * [ProbeCache] (in `CACHE_DIR`, shared with the duplicate cleanup), so the next run only reads the files which are new
- * or changed.
+ * or changed. The subtitle tracks and the subtitle files next to the videos are read along, for the check for videos
+ * without subtitles ([MissingSubtitles]).
  */
 @Service
 class ReencodeAnalysisService internal constructor(
@@ -45,6 +46,8 @@ class ReencodeAnalysisService internal constructor(
          */
         class Running(val since: Instant, val includesMovies: Boolean) : State {
             val files = ConcurrentLinkedQueue<AnalysedFile>()
+            /** The subtitle files found so far, by their path below the library root. */
+            val subtitleFiles = ConcurrentLinkedQueue<String>()
             internal val fromCacheCount = AtomicInteger()
             internal val foundCount = AtomicInteger()
             val fromCache: Int get() = fromCacheCount.get()
@@ -81,6 +84,8 @@ class ReencodeAnalysisService internal constructor(
             val includesMovies: Boolean,
             val stopped: Boolean,
             val fromCache: Int,
+            /** The subtitle files below the folders read, by their path below the library root. */
+            val subtitleFiles: List<String> = emptyList(),
         ) : State
 
         class Failed(val message: String) : State
@@ -125,7 +130,12 @@ class ReencodeAnalysisService internal constructor(
             // each video is read as soon as it is found: listing a large library on a mount takes long by itself
             val reads = folders.flatMap { folder ->
                 folder.walk().onEnter { !running.stopRequested }
-                    .filter { it.isFile && it.extension.lowercase() in FileAttributes.videoExtensions }
+                    .filter { it.isFile }
+                    .filter { file ->
+                        val extension = file.extension.lowercase()
+                        if (extension in FileAttributes.subtitleExtensions) running.subtitleFiles += file.path.removePrefix(prefix)
+                        extension in FileAttributes.videoExtensions
+                    }
                     .map { file ->
                         val relativePath = file.path.removePrefix(prefix)
                         listed += relativePath
@@ -147,13 +157,15 @@ class ReencodeAnalysisService internal constructor(
             "re-encode analysis: {} of {} videos, {} from the cache, {} unreadable{}",
             files.size, listed.size, running.fromCache, files.count { it.streams == null }, if (stopped) ", stopped" else ""
         )
-        return State.Analysed(running.since, Instant.now(), files, running.includesMovies, stopped, running.fromCache)
+        val subtitleFiles = running.subtitleFiles.sortedBy { it.lowercase() }
+        return State.Analysed(running.since, Instant.now(), files, running.includesMovies, stopped, running.fromCache, subtitleFiles)
     }
 
     private fun read(file: File, relativePath: String, running: State.Running): AnalysedFile {
         val size = file.length()
         val modified = file.lastModified()
-        cache.get(relativePath, size, modified)?.let { streams ->
+        // kept before the subtitles were read: read again, once
+        cache.get(relativePath, size, modified)?.takeIf { it.subtitles != null }?.let { streams ->
             running.fromCacheCount.incrementAndGet()
             return AnalysedFile(relativePath, size, streams)
         }

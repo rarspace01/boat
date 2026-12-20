@@ -13,7 +13,7 @@ internal class ReencodeAnalysisServiceTest {
     lateinit var base: File
 
     private val probed = CopyOnWriteArrayList<String>()
-    private val streams = MediaStreams("h264", 1920, 1080, 8_000_000, emptyList(), 2700.0)
+    private val streams = MediaStreams("h264", 1920, 1080, 8_000_000, emptyList(), 2700.0, subtitles = emptyList())
 
     private fun probe(file: File): StreamProbeResult {
         probed += file.name
@@ -49,6 +49,7 @@ internal class ReencodeAnalysisServiceTest {
         assertThat(result.files[1].streams).isNull()
         assertThat(result.files[1].problem).isEqualTo("Invalid data")
         assertThat(result.stopped).isFalse()
+        assertThat(result.subtitleFiles).containsExactly("Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.en.srt")
         // an unreadable file is read once more
         assertThat(probed).containsExactlyInAnyOrder("Dobi.S01E01.mkv", "Dobi.S01E02.broken.mkv", "Dobi.S01E02.broken.mkv")
 
@@ -73,6 +74,20 @@ internal class ReencodeAnalysisServiceTest {
         assertThat(probed).containsExactlyInAnyOrder("Dobi.S01E02.mkv", "Dobi.S01E03.mkv")
         assertThat(analysed(service).fromCache).isEqualTo(1)
         assertThat(analysed(service).files).hasSize(3)
+    }
+
+    @Test
+    fun `should read a file again whose subtitle tracks were not kept, once`() {
+        val cache = ProbeCache(cacheFile())
+        val video = file("Series-Shows/D/Dobi/Dobi.S01E01.mkv")
+        // kept before the subtitles were read
+        cache.put("Series-Shows/D/Dobi/Dobi.S01E01.mkv", video.length(), video.lastModified(), streams.copy(subtitles = null))
+
+        service(cache).analyse(library(), includeMovies = false)
+        service(cache).analyse(library(), includeMovies = false)
+
+        assertThat(probed).containsExactly("Dobi.S01E01.mkv")
+        assertThat(cache.get("Series-Shows/D/Dobi/Dobi.S01E01.mkv", video.length(), video.lastModified())?.subtitles).isEmpty()
     }
 
     @Test

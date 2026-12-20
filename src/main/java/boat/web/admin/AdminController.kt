@@ -76,6 +76,7 @@ class AdminController(
             "./admin/largeFiles" to "Large files",
             "./admin/orphanSubtitles" to "Orphan subtitles",
             "./admin/reencode" to "Re-encode estimate",
+            "./admin/subtitles" to "Missing subtitles",
             "./admin/hosterLimit" to "Hoster transfer limit",
             "./admin/fakeReleases" to "Blocked releases",
         )

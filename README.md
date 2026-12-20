@@ -12,7 +12,7 @@ the boat sails with wind
 | A multifilehoster account (Premiumize, Alldebrid or TorBox) and its API key | downloads |
 | TMDB and TVDB API keys | looking up titles, years and seasons |
 | `wget` and `sha256sum` | `runBoat.sh` (updates and checks the jar) |
-| [ffmpeg](https://ffmpeg.org) (`ffprobe`) in the `PATH` | only for finding duplicates in the library (`DuplicateCleaner`) and the re-encode estimate of the admin panel, it reads the resolution, codec, audio tracks and length of the videos. The Docker image has it. |
+| [ffmpeg](https://ffmpeg.org) (`ffprobe`) in the `PATH` | only for finding duplicates in the library (`DuplicateCleaner`) and the re-encode estimate and the missing subtitles of the admin panel, it reads the resolution, codec, audio and subtitle tracks and length of the videos. The Docker image has it. |
 | `htpasswd` (`apache2-utils`) | optional, to create the password hash of the first user |
 | `tmux` | optional, the Docker image serves the library with `rclone serve webdav` in it |
 | certbot | optional, certificates for https |
@@ -33,7 +33,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY`, `TORBOX_APIKEY` | | at least one multifilehoster, a warning is logged if none is set. AllDebrid and TorBox are only used with a key; TorBox (key from torbox.app/settings) gets new transfers after Premiumize and AllDebrid run out of traffic, and those it has cached. Its free plan counts as without traffic |
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
-| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate and the duplicates (`reencodeProbeCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
+| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
@@ -42,7 +42,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `RCLONE_NO_CHECK_CERTIFICATE` | `false` | pass `--no-check-certificate` to rclone |
 | `DUPLICATE_BETTER_CODEC_MARGIN_PERCENT` | `20` | duplicates of the same resolution: the head start (in %) of the better codec per generation against a version with a higher quality bitrate, `0` = none |
 | `DUPLICATE_CODEC_WEIGHT_PERCENT` | `100` | duplicates of the same resolution: how much the efficiency of the codec counts against the bitrate, `100` fully, `0` only the plain bitrate |
-| `DUPLICATE_PROBE_THREADS` | `8` | duplicates and the re-encode estimate: how many files `ffprobe` reads at once (1 to 64), the rclone mount of a library is the limit above about 8 |
+| `DUPLICATE_PROBE_THREADS` | `8` | duplicates, the re-encode estimate and the missing subtitles: how many files `ffprobe` reads at once (1 to 64), the rclone mount of a library is the limit above about 8 |
 
 install certbot & generate certificates
 ```
@@ -232,6 +232,15 @@ Parts or sequels of a show which a release numbered from season 1 on ("Bogabo Pa
 TVDB/TMDB which is named after them ("PART2"): the words of the title which aren't in the name of the show have to be
 all in the name of exactly one season. The names of the seasons are only looked up for such titles. To fix a show
 which is already in the library, tick *also check the files which already have an id*.
+
+## Videos without subtitles
+
+*Missing subtitles* in the admin panel lists the series (and, if asked, the movies) whose videos have no subtitles, in
+any language or in the one chosen. A video has subtitles if `ffprobe` finds a subtitle track in it or a subtitle file of
+the same name is next to it ("Video.mkv" and "Video.en.srt", also in a `Subs` folder), the files Plex and VLC use;
+forced subtitles don't count. It is the same run as the re-encode estimate and needs `RCLONEDIR` to be a local folder
+as well: a file read before is only read again if it changed (once more after this check came, its subtitle tracks
+weren't kept before). Nothing is changed.
 
 ## Tests
 
