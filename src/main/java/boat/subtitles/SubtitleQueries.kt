@@ -49,4 +49,17 @@ object SubtitleQueries {
         val resolutionBonus = 2 * common.count { it in RESOLUTIONS }
         return groupBonus + sourceBonus + resolutionBonus + common.size
     }
+
+    /**
+     * The subtitles found by id, the best candidate for syncing to the video [videoName] first: the release most like
+     * the video ([similarity]), then the ones without the sounds written out, then the ones downloaded most. Forced
+     * ones and those without a file are left out.
+     */
+    fun rankedById(matches: List<SubtitleMatch>, videoName: String): List<SubtitleMatch> =
+        matches.filter { !it.foreignPartsOnly && it.fileId != null }
+            .sortedWith(
+                compareByDescending<SubtitleMatch> { similarity(videoName, it.release) }
+                    .thenBy { it.hearingImpaired }
+                    .thenByDescending { it.downloadCount }
+            )
 }

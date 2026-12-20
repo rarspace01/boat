@@ -253,8 +253,10 @@ it; the page shows which videos have one and in which languages. For a language 
 id in the folder name: a movie by its `{tmdb-…}`, an episode (`S01E02` in the file name) by the `{tmdb-…}` of its series
 or, as OpenSubtitles knows no TVDB ids, by the IMDb id TheTVDB tells for its `{tvdb-…}`. Those subtitles were timed on
 another release and are listed as "found by id". It only searches: nothing is downloaded, and the daily
-download limit of the account isn't touched. The requests go one at a time, at most four a second (OpenSubtitles allows five
-from an address) and wait when OpenSubtitles asks for a break, so a few thousand videos take well under an hour; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
+download limit of the account isn't touched. Four videos are looked up at a time (reading a hash on the mount and an answer of
+OpenSubtitles both take a while), the requests of all of them at most four a second (OpenSubtitles allows five from an
+address); they wait when OpenSubtitles asks for a break. The page shows how long the hash and the requests take per video.
+Of the subtitles found by id only the five best of each language are kept; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
 again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
 otherwise.
 

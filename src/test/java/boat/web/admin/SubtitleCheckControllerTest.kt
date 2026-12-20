@@ -168,6 +168,8 @@ internal class SubtitleCheckControllerTest {
         every { lookups.state } returns SubtitleLookupService.State.Running(Instant.now(), total = 2, languages = listOf("en"))
 
         assertThat(controller.subtitlesPage()).contains("looked up 0 of 2 videos", "stopSubtitleLookup", "refresh", "disabled")
+        assertThat(SubtitleCheckController.timesText(null, null)).isEmpty()
+        assertThat(SubtitleCheckController.timesText(850, 1200)).isEqualTo(", 850 ms reading the hash and 1200 ms asking OpenSubtitles per video")
         controller.stopSubtitleLookup()
         verify { lookups.stop() }
     }

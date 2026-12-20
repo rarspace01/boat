@@ -11,6 +11,8 @@ import java.io.File
 import java.time.Instant
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Looks the videos without subtitles up on OpenSubtitles by their hash ([OpenSubtitlesHash]), for the admin page of the
@@ -28,6 +30,7 @@ class SubtitleLookupService internal constructor(
     private val clock: () -> Instant,
     private val hash: (File) -> String?,
     private val query: (String) -> SubtitleQuery? = { null },
+    private val workers: Int = 1,
 ) {
     @Autowired
     constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService) : this(
@@ -37,6 +40,7 @@ class SubtitleLookupService internal constructor(
         Instant::now,
         OpenSubtitlesHash::of,
         { relativePath -> SubtitleQueries.of(relativePath) { mediaProxyService.seriesImdbIdOf(it, MediaType.Series) } },
+        WORKERS,
     )
 
     sealed interface State {
@@ -49,6 +53,20 @@ class SubtitleLookupService internal constructor(
             val done: Int get() = doneCount.get()
             val fromCache: Int get() = fromCacheCount.get()
             val failed: Int get() = failedCount.get()
+
+            private val hashNanos = AtomicLong()
+            private val hashes = AtomicInteger()
+            private val searchNanos = AtomicLong()
+            private val searches = AtomicInteger()
+
+            internal fun hashed(nanos: Long) { hashNanos.addAndGet(nanos); hashes.incrementAndGet() }
+            internal fun searched(nanos: Long) { searchNanos.addAndGet(nanos); searches.incrementAndGet() }
+
+            /** How long reading the hash of a video took on average, null before the first. */
+            val hashMillis: Long? get() = hashes.get().takeIf { it > 0 }?.let { hashNanos.get() / it / 1_000_000 }
+
+            /** How long the searches of a video took on average (waiting for their turn included), null before the first. */
+            val searchMillis: Long? get() = searches.get().takeIf { it > 0 }?.let { searchNanos.get() / it / 1_000_000 }
 
             @Volatile
             var stopRequested = false
@@ -65,6 +83,8 @@ class SubtitleLookupService internal constructor(
             val languages: List<String>,
             val stopped: Boolean,
             val problem: String?,
+            val hashMillis: Long? = null,
+            val searchMillis: Long? = null,
         ) : State
     }
 
@@ -112,57 +132,76 @@ class SubtitleLookupService internal constructor(
 
     private fun done(running: State.Running, problem: String?) = State.Done(
         clock(), running.total, running.done, running.fromCache, running.failed, running.languages, running.stopRequested, problem,
+        running.hashMillis, running.searchMillis,
     )
 
     private fun run(libraryFolder: File, videos: List<String>, running: State.Running): State {
-        var failedInARow = 0
-        for (relativePath in videos) {
-            if (running.stopRequested) break
-            val file = File(libraryFolder, relativePath)
-            if (!file.isFile) { running.doneCount.incrementAndGet(); continue }
-            val size = file.length()
-            val modified = file.lastModified()
-            if (cache.get(relativePath)?.isValid(size, modified, running.languages, clock()) == true) {
-                running.fromCacheCount.incrementAndGet()
+        val next = AtomicInteger()
+        val failedInARow = AtomicInteger()
+        val problem = AtomicReference<String?>()
+        // several videos at a time: one mostly waits for the mount (the hash) or for the answer of OpenSubtitles, the
+        // requests of all of them still keep to the pace of OpenSubtitles
+        val worker = {
+            while (!running.stopRequested && problem.get() == null) {
+                val index = next.getAndIncrement()
+                if (index >= videos.size) break
+                lookUp(libraryFolder, videos[index], running, failedInARow)?.let { problem.compareAndSet(null, it) }
                 running.doneCount.incrementAndGet()
-                continue
             }
-            // a file which can't be read on the mount often can the second time
-            val hash = runCatching { hash(file) }.recoverCatching { hash(file) }.getOrElse { e ->
-                logger.warn("the hash of {} can't be read: {}", relativePath, e.message)
-                running.failedCount.incrementAndGet()
-                running.doneCount.incrementAndGet()
-                continue
-            }
-            if (hash == null) {
-                // too small to be hashed, OpenSubtitles can't have it
-                cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, null, running.languages, clock().toEpochMilli(), emptyList()))
-                running.doneCount.incrementAndGet()
-                continue
-            }
-            val problem = when (val search = search(relativePath, hash, running.languages)) {
-                is SubtitleSearch.Found -> {
-                    failedInARow = 0
-                    cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, hash, running.languages, clock().toEpochMilli(), search.matches))
-                    null
-                }
-                is SubtitleSearch.Refused -> "OpenSubtitles refused the api key (HTTP ${search.status}), check OPENSUBTITLES_APIKEY"
-                is SubtitleSearch.RateLimited -> "OpenSubtitles refused more requests for now, try again later"
-                is SubtitleSearch.Failed -> {
-                    logger.warn("the subtitle lookup of {} failed: {}", relativePath, search.reason)
-                    running.failedCount.incrementAndGet()
-                    if (++failedInARow >= MAX_FAILED_IN_A_ROW) {
-                        running.doneCount.incrementAndGet()
-                        "OpenSubtitles didn't answer $MAX_FAILED_IN_A_ROW times in a row (${search.reason}), try again later"
-                    } else null
-                }
-            }
-            if (problem != null) return done(running, problem)
-            running.doneCount.incrementAndGet()
         }
-        logger.info("subtitle lookup: {} of {} videos, {} from the cache, {} failed{}",
-            running.done, running.total, running.fromCache, running.failed, if (running.stopRequested) ", stopped" else "")
+        if (workers <= 1) worker() else {
+            val threads = (1..workers).map { Thread.ofVirtual().start(worker) }
+            threads.forEach { it.join() }
+        }
+        problem.get()?.let { return done(running, it) }
+        logger.info("subtitle lookup: {} of {} videos, {} from the cache, {} failed{}, hashing {} ms and OpenSubtitles {} ms on average",
+            running.done, running.total, running.fromCache, running.failed, if (running.stopRequested) ", stopped" else "",
+            running.hashMillis, running.searchMillis)
         return done(running, null)
+    }
+
+    /** Looks one video up. Why the whole lookup has to stop, if it has to. */
+    private fun lookUp(libraryFolder: File, relativePath: String, running: State.Running, failedInARow: AtomicInteger): String? {
+        val file = File(libraryFolder, relativePath)
+        if (!file.isFile) return null
+        val size = file.length()
+        val modified = file.lastModified()
+        if (cache.get(relativePath)?.isValid(size, modified, running.languages, clock()) == true) {
+            running.fromCacheCount.incrementAndGet()
+            return null
+        }
+        val hashStart = System.nanoTime()
+        // a file which can't be read on the mount often can the second time
+        val hash = runCatching { hash(file) }.recoverCatching { hash(file) }.getOrElse { e ->
+            logger.warn("the hash of {} can't be read: {}", relativePath, e.message)
+            running.failedCount.incrementAndGet()
+            return null
+        }
+        running.hashed(System.nanoTime() - hashStart)
+        if (hash == null) {
+            // too small to be hashed, OpenSubtitles can't have it
+            cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, null, running.languages, clock().toEpochMilli(), emptyList()))
+            return null
+        }
+        val searchStart = System.nanoTime()
+        val search = search(relativePath, hash, running.languages)
+        running.searched(System.nanoTime() - searchStart)
+        return when (search) {
+            is SubtitleSearch.Found -> {
+                failedInARow.set(0)
+                cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, hash, running.languages, clock().toEpochMilli(), search.matches))
+                null
+            }
+            is SubtitleSearch.Refused -> "OpenSubtitles refused the api key (HTTP ${search.status}), check OPENSUBTITLES_APIKEY"
+            is SubtitleSearch.RateLimited -> "OpenSubtitles refused more requests for now, try again later"
+            is SubtitleSearch.Failed -> {
+                logger.warn("the subtitle lookup of {} failed: {}", relativePath, search.reason)
+                running.failedCount.incrementAndGet()
+                if (failedInARow.incrementAndGet() >= MAX_FAILED_IN_A_ROW) {
+                    "OpenSubtitles didn't answer $MAX_FAILED_IN_A_ROW times in a row (${search.reason}), try again later"
+                } else null
+            }
+        }
     }
 
     /**
@@ -180,7 +219,10 @@ class SubtitleLookupService internal constructor(
         return when (val byId = openSubtitles.searchById(id, missing)) {
             is SubtitleSearch.Found -> {
                 val known = byHash.matches.mapNotNull { it.fileId }.toSet()
-                SubtitleSearch.Found(byHash.matches + byId.matches.filter { it.fileId == null || it.fileId !in known }.map { it.copy(hashMatch = false) })
+                val others = byId.matches.filter { it.fileId == null || it.fileId !in known }.map { it.copy(hashMatch = false) }
+                // a page of OpenSubtitles has up to 60, only the best few are candidates for syncing (and the cache stays small)
+                val best = others.groupBy { it.language }.values.flatMap { SubtitleQueries.rankedById(it, relativePath.substringAfterLast('/')).take(MAX_ID_MATCHES) }
+                SubtitleSearch.Found(byHash.matches + best)
             }
             else -> byId
         }
@@ -189,5 +231,9 @@ class SubtitleLookupService internal constructor(
     companion object {
         private val logger by LoggerDelegate()
         private const val MAX_FAILED_IN_A_ROW = 10
+        /** The subtitles found by id kept per language, see [SubtitleQueries.rankedById]. */
+        internal const val MAX_ID_MATCHES = 5
+        /** Videos looked up at the same time. */
+        internal const val WORKERS = 4
     }
 }
