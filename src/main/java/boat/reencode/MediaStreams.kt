@@ -16,6 +16,14 @@ data class AudioStream(
     val profile: String? = null,
 )
 
+/** A subtitle track of a file. [language] as the file tags it ("eng"), null if it doesn't ("und"). */
+data class SubtitleStream(
+    val codec: String?,
+    val language: String?,
+    /** shown only where the speech is in another language, not a subtitle of the whole video */
+    val forced: Boolean = false,
+)
+
 /**
  * What the re-encode analysis needs to know about a video file: its first real video stream (no cover picture), its
  * audio tracks and its length. [videoBitrate] is only what the file tells, see [ReencodeEstimate] for the guess.
@@ -31,6 +39,11 @@ data class MediaStreams(
     val videoStreamBitrate: Long? = null,
     /** The bitrate of the whole file (video and audio): what the container tells, else its size by its length. */
     val containerBitrate: Long? = null,
+    /**
+     * The subtitle tracks, for the check for videos without subtitles. Null if it wasn't read: what was kept of a file
+     * before the subtitles were read, such a file is read again for the check.
+     */
+    val subtitles: List<SubtitleStream>? = null,
 ) {
     /**
      * What the duplicate cleanup compares: the bitrate of the video stream, else of the whole file, as
@@ -64,7 +77,7 @@ class FfprobeStreamProbe(private val command: String = "ffprobe", private val ti
     companion object {
         // mkvmerge writes the bitrate of a stream as tag "BPS" (older versions "BPS-eng"), the mkv stream itself has none
         private const val ENTRIES = "stream=codec_type,codec_name,profile,width,height,bit_rate,channels:" +
-                "stream_tags=language,BPS,BPS-eng:stream_disposition=attached_pic:format=duration,bit_rate,size"
+                "stream_tags=language,BPS,BPS-eng:stream_disposition=attached_pic,forced:format=duration,bit_rate,size"
 
         /** The answer of `ffprobe -of json`, null without a video stream or if the answer is not what we expect. */
         internal fun parse(json: String): MediaStreams? =
@@ -85,6 +98,13 @@ class FfprobeStreamProbe(private val command: String = "ffprobe", private val ti
                     profile = stream.text("profile"),
                 )
             }
+            val subtitles = streams.filter { it.type() == "subtitle" }.map { stream ->
+                SubtitleStream(
+                    codec = stream.text("codec_name"),
+                    language = stream.obj("tags").text("language")?.takeIf { it != "und" },
+                    forced = stream.obj("disposition").number("forced") == 1.0,
+                )
+            }
             val format = root.obj("format")
             val duration = format.number("duration")?.takeIf { it > 0 }
             return MediaStreams(
@@ -97,6 +117,7 @@ class FfprobeStreamProbe(private val command: String = "ffprobe", private val ti
                 videoStreamBitrate = video.number("bit_rate")?.toLong(),
                 containerBitrate = format.number("bit_rate")?.toLong()
                     ?: format.number("size")?.let { size -> duration?.let { (size * 8 / it).toLong() } },
+                subtitles = subtitles,
             )
         }
 

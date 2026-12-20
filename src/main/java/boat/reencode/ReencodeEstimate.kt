@@ -211,6 +211,10 @@ object ReencodeEstimate {
         }
     }
 
+    /** The folder of the group of [relativePath] in the library, the letter folder for a movie which is directly in it. */
+    internal fun groupFolder(relativePath: String): String =
+        relativePath.split('/').let { parts -> parts.take(if (parts.size >= 4) 3 else parts.size - 1) }.joinToString("/")
+
     private fun group(path: String, files: List<AnalysedFile>, options: ReencodeOptions): Group {
         val estimates = files.map { file -> file to file.streams?.let { estimate(file.sizeBytes, it, options) } }
         val estimated = estimates.mapNotNull { (file, estimate) -> estimate?.let { file.streams!! to it } }
@@ -225,7 +229,7 @@ object ReencodeEstimate {
             ?.let { (summary, count) -> summary + if (count < read.size) " (most files)" else "" } ?: ""
         return Group(
             path = path,
-            folder = files.first().relativePath.split('/').let { parts -> parts.take(if (parts.size >= 4) 3 else parts.size - 1) }.joinToString("/"),
+            folder = groupFolder(files.first().relativePath),
             files = files.size,
             worthIt = estimated.count { it.second.isWorthIt },
             unread = files.size - estimated.size,

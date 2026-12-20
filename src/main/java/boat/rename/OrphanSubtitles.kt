@@ -25,7 +25,7 @@ object OrphanSubtitles {
     private fun normalize(text: String) = text.lowercase().replace(nonAlphanumeric, "")
 
     /** The name without extension, and without its language and flags: "Movie.en.forced.srt" is "Movie.en.forced", "Movie.en" and "Movie". */
-    private fun stems(name: String): List<String> {
+    internal fun stems(name: String): List<String> {
         val stems = mutableListOf(name.substringBeforeLast('.'))
         var parts = stems.first().split('.')
         while (parts.size > 1 && parts.last().lowercase().let { it in languageCodes || it in setOf("forced", "sdh", "cc") }) {

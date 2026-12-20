@@ -17,7 +17,8 @@ internal class FfprobeStreamProbeTest {
             {"codec_name":"h264","codec_type":"video","width":1920,"height":1080,"disposition":{"attached_pic":0},"tags":{"BPS":"9800000"}},
             {"codec_name":"dts","profile":"DTS-HD MA","codec_type":"audio","channels":6,"disposition":{"attached_pic":0},"tags":{"language":"eng"}},
             {"codec_name":"ac3","codec_type":"audio","channels":2,"disposition":{"attached_pic":0},"tags":{"language":"und","BPS-eng":"192000"}},
-            {"codec_name":"subrip","codec_type":"subtitle","disposition":{"attached_pic":0},"tags":{"language":"eng"}}
+            {"codec_name":"subrip","codec_type":"subtitle","disposition":{"attached_pic":0,"forced":0},"tags":{"language":"eng"}},
+            {"codec_name":"hdmv_pgs_subtitle","codec_type":"subtitle","disposition":{"attached_pic":0,"forced":1},"tags":{"language":"und"}}
         ],"format":{"duration":"2580.5"}}"""
 
         assertThat(FfprobeStreamProbe.parse(json)).isEqualTo(
@@ -28,6 +29,7 @@ internal class FfprobeStreamProbeTest {
                     AudioStream("ac3", 2, 192_000, null),
                 ),
                 durationSeconds = 2580.5,
+                subtitles = listOf(SubtitleStream("subrip", "eng"), SubtitleStream("hdmv_pgs_subtitle", null, forced = true)),
             )
         )
     }
@@ -52,7 +54,8 @@ internal class FfprobeStreamProbeTest {
         assertThat(FfprobeStreamProbe.parse("""{"streams":[{"codec_type":"audio","codec_name":"aac"}],"format":{}}""")).isNull()
         assertThat(FfprobeStreamProbe.parse("not json")).isNull()
         val bare = FfprobeStreamProbe.parse("""{"streams":[{"codec_type":"video","codec_name":"hevc"}],"format":{"duration":"N/A"}}""")
-        assertThat(bare).isEqualTo(MediaStreams("hevc", null, null, null, emptyList(), null))
+        // read, there are none
+        assertThat(bare).isEqualTo(MediaStreams("hevc", null, null, null, emptyList(), null, subtitles = emptyList()))
     }
 
     @Test
@@ -88,6 +91,23 @@ internal class FfprobeStreamProbeTest {
         assertThat(streams?.durationSeconds).isBetween(2.9, 3.2)
         assertThat(streams?.audio?.map { it.codec to it.channels }).containsExactly("ac3" to 6, "ac3" to 1)
         assertThat(streams?.audio?.map { it.language }).containsExactly("eng", "ger")
+    }
+
+    @Test
+    fun `should read the subtitle tracks of a real video`(@TempDir tempDir: Path) {
+        assumeTrue(isInstalled("ffprobe") && isInstalled("ffmpeg"), "ffmpeg is not installed")
+        val subtitle = File(tempDir.toFile(), "test.srt").apply { writeText("1\n00:00:00,000 --> 00:00:02,000\nHello\n") }
+        val video = File(tempDir.toFile(), "test.mkv")
+        val created = ProcessBuilder(
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=2",
+            "-i", subtitle.path, "-i", subtitle.path, "-map", "0", "-map", "1", "-map", "2", "-c:v", "mpeg4", "-c:s", "srt",
+            "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=ger", "-disposition:s:1", "forced", video.path
+        ).redirectErrorStream(true).start().waitFor()
+        assumeTrue(created == 0 && video.exists(), "ffmpeg could not create the test video")
+
+        val streams = (FfprobeStreamProbe().probe(video) as? StreamProbeResult.Read)?.streams
+
+        assertThat(streams?.subtitles).containsExactly(SubtitleStream("subrip", "eng"), SubtitleStream("subrip", "ger", forced = true))
     }
 
     private fun isInstalled(command: String): Boolean =
