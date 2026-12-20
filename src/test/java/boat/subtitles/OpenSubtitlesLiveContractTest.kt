@@ -71,12 +71,13 @@ internal class OpenSubtitlesLiveContractTest {
         val client = OpenSubtitles(settings, httpHelper)
         val hashAnswer = httpHelper.getPageResponse(url, mapOf(
             "Api-Key" to settings.openSubtitlesApiKey!!, "User-Agent" to OpenSubtitles.USER_AGENT, "Accept" to "application/json"))
+        assertThat(hashAnswer.status).`as`("HTTP status of the search by hash: ${hashAnswer.page.take(300)}").isBetween(200, 299)
         // an episode the example hash was uploaded for
         val episode = read(hashAnswer.page, "subtitles").path("data")
             .map { it.path("attributes").path("feature_details") }
-            .firstOrNull { it.path("feature_type").asText().equals("Episode", ignoreCase = true) }
-        assumeTrue(episode != null, "the example hash has no episode on OpenSubtitles anymore")
-        val query = SubtitleQuery.EpisodeByImdb(episode!!.path("parent_imdb_id").asText(), episode.path("season_number").asInt(), episode.path("episode_number").asInt())
+            .firstOrNull { it.path("feature_type").asString().equals("Episode", ignoreCase = true) }
+        assumeTrue(episode != null, "the example hash has no episode on OpenSubtitles anymore: ${hashAnswer.page.take(500)}")
+        val query = SubtitleQuery.EpisodeByImdb(episode!!.path("parent_imdb_id").asString(), episode.path("season_number").asInt(), episode.path("episode_number").asInt())
 
         val combined = client.searchByHashAndId(exampleHash, query, listOf("en")) as SubtitleSearch.Found
         val byId = client.searchById(query, listOf("en")) as SubtitleSearch.Found
