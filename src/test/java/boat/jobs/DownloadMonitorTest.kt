@@ -68,6 +68,7 @@ internal class DownloadMonitorTest {
         every { configurationService.isSearchMode() } returns true
         every { hosters.hosterTransfers } returns emptyList()
         every { hosters.getRemainingTrafficInMB() } returns 200_000.0
+        every { hosters.freeActiveSlots(any()) } returns 10
         every { commands.addQueuedTorrentToTransfer(any(), any(), any()) } returns QueuedTorrentResult.NothingDownloadable
     }
 
@@ -78,6 +79,7 @@ internal class DownloadMonitorTest {
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 0) { hosters.hosterTransfers }
+        verify(exactly = 0) { hosters.freeActiveSlots(any()) }
         verify(exactly = 0) { hosters.getRemainingTrafficInMB() }
     }
 
@@ -690,26 +692,43 @@ internal class DownloadMonitorTest {
     }
 
     @Test
-    fun shouldWaitWhileAFinishedTorrentIsDownloaded() {
+    fun shouldLeaveOneActiveSlotFreeForTheSearch() {
         queueOneMovie()
-        every { hosters.hosterTransfers } returns listOf(finishedTorrent("r1"))
-        every { transferService.getAll() } returns listOf(Transfer(remoteId = "r1", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED))
+        every { hosters.freeActiveSlots(any()) } returns QueueProcessor.SLOTS_LEFT_FREE
 
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 0) { torrentSearchEngineService.search(any()) }
+
+        every { hosters.freeActiveSlots(any()) } returns QueueProcessor.SLOTS_LEFT_FREE + 1
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { torrentSearchEngineService.search("Arapef 2009") }
     }
 
     @Test
-    fun shouldNotWaitForFinishedTorrentsWhichAreNeverDownloaded() {
+    fun shouldNotWaitForFinishedTorrentsWhichWaitForTheirUpload() {
         val queueItem = queueOneMovie()
-        every { hosters.hosterTransfers } returns listOf(finishedTorrent("failed"), finishedTorrent("orphan"))
-        every { transferService.getAll() } returns listOf(Transfer(remoteId = "failed", transferStatus = TransferStatus.UPLOAD_TO_DRIVE_FAILED))
+        every { hosters.hosterTransfers } returns listOf(finishedTorrent("uploading"), finishedTorrent("waiting"))
+        every { transferService.getAll() } returns listOf(
+            Transfer(remoteId = "uploading", transferStatus = TransferStatus.UPLOADING_TO_DRIVE),
+            Transfer(remoteId = "waiting", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED),
+        )
 
         downloadMonitor.checkForQueueEntries()
 
         verify(exactly = 1) { torrentSearchEngineService.search("Arapef 2009") }
         verify(exactly = 1) { queueService.remove(queueItem) }
+    }
+
+    @Test
+    fun shouldTryToAddWhenTheSlotsOfTheHostersAreUnknown() {
+        queueOneMovie()
+        every { hosters.freeActiveSlots(any()) } returns null
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(exactly = 1) { torrentSearchEngineService.search("Arapef 2009") }
     }
 
     @Test

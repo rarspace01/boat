@@ -4,13 +4,9 @@ import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.media.MediaType
 import boat.library.LibraryIndex
-import boat.transfer.Transfer
-import boat.transfer.TransferStatus
 import boat.hoster.HosterGateway
 import boat.download.QueuedTorrentResult
 import boat.download.TransferCommands
-import boat.download.TransferMatching
-import boat.hoster.HosterTransfer
 import boat.releases.ReleaseNames
 import boat.releases.ReleaseNames.removeSpecialCharacters
 import boat.releases.TorrentType
@@ -58,12 +54,13 @@ class QueueProcessor(
     }
 
     /**
-     * One pass over the queue, unless it has to wait (torrents at the hoster wait for their upload, too many are
-     * active, too little traffic): the first entry which isn't deferred is matched to its title, looked for in the
-     * library, searched and its best torrent added as a transfer, then it leaves the queue. If the search or the lookup
-     * couldn't be done, or the only torrents are cached at hosters without traffic, it waits a while instead. An entry
-     * which leaves the queue without a search (the library has it, there is no such title) lets the next one go in the
-     * same pass.
+     * One pass over the queue, unless it has to wait: it fills the hosters up to all but [SLOTS_LEFT_FREE] of their
+     * active slots, so a torrent the user picks can still start right away, and it needs [MIN_GB_FOR_QUEUE] of traffic.
+     * Finished torrents which wait for their upload to the library don't take a slot and don't hold it up. The first entry
+     * which isn't deferred is matched to its title, looked for in the library, searched and its best torrent added as a
+     * transfer, then it leaves the queue. If the search or the lookup couldn't be done, or the only torrents are cached at
+     * hosters without traffic, it waits a while instead. An entry which leaves the queue without a search (the library
+     * has it, there is no such title) lets the next one go in the same pass.
      */
     fun processNext() {
         // the hoster is only asked for its transfers and the traffic if there is something to add
@@ -72,17 +69,11 @@ class QueueProcessor(
             logQueueWaitReason("the queue is empty")
             return
         }
-        val hosterTransfers = hosters.hosterTransfers
-        val numberOfActiveRemoteTorrents = hosterTransfers.count { torrent: HosterTransfer -> torrent.remoteTransferStatus != TransferStatus.READY_TO_BE_DOWNLOADED }
-        val readyTorrents = hosterTransfers.filter { torrent: HosterTransfer -> torrent.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
-        // finished torrents nobody downloads (the upload to the drive failed for good, or there is no transfer) don't block the queue
-        val transfers = transferService.getAll()
-        val torrentsWaitingForDownload = readyTorrents.filter { torrent -> isWaitingForDownload(torrent, transfers) }
+        // unknown if the hosters can't be asked for their torrents, then adding one is tried and it waits for a slot at worst
+        val freeSlots = hosters.freeActiveSlots(transferService.getAll())
         val waitReason = when {
-            torrentsWaitingForDownload.isNotEmpty() ->
-                "${torrentsWaitingForDownload.size} torrent(s) at the hoster wait for their download: ${torrentsWaitingForDownload.map { it.name }}"
-            numberOfActiveRemoteTorrents >= MAX_QUEUE_DOWNLOADS_LIMIT ->
-                "$numberOfActiveRemoteTorrents torrents are active at the hoster (limit $MAX_QUEUE_DOWNLOADS_LIMIT)"
+            freeSlots != null && freeSlots <= SLOTS_LEFT_FREE ->
+                "$freeSlots active slot(s) free at the hosters, $SLOTS_LEFT_FREE stay(s) free for the search"
             else -> hosters.getRemainingTrafficInMB().let { traffic ->
                 if (traffic > MIN_GB_FOR_QUEUE * 1024) null
                 else "%.1f GB traffic left at the hosters, %d GB are needed".format(traffic / 1024, MIN_GB_FOR_QUEUE)
@@ -90,9 +81,6 @@ class QueueProcessor(
         }
         logQueueWaitReason(waitReason)
         if (waitReason == null) {
-            if (readyTorrents.size > torrentsWaitingForDownload.size) {
-                logger.debug("finished torrents at the hoster which aren't downloaded: {}", (readyTorrents - torrentsWaitingForDownload.toSet()).map { it.name })
-            }
             // a deferred entry lets the others go first
             val now = Instant.now()
             deferredEntries.values.removeIf { it.isBefore(now) }
@@ -265,26 +253,16 @@ class QueueProcessor(
     companion object {
         private val logger by LoggerDelegate()
 
-        /**
-         * True if a transfer will download the finished [torrent]: one in [TransferStatus.READY_TO_BE_DOWNLOADED] or
-         * already uploading. Its files stay at the hoster if the upload failed for good, and without a transfer nothing
-         * downloads it at all.
-         */
-        internal fun isWaitingForDownload(torrent: HosterTransfer, transfers: List<Transfer>): Boolean =
-            transfers.any { transfer ->
-                transfer.transferStatus in listOf(TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.UPLOADING_TO_DRIVE) &&
-                        ((transfer.remoteId != null && transfer.remoteId == torrent.remoteId) ||
-                                TransferMatching.uriIsTheTorrent(transfer, torrent))
-            }
-
         private fun isMatched(mediaItem: MediaItem) =
             !mediaItem.id.isNullOrBlank() && mediaItem.type != null && mediaItem.type != MediaType.Other
 
         const val MIN_GB_FOR_QUEUE = 150
+
+        /** Active slots of the hosters the queue leaves free, for a torrent the user picks in the search. */
+        const val SLOTS_LEFT_FREE = 1
         private val WAIT_FOR_CACHED_HOSTER: Duration = Duration.ofHours(1)
 
         /** An entry whose search or lookup failed (engines or TMDB/TVDB down) is tried again after this. */
         internal val WAIT_AFTER_FAILED_SEARCH: Duration = Duration.ofMinutes(15)
-        const val MAX_QUEUE_DOWNLOADS_LIMIT = 20
     }
 }
