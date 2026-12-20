@@ -31,9 +31,13 @@ import kotlinx.html.form
 import kotlinx.html.h1
 import kotlinx.html.h2
 import kotlinx.html.hiddenInput
+import kotlinx.html.id
 import kotlinx.html.onSubmit
 import kotlinx.html.p
+import kotlinx.html.script
+import kotlinx.html.stream.createHTML
 import kotlinx.html.title
+import kotlinx.html.unsafe
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -64,6 +68,29 @@ class ProgressController(
 
         /** How often the page reloads itself while a transfer still changes. */
         const val REFRESH_SECONDS = 30
+
+        /** How often the section of the running downloads updates itself while there is one, the rest of the page waits. */
+        const val DOWNLOADING_REFRESH_SECONDS = 10
+
+        /**
+         * Replaces the section of the running downloads (`#downloading`) every [DOWNLOADING_REFRESH_SECONDS] with what
+         * `./progress/downloading` gives, and stops when that is empty: nothing is downloading any more, the reload of
+         * the page every [REFRESH_SECONDS] shows where it went. The script is always the same, so the Content Security
+         * Policy allows it by its hash ([boat.SecurityConfiguration]).
+         */
+        const val DOWNLOADING_REFRESH_SCRIPT = "(function(){var t=setInterval(function(){" +
+            "fetch('./progress/downloading',{cache:'no-store'}).then(function(r){if(!r.ok)throw r.status;return r.text()})" +
+            ".then(function(h){var s=document.getElementById('downloading');if(!s)return;if(h){s.outerHTML=h}else{s.remove();clearInterval(t)}})" +
+            ".catch(function(){})},${DOWNLOADING_REFRESH_SECONDS * 1000})})()"
+
+        /** The running downloads with their progress, in the element the [DOWNLOADING_REFRESH_SCRIPT] replaces. */
+        internal fun FlowContent.downloading(downloading: List<Transfer>, showHoster: Boolean) {
+            div {
+                id = "downloading"
+                h2 { +"${TransferHtml.Group.ACTIVE.heading} (${downloading.size})" }
+                downloading.forEach { transferEntry(it, showHoster = showHoster) }
+            }
+        }
 
         /** "2 downloading · 1 waiting · 4 in the queue", what boat has to do, empty if nothing. */
         fun summaryText(transfers: List<Transfer>, queueSize: Int): String {
@@ -155,19 +182,41 @@ class ProgressController(
             summaryText(transfers, queue.size).takeIf { it.isNotEmpty() }?.let { p(classes = "muted") { +it } }
             if (transfers.isEmpty()) p(classes = "muted") { +"Nothing is downloading." }
             val byGroup = transfers.groupBy { TransferHtml.Group.of(it.transferStatus) }
+            val downloading = byGroup[TransferHtml.Group.ACTIVE].orEmpty()
             TransferHtml.Group.entries.forEach { group ->
                 val ofGroup = byGroup[group].orEmpty()
                 if (ofGroup.isEmpty()) return@forEach
+                if (group == TransferHtml.Group.ACTIVE) {
+                    downloading(ofGroup, showHoster = isAdmin)
+                    script { unsafe { raw(DOWNLOADING_REFRESH_SCRIPT) } }
+                    return@forEach
+                }
                 h2 { +"${group.heading} (${ofGroup.size})" }
                 ofGroup.forEach { transferEntry(it, showHoster = isAdmin) }
             }
             queue(queue)
             subscriptions(subscriptionService.getAll())
-            if (changing) p(classes = "meta") { +"This page updates itself every $REFRESH_SECONDS s." }
+            if (downloading.isNotEmpty()) {
+                p(classes = "meta") { +"The downloads update themselves every $DOWNLOADING_REFRESH_SECONDS s, the page every $REFRESH_SECONDS s." }
+            } else if (changing) {
+                p(classes = "meta") { +"This page updates itself every $REFRESH_SECONDS s." }
+            }
             if (isAdmin) {
                 p { a(href = "./admin") { +"Admin" }; +" · "; a(href = "./admin/status") { +"System status" } }
             }
         }
+    }
+
+    /**
+     * The section of the running downloads of the progress page, for its [DOWNLOADING_REFRESH_SCRIPT]. Empty if
+     * nothing is downloading.
+     */
+    @GetMapping("/boat/progress/downloading")
+    fun downloading(authentication: Authentication? = null): String {
+        val downloading = transferService.getAll().filter { TransferHtml.Group.of(it.transferStatus) == TransferHtml.Group.ACTIVE }
+        if (downloading.isEmpty()) return ""
+        return createHTML(prettyPrint = false).div { downloading(downloading, showHoster = AdminController.isAdmin(authentication)) }
+            .removePrefix("<div>").removeSuffix("</div>")
     }
 
     /** The former page of the status and the transfers, for bookmarks and links. Its status is on the admin pages now. */
