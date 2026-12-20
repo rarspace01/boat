@@ -17,10 +17,11 @@ import boat.web.admin.AdminController
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.durationText
 import boat.web.html.Section
-import boat.web.html.sourceComment
 import kotlinx.html.FlowContent
 import kotlinx.html.br
 import kotlinx.html.h3
+import kotlinx.html.li
+import kotlinx.html.ul
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -34,8 +35,8 @@ import java.util.Date
 
 /**
  * The status of boat for every user: its version and mode, the library, the search engines, the hosters and the caches.
- * It asks the hosters and the drive, so it takes a moment; the progress page doesn't. Which hosters there are and their
- * traffic each is for the admins only, like the hoster of a transfer on the progress page.
+ * It asks the hosters and the drive, so it takes a moment; the progress page doesn't. Which hosters there are, their
+ * traffic each and the torrents at them are for the admins only, like the hoster of a transfer on the progress page.
  */
 @RestController
 class StatusController(
@@ -83,7 +84,7 @@ class StatusController(
             if (isAdmin) {
                 +"hosters: ${hosterGateway.multifileHosterList}"; br()
                 +"hosters for downloads: ${hosterGateway.multifileHosterListForDownloads}"; br()
-                sourceComment(" D [${atTheHosters?.size}]: $atTheHosters ")
+                atTheHosters?.takeIf { it.isNotEmpty() }?.let { transfers -> ul { transfers.forEach { li { +it.toString() } } } }
             }
             h3 { +"Media cache" }
             cacheStatistics(mediaProxyService.cacheStatistics())

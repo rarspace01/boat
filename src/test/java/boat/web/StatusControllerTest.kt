@@ -3,6 +3,7 @@ package boat.web
 import boat.core.ConfigurationService
 import boat.core.Mode
 import boat.hoster.HosterGateway
+import boat.hoster.HosterTransfer
 import boat.library.CloudService
 import boat.library.LibraryIndex
 import boat.media.MediaCache
@@ -81,6 +82,10 @@ internal class StatusControllerTest {
 
         assertThat(controller.status(user)).doesNotContain("HosterA", "hosters for downloads")
         assertThat(controller.status(admin)).contains("traffic left: 3.00 GiB (HosterA: 2.00 GiB, HosterB: 1.00 GiB)", "hosters for downloads")
+
+        every { hosterGateway.hosterTransfers } returns listOf(HosterTransfer("HosterA", "Dobi.Fana.2020", remoteId = "r-7"))
+        assertThat(controller.status(admin)).contains("<li>HosterTransfer[Dobi.Fana.2020, HosterA, remote r-7]</li>").doesNotContain("<!--")
+        assertThat(controller.status(user)).contains("torrents at the hosters: 1").doesNotContain("Dobi.Fana")
     }
 
     @Test

@@ -4,7 +4,7 @@ import boat.core.Formatting.humanReadableByteCountBinary
 import boat.transfer.Transfer
 import boat.transfer.TransferStatus
 import boat.web.WebPages.CONFIRM_DELETE_SCRIPT
-import boat.web.html.sourceComment
+import boat.web.admin.AdminPages.TIME_FORMAT
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
@@ -93,14 +93,34 @@ object TransferHtml {
     }
 
     /**
-     * A transfer of the progress page: its title, the release, what it does in words with a progress bar, why it failed,
-     * and the buttons to restart and delete it (not while it uploads), with [showHoster] which hoster it is. Names come
-     * from search engines and hosters, kotlinx.html escapes them. The ids are only in the source of the page.
+     * "id t-1 · remote r-1 · media tmdb-1 (Movie) · updated 2026-01-02 03:04 UTC · message: …", what is known of it. The
+     * message only if [transferEntry] doesn't show it anyway, for a failed transfer.
      */
-    fun FlowContent.transferEntry(transfer: Transfer, showHoster: Boolean = false) = with(transfer) {
+    fun adminDetailsText(transfer: Transfer): String = with(transfer) {
+        val message = feedbackMessage?.takeIf { it.isNotBlank() && !showsMessage(transfer) }
+            ?.let { if (it.length > MAX_MESSAGE_LENGTH) it.take(MAX_MESSAGE_LENGTH) + "…" else it }
+        listOfNotNull(
+            "id $id",
+            remoteId?.takeIf { it.isNotBlank() }?.let { "remote $it" },
+            remoteMediaId?.takeIf { it.isNotBlank() }?.let { "media $it" + (mediaType?.let { type -> " ($type)" } ?: "") },
+            "updated ${TIME_FORMAT.format(updated)}",
+            message?.let { "message: $it" },
+        ).joinToString(" · ")
+    }
+
+    /** Why it failed is shown to everyone. */
+    private fun showsMessage(transfer: Transfer): Boolean =
+        Group.of(transfer.transferStatus) == Group.FAILED || transfer.transferStatus == TransferStatus.SERVER_ERROR
+
+    /**
+     * A transfer of the progress page: its title, the release, what it does in words with a progress bar, why it failed,
+     * and the buttons to restart and delete it (not while it uploads). For admins ([forAdmin]) also which hoster it is,
+     * its ids, the last message of the hoster and when it was updated ([adminDetailsText]). Names come from search
+     * engines and hosters, kotlinx.html escapes them.
+     */
+    fun FlowContent.transferEntry(transfer: Transfer, forAdmin: Boolean = false) = with(transfer) {
         div(classes = "item") {
             div(classes = "main") {
-                sourceComment(" ID:[$id]RID:[$remoteId]MID:[$remoteMediaId]MT:[$mediaType] ")
                 strong { +(mediaTitle?.takeIf { it.isNotBlank() } ?: hosterName) }
                 if (!mediaTitle.isNullOrBlank()) div(classes = "meta") { +hosterName }
                 val group = Group.of(transferStatus)
@@ -108,7 +128,7 @@ object TransferHtml {
                     if (group == Group.FAILED) classes = setOf("warn")
                     +statusText(transfer)
                     // for the admins, which hoster it is
-                    hosterOf(transfer)?.takeIf { showHoster && transferStatus != TransferStatus.UPLOADING_TO_DRIVE }?.let { +" ($it)" }
+                    hosterOf(transfer)?.takeIf { forAdmin && transferStatus != TransferStatus.UPLOADING_TO_DRIVE }?.let { +" ($it)" }
                     detailsText(transfer).takeIf { it.isNotEmpty() }?.let { span -> +" · $span" }
                 }
                 if (group == Group.ACTIVE && progressInPercentage > 0) {
@@ -118,12 +138,10 @@ object TransferHtml {
                     }
                 }
                 val message = feedbackMessage?.takeIf { it.isNotBlank() }
-                if (message != null && (group == Group.FAILED || transferStatus == TransferStatus.SERVER_ERROR)) {
+                if (message != null && showsMessage(transfer)) {
                     div(classes = "meta") { +(if (message.length > MAX_MESSAGE_LENGTH) message.take(MAX_MESSAGE_LENGTH) + "…" else message) }
-                } else if (message != null) {
-                    sourceComment(" MSG: $message ")
                 }
-                sourceComment(" ,$updated ")
+                if (forAdmin) div(classes = "meta") { +adminDetailsText(transfer) }
             }
             transferControls(transfer)
         }

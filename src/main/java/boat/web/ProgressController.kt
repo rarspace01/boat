@@ -84,11 +84,11 @@ class ProgressController(
             ".catch(function(){})},${DOWNLOADING_REFRESH_SECONDS * 1000})})()"
 
         /** The running downloads with their progress, in the element the [DOWNLOADING_REFRESH_SCRIPT] replaces. */
-        internal fun FlowContent.downloading(downloading: List<Transfer>, showHoster: Boolean) {
+        internal fun FlowContent.downloading(downloading: List<Transfer>, forAdmin: Boolean) {
             div {
                 id = "downloading"
                 h2 { +"${TransferHtml.Group.ACTIVE.heading} (${downloading.size})" }
-                downloading.forEach { transferEntry(it, showHoster = showHoster) }
+                downloading.forEach { transferEntry(it, forAdmin = forAdmin) }
             }
         }
 
@@ -187,12 +187,12 @@ class ProgressController(
                 val ofGroup = byGroup[group].orEmpty()
                 if (ofGroup.isEmpty()) return@forEach
                 if (group == TransferHtml.Group.ACTIVE) {
-                    downloading(ofGroup, showHoster = isAdmin)
+                    downloading(ofGroup, forAdmin = isAdmin)
                     script { unsafe { raw(DOWNLOADING_REFRESH_SCRIPT) } }
                     return@forEach
                 }
                 h2 { +"${group.heading} (${ofGroup.size})" }
-                ofGroup.forEach { transferEntry(it, showHoster = isAdmin) }
+                ofGroup.forEach { transferEntry(it, forAdmin = isAdmin) }
             }
             queue(queue)
             subscriptions(subscriptionService.getAll())
@@ -212,7 +212,7 @@ class ProgressController(
     fun downloading(authentication: Authentication? = null): String {
         val downloading = transferService.getAll().filter { TransferHtml.Group.of(it.transferStatus) == TransferHtml.Group.ACTIVE }
         if (downloading.isEmpty()) return ""
-        return createHTML(prettyPrint = false).div { downloading(downloading, showHoster = AdminController.isAdmin(authentication)) }
+        return createHTML(prettyPrint = false).div { downloading(downloading, forAdmin = AdminController.isAdmin(authentication)) }
             .removePrefix("<div>").removeSuffix("</div>")
     }
 
