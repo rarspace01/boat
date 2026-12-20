@@ -25,6 +25,7 @@ import kotlinx.html.button
 import kotlinx.html.form
 import kotlinx.html.h3
 import kotlinx.html.hiddenInput
+import kotlinx.html.onSubmit
 import kotlinx.html.passwordInput
 import kotlinx.html.style
 import kotlinx.html.textInput
@@ -34,7 +35,7 @@ import java.time.Instant
 
 /**
  * The admin page (only for users with the role ADMIN, see [boat.SecurityConfiguration]): the users, clearing the media
- * cache and the links to the other admin pages ([FileBrowserController],
+ * cache, restarting boat ([RestartController]) and the links to the other admin pages ([FileBrowserController],
  * [LibraryCleanupController], [DuplicateController], [RenameRunController], [EpisodeCheckController], [ReencodeController]).
  */
 @RestController
@@ -93,6 +94,18 @@ class AdminController(
             // what is in the caches is on the status page
             form(action = "./admin/clearMediaCache", method = FormMethod.post) {
                 button(type = ButtonType.submit) { +"clear media cache" }
+            }
+            h3 { +"Server" }
+            // the container starts boat again; the normal restart waits for a running upload (at most an hour)
+            form(action = "./admin/restart", method = FormMethod.post) {
+                style = "display:inline"
+                button(type = ButtonType.submit) { +"restart" }
+            }
+            +" "
+            form(action = "./admin/restartNow", method = FormMethod.post) {
+                style = "display:inline"
+                onSubmit = AdminPages.CONFIRM_RESTART_NOW_SCRIPT
+                button(type = ButtonType.submit) { +"force restart" }
             }
             h3 { +"Users [${users.size}]" }
             userStatistics(users, Instant.now())

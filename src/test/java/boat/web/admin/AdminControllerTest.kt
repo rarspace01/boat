@@ -67,6 +67,16 @@ internal class AdminControllerTest {
     }
 
     @Test
+    fun shouldOfferARestartAndAForcedOne() {
+        every { userRepository.findAll() } returns emptyList()
+
+        assertThat(controller.admin(null)).contains(
+            "<form action=\"./admin/restart\" method=\"post\"",
+            "<form action=\"./admin/restartNow\" method=\"post\" style=\"display:inline\" onsubmit=\"${AdminPages.CONFIRM_RESTART_NOW_SCRIPT}\">",
+        )
+    }
+
+    @Test
     fun shouldBeLaidOutLikeTheOtherPages() {
         assertThat(controller.admin("Added user dobi")).contains(
             "<a href=\"./progress\">Progress</a>", "<a href=\"./admin\" aria-current=\"page\">Admin</a>",
