@@ -56,4 +56,10 @@ internal class SecurityConfigurationTest {
         // the sha256 of AdminPages.RENAME_PROGRESS_SCRIPT, the content of a script element, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-ZUnZ/F+s/sKL0QptiSRb9JeG/jZ6cWvEJead0ewU1cU='")
     }
+
+    @Test
+    fun shouldAllowTheScriptWhichUpdatesTheRunningDownloadsToLoadThemFromBoatOnly() {
+        // the sha256 of ProgressController.DOWNLOADING_REFRESH_SCRIPT, the content of a script element, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-UpA6F2uXxSBfsIre94EPm85xqXkydSSef/Pq7sQK1fM='", "connect-src 'self';")
+    }
 }

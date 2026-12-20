@@ -85,6 +85,48 @@ internal class ProgressControllerTest {
     }
 
     @Test
+    fun shouldUpdateTheRunningDownloadsMoreOftenThanThePage() {
+        every { transferService.getAll() } returns listOf(
+            Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.44),
+            Transfer(hosterName = "Kolu.Pabi.S01E02", source = "Torbox", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED),
+        )
+
+        val page = controller.progress(null)
+
+        assertThat(page).contains(
+            "<meta http-equiv=\"refresh\" content=\"30; url=./progress\">",
+            "<div id=\"downloading\"><h2>Downloading (1)</h2>",
+            "<script>${ProgressController.DOWNLOADING_REFRESH_SCRIPT}</script>",
+            "The downloads update themselves every 10 s, the page every 30 s.",
+        )
+        assertThat(ProgressController.DOWNLOADING_REFRESH_SCRIPT).contains("fetch('./progress/downloading'", ",10000)")
+        // the waiting transfers are outside of the section the script replaces
+        assertThat(page.indexOf("Waiting (1)")).isGreaterThan(page.indexOf("</div><script>"))
+    }
+
+    @Test
+    fun shouldGiveTheSectionOfTheRunningDownloadsForItsUpdate() {
+        every { transferService.getAll() } returns listOf(
+            Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.44),
+            Transfer(hosterName = "Kolu.Pabi.S01E02", source = "Torbox", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED),
+        )
+        val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
+
+        val section = controller.downloading()
+
+        assertThat(section).startsWith("<div id=\"downloading\"><h2>Downloading (1)</h2>").endsWith("</div>")
+            .contains("Daca.2021.1080p", "44%").doesNotContain("Kolu.Pabi.S01E02", "Torbox", "<html")
+        every { transferService.getAll() } returns listOf(Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER))
+        assertThat(controller.downloading(admin)).contains("(Torbox)")
+        assertThat(controller.downloading()).doesNotContain("Torbox")
+
+        // nothing downloads any more: the script removes the section and stops
+        every { transferService.getAll() } returns listOf(Transfer(hosterName = "Kolu.Pabi.S01E02", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED))
+        assertThat(controller.downloading()).isEmpty()
+        assertThat(controller.progress(null)).doesNotContain("<script>", "id=\"downloading\"").contains("This page updates itself every 30 s.")
+    }
+
+    @Test
     fun shouldSayWhenNothingIsDownloading() {
         val page = controller.progress(null)
 
