@@ -363,4 +363,19 @@ internal class SearchControllerTest {
         // nor on the list of titles
         assertThat(search(listOf(dark), mapOf(dark to 3))).doesNotContain("Subscribe")
     }
+
+    @Test
+    fun shouldNotRecommendAnIncompleteSeasonPack() {
+        val files = (1..5).map { "Dobi S04/Dobi.S04E%02d.mkv".format(it) }
+        val incomplete = SearchHit("Kn", name = "Dobi S04 720p", fileNames = files)
+        val complete = SearchHit("Kn", name = "Dobi S04 1080p", fileNames = files + "Dobi S04/Dobi.S04E06.mkv")
+        val aired = mapOf(4 to (1..6).toList())
+
+        assertThat(SearchController.missingEpisodesOf(incomplete, aired)).containsExactly(6)
+        assertThat(SearchController.missingEpisodesOf(complete, aired)).isEmpty()
+        // an episode is no season pack
+        assertThat(SearchController.missingEpisodesOf(SearchHit("Kn", name = "Dobi S04E01", fileNames = files), aired)).isNull()
+        assertThat(SearchController.recommendedIndex(listOf(incomplete, complete), null, aired)).isEqualTo(1)
+        assertThat(SearchController.recommendedIndex(listOf(incomplete, complete), null)).isEqualTo(0)
+    }
 }

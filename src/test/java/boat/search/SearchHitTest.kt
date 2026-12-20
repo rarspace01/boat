@@ -51,4 +51,13 @@ internal class SearchHitTest {
     fun shouldHaveItsSizeInBytes() {
         assertThat(SearchHit(sizeInMB = 2.0).sizeInBytes).isEqualTo(2L * 1024 * 1024)
     }
+
+    @Test
+    fun shouldWarnOfAnIncompleteSeasonPack() {
+        val pack = SearchHit("Kn", name = "Dobi Fana S04 720p", magnetUri = "magnet:?xt=urn:btih:" + "c".repeat(40))
+
+        assertThat(html { searchHitEntry(pack, missingEpisodes = listOf(6, 7, 8, 9)) })
+            .contains("<div class=\"warn\">⚠ Incomplete season, its files miss E06-E09</div>")
+        assertThat(html { searchHitEntry(pack) }).doesNotContain("Incomplete")
+    }
 }

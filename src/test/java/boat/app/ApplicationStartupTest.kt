@@ -82,7 +82,7 @@ internal class ApplicationStartupTest : BoatSpringTest() {
     fun shouldQueueWhatAFakeWasMeantForAgain() {
         val episode = MediaItem("Kolu Pabi", year = 2020, type = MediaType.Series, id = "{tvdb-77}", season = 1, episode = 2)
 
-        uploader.onFakeRelease(listOf(episode))
+        uploader.onWantedAgain(listOf(episode))
 
         assertThat(queueService.getQueue()).contains(episode)
         queueService.remove(episode)
