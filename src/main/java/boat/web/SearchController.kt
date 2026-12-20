@@ -194,6 +194,7 @@ class SearchController(
         @RequestParam(value = "s", required = false) selectedSeason: Int?,
         @RequestParam(value = "my", required = false) selectedMediaYear: Int? = null,
         @RequestParam(value = "e", required = false) selectedEpisode: Int? = null,
+        @RequestParam(value = "message", required = false) message: String? = null,
         response: HttpServletResponse,
     ) {
         response.contentType = "text/html;charset=UTF-8"
@@ -202,7 +203,7 @@ class SearchController(
         val page = response.writer
         writeQuery(
             page, { page.flush() }, mediaSearchString, selectedTitle, selectedYear, searchString, remoteMediaId, mediaTypeString,
-            selectedSeason, selectedMediaYear, selectedEpisode,
+            selectedSeason, selectedMediaYear, selectedEpisode, message,
         )
     }
 
@@ -210,23 +211,32 @@ class SearchController(
     internal fun queryPage(
         mediaSearchString: String?, selectedTitle: String?, selectedYear: Int?, searchString: String?, remoteMediaId: String?,
         mediaTypeString: String?, selectedSeason: Int?, selectedMediaYear: Int? = null, selectedEpisode: Int? = null,
+        message: String? = null,
     ): String = buildString {
-        writeQuery(this, {}, mediaSearchString, selectedTitle, selectedYear, searchString, remoteMediaId, mediaTypeString, selectedSeason, selectedMediaYear, selectedEpisode)
+        writeQuery(
+            this, {}, mediaSearchString, selectedTitle, selectedYear, searchString, remoteMediaId, mediaTypeString, selectedSeason,
+            selectedMediaYear, selectedEpisode, message,
+        )
     }
 
     private fun writeQuery(
         page: Appendable, flush: () -> Unit,
         mediaSearchString: String?, selectedTitle: String?, selectedYear: Int?, searchString: String?, remoteMediaId: String?,
-        mediaTypeString: String?, selectedSeason: Int?, selectedMediaYear: Int?, selectedEpisode: Int?,
+        mediaTypeString: String?, selectedSeason: Int?, selectedMediaYear: Int?, selectedEpisode: Int?, message: String?,
     ) {
         val startTime = System.currentTimeMillis()
+        // the same search again, for the block button of the results (without the message, which the block adds)
+        val query = listOf(
+            "qq" to mediaSearchString, "t" to selectedTitle, "y" to selectedYear?.toString(), "q" to searchString, "mid" to remoteMediaId,
+            "mt" to mediaTypeString, "s" to selectedSeason?.toString(), "my" to selectedMediaYear?.toString(), "e" to selectedEpisode?.toString(),
+        ).filter { !it.second.isNullOrBlank() }.joinToString("&") { (name, value) -> name + "=" + urlEncode(value!!) }
         val mediaId = remoteMediaId?.ifBlank { null }
         val mediaType = parseMediaType(mediaTypeString)
         val season = selectedSeason?.takeIf { it > 0 }
         val mediaYear = selectedMediaYear ?: selectedYear
         val midParam = mediaParams(mediaId, mediaType, mediaYear)
         if (!searchString.isNullOrBlank()) {
-            page.torrentResults(flush, searchString, mediaId, mediaType, mediaYear, startTime)
+            page.torrentResults(flush, searchString, mediaId, mediaType, mediaYear, startTime, message = message, query = query)
         } else if (!selectedTitle.isNullOrBlank()) {
             val cleanedTitle = removeSpecialCharacters(selectedTitle)
             val episode = selectedEpisode?.takeIf { it > 0 && season != null }
@@ -256,7 +266,7 @@ class SearchController(
             } else {
                 // like the queue: of a season of a series only its releases, the search box searches without this filter
                 val ofTheSeason = season?.takeIf { mediaType == boat.media.MediaType.Series }?.let { ReleaseFilter(cleanedTitle, mediaId, it, episode) }
-                page.torrentResults(flush, torrentSearchString, mediaId, mediaType, mediaYear, startTime, subscribe, ofTheSeason)
+                page.torrentResults(flush, torrentSearchString, mediaId, mediaType, mediaYear, startTime, subscribe, ofTheSeason, message, query)
             }
         } else if (!mediaSearchString.isNullOrBlank()) {
             page.mediaResults(flush, mediaSearchString, startTime)
@@ -313,7 +323,11 @@ class SearchController(
         flush: () -> Unit, searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?, startTime: Long,
         header: FlowContent.() -> Unit = {},
         filter: ReleaseFilter? = null,
-    ) = webPage(searchString, Section.SEARCH) {
+        message: String? = null,
+        query: String? = null,
+    ) = webPage(searchString, Section.SEARCH, message) {
+        // admins can block a fake, the search is shown again without it
+        val blockSearch = query?.takeIf { WebPages.isAdminRequest() }
         header()
         torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
         p(classes = "searching muted") { +"Searching the torrent sites for “$searchString”…" }
@@ -353,12 +367,15 @@ class SearchController(
             }
             val recommended = recommendedIndex(torrentList, mediaYear, aired)
             torrentList.take(FIRST_RESULTS).forEachIndexed { index, hit ->
-                searchHitEntry(hit, mediaId, mediaType, mediaYear, recommended = index == recommended, missingEpisodes = missingEpisodesOf(hit, aired))
+                searchHitEntry(
+                    hit, mediaId, mediaType, mediaYear, recommended = index == recommended, missingEpisodes = missingEpisodesOf(hit, aired),
+                    blockSearch = blockSearch,
+                )
             }
             if (torrentList.size > FIRST_RESULTS) {
                 details {
                     summary { +"Show all ${torrentList.size} releases" }
-                    torrentList.drop(FIRST_RESULTS).forEach { searchHitEntry(it, mediaId, mediaType, mediaYear, missingEpisodes = missingEpisodesOf(it, aired)) }
+                    torrentList.drop(FIRST_RESULTS).forEach { searchHitEntry(it, mediaId, mediaType, mediaYear, missingEpisodes = missingEpisodesOf(it, aired), blockSearch = blockSearch) }
                 }
             }
         }

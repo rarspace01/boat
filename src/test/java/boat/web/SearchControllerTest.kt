@@ -23,6 +23,10 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import boat.web.admin.AdminController
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.core.context.SecurityContextHolder
 
 internal class SearchControllerTest {
 
@@ -241,6 +245,28 @@ internal class SearchControllerTest {
         val html = searchController.queryPage(null, null, null, "Dobi \"S03\"", "{tvdb-334824}", "Series", null)
 
         assertThat(html).contains("<form action=\"./query\" method=\"get\" role=\"search\">", "name=\"q\" id=\"q\" value=\"Dobi &quot;S03&quot;\"", "name=\"mid\" value=\"{tvdb-334824}\"", "name=\"mt\" value=\"Series\"")
+    }
+
+    @Test
+    fun shouldOfferAdminsToBlockAResultAsAFakeAndGoBackToTheSameSearch() {
+        val hash = "0123456789abcdef0123456789abcdef01234567"
+        every { torrentSearchEngineService.searchTorrents("Dobi S02", any(), any()) } returns
+                listOf(SearchHit(name = "Dobi S02 1080p", magnetUri = "magnet:?xt=urn:btih:$hash"))
+        val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
+        val user = UsernamePasswordAuthenticationToken("user", null, listOf(SimpleGrantedAuthority("ROLE_USER")))
+        try {
+            SecurityContextHolder.getContext().authentication = admin
+            val html = searchController.queryPage(null, null, null, "Dobi S02", "{tvdb-334824}", "Series", null, message = "blocked x as a fake")
+
+            assertThat(html).contains(
+                "action=\"./admin/blockFakeRelease\"", "name=\"uri\" value=\"$hash\"", "name=\"name\" value=\"Dobi S02 1080p\"",
+                "name=\"search\" value=\"q=Dobi+S02&amp;mid=%7Btvdb-334824%7D&amp;mt=Series\"", "Block as fake", "blocked x as a fake",
+            )
+            SecurityContextHolder.getContext().authentication = user
+            assertThat(searchController.queryPage(null, null, null, "Dobi S02", "{tvdb-334824}", "Series", null)).doesNotContain("blockFakeRelease")
+        } finally {
+            SecurityContextHolder.clearContext()
+        }
     }
 
     @Test

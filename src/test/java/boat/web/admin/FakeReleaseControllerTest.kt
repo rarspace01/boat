@@ -55,6 +55,18 @@ internal class FakeReleaseControllerTest {
     }
 
     @Test
+    fun `should go back to the search a release was blocked from, which runs again without it`() {
+        val response = controller.blockFakeRelease(hash, "Kolu.Pabi.S01E02", null, search = "q=Kolu+Pabi&mid=%7Btvdb-1%7D")
+
+        assertThat(response.headers.getFirst(HttpHeaders.LOCATION))
+            .isEqualTo("../query?q=Kolu+Pabi&mid=%7Btvdb-1%7D&message=blocked+Kolu.Pabi.S01E02+as+a+fake")
+        assertThat(fakeReleases.fakes).containsKey(hash)
+        // nothing which could break the header or lead elsewhere than the search
+        assertThat(controller.blockFakeRelease(hash, null, null, search = "q=a\r\nSet-Cookie: x").headers.getFirst(HttpHeaders.LOCATION))
+            .startsWith("./fakeReleases?")
+    }
+
+    @Test
     fun `should refuse what is no magnet uri nor an info hash`() {
         val response = controller.blockFakeRelease("https://example.org/a.torrent", null, null)
 

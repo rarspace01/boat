@@ -18,6 +18,7 @@ import kotlinx.html.onSubmit
 import kotlinx.html.span
 import kotlinx.html.strong
 import kotlinx.html.summary
+import kotlinx.html.title
 import kotlinx.html.ul
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -61,11 +62,13 @@ internal fun qualityTags(name: String): List<String> {
 /**
  * A search result with its download form: the name, what it is (size, quality, cached), the warnings
  * (another year, far too small for its name, a season pack which misses aired episodes: [missingEpisodes]) and, closed, the search engine which found it, the hosters it is cached at, the seeders, the rating and the files. [recommended] marks
- * the best one. Everything from the search engines is text, kotlinx.html escapes it.
+ * the best one. With [blockSearch] (for admins: the query of the search page) "More" has a button which blocks the release
+ * as a fake ([boat.search.FakeReleases]) and shows the search again, without it. Everything from the search engines is
+ * text, kotlinx.html escapes it.
  */
 fun FlowContent.searchHitEntry(
     hit: SearchHit, remoteMediaId: String? = null, mediaType: MediaType? = null, mediaYear: Int? = null, recommended: Boolean = false,
-    missingEpisodes: List<Int>? = null,
+    missingEpisodes: List<Int>? = null, blockSearch: String? = null,
 ) = with(hit) {
     val otherYear = TorrentRating.yearMatchOf(name, mediaYear) == TorrentRating.YearMatch.MISMATCH
     val tooSmall = TorrentRating.isTooSmall(name, sizeInMB)
@@ -101,6 +104,16 @@ fun FlowContent.searchHitEntry(
                     ul(classes = "meta") {
                         files.take(MAX_LISTED_FILES).forEach { li { +it } }
                         if (files.size > MAX_LISTED_FILES) li { +"…" }
+                    }
+                }
+                val hash = infoHash
+                if (blockSearch != null && hash != null) {
+                    form(action = "./admin/blockFakeRelease", method = FormMethod.post) {
+                        onSubmit = WebPages.CONFIRM_BLOCK_FAKE_SCRIPT
+                        hiddenInput(name = "uri") { value = hash }
+                        hiddenInput(name = "name") { value = hit.name }
+                        hiddenInput(name = "search") { value = blockSearch }
+                        button(type = ButtonType.submit, classes = "warn") { title = "leave it out of every search from now on"; +"Block as fake" }
                     }
                 }
             }
