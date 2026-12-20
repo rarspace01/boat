@@ -1,6 +1,7 @@
 package boat.web
 
 import boat.core.ConfigurationService
+import boat.core.ExternalTools
 import boat.core.Mode
 import boat.hoster.HosterGateway
 import boat.hoster.HosterTransfer
@@ -40,8 +41,14 @@ internal class StatusControllerTest {
     private val mediaProxyService: MediaProxyService = mockk {
         every { cacheStatistics() } returns MediaCache.Statistics(5, 100, 2, 17, Instant.parse("2026-01-02T03:04:05Z").toEpochMilli())
     }
+    private val externalTools: ExternalTools = mockk {
+        every { checks() } returns listOf(
+            ExternalTools.Check(ExternalTools.Tool("ffprobe", listOf("-version"), "duplicates"), "ffprobe version 9.1"),
+            ExternalTools.Check(ExternalTools.Tool("ffsubsync", listOf("--version"), "syncing subtitles"), null),
+        )
+    }
     private val controller = StatusController(
-        torrentSearchEngineService, cloudService, hosterGateway, libraryIndex, configurationService, mediaProxyService,
+        torrentSearchEngineService, cloudService, hosterGateway, libraryIndex, configurationService, mediaProxyService, externalTools,
     )
     private val admin = UsernamePasswordAuthenticationToken("dobi", null, listOf(SimpleGrantedAuthority("ROLE_ADMIN")))
     private val user = UsernamePasswordAuthenticationToken("kevu", null, listOf(SimpleGrantedAuthority("ROLE_USER")))
@@ -73,6 +80,7 @@ internal class StatusControllerTest {
             "traffic left: 3.00 GiB", "torrents at the hosters: 0",
             "entries: 5 of 100 (2 expired)", "media items: 17", "oldest entry: 2026-01-02 03:04 UTC",
             "<h3>Caches</h3>", "logins: 10 min 00 s",
+            "<h3>Tools</h3>", "ffprobe: ✅ ffprobe version 9.1", "ffsubsync: ❌ not installed, needed for syncing subtitles",
         )
     }
 
