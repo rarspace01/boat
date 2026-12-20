@@ -37,7 +37,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
 | `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
-| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`) and the queue of their downloads (`subtitleDownloads.json`); the Docker image sets it to its volume `/home/boatuser/data` |
+| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
@@ -268,7 +268,8 @@ written next to the video as `Video.en.srt` (`Video.en.sdh.srt` if there is only
 names Plex and VLC take. An existing subtitle file is never replaced, and the library has to be writable. Each download
 counts against the daily limit of the account (VIP: 1000), so the queue is worked through over days: when the downloads of
 the day are used up it waits until OpenSubtitles renews them and goes on by itself, also after a restart (the queue is
-kept in `subtitleDownloads.json`). It can be stopped, continued and cleared on the page. A login is valid for a day and
+kept in MongoDB, with what was downloaded: it isn't a cache, a lost record would cost downloads again; a
+`subtitleDownloads.json` of before is taken over once). It can be stopped, continued and cleared on the page. A login is valid for a day and
 only sent to OpenSubtitles. The page lists a downloaded video until the videos are read again.
 
 The subtitles found by id are only downloaded when asked for (a button of their own) and when
