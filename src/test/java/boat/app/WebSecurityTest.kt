@@ -81,12 +81,13 @@ internal class WebSecurityTest : BoatSpringTest() {
     private fun HttpResponse<String>.location() = headers().firstValue("Location").orElse(null)
 
     @Test
-    fun shouldAnswerTheHealthcheckWithoutLoginAndLeadToTheSearch() {
+    fun shouldAnswerTheHealthcheckWithoutLoginAndTellNothingElse() {
         val response = get("/")
 
-        // the Docker healthcheck fetches / without a login and needs a 200
+        // the Docker healthcheck fetches / without a login and needs a 200, a bot learns nothing from it
         assertThat(response.statusCode()).isEqualTo(200)
-        assertThat(response.body()).contains("url=./boat/search", "boat is running")
+        assertThat(response.body()).isEqualTo("ok")
+        assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("text/plain")
     }
 
     @Test
@@ -150,6 +151,9 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(admin.body()).contains("Users [2]", "admin (USER, ADMIN)")
         assertThat(get("/boat/progress", asAdmin).body()).contains("<a href=\"./admin\">Admin</a>")
         assertThat(get("/boat/admin/status", asUser).statusCode()).isEqualTo(403)
+        // only an admin restarts boat
+        assertThat(post("/boat/admin/restart", emptyMap(), asUser).statusCode()).isEqualTo(403)
+        assertThat(post("/boat/admin/restartNow", emptyMap(), asUser).statusCode()).isEqualTo(403)
         assertThat(get("/boat/admin/status", asAdmin).location()).isEqualTo("../status")
         assertThat(get("/boat/status", asUser).body()).contains("mode: BOTH", "target folder: ✅").doesNotContain("hosters for downloads")
         assertThat(get("/boat/status", asAdmin).body()).contains("hosters for downloads")
