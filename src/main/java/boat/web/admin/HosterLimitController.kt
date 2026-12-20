@@ -5,7 +5,6 @@ import boat.hoster.HosterGateway
 import boat.hoster.HosterLimitProbe
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.seeOther
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
@@ -42,7 +41,6 @@ class HosterLimitController(
 
     @GetMapping("/hosterLimit")
     fun hosterLimitPage(): String = adminPage {
-        backToAdmin()
         h3 { +"Active transfer limit of a hoster" }
         val state = probe.state
         p {

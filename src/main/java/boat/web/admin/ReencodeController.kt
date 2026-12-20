@@ -13,7 +13,6 @@ import boat.reencode.TargetCodec
 import boat.reencode.TargetQuality
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.durationText
 import boat.web.admin.AdminPages.folderLink
 import boat.web.admin.AdminPages.localLibrary
@@ -129,7 +128,6 @@ class ReencodeController(
         @RequestParam(value = "machine", required = false) machine: String? = null,
     ): String = adminPage {
         val options = options(codec, quality, maxHeight, audio, minSaving, machine)
-        backToAdmin()
         h3 { +"Re-encode estimate" }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
         val isLocal = localLibrary(root) != null

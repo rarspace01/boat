@@ -8,7 +8,6 @@ import boat.rename.EpisodeCompleteness
 import boat.rename.EpisodeCompleteness.Companion.episodeRanges
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.folderLink
 import boat.web.admin.AdminPages.localLibrary
 import boat.web.admin.AdminPages.seeOther
@@ -56,7 +55,6 @@ class EpisodeCheckController(
     /** The button which starts the check, its progress or the shows with missing episodes. */
     @GetMapping("/episodeCheck")
     fun episodeCheckPage(@RequestParam(value = "message", required = false) message: String? = null): String = adminPage {
-        backToAdmin()
         h3 { +"Missing episodes" }
         message?.takeIf { it.isNotBlank() }?.let { b { +it }; br(); br() }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }

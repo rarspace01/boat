@@ -1,7 +1,6 @@
 package boat.web.admin
 
 import boat.web.admin.AdminPages.adminPage
-import boat.web.admin.AdminPages.backToAdmin
 import boat.web.admin.AdminPages.deleteFileForm
 import boat.web.admin.AdminPages.filesLink
 import boat.web.admin.AdminPages.forgetListingOf
@@ -114,7 +113,6 @@ class FileBrowserController(
         @RequestParam(value = "message", required = false) message: String?,
     ): String = adminPage {
         message?.takeIf { it.isNotBlank() }?.let { b { +it }; br() }
-        backToAdmin()
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { h3 { +"Library" }; +"RCLONEDIR is not set" }
         val relativePath = normalizeLibraryPath(path) ?: return@adminPage run { h3 { +"Library" }; +"invalid path" }
         val entries = cloudFileService.listDirectory(remotePath(root, relativePath))
@@ -138,7 +136,6 @@ class FileBrowserController(
         response.setHeader("X-Accel-Buffering", "no")
         val output = response.writer
         output.adminPage {
-            backToAdmin()
             val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { h3 { +"Missing IDs" }; +"RCLONEDIR is not set" }
             if (moviesWithoutId(output, root) && seriesWithoutId(output, root)) {
                 br()
@@ -263,7 +260,6 @@ class FileBrowserController(
     /** Identifies a file of the library again and offers to rename it to the result, nothing changes yet. */
     @GetMapping("/reidentify")
     fun reidentify(@RequestParam("path") path: String): String = adminPage {
-        backToAdmin()
         h3 { +"Reidentify" }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
         val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return@adminPage run { +"invalid path" }
