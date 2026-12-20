@@ -1,4 +1,5 @@
-# only ffprobe is used (duplicates), a static build is one file instead of the ~240 packages the ffmpeg package needs.
+# ffprobe reads the videos (duplicates, missing subtitles), ffmpeg decodes their sound for ffsubsync. A static build is
+# one file each instead of the ~240 packages the ffmpeg package needs.
 # It is a full build (dav1d for AV1, VVC, EVC, AVS2/3, ...) for amd64 and arm64.
 FROM mwader/static-ffmpeg:9.1 AS ffmpeg
 # rclone from its official image (a static binary for amd64 and arm64) instead of piping install.sh from the internet,
@@ -6,12 +7,16 @@ FROM mwader/static-ffmpeg:9.1 AS ffmpeg
 FROM rclone/rclone:1.76.1 AS rclone
 
 FROM eclipse-temurin:25-jre
-COPY --from=ffmpeg /ffprobe /usr/local/bin/
+COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/
 HEALTHCHECK --start-period=30s CMD curl --fail http://localhost:8080 || exit 1
 SHELL ["/bin/bash", "-c"]
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl dnsutils tmux \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl dnsutils tmux python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
+# ffsubsync syncs the subtitles found by id (of another release) to the speech of the video, in a venv of its own
+RUN python3 -m venv /opt/ffsubsync \
+    && /opt/ffsubsync/bin/pip install --no-cache-dir ffsubsync==0.5.1 \
+    && ln -s /opt/ffsubsync/bin/ffsubsync /usr/local/bin/ffsubsync
 RUN useradd -ms /bin/bash boatuser
 USER boatuser
 WORKDIR /home/boatuser

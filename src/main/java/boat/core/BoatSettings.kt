@@ -59,6 +59,12 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         get() = value(SUBTITLE_LANGUAGES)?.split(',', ' ')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
             ?: listOf(DEFAULT_SUBTITLE_LANGUAGE)
 
+    /**
+     * How well (percent, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be
+     * kept, see the subtitles page.
+     */
+    val subtitleSyncMinFitPercent: Int get() = int(SUBTITLE_SYNC_MIN_FIT_PERCENT, 0..100, DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT)
+
     /** `SEARCH`, `DOWNLOAD` or `BOTH` (the default, also for an invalid value, which is logged). */
     val mode: Mode
         get() = value(MODE)?.let { text ->
@@ -114,6 +120,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val OPENSUBTITLES_USER = "OPENSUBTITLES_USER"
         const val OPENSUBTITLES_PASSWORD = "OPENSUBTITLES_PASSWORD"
         const val SUBTITLE_LANGUAGES = "SUBTITLE_LANGUAGES"
+        const val SUBTITLE_SYNC_MIN_FIT_PERCENT = "SUBTITLE_SYNC_MIN_FIT_PERCENT"
         const val MODE = "MODE"
         const val CACHE_DIR = "CACHE_DIR"
         const val MEDIA_CACHE_TTL_DAYS = "MEDIA_CACHE_TTL_DAYS"
@@ -127,6 +134,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val DUPLICATE_BETTER_CODEC_MARGIN_PERCENT = "DUPLICATE_BETTER_CODEC_MARGIN_PERCENT"
 
         const val DEFAULT_SUBTITLE_LANGUAGE = "en"
+        const val DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT = 50
         const val DEFAULT_MEDIA_CACHE_TTL_DAYS = 90L
         const val DEFAULT_MEDIA_CACHE_NOT_FOUND_TTL_DAYS = 7L
         const val DEFAULT_SEARCH_MAX_RESULTS_PER_ENGINE = 500

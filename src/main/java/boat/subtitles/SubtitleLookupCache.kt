@@ -14,7 +14,11 @@ import java.time.Instant
  */
 class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 100) {
 
-    /** [hash] null if the file can't be hashed, [languages] the ones searched for. */
+    /**
+     * [hash] null if the file can't be hashed, [languages] the ones searched for. [matches] has the hash matches and,
+     * for the languages without one, the subtitles found by id ([SubtitleMatch.hashMatch] false). [idSearched] false in
+     * a lookup of before the search by id: one without a hash match is looked up again.
+     */
     data class Lookup(
         val size: Long,
         val modified: Long,
@@ -22,10 +26,12 @@ class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 
         val languages: List<String>,
         val searchedAt: Long,
         val matches: List<SubtitleMatch>,
+        val idSearched: Boolean = true,
     ) {
         /** Whether it still tells what OpenSubtitles has for the file in [wanted] at [now]. */
         fun isValid(size: Long, modified: Long, wanted: Collection<String>, now: Instant): Boolean {
             if (size != this.size || modified != this.modified || !languages.containsAll(wanted)) return false
+            if (!idSearched && wanted.any { language -> matches.none { it.hashMatch && it.language == language } }) return false
             val again = if (matches.any { it.language in wanted }) FOUND_AGAIN_AFTER else NONE_AGAIN_AFTER
             return Instant.ofEpochMilli(searchedAt).plus(again).isAfter(now)
         }

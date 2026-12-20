@@ -31,6 +31,18 @@ data class SubtitleMatch(
     val feature: String?,
 )
 
+/** What a video is to OpenSubtitles, for the search by id when its hash isn't known there. */
+sealed interface SubtitleQuery {
+    /** A movie by its TMDB id. */
+    data class Movie(val tmdbId: Long) : SubtitleQuery
+
+    /** An episode of the series with the IMDb id [imdbId] ("tt0123456" or the number). */
+    data class EpisodeByImdb(val imdbId: String, val season: Int, val episode: Int) : SubtitleQuery
+
+    /** An episode of the series with the TMDB id [tmdbId]. */
+    data class EpisodeByTmdb(val tmdbId: Long, val season: Int, val episode: Int) : SubtitleQuery
+}
+
 /** What a search gave. */
 sealed interface SubtitleSearch {
     data class Found(val matches: List<SubtitleMatch>) : SubtitleSearch
@@ -167,10 +179,24 @@ class OpenSubtitles internal constructor(
     /** The subtitles in [languages] (two letter codes) uploaded with the hash [hash], the others are left out. */
     fun searchByHash(hash: String, languages: Collection<String>): SubtitleSearch {
         val key = apiKey() ?: return SubtitleSearch.Refused(0)
-        val response = send { transport.get(searchUrl(hash, languages), headers(key)) }
+        return search(key, searchUrl(hash, languages)) { matches -> matches.filter { it.hashMatch } }
+    }
+
+    /**
+     * The subtitles in [languages] of the movie or episode [query], of any release: they were timed on another file,
+     * which may differ (another cut, another frame rate), see [SubtitleSync].
+     */
+    fun searchById(query: SubtitleQuery, languages: Collection<String>): SubtitleSearch {
+        val key = apiKey() ?: return SubtitleSearch.Refused(0)
+        val url = idSearchUrl(query, languages) ?: return SubtitleSearch.Found(emptyList())
+        return search(key, url) { it }
+    }
+
+    private fun search(key: String, url: String, keep: (List<SubtitleMatch>) -> List<SubtitleMatch>): SubtitleSearch {
+        val response = send { transport.get(url, headers(key)) }
             ?: return SubtitleSearch.Failed("gave up waiting for the turn of a request to OpenSubtitles")
         return when (response.status) {
-            in 200..299 -> parse(response.page)?.let { matches -> SubtitleSearch.Found(matches.filter { it.hashMatch }) }
+            in 200..299 -> parse(response.page)?.let { matches -> SubtitleSearch.Found(keep(matches)) }
                 ?: SubtitleSearch.Failed("the answer of OpenSubtitles can't be read")
             429 -> SubtitleSearch.RateLimited(response.retryAfterSeconds)
             401, 403 -> SubtitleSearch.Refused(response.status)
@@ -232,6 +258,26 @@ class OpenSubtitles internal constructor(
                 "moviehash" to hash.lowercase(),
                 "moviehash_match" to "only",
             )
+            return "$API_URL/subtitles?" + parameters.entries.joinToString("&") { (name, value) -> name + "=" + encode(value) }
+        }
+
+        /** The search by id, sorted like [searchUrl]. Null for an IMDb id which isn't one. */
+        internal fun idSearchUrl(query: SubtitleQuery, languages: Collection<String>): String? {
+            val parameters = sortedMapOf("languages" to languages.map { it.lowercase() }.distinct().sorted().joinToString(","))
+            when (query) {
+                is SubtitleQuery.Movie -> parameters["tmdb_id"] = query.tmdbId.toString()
+                is SubtitleQuery.EpisodeByImdb -> {
+                    // the number without "tt" and leading zeros
+                    parameters["parent_imdb_id"] = query.imdbId.removePrefix("tt").trimStart('0').takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return null
+                    parameters["season_number"] = query.season.toString()
+                    parameters["episode_number"] = query.episode.toString()
+                }
+                is SubtitleQuery.EpisodeByTmdb -> {
+                    parameters["parent_tmdb_id"] = query.tmdbId.toString()
+                    parameters["season_number"] = query.season.toString()
+                    parameters["episode_number"] = query.episode.toString()
+                }
+            }
             return "$API_URL/subtitles?" + parameters.entries.joinToString("&") { (name, value) -> name + "=" + encode(value) }
         }
 

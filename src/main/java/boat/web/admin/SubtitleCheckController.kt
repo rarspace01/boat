@@ -5,6 +5,7 @@ import boat.core.LoggerDelegate
 import boat.reencode.AnalysedFile
 import boat.reencode.MissingSubtitles
 import boat.reencode.ReencodeAnalysisService
+import boat.subtitles.SubtitleDownloadQueue
 import boat.subtitles.SubtitleDownloadService
 import boat.subtitles.SubtitleLookupService
 import boat.subtitles.SubtitleMatch
@@ -67,7 +68,11 @@ class SubtitleCheckController(
         /** "English (en)" */
         private fun languageText(code: String) = "${MissingSubtitles.languageName(code)} ($code)"
 
-        /** "en (2), de": the languages of the hash matches, with how many subtitles there are of each. */
+        /** "Video.en.srt (synced, fits 85 %)" */
+        internal fun downloadedText(downloaded: SubtitleDownloadQueue.Downloaded): String =
+            downloaded.fileName + (downloaded.fit?.let { " (synced, fits ${SubtitleDownloadService.percent(it)} %)" } ?: "")
+
+        /** "en (2), de": the languages of the subtitles, with how many there are of each. */
         internal fun matchesText(matches: List<SubtitleMatch>): String =
             matches.groupingBy { it.language }.eachCount().entries.sortedByDescending { it.value }
                 .joinToString(", ") { (language, count) -> if (count > 1) "$language ($count)" else language }
@@ -78,10 +83,10 @@ class SubtitleCheckController(
         chosen?.let(::listOf) ?: settings.subtitleLanguages.mapNotNull(MissingSubtitles::language).distinct()
 
     /**
-     * The hash matches of [relativePath] in [languages] which count (no forced ones), null if it wasn't looked up in
-     * them or can't be hashed.
+     * The subtitles found for [relativePath] in [languages] which count (no forced ones): the hash matches and the ones
+     * found by id. Null if it wasn't looked up in them or can't be hashed.
      */
-    private fun hashMatches(relativePath: String, sizeBytes: Long, languages: List<String>): List<SubtitleMatch>? {
+    private fun lookupMatches(relativePath: String, sizeBytes: Long, languages: List<String>): List<SubtitleMatch>? {
         val lookup = lookups.result(relativePath, sizeBytes)?.takeIf { it.hash != null && it.languages.containsAll(languages) } ?: return null
         return lookup.matches.filter { it.language in languages && !it.foreignPartsOnly }
     }
@@ -145,7 +150,7 @@ class SubtitleCheckController(
         if (files.isEmpty()) return
         val sizes = files.associate { it.relativePath to it.sizeBytes }
         val languages = lookupLanguages(language)
-        fun matchesOf(path: String) = hashMatches(path, sizes[path] ?: -1, languages)
+        fun matchesOf(path: String) = lookupMatches(path, sizes[path] ?: -1, languages)
         val videos = MissingSubtitles.videos(files, subtitleFiles)
         form(action = "./subtitles", method = FormMethod.get) {
             label {
@@ -181,8 +186,10 @@ class SubtitleCheckController(
                         +"${group.name}: "
                         +(if (group.missing.size == group.videos) "all ${group.videos} videos" else "${group.missing.size} of ${group.videos} videos")
                         if (group.unknown.isNotEmpty()) +", ${group.unknown.size} unread"
-                        val withMatch = group.missing.count { matchesOf(it)?.isNotEmpty() == true }
+                        val withMatch = group.missing.count { path -> matchesOf(path)?.any { it.hashMatch } == true }
+                        val byId = group.missing.count { path -> matchesOf(path)?.let { m -> m.isNotEmpty() && m.none { it.hashMatch } } == true }
                         if (withMatch > 0) +", $withMatch with a hash match"
+                        if (byId > 0) +", $byId found by id"
                         +" "
                         folderLink(group.folder)
                     }
@@ -190,12 +197,18 @@ class SubtitleCheckController(
                         +path.substringAfterLast('/')
                         val downloaded = downloads.downloaded(path).filter { it.language in languages }
                         val queued = languages.filter { downloads.isQueued(path, it) }
-                        if (downloaded.isNotEmpty()) +" – downloaded: ${downloaded.joinToString(", ") { it.fileName }}"
+                        val (rejected, written) = downloaded.partition { it.rejected != null }
+                        if (written.isNotEmpty()) +" – downloaded: ${written.joinToString(", ") { downloadedText(it) }}"
+                        if (rejected.isNotEmpty()) +" – not kept: ${rejected.joinToString(", ") { "${it.language} (${it.rejected})" }}"
                         if (queued.isNotEmpty()) +" – queued: ${queued.joinToString(", ")}"
                         if (downloaded.isEmpty() && queued.isEmpty()) matchesOf(path)?.let { matches ->
                             +" – "
-                            if (matches.isEmpty()) +"no hash match"
-                            else b { +"hash match: ${matchesText(matches)}" }
+                            val (byHash, byId) = matches.partition { it.hashMatch }
+                            when {
+                                byHash.isNotEmpty() -> b { +"hash match: ${matchesText(byHash)}" }
+                                byId.isNotEmpty() -> +"found by id: ${matchesText(byId)}"
+                                else -> +"nothing found"
+                            }
                             matches.firstNotNullOfOrNull { it.feature }?.let { +" ($it)" }
                         }
                         br()
@@ -219,7 +232,8 @@ class SubtitleCheckController(
         form(action = "./lookupSubtitles", method = FormMethod.post) {
             language?.let { hiddenInput(name = "language") { value = it } }
             button(type = ButtonType.submit) { disabled = isRunning; +"Look up the ${missing.size} videos" }
-            +(" in ${languages.joinToString(", ") { languageText(it) }} by their hash. Only searches, nothing is downloaded " +
+            +(" in ${languages.joinToString(", ") { languageText(it) }} by their hash, and by the id in their folder name " +
+                    "({tmdb-…}, {tvdb-…}) for a language without a hash match. Only searches, nothing is downloaded " +
                     "and the daily download limit isn't touched. A video looked up before is only asked for again after a while.")
         }
         when (state) {
@@ -241,9 +255,11 @@ class SubtitleCheckController(
         }
         val looked = missing.mapNotNull(matchesOf)
         if (looked.isNotEmpty()) p {
-            b { +"${looked.count { it.isNotEmpty() }} of ${looked.size} videos looked up have a hash match" }
-            +(", a subtitle timed on that very file. The others may still have subtitles of another release, " +
-                    "which need their timing checked.")
+            b { +"${looked.count { m -> m.any { it.hashMatch } }} of ${looked.size} videos looked up have a hash match" }
+            +", a subtitle timed on that very file. "
+            val byId = looked.count { m -> m.isNotEmpty() && m.none { it.hashMatch } }
+            if (byId > 0) +("$byId more have subtitles found by id, timed on another release: they are synced to the video " +
+                    "with ffsubsync before they are kept.")
         }
         download(missing, language, languages, matchesOf)
     }
@@ -255,9 +271,16 @@ class SubtitleCheckController(
             p { +"Set OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD (the account whose daily download limit is used, VIP: 1000) to download the hash matches." }
             return
         }
+        fun open(path: String, lang: String) = downloads.downloaded(path).none { it.language == lang } && !downloads.isQueued(path, lang)
         val toDownload = missing.count { path ->
-            matchesOf(path)?.any { it.fileId != null && !it.foreignPartsOnly } == true &&
-                    languages.any { lang -> downloads.downloaded(path).none { it.language == lang } && !downloads.isQueued(path, lang) }
+            val matches = matchesOf(path) ?: return@count false
+            languages.any { lang -> open(path, lang) && matches.any { it.hashMatch && it.language == lang && it.fileId != null } }
+        }
+        val toSync = missing.count { path ->
+            val matches = matchesOf(path) ?: return@count false
+            languages.any { lang ->
+                open(path, lang) && matches.none { it.hashMatch && it.language == lang } && matches.any { it.language == lang && it.fileId != null }
+            }
         }
         form(action = "./downloadSubtitles", method = FormMethod.post) {
             language?.let { hiddenInput(name = "language") { value = it } }
@@ -266,8 +289,19 @@ class SubtitleCheckController(
                     "video as \"Video.en.srt\", an existing file is never replaced. When the downloads of the day are used up, " +
                     "it goes on by itself when OpenSubtitles renews them.")
         }
+        if (toSync > 0 || downloads.rejectedCount > 0) {
+            if (downloads.canSync) form(action = "./downloadSubtitles", method = FormMethod.post) {
+                language?.let { hiddenInput(name = "language") { value = it } }
+                hiddenInput(name = "byId") { value = "true" }
+                button(type = ButtonType.submit) { disabled = toSync == 0; +"Download and sync the subtitles found by id of $toSync videos" }
+                +(" (the hash matches too): the release most like the video is synced to its speech with ffsubsync, which reads " +
+                        "the whole video, and only kept when it then fits at least ${SubtitleDownloadService.percent(downloads.minimumFit)} % " +
+                        "(SUBTITLE_SYNC_MIN_FIT_PERCENT). One that doesn't fit is not downloaded again, it counts for the daily limit all the same.")
+            } else p { +"$toSync videos have subtitles found by id. Install ffsubsync to sync and download them." }
+        }
         p {
             +"${downloads.queued} queued, ${downloads.downloadedCount} downloaded"
+            if (downloads.rejectedCount > 0) +", ${downloads.rejectedCount} didn't fit after syncing"
             if (downloads.downloadedSinceStart > 0) +" (${downloads.downloadedSinceStart} since boat started)"
             downloads.remainingToday?.let { +", $it left today" }
             +". "
@@ -299,14 +333,18 @@ class SubtitleCheckController(
         }
     }
 
-    /** Queues the hash matches of the videos without subtitles (in [language]) and starts downloading them. */
+    /**
+     * Queues the hash matches of the videos without subtitles (in [language]) and starts downloading them, with [byId]
+     * the subtitles found by id too, to be synced.
+     */
     @PostMapping("/downloadSubtitles")
     fun downloadSubtitles(
         @RequestParam(value = "language", required = false) language: String? = null,
+        @RequestParam(value = "byId", required = false) byId: Boolean = false,
         authentication: Authentication? = null,
     ): ResponseEntity<Void> {
         val chosen = MissingSubtitles.language(language)
-        val added = downloads.enqueue(missingVideos(chosen), lookupLanguages(chosen))
+        val added = downloads.enqueue(missingVideos(chosen), lookupLanguages(chosen), byId)
         logger.info("{} subtitles queued for download (admin {})", added, authentication?.name)
         return seeOther(page(chosen))
     }

@@ -36,9 +36,20 @@ internal class SubtitleDownloadServiceTest {
     private val lookups = SubtitleLookupService(openSubtitles, lookupCache, { it.run() }, { now }, { null })
     private val queueFile get() = File(base, "cache/${SubtitleDownloadQueue.FILE_NAME}")
 
+    /** ffsubsync is a stand-in which logs this score, null: it isn't installed. */
+    private var syncScore: Double? = null
+    private val sync: SubtitleSync
+        get() = syncScore?.let { score -> SubtitleSync(fakeFfsubsync(base, ffsubsyncLog(650.0, score)), 1) { 100.0 } }
+            ?: SubtitleSync(File(base, "no-ffsubsync").path, 1) { 100.0 }
+
     // runs right away instead of on a thread of its own
     private fun service(executor: Executor = Executor { it.run() }) =
-        SubtitleDownloadService(openSubtitles, lookups, SubtitleDownloadQueue(queueFile), { library }, executor, { now })
+        SubtitleDownloadService(openSubtitles, lookups, SubtitleDownloadQueue(queueFile), { library }, executor, { now }, sync, { 0.3 })
+
+    private val srt = "1\n00:00:01,000 --> 00:00:04,000\nHello\n\n2\n00:01:36,500 --> 00:01:40,000\nWorld\n"
+
+    private fun byId(language: String, fileId: Long, release: String, downloads: Int = 1) =
+        SubtitleMatch(language, release, false, false, downloads, hashMatch = false, fileId = fileId, feature = null)
 
     private fun match(language: String, fileId: Long, hearingImpaired: Boolean = false, forced: Boolean = false, downloads: Int = 1) =
         SubtitleMatch(language, null, hearingImpaired, forced, downloads, hashMatch = true, fileId = fileId, feature = null)
@@ -181,6 +192,50 @@ internal class SubtitleDownloadServiceTest {
         assertThat(service.problem).contains("couldn't be fetched")
         assertThat(service.queued).isEqualTo(1)
         assertThat(service.resumeAt).isEqualTo(now.plus(Duration.ofHours(1)))
+    }
+
+    @Test
+    fun `should sync the release most like the video of the languages without a hash match and keep it when it fits`() {
+        syncScore = 9000.0
+        fileAnswer = HttpHelper.BinaryResponse(200, srt.toByteArray())
+        val path = video("Series-Shows/D/Dobi/Dobi.S01E01.1080p.WEB.h264-GRP.mkv", match("en", 1),
+            byId("de", 2, "Dobi.S01E01.720p.HDTV-OTHER", downloads = 5000), byId("de", 3, "Dobi.S01E01.1080p.WEB.h264-GRP"))
+        val service = service()
+
+        assertThat(service.enqueue(listOf(path), listOf("en", "de"), byId = true)).isEqualTo(2)
+
+        assertThat(downloadedIds()).containsExactly("""{"file_id":1}""", """{"file_id":3}""")
+        assertThat(File(library, "Series-Shows/D/Dobi/Dobi.S01E01.1080p.WEB.h264-GRP.de.srt").readText()).isEqualTo(srt)
+        val (hash, synced) = service.downloaded(path)
+        assertThat(hash.fit).isNull()
+        assertThat(synced.fit).isBetween(0.5, 0.7)
+        assertThat(synced.rejected).isNull()
+    }
+
+    @Test
+    fun `should not keep a synced subtitle which doesn't fit and not download it again`() {
+        syncScore = 0.0
+        fileAnswer = HttpHelper.BinaryResponse(200, srt.toByteArray())
+        val path = video("Series-Shows/D/Dobi/Dobi.S01E01.mkv", byId("en", 2, "Dobi.S01E01.WEB"))
+        val service = service()
+
+        service.enqueue(listOf(path), listOf("en"), byId = true)
+        assertThat(service.enqueue(listOf(path), listOf("en"), byId = true)).isZero()
+
+        assertThat(downloadedIds()).hasSize(1)
+        assertThat(File(library, "Series-Shows/D/Dobi").list()).containsExactly("Dobi.S01E01.mkv")
+        assertThat(service.downloaded(path).single().rejected).isEqualTo("fits only 0 % after syncing")
+        assertThat(service.rejectedCount).isEqualTo(1)
+        assertThat(service.downloadedCount).isZero()
+    }
+
+    @Test
+    fun `should only queue the subtitles found by id when asked and ffsubsync is there`() {
+        val path = video("Series-Shows/D/Dobi/Dobi.S01E01.mkv", byId("en", 2, "Dobi.S01E01.WEB"))
+
+        assertThat(service().enqueue(listOf(path), listOf("en"))).isZero()
+        assertThat(service().enqueue(listOf(path), listOf("en"), byId = true)).isZero()
+        assertThat(downloadedIds()).isEmpty()
     }
 
     @Test
