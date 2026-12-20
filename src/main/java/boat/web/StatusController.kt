@@ -2,6 +2,7 @@ package boat.web
 
 import boat.core.Caches
 import boat.core.ConfigurationService
+import boat.core.ExternalTools
 import boat.core.Formatting.humanReadableByteCountBinary
 import boat.core.Parallel
 import boat.core.Parallel.await
@@ -46,6 +47,7 @@ class StatusController(
     private val libraryIndex: LibraryIndex,
     private val configurationService: ConfigurationService,
     private val mediaProxyService: MediaProxyService,
+    private val externalTools: ExternalTools = ExternalTools(),
 ) {
 
     @GetMapping("/boat/status")
@@ -56,6 +58,7 @@ class StatusController(
         val traffic = Parallel.async { hosterGateway.getRemainingTrafficInMBByHoster() }
         val targetFolderReady = Parallel.async { cloudService.isTargetFolderReady }
         val freeSpace = Parallel.async { cloudService.freeSpaceInBytes }
+        val tools = Parallel.async { externalTools.checks() }
         val startDate = Date(ManagementFactory.getRuntimeMXBean().startTime)
         val blockedSearchEngines = torrentSearchEngineService.blockedSearchEngines
         return webPage("Status", Section.STATUS, isAdmin = isAdmin) {
@@ -63,6 +66,8 @@ class StatusController(
             +"version: ${PropertiesHelper.version}"; br()
             +"started: $startDate"; br()
             +"mode: ${configurationService.getServiceMode()}"; br()
+            h3 { +"Tools" }
+            tools(tools.await())
             h3 { +"Library" }
             +"target folder: ${if (targetFolderReady.await()) "✅" else "❌"}"; br()
             +"space left: ${freeSpace.await()?.let { humanReadableByteCountBinary(it) } ?: "unknown"}"; br()
@@ -101,6 +106,15 @@ class StatusController(
         ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY).header(HttpHeaders.LOCATION, "../status").build()
 
     companion object {
+        /** Whether each program boat runs is installed, with its version, and what of boat is off without it. */
+        internal fun FlowContent.tools(checks: List<ExternalTools.Check>) {
+            checks.forEach { check ->
+                +"${check.tool.command}: "
+                if (check.version != null) +"✅ ${check.version}" else +"❌ not installed, needed for ${check.tool.neededFor}"
+                br()
+            }
+        }
+
         /** What each cache keeps how long, see [Caches]. */
         internal fun FlowContent.caches() {
             Caches.ALL.forEach { +"${it.name}: ${durationText(it.ttl)}"; br() }
