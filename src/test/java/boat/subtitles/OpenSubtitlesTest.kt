@@ -1,8 +1,12 @@
 package boat.subtitles
 
 import boat.core.HttpHelper
+import boat.hoster.TestHosters
+import io.github.resilience4j.ratelimiter.RateLimiter
+import io.github.resilience4j.ratelimiter.RateLimiterConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Duration
 
 internal class OpenSubtitlesTest {
 
@@ -19,9 +23,19 @@ internal class OpenSubtitlesTest {
     ]}"""
 
     private val requests = mutableListOf<Pair<String, Map<String, String>>>()
+    private val pauses = mutableListOf<Duration>()
 
-    private fun client(key: String? = "key", response: HttpHelper.PageResponse) =
-        OpenSubtitles({ key }) { url, headers -> requests += url to headers; response }
+    /** Answers with [responses] in turn, the last one again and again. */
+    private fun client(
+        key: String? = "key",
+        vararg responses: HttpHelper.PageResponse,
+        rateLimiter: RateLimiter = TestHosters.noRateLimit("opensubtitles-test"),
+    ) = OpenSubtitles({ key }, { url, headers ->
+        requests += url to headers
+        responses.getOrElse(requests.size - 1) { responses.last() }
+    }, rateLimiter, { pauses += it })
+
+    private fun client(key: String? = "key", response: HttpHelper.PageResponse) = client(key, *arrayOf(response))
 
     @Test
     fun `should ask with the parameters sorted and only keep the hash matches`() {
@@ -40,8 +54,6 @@ internal class OpenSubtitlesTest {
 
     @Test
     fun `should tell a refused key, a rate limit and a failure apart`() {
-        assertThat(client(response = HttpHelper.PageResponse(429, "", retryAfterSeconds = 5)).searchByHash("1", listOf("en")))
-            .isEqualTo(SubtitleSearch.RateLimited(5))
         assertThat(client(response = HttpHelper.PageResponse(401, "")).searchByHash("1", listOf("en"))).isEqualTo(SubtitleSearch.Refused(401))
         assertThat(client(response = HttpHelper.PageResponse(0, "")).searchByHash("1", listOf("en"))).isInstanceOf(SubtitleSearch.Failed::class.java)
         assertThat(client(response = HttpHelper.PageResponse(503, "")).searchByHash("1", listOf("en"))).isInstanceOf(SubtitleSearch.Failed::class.java)
@@ -57,5 +69,47 @@ internal class OpenSubtitlesTest {
         assertThat(openSubtitles.isConfigured).isFalse()
         assertThat(openSubtitles.searchByHash("1", listOf("en"))).isInstanceOf(SubtitleSearch.Refused::class.java)
         assertThat(requests).isEmpty()
+    }
+
+    @Test
+    fun `should try again after the pause OpenSubtitles asks for`() {
+        val search = client("key", HttpHelper.PageResponse(429, "", retryAfterSeconds = 5), HttpHelper.PageResponse(429, ""),
+            HttpHelper.PageResponse(200, answer)).searchByHash("1", listOf("en"))
+
+        assertThat(search).isInstanceOf(SubtitleSearch.Found::class.java)
+        assertThat(pauses).containsExactly(Duration.ofSeconds(5), Duration.ofSeconds(20))
+    }
+
+    @Test
+    fun `should give up when OpenSubtitles keeps refusing`() {
+        val search = client(response = HttpHelper.PageResponse(429, "", retryAfterSeconds = 5)).searchByHash("1", listOf("en"))
+
+        assertThat(search).isEqualTo(SubtitleSearch.RateLimited(5))
+        assertThat(requests).hasSize(1 + OpenSubtitles.MAX_RETRIES)
+    }
+
+    @Test
+    fun `should not send more than 4 requests a second`() {
+        val limiter = OpenSubtitles.defaultRateLimiter()
+        assertThat(limiter.rateLimiterConfig.limitForPeriod).isEqualTo(1)
+        assertThat(limiter.rateLimiterConfig.limitRefreshPeriod).isEqualTo(Duration.ofMillis(250))
+        val openSubtitles = client("key", HttpHelper.PageResponse(200, answer), rateLimiter = limiter)
+
+        val start = System.nanoTime()
+        repeat(5) { openSubtitles.searchByHash("1", listOf("en")) }
+
+        // the first one right away, the other four a quarter of a second apart
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isGreaterThanOrEqualTo(Duration.ofMillis(900))
+    }
+
+    @Test
+    fun `should give up when its turn doesn't come`() {
+        val busy = RateLimiter.of("busy", RateLimiterConfig.custom().limitForPeriod(1).limitRefreshPeriod(Duration.ofHours(1))
+            .timeoutDuration(Duration.ZERO).build())
+        val openSubtitles = client("key", HttpHelper.PageResponse(200, answer), rateLimiter = busy)
+
+        assertThat(openSubtitles.searchByHash("1", listOf("en"))).isInstanceOf(SubtitleSearch.Found::class.java)
+        assertThat(openSubtitles.searchByHash("1", listOf("en"))).isInstanceOf(SubtitleSearch.Failed::class.java)
+        assertThat(requests).hasSize(1)
     }
 }

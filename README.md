@@ -248,8 +248,8 @@ With `OPENSUBTITLES_APIKEY` set, the videos listed can be looked up on OpenSubti
 and its first and last 64 KiB, so only 128 KiB of each file are read), in the language chosen or else in
 `SUBTITLE_LANGUAGES`. A hash match is a subtitle which was uploaded with the hash of that very file, so it was timed on
 it; the page shows which videos have one and in which languages. It only searches: nothing is downloaded, and the daily
-download limit of the account isn't touched. The requests go one at a time, about two a second, so a few thousand
-videos take an hour or two; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
+download limit of the account isn't touched. The requests go one at a time, at most four a second (OpenSubtitles allows five
+from an address) and wait when OpenSubtitles asks for a break, so a few thousand videos take well under an hour; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
 again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
 otherwise.
 

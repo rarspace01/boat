@@ -6,7 +6,6 @@ import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.io.File
-import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
@@ -14,8 +13,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Looks the videos without subtitles up on OpenSubtitles by their hash ([OpenSubtitlesHash]), for the admin page of the
  * missing subtitles. Nothing is downloaded and nothing in the library changes: it only tells which videos have a
- * subtitle which was timed on that very file. One request at a time, paced below the limit of OpenSubtitles, on a thread
- * of its own and stoppable. What was found is kept in the [SubtitleLookupCache] (in `CACHE_DIR`), a video is only asked
+ * subtitle which was timed on that very file. One request at a time (paced by [OpenSubtitles]), on a thread of its own
+ * and stoppable. What was found is kept in the [SubtitleLookupCache] (in `CACHE_DIR`), a video is only asked
  * for again when it changed or after a while.
  */
 @Service
@@ -23,7 +22,6 @@ class SubtitleLookupService internal constructor(
     private val openSubtitles: OpenSubtitles,
     private val cache: SubtitleLookupCache,
     private val executor: Executor,
-    private val pause: (Duration) -> Unit,
     private val clock: () -> Instant,
     private val hash: (File) -> String?,
 ) {
@@ -32,7 +30,6 @@ class SubtitleLookupService internal constructor(
         openSubtitles,
         SubtitleLookupCache(SubtitleLookupCache.file(settings.cacheDir)),
         Executor { Thread.ofVirtual().start(it) },
-        { Thread.sleep(it) },
         Instant::now,
         OpenSubtitlesHash::of,
     )
@@ -138,7 +135,7 @@ class SubtitleLookupService internal constructor(
                 running.doneCount.incrementAndGet()
                 continue
             }
-            when (val search = search(hash, running)) {
+            when (val search = openSubtitles.searchByHash(hash, running.languages)) {
                 is SubtitleSearch.Found -> {
                     failedInARow = 0
                     cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, hash, running.languages, clock().toEpochMilli(), search.matches))
@@ -155,33 +152,14 @@ class SubtitleLookupService internal constructor(
                 }
             }
             running.doneCount.incrementAndGet()
-            pause(REQUEST_INTERVAL)
         }
         logger.info("subtitle lookup: {} of {} videos, {} from the cache, {} failed{}",
             running.done, running.total, running.fromCache, running.failed, if (running.stopRequested) ", stopped" else "")
         return done(running, null)
     }
 
-    /** A search, which is tried again a few times when OpenSubtitles asks to slow down. */
-    private fun search(hash: String, running: State.Running): SubtitleSearch {
-        var attempt = 0
-        while (true) {
-            val search = openSubtitles.searchByHash(hash, running.languages)
-            if (search !is SubtitleSearch.RateLimited || attempt >= MAX_RETRIES || running.stopRequested) return search
-            attempt++
-            val wait = Duration.ofSeconds((search.retryAfterSeconds ?: (10L * attempt)).coerceIn(1, MAX_RETRY_WAIT_SECONDS))
-            logger.info("OpenSubtitles asked to slow down, waiting {}s", wait.toSeconds())
-            pause(wait)
-        }
-    }
-
     companion object {
         private val logger by LoggerDelegate()
-
-        /** OpenSubtitles allows about 40 requests in 10 seconds, this stays well below. */
-        internal val REQUEST_INTERVAL: Duration = Duration.ofMillis(500)
-        private const val MAX_RETRIES = 3
-        private const val MAX_RETRY_WAIT_SECONDS = 120L
         private const val MAX_FAILED_IN_A_ROW = 10
     }
 }

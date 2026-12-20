@@ -1,6 +1,7 @@
 package boat.subtitles
 
 import boat.core.HttpHelper
+import boat.hoster.TestHosters
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -20,19 +21,18 @@ internal class SubtitleLookupServiceTest {
     /** The answers of OpenSubtitles in turn, the last one again and again. */
     private var answers = listOf(HttpHelper.PageResponse(200, match))
     private val asked = mutableListOf<String>()
-    private val pauses = mutableListOf<Duration>()
     private var now = Instant.parse("2026-12-20T12:00:00Z")
 
-    private val openSubtitles = OpenSubtitles({ "key" }) { url, _ ->
+    private val openSubtitles = OpenSubtitles({ "key" }, { url, _ ->
         asked += url
         answers.getOrElse(asked.size - 1) { answers.last() }
-    }
+    }, TestHosters.noRateLimit("opensubtitles-test"), {})
 
     private val cache = SubtitleLookupCache(null)
 
     // runs right away instead of on a thread of its own, the hash is the name of the file
     private fun service(hash: (File) -> String? = { it.nameWithoutExtension }, executor: Executor = Executor { it.run() }) =
-        SubtitleLookupService(openSubtitles, cache, executor, { pauses += it }, { now }, hash)
+        SubtitleLookupService(openSubtitles, cache, executor, { now }, hash)
 
     private fun video(path: String) = File(base, path).apply { parentFile.mkdirs(); writeText("x") }.let { path }
 
@@ -49,8 +49,6 @@ internal class SubtitleLookupServiceTest {
         assertThat(asked).hasSize(2).allMatch { "moviehash_match=only" in it }
         assertThat(done(service).done).isEqualTo(3)
         assertThat(service.result(first, 1)?.matches?.map { it.fileId }).containsExactly(7L)
-        // paced below the limit of OpenSubtitles
-        assertThat(pauses).containsOnly(SubtitleLookupService.REQUEST_INTERVAL)
 
         service.lookup(base, listOf(first, second), listOf("en"))
         assertThat(asked).hasSize(2)
@@ -75,15 +73,27 @@ internal class SubtitleLookupServiceTest {
     }
 
     @Test
-    fun `should wait when OpenSubtitles asks to slow down`() {
+    fun `should go on after OpenSubtitles asked to slow down once`() {
         answers = listOf(HttpHelper.PageResponse(429, "", retryAfterSeconds = 3), HttpHelper.PageResponse(200, none))
         val service = service()
 
-        service.lookup(base, listOf(video("Series-Shows/D/Dobi/e01.mkv")), listOf("en"))
+        service.lookup(base, listOf(video("Series-Shows/D/Dobi/e01.mkv"), video("Series-Shows/D/Dobi/e02.mkv")), listOf("en"))
 
-        assertThat(asked).hasSize(2)
-        assertThat(pauses.first()).isEqualTo(Duration.ofSeconds(3))
+        assertThat(asked).hasSize(3)
         assertThat(done(service).problem).isNull()
+    }
+
+    @Test
+    fun `should stop when OpenSubtitles keeps refusing and keep what was found`() {
+        answers = listOf(HttpHelper.PageResponse(200, match), HttpHelper.PageResponse(429, ""))
+        val videos = listOf(video("Series-Shows/D/Dobi/e01.mkv"), video("Series-Shows/D/Dobi/e02.mkv"), video("Series-Shows/D/Dobi/e03.mkv"))
+        val service = service()
+
+        service.lookup(base, videos, listOf("en"))
+
+        assertThat(done(service).problem).contains("refused more requests")
+        assertThat(service.result(videos[0], 1)).isNotNull()
+        assertThat(service.result(videos[1], 1)).isNull()
     }
 
     @Test
