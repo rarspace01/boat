@@ -122,4 +122,75 @@ internal class DriveUploaderSeasonPackTest {
         verify(exactly = 1) { rcloneUploader.copyUrl("https://dl.example/Kolu.Pabi.S01E03.mkv", any(), any(), any()) }
         verify(exactly = 1) { rcloneUploader.copyUrl(any(), any(), any(), any()) }
     }
+
+    @Test
+    fun shouldTellTheAiredEpisodesTheUploadedPackDidntHave() {
+        libraryHas(1 to 4)
+        every { mediaProxyService.airedEpisodes("{tvdb-7}", any()) } returns (1..6).map { 1 to it }.toSet() + (2 to 1)
+        val files = listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv", "Kolu.Pabi.S01E03.mkv", "Kolu.Pabi.S01.nfo").map { file(it) }
+
+        val missing = uploader.missingEpisodesOfThePack(queuedPack(), series, files)
+
+        // E04 is in the library, season 2 is another season
+        assertThat(missing).containsExactly(series.copy(season = 1, episode = 5), series.copy(season = 1, episode = 6))
+        // picked by hand, the season is the one its name tells
+        assertThat(uploader.missingEpisodesOfThePack(queuedPack(season = null), series, files)).isEqualTo(missing)
+    }
+
+    @Test
+    fun shouldNotTellMissingEpisodesIfThePackCantTell() {
+        every { mediaProxyService.airedEpisodes("{tvdb-7}", any()) } returns (1..6).map { 1 to it }.toSet()
+        val notNamed = listOf("Kolu Pabi S01/01.mkv", "Kolu Pabi S01/02.mkv").map { file(it) }
+        val episode = queuedPack(season = null).apply { hosterName = "Kolu.Pabi.S01E02.1080p" }
+
+        assertThat(uploader.missingEpisodesOfThePack(queuedPack(), series, notNamed)).isEmpty()
+        assertThat(uploader.missingEpisodesOfThePack(episode, series, listOf(file("Kolu.Pabi.S01E02.mkv")))).isEmpty()
+        assertThat(uploader.missingEpisodesOfThePack(queuedPack(), series.copy(type = MediaType.Movie), listOf(file("Kolu.Pabi.S01E02.mkv")))).isEmpty()
+        every { mediaProxyService.airedEpisodes("{tvdb-7}", any()) } returns null
+        assertThat(uploader.missingEpisodesOfThePack(queuedPack(), series, listOf(file("Kolu.Pabi.S01E02.mkv")))).isEmpty()
+    }
+
+    @Test
+    fun shouldQueueTheMissingEpisodesAfterTheUploadOfAPack() {
+        val transfer = queuedPack()
+        every { transferService.getAll() } returns listOf(transfer)
+        every { transferService.getById(transfer.id) } returns transfer
+        every { hosters.hosterTransfers } returns listOf(HosterTransfer("Premiumize", name = "Kolu.Pabi.S01.1080p", remoteId = "r1", remoteStatusText = "finished"))
+        every { cloudService.freeSpaceInBytes } returns null
+        every { cloudService.isTargetFolderReady } returns true
+        every { rcloneUploader.isInstalled() } returns true
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns true
+        every { mediaProxyService.findByRemoteMediaId("{tvdb-7}", any(), any()) } returns series
+        every { hosters.getFiles(any()) } returns listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv").map { file(it) }
+        every { mediaProxyService.airedEpisodes("{tvdb-7}", any()) } returns (1..3).map { 1 to it }.toSet()
+        libraryHas()
+        val queued = mutableListOf<MediaItem>()
+        uploader.onWantedAgain = { queued.addAll(it) }
+
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isEqualTo(transfer.id)
+
+        assertThat(queued).containsExactly(series.copy(season = 1, episode = 3))
+    }
+
+    @Test
+    fun shouldNotQueueTheMissingEpisodesIfTheUploadFailed() {
+        val transfer = queuedPack()
+        every { transferService.getAll() } returns listOf(transfer)
+        every { transferService.getById(transfer.id) } returns transfer
+        every { hosters.hosterTransfers } returns listOf(HosterTransfer("Premiumize", name = "Kolu.Pabi.S01.1080p", remoteId = "r1", remoteStatusText = "finished"))
+        every { cloudService.freeSpaceInBytes } returns null
+        every { cloudService.isTargetFolderReady } returns true
+        every { rcloneUploader.isInstalled() } returns true
+        every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns false
+        every { mediaProxyService.findByRemoteMediaId("{tvdb-7}", any(), any()) } returns series
+        every { hosters.getFiles(any()) } returns listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv").map { file(it) }
+        every { mediaProxyService.airedEpisodes("{tvdb-7}", any()) } returns (1..3).map { 1 to it }.toSet()
+        libraryHas()
+        val queued = mutableListOf<MediaItem>()
+        uploader.onWantedAgain = { queued.addAll(it) }
+
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+
+        assertThat(queued).isEmpty()
+    }
 }

@@ -75,11 +75,12 @@ class DriveUploader(
     private val localStatusStorage = ConcurrentHashMap<String, String>()
 
     /**
-     * Gets what a rejected fake was meant for ([wantedAgain]), so it is searched again: an entry of the queue left the
-     * queue when its torrent was added. The queue sets it, it is above the downloads.
+     * Gets what is wanted again, so it is searched again: what a rejected fake was meant for ([wantedAgain]), an entry
+     * of the queue left the queue when its torrent was added, and the aired episodes an uploaded season pack didn't
+     * have ([missingEpisodesOfThePack]). The queue sets it, it is above the downloads.
      */
     @Volatile
-    var onFakeRelease: (List<MediaItem>) -> Unit = {}
+    var onWantedAgain: (List<MediaItem>) -> Unit = {}
 
     @Volatile
     var transfersWithUploadStatus: List<HosterTransfer> = emptyList()
@@ -217,6 +218,7 @@ class DriveUploader(
                 if (wasDownloadSuccessful) {
                     hosters.delete(remoteTorrent)
                     transferService.delete(transferToBeDownloaded)
+                    mediaItem?.let { queueMissingEpisodes(transferToBeDownloaded, it, filesFromTorrent) }
                 }
                 updateIndexInBackground(listOfCharactersToIndexUpdate.toSet())
             } catch (exception: Exception) {
@@ -288,12 +290,43 @@ class DriveUploader(
         return listOfNotNull(SeasonRelease.seasonOf(transfer.hosterName)?.let { title.copy(season = it) })
     }
 
+    /**
+     * The aired episodes of the season of the uploaded season pack [transfer] which neither its [files] nor the library
+     * have: a pack can hold only part of the season. Its season is the one the queue added it for, else the one its
+     * name tells. Nothing if it is no season pack, its files don't name the episodes of the season (e.g. numbered from
+     * season 1), or TMDB/TVDB don't know the episodes.
+     */
+    internal fun missingEpisodesOfThePack(transfer: Transfer, mediaItem: MediaItem, files: List<TorrentFile>): List<MediaItem> {
+        if (mediaItem.type != MediaType.Series) return emptyList()
+        val season = transfer.season ?: SeasonRelease.seasonOf(transfer.hosterName) ?: return emptyList()
+        val remoteMediaId = transfer.remoteMediaId ?: mediaItem.id ?: return emptyList()
+        val inThePack = SeasonRelease.episodesInFiles(files.map { it.name.orEmpty() }, season) ?: return emptyList()
+        val aired = runCatching { mediaProxyService.airedEpisodes(remoteMediaId) }
+            .onFailure { log.warn("couldn't get the episodes of {}: {}", remoteMediaId, it.message) }.getOrNull()
+            ?.filter { it.first == season }?.map { it.second }?.sorted() ?: return emptyList()
+        val title = mediaItem.copy(season = null, episode = null)
+        return aired.filter { it !in inThePack }
+            .filter { episode -> libraryIndex.findExistingFilesOf(mediaItem.title, remoteMediaId, season, episode).isEmpty() }
+            .map { title.copy(season = season, episode = it) }
+    }
+
+    private fun queueMissingEpisodes(transfer: Transfer, mediaItem: MediaItem, files: List<TorrentFile>) {
+        val missing = runCatching { missingEpisodesOfThePack(transfer, mediaItem, files) }
+            .onFailure { log.error("could not check the season pack [{}] for missing episodes: {}", transfer.hosterName, it.message) }
+            .getOrNull().orEmpty()
+        if (missing.isEmpty()) return
+        log.info("the season pack [{}] misses {} aired episodes, queued them: {}", transfer.hosterName, missing.size,
+            SeasonRelease.episodeRangesText(missing.mapNotNull { it.episode }))
+        runCatching { onWantedAgain(missing) }
+            .onFailure { log.error("could not queue the missing episodes {} of [{}]: {}", missing, transfer.hosterName, it.message) }
+    }
+
     private fun queueAgain(wanted: List<MediaItem>, transfer: Transfer) {
         if (wanted.isEmpty()) {
             log.info("not queueing [{}] again, it is unknown what it was meant for", transfer.hosterName)
             return
         }
-        runCatching { onFakeRelease(wanted) }
+        runCatching { onWantedAgain(wanted) }
             .onFailure { log.error("could not queue {} again after the fake [{}]: {}", wanted, transfer.hosterName, it.message) }
     }
 

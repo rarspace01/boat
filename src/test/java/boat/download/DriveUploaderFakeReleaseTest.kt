@@ -67,7 +67,7 @@ internal class DriveUploaderFakeReleaseTest {
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("K", "remote:/Series-Shows/K/")
         every { rcloneUploader.isInstalled() } returns true
         every { rcloneUploader.copyUrl(any(), any(), any(), any()) } returns true
-        uploader.onFakeRelease = { queuedAgain.addAll(it) }
+        uploader.onWantedAgain = { queuedAgain.addAll(it) }
     }
 
     @Test
@@ -141,7 +141,7 @@ internal class DriveUploaderFakeReleaseTest {
         transfer.remoteMediaId = "{tvdb-1}"
         every { mediaProxyService.findByRemoteMediaId("{tvdb-1}", any(), any()) } returns series
         every { hosters.getFiles(any()) } returns listOf(file("setup.exe"))
-        uploader.onFakeRelease = { throw IllegalStateException("database down") }
+        uploader.onWantedAgain = { throw IllegalStateException("database down") }
 
         expectedErrors(DriveUploader::class.java) { uploader.checkForDownloadableTorrentsAndDownloadTheFirst() }
 
