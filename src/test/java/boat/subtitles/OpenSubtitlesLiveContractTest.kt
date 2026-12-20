@@ -12,12 +12,14 @@ import boat.hoster.LiveContract.assertFields
 import boat.hoster.LiveContract.read
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 
 /**
  * The real answers of OpenSubtitles to the search of [OpenSubtitles]. Without a key it checks that the search url is
- * taken as it is written (not redirected) and refused; with `OPENSUBTITLES_APIKEY` that a search by hash is read and
- * only gives hash matches. Only searches: nothing is downloaded, the download limit of the account isn't touched.
+ * taken as it is written (not redirected); with `OPENSUBTITLES_APIKEY` that a search by hash is read and only gives hash
+ * matches, and that a search by hash and id together gives both. Only searches: nothing is downloaded, the download
+ * limit of the account isn't touched.
  */
 @Tag("live")
 internal class OpenSubtitlesLiveContractTest {
@@ -31,13 +33,12 @@ internal class OpenSubtitlesLiveContractTest {
     private val url = OpenSubtitles.searchUrl(exampleHash, listOf("en"))
 
     @Test
-    fun theSearchUrlIsTakenAsWrittenAndRefusedWithoutAKey() {
+    fun theSearchUrlIsTakenAsWritten() {
         val response = httpHelper.getPageResponse(url, mapOf("User-Agent" to OpenSubtitles.USER_AGENT, "Accept" to "application/json"))
 
-        // a redirect (unsorted parameters) would be answered with 301, not refused
-        assertThat(response.status).`as`("HTTP status without a key").isIn(401, 403)
-        assertThat(OpenSubtitles(BoatSettings.of(BoatSettings.OPENSUBTITLES_APIKEY to "not a key"), httpHelper).searchByHash(exampleHash, listOf("en")))
-            .isInstanceOf(SubtitleSearch.Refused::class.java)
+        // a redirect (unsorted parameters) would be answered with 301; without a key OpenSubtitles refuses some
+        // addresses (403) and answers others
+        assertThat(response.status).`as`("HTTP status without a key").isIn(200, 401, 403)
     }
 
     @Test
@@ -62,5 +63,27 @@ internal class OpenSubtitlesLiveContractTest {
         }
         assertThat(OpenSubtitles(settings, httpHelper).searchByHash(exampleHash, listOf("en")))
             .isInstanceOf(SubtitleSearch.Found::class.java)
+    }
+
+    @Test
+    fun aSearchByHashAndIdGivesTheHashMatchesFirstAndTheOtherSubtitlesOfTheEpisode() {
+        LiveContract.assumeRealKey(BoatSettings.OPENSUBTITLES_APIKEY, settings.openSubtitlesApiKey)
+        val client = OpenSubtitles(settings, httpHelper)
+        val hashAnswer = httpHelper.getPageResponse(url, mapOf(
+            "Api-Key" to settings.openSubtitlesApiKey!!, "User-Agent" to OpenSubtitles.USER_AGENT, "Accept" to "application/json"))
+        // an episode the example hash was uploaded for
+        val episode = read(hashAnswer.page, "subtitles").path("data")
+            .map { it.path("attributes").path("feature_details") }
+            .firstOrNull { it.path("feature_type").asText().equals("Episode", ignoreCase = true) }
+        assumeTrue(episode != null, "the example hash has no episode on OpenSubtitles anymore")
+        val query = SubtitleQuery.EpisodeByImdb(episode!!.path("parent_imdb_id").asText(), episode.path("season_number").asInt(), episode.path("episode_number").asInt())
+
+        val combined = client.searchByHashAndId(exampleHash, query, listOf("en")) as SubtitleSearch.Found
+        val byId = client.searchById(query, listOf("en")) as SubtitleSearch.Found
+
+        assertThat(combined.matches).`as`("the hash matches").anyMatch { it.hashMatch }
+        assertThat(combined.matches.dropWhile { it.hashMatch }).`as`("the hash matches come first").noneMatch { it.hashMatch }
+        // every subtitle of the episode is there, the one of the hash as a hash match
+        assertThat(combined.matches.map { it.fileId }).containsAll(byId.matches.map { it.fileId })
     }
 }

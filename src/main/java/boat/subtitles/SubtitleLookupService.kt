@@ -205,27 +205,34 @@ class SubtitleLookupService internal constructor(
     }
 
     /**
-     * The hash matches in [languages], and for the languages without one the subtitles of the movie or episode (by its
-     * id), if the path tells it. A failure of the search by id is one of the lookup: it is looked up again.
+     * The hash matches in [languages], and for the languages without one the best subtitles of the movie or episode (by
+     * its id), if the path tells it. Both with one request; only when the answer was cut (a movie with more than 50
+     * subtitles) and a language has no hash match is it asked for by the hash alone as well, the hash match may be among
+     * those cut. A failure of either is one of the lookup: it is looked up again.
      */
     private fun search(relativePath: String, hash: String, languages: List<String>): SubtitleSearch {
-        val byHash = when (val search = openSubtitles.searchByHash(hash, languages)) {
+        val id = runCatching { query(relativePath) }.getOrNull() ?: return openSubtitles.searchByHash(hash, languages)
+        val combined = when (val search = openSubtitles.searchByHashAndId(hash, id, languages)) {
             is SubtitleSearch.Found -> search
             else -> return search
         }
-        val missing = languages.filter { language -> byHash.matches.none { it.language == language } }
-        if (missing.isEmpty()) return byHash
-        val id = runCatching { query(relativePath) }.getOrNull() ?: return byHash
-        return when (val byId = openSubtitles.searchById(id, missing)) {
-            is SubtitleSearch.Found -> {
-                val known = byHash.matches.mapNotNull { it.fileId }.toSet()
-                val others = byId.matches.filter { it.fileId == null || it.fileId !in known }.map { it.copy(hashMatch = false) }
-                // a page of OpenSubtitles has up to 60, only the best few are candidates for syncing (and the cache stays small)
-                val best = others.groupBy { it.language }.values.flatMap { SubtitleQueries.rankedById(it, relativePath.substringAfterLast('/')).take(MAX_ID_MATCHES) }
-                SubtitleSearch.Found(byHash.matches + best)
+        var byHash = combined.matches.filter { it.hashMatch }
+        fun missing() = languages.filter { language -> byHash.none { it.language == language } }
+        if (!combined.complete && missing().isNotEmpty()) {
+            when (val search = openSubtitles.searchByHash(hash, missing())) {
+                is SubtitleSearch.Found -> {
+                    val known = byHash.mapNotNull { it.fileId }.toSet()
+                    byHash = byHash + search.matches.filter { it.fileId == null || it.fileId !in known }
+                }
+                else -> return search
             }
-            else -> byId
         }
+        val withoutHashMatch = missing().toSet()
+        val known = byHash.mapNotNull { it.fileId }.toSet()
+        val others = combined.matches.filter { !it.hashMatch && it.language in withoutHashMatch && (it.fileId == null || it.fileId !in known) }
+        // a page of OpenSubtitles has up to 50, only the best few are candidates for syncing (and the cache stays small)
+        val best = others.groupBy { it.language }.values.flatMap { SubtitleQueries.rankedById(it, relativePath.substringAfterLast('/')).take(MAX_ID_MATCHES) }
+        return SubtitleSearch.Found(byHash + best)
     }
 
     companion object {
