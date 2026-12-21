@@ -254,12 +254,91 @@ class TranscriberTest(unittest.TestCase):
             return len(rounds) <= 2
 
         original = transcriber.work_on
-        transcriber.work_on = lambda *args: (_ for _ in ()).throw(RuntimeError("unexpected"))
+        transcriber.work_on = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("unexpected"))
         try:
             transcriber.run(self.boat, Broken(), 0, running)
         finally:
             transcriber.work_on = original
         self.assertEqual(len(rounds), 3)
+
+    def paths(self):
+        return [c[0].rsplit("/", 2)[-2] + "/" + c[0].rsplit("/", 1)[-1] for c in FakeBoat.calls]
+
+    def test_fetches_the_sound_of_the_next_video_while_transcribing(self):
+        FakeBoat.jobs = [{"id": "j1", "relativePath": "Movies/Kebi/Kebi.mkv", "languages": ["en"]},
+                         {"id": "j2", "relativePath": "Movies/Dobi/Dobi.mkv", "languages": ["en"]}]
+        whisper = FakeWhisper()
+        transcribe = whisper.transcribe
+
+        def slow(audio, language, keep_going):
+            # the first video is transcribed until the sound of the next one is there
+            for _ in range(500):
+                if audio != "j1" or "j2/audio" in self.paths():
+                    break
+                threading.Event().wait(0.01)
+            return transcribe(audio, language, keep_going)
+
+        whisper.transcribe = slow
+        sounds = iter(["j1", "j2"])
+        transcriber.run(self.boat, whisper, 0, lambda: len(whisper.transcribed) < 2, lambda flac: next(sounds), prefetch=True)
+
+        self.assertEqual(whisper.transcribed, [("j1", "en"), ("j2", "en")])
+        paths = self.paths()
+        self.assertLess(paths.index("j2/audio"), paths.index("j1/result"))
+        self.assertIn("j2/result", paths)
+
+    def test_fetches_the_next_sound_only_after_a_video_without_prefetch(self):
+        FakeBoat.jobs = [{"id": "j1", "relativePath": "a.mkv", "languages": ["en"]},
+                         {"id": "j2", "relativePath": "b.mkv", "languages": ["en"]}]
+        whisper = FakeWhisper()
+        transcriber.run(self.boat, whisper, 0, lambda: len(whisper.transcribed) < 2, lambda flac: "audio")
+
+        paths = self.paths()
+        self.assertLess(paths.index("j1/result"), paths.index("j2/audio"))
+
+    def test_leaves_the_next_video_to_boat_when_stopped(self):
+        FakeBoat.jobs = [{"id": "j1", "relativePath": "a.mkv", "languages": ["en"]},
+                         {"id": "j2", "relativePath": "Movies/Dobi/Dobi.mkv", "languages": ["en"]}]
+        whisper = FakeWhisper()
+        transcribe = whisper.transcribe
+
+        def slow(audio, language, keep_going):
+            for _ in range(500):
+                if "j2/audio" in self.paths():
+                    break
+                threading.Event().wait(0.01)
+            return transcribe(audio, language, keep_going)
+
+        whisper.transcribe = slow
+        with self.assertLogs(transcriber.log, "INFO") as logs:
+            transcriber.run(self.boat, whisper, 0, lambda: not whisper.transcribed, lambda flac: "audio", prefetch=True)
+
+        self.assertEqual(len(whisper.transcribed), 1)
+        self.assertNotIn("j2/result", self.paths())
+        self.assertNotIn("j2/fail", self.paths())
+        self.assertIn("stopped, Movies/Dobi/Dobi.mkv is left to another client", "\n".join(logs.output))
+
+    def test_tells_why_it_takes_the_cpu(self):
+        self.assertEqual(transcriber.auto_device(lambda: 1), "cuda")
+        with self.assertLogs(transcriber.log, "INFO") as logs:
+            self.assertEqual(transcriber.auto_device(lambda: 0), "cpu")
+            self.assertEqual(transcriber.auto_device(lambda: (_ for _ in ()).throw(RuntimeError("no CUDA driver"))), "cpu")
+        self.assertIn("sees no gpu", logs.output[0])
+        self.assertIn("no CUDA driver", logs.output[1])
+
+    def test_fetches_ahead_on_a_gpu_unless_set(self):
+        original = dict(transcriber.os.environ)
+        try:
+            transcriber.os.environ.pop("PREFETCH", None)
+            self.assertTrue(transcriber.prefetch_wanted("cuda"))
+            self.assertFalse(transcriber.prefetch_wanted("cpu"))
+            transcriber.os.environ["PREFETCH"] = "on"
+            self.assertTrue(transcriber.prefetch_wanted("cpu"))
+            transcriber.os.environ["PREFETCH"] = "off"
+            self.assertFalse(transcriber.prefetch_wanted("cuda"))
+        finally:
+            transcriber.os.environ.clear()
+            transcriber.os.environ.update(original)
 
     def test_waits_while_boat_is_busy(self):
         FakeBoat.audio = [(429, b"busy"), (429, b"busy"), (200, b"fLaC")]

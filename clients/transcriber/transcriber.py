@@ -14,6 +14,7 @@ Settings (environment):
   WHISPER_COMPUTE   default: int8 on a cpu, float16 on a gpu
   WHISPER_THREADS   cpu threads, default: all
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
+  PREFETCH          auto (default: on with a gpu), on or off: fetch the sound of the next video while transcribing
 """
 import base64
 import http.client
@@ -251,6 +252,22 @@ def check_language(language, probability, text, wanted):
     return None
 
 
+def auto_device(count=None):
+    """cuda if CTranslate2 sees a gpu, else cpu, with the reason logged: a gpu it can't use (no driver in the
+    container, a notebook without its accelerator turned on, a CUDA it wasn't built for) is easily missed otherwise."""
+    try:
+        if count is None:
+            import ctranslate2
+            count = ctranslate2.get_cuda_device_count
+        # the ROCm build of CTranslate2 (Dockerfile.rocm) has the AMD gpus as "cuda" too
+        if count() > 0:
+            return "cuda"
+        log.info("CTranslate2 sees no gpu (WHISPER_DEVICE=cuda tells why), using the cpu")
+    except Exception as error:
+        log.warning("CTranslate2 can't look for a gpu, using the cpu: %s", error)
+    return "cpu"
+
+
 class Whisper:
     """faster-whisper, the model is loaded once."""
 
@@ -259,14 +276,10 @@ class Whisper:
 
         device = os.environ.get("WHISPER_DEVICE", "auto")
         if device == "auto":
-            try:
-                import ctranslate2
-                # the ROCm build of CTranslate2 (Dockerfile.rocm) has the AMD gpus as "cuda" too
-                device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
-            except Exception:
-                device = "cpu"
+            device = auto_device()
         compute = os.environ.get("WHISPER_COMPUTE") or ("float16" if device == "cuda" else "int8")
         model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+        self.device = device
         log.info("loading %s on %s (%s)", model, device, compute)
         self.model = WhisperModel(model, device=device, compute_type=compute, cpu_threads=int(os.environ.get("WHISPER_THREADS", "0")))
 
@@ -296,32 +309,74 @@ class Whisper:
         return done
 
 
-def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=time.monotonic):
-    """Transcribes one video in a language boat wants, with a heartbeat to boat while it works. The file name written,
-    or None (skipped, failed or no longer ours)."""
-    stop = threading.Event()
-    lost = threading.Event()
+class Heartbeat:
+    """Tells boat every minute that the video is still worked on; lost once boat gave it to another client."""
 
-    def beat():
-        while not stop.wait(HEARTBEAT_SECONDS):
+    def __init__(self, boat, job_id):
+        self.stop = threading.Event()
+        self.lost = threading.Event()
+        self.thread = threading.Thread(target=self._beat, args=(boat, job_id), daemon=True)
+        self.thread.start()
+
+    def _beat(self, boat, job_id):
+        while not self.stop.wait(HEARTBEAT_SECONDS):
             try:
-                boat.heartbeat(job["id"])
+                boat.heartbeat(job_id)
             except NotOurs:
-                lost.set()
+                self.lost.set()
                 return
             except Exception as error:
                 # boat may restart, the video stays ours for 10 minutes
                 log.warning("heartbeat failed: %s", error)
 
-    heart = threading.Thread(target=beat, daemon=True)
-    heart.start()
+    def ours(self):
+        return not self.lost.is_set()
+
+    def close(self):
+        self.stop.set()
+
+
+class Prepared:
+    """A video taken from boat with its heartbeat going, and its sound once fetched (or why that failed)."""
+
+    def __init__(self, boat, job, keep_going=lambda: True):
+        self.boat, self.job = boat, job
+        self.heart = Heartbeat(boat, job["id"])
+        self.keep_going = lambda: self.heart.ours() and keep_going()
+        self._audio = None
+        self._error = None
+
+    def fetch(self, decode=decode_audio, sleep=time.sleep, clock=time.monotonic):
+        try:
+            flac = with_retries(lambda: self.boat.audio(self.job["id"], self.keep_going, sleep), self.keep_going, sleep, clock)
+            self._audio = decode(flac)
+        except Exception as error:
+            self._error = error
+        return self
+
+    def audio(self, decode=decode_audio, sleep=time.sleep, clock=time.monotonic):
+        if self._audio is None and self._error is None:
+            self.fetch(decode, sleep, clock)
+        if self._error is not None:
+            raise self._error
+        return self._audio
+
+
+def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=time.monotonic, prepared=None,
+            audio_ready=lambda: None):
+    """Transcribes one video in a language boat wants, with a heartbeat to boat while it works. The file name written,
+    or None (skipped, failed or no longer ours). [prepared] is the video with its sound fetched already, audio_ready()
+    is called once the sound is there (the next video's can be fetched while this one is transcribed)."""
+    prepared = prepared or Prepared(boat, job)
+    heart = prepared.heart
     started = time.monotonic()
     try:
         log.info("transcribing %s", job["relativePath"])
         def retried(action):
-            return with_retries(action, lambda: not lost.is_set(), sleep, clock)
+            return with_retries(action, heart.ours, sleep, clock)
 
-        audio = decode(retried(lambda: boat.audio(job["id"], lambda: not lost.is_set())))
+        audio = prepared.audio(decode, sleep, clock)
+        audio_ready()
         language, probability, heard = whisper.detect(audio)
         log.info("spoken: %s", heard)
         skip = check_language(language, probability, heard, job.get("languages") or [])
@@ -330,8 +385,8 @@ def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=tim
             log.info("%s skipped: %s", job["relativePath"], reason or f"speaks {language}, wanted {', '.join(job['languages'])}")
             retried(lambda: boat.skip(job["id"], reported, reason))
             return None
-        segments = whisper.transcribe(audio, language, lambda: not lost.is_set())
-        if lost.is_set():
+        segments = whisper.transcribe(audio, language, heart.ours)
+        if not heart.ours():
             raise NotOurs()
         srt = to_srt(segments)
         # the transcript is kept while boat restarts
@@ -350,7 +405,7 @@ def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=tim
         report_failure(boat, job, f"{type(error).__name__}: {error}")
         return None
     finally:
-        stop.set()
+        heart.close()
 
 
 def report_failure(boat, job, error):
@@ -361,25 +416,81 @@ def report_failure(boat, job, error):
         log.warning("couldn't tell boat that %s failed: %s", job["relativePath"], unreachable)
 
 
-def run(boat, whisper, poll_seconds, running, decode=decode_audio):
-    while running():
+class Upcoming:
+    """Takes the next video from boat and fetches its sound in the background, while the current one is transcribed."""
+
+    def __init__(self, boat, running, decode):
+        self.prepared = None
+        self.thread = threading.Thread(target=self._take, args=(boat, running, decode), daemon=True)
+        self.thread.start()
+
+    def _take(self, boat, running, decode):
         try:
             job = boat.claim()
         except Exception as error:
-            # restarting, or not configured (503 with the reason): asked again after the pause
-            log.warning("no video from boat: %s", error)
-            job = None
+            log.warning("no next video from boat: %s", error)
+            return
         if job is None:
-            for _ in range(poll_seconds):
-                if not running():
-                    return
-                time.sleep(1)
-            continue
+            return
+        log.info("fetching the sound of %s meanwhile", job["relativePath"])
+        self.prepared = Prepared(boat, job, running).fetch(decode)
+
+    def take(self):
+        """The next video with its sound (or its error), None if boat had none."""
+        self.thread.join()
+        return self.prepared
+
+
+def run(boat, whisper, poll_seconds, running, decode=decode_audio, prefetch=False):
+    """Works on one video after the other; with [prefetch] the sound of the next one is fetched while one is
+    transcribed, so that a gpu doesn't wait for boat to read a video."""
+    upcoming = None
+    while running():
+        prepared = upcoming.take() if upcoming is not None else None
+        upcoming = None
+        if prepared is not None:
+            job = prepared.job
+        else:
+            try:
+                job = boat.claim()
+            except Exception as error:
+                # restarting, or not configured (503 with the reason): asked again after the pause
+                log.warning("no video from boat: %s", error)
+                job = None
+            if job is None:
+                for _ in range(poll_seconds):
+                    if not running():
+                        return
+                    time.sleep(1)
+                continue
+
+        def audio_ready():
+            nonlocal upcoming
+            if prefetch and running():
+                upcoming = Upcoming(boat, running, decode)
+
         try:
-            work_on(boat, job, whisper, decode)
+            work_on(boat, job, whisper, decode, prepared=prepared, audio_ready=audio_ready)
         except Exception:
             # a client which stops would wait for Docker to start it again, the video goes on after the lease
             log.exception("working on %s went wrong", job.get("relativePath"))
+    if upcoming is not None:
+        left = upcoming.take()
+        if left is not None:
+            # boat gives it to the next client after the lease
+            left.heart.close()
+            log.info("stopped, %s is left to another client", left.job["relativePath"])
+
+
+def prefetch_wanted(device):
+    """PREFETCH: on, off or auto (default), which fetches ahead on a gpu: there a video is transcribed in about the time
+    boat takes to read it, a cpu is so much slower that the wait for the sound hardly counts."""
+    value = os.environ.get("PREFETCH", "auto").strip().lower()
+    if value in ("1", "true", "on", "yes"):
+        return True
+    if value in ("0", "false", "off", "no"):
+        return False
+    return device == "cuda"
 
 
 def main():
@@ -393,7 +504,9 @@ def main():
     # stops after the video being worked on, if it is given the time (docker stop -t); else boat gives the video to the next client
     signal.signal(signal.SIGTERM, lambda *_: stopping.set())
     signal.signal(signal.SIGINT, lambda *_: stopping.set())
-    run(boat, whisper, int(os.environ.get("POLL_SECONDS", "60")), lambda: not stopping.is_set())
+    prefetch = prefetch_wanted(whisper.device)
+    log.info("fetching the sound of the next video while transcribing: %s", "on" if prefetch else "off")
+    run(boat, whisper, int(os.environ.get("POLL_SECONDS", "60")), lambda: not stopping.is_set(), prefetch=prefetch)
 
 
 if __name__ == "__main__":
