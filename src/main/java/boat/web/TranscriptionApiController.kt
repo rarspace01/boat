@@ -1,11 +1,15 @@
 package boat.web
 
+import boat.subtitles.TranscriptionAudio
 import boat.subtitles.TranscriptionService
 import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
@@ -14,20 +18,23 @@ import org.springframework.web.bind.annotation.RestController
 
 /**
  * The api of the faster-whisper clients ([TranscriptionService]), for users with the role TRANSCRIBER (or ADMIN), see
- * [boat.SecurityConfiguration]. A client takes a video (`claim`), reads it from the `mediaUrl` with the same login,
- * sends a `heartbeat` every minute while it transcribes and uploads the subtitle (`result`) or gives up (`fail`).
- * [client] tells several clients of one user apart.
+ * [boat.SecurityConfiguration]. A client takes a video (`claim`), fetches its sound (`audio`), sends a `heartbeat`
+ * every minute while it transcribes and uploads the subtitle (`result`) or gives up (`fail`). [client] tells several
+ * clients of one user apart.
  *
- * - `POST /boat/api/transcription/claim?client=` → 200 `{"id", "relativePath", "mediaUrl"}`, 204 when there is nothing to do
+ * - `POST /boat/api/transcription/claim?client=` → 200 `{"id", "relativePath"}`, 204 when there is nothing to do
+ * - `GET /boat/api/transcription/{id}/audio?client=` → 200 the first audio track as 16 kHz mono FLAC, 409, 422 when
+ *   ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again in a minute
  * - `POST /boat/api/transcription/{id}/heartbeat?client=` → 204, 409 when the video is no longer the client's: stop
  * - `POST /boat/api/transcription/{id}/result?client=&language=en` with the SRT as body → 200 `{"fileName"}`, 409, 422
  * - `POST /boat/api/transcription/{id}/fail?client=&error=` → 204, 409
  */
 @RestController
 @RequestMapping("/boat/api/transcription")
-class TranscriptionApiController(private val transcriptions: TranscriptionService) {
+class TranscriptionApiController(private val transcriptions: TranscriptionService, private val audio: TranscriptionAudio) {
 
     companion object {
+        const val AUDIO_FLAC = "audio/flac"
         private val CLIENT_PATTERN = Regex("[A-Za-z0-9._@-]{1,64}")
 
         /** "user/client", the user of the login and the name the client gave itself. */
@@ -47,11 +54,48 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
     fun claim(@RequestParam(value = "client", required = false) client: String?, authentication: Authentication): ResponseEntity<Any> {
         val name = clientName(authentication, client) ?: return badClient()
         if (!transcriptions.isConfigured) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.TEXT_PLAIN).body("TRANSCRIPTION_MEDIA_URL is not set")
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.TEXT_PLAIN).body(transcriptions.notConfiguredReason)
         }
         val claim = transcriptions.claim(name) ?: return ResponseEntity.noContent().build()
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
-            .body(mapOf("id" to claim.id, "relativePath" to claim.relativePath, "mediaUrl" to claim.mediaUrl))
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("id" to claim.id, "relativePath" to claim.relativePath))
+    }
+
+    /**
+     * The sound of the video, written to the response as ffmpeg makes it: for a long film that takes minutes, so it is
+     * no async response (whose timeout would cut it off). An error is only answered with its status while nothing was sent.
+     */
+    @GetMapping("/{id}/audio")
+    fun audio(
+        @PathVariable id: String,
+        @RequestParam(value = "client", required = false) client: String?,
+        authentication: Authentication,
+        response: HttpServletResponse,
+    ) {
+        fun answer(status: HttpStatus, text: String) {
+            response.status = status.value()
+            response.contentType = "text/plain;charset=UTF-8"
+            response.writer.write(text)
+        }
+        val name = clientName(authentication, client) ?: return answer(HttpStatus.BAD_REQUEST, "client: 1-64 letters, digits or . _ @ -")
+        val video = transcriptions.video(id, name) ?: return answer(HttpStatus.CONFLICT, "the video is no longer this client's")
+        if (!video.isFile) return answer(HttpStatus.UNPROCESSABLE_CONTENT, "the video is gone")
+        val result = audio.stream(video) {
+            response.status = HttpStatus.OK.value()
+            response.contentType = AUDIO_FLAC
+            response.outputStream
+        }
+        when (result) {
+            TranscriptionAudio.Result.Streamed -> {}
+            TranscriptionAudio.Result.Busy -> {
+                response.setHeader(HttpHeaders.RETRY_AFTER, "60")
+                answer(HttpStatus.TOO_MANY_REQUESTS, "boat is extracting as many as it does at once, ask again later")
+            }
+            is TranscriptionAudio.Result.Failed ->
+                if (!response.isCommitted) answer(HttpStatus.UNPROCESSABLE_CONTENT, result.reason)
+                // the end of a cleanly closed answer would look like a short film to the client: the connection is
+                // broken off instead, which it sees as an incomplete answer
+                else throw IllegalStateException("the sound of $video was cut off: ${result.reason}")
+        }
     }
 
     @PostMapping("/{id}/heartbeat")

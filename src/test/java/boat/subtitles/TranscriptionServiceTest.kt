@@ -14,15 +14,15 @@ internal class TranscriptionServiceTest {
 
     private val store = InMemoryTranscriptionStore()
     private var now = Instant.parse("2026-12-21T10:00:00Z")
-    private var mediaUrl: String? = "https://boat.example.org:8443/library/"
+    private var canExtractAudio = true
     private val srt = "1\n00:00:01,000 --> 00:00:02,500\nHello there.\n".toByteArray()
 
-    private fun service() = TranscriptionService(store, { library }, { mediaUrl }, { now })
+    private fun service() = TranscriptionService(store, { library }, { canExtractAudio }, { now })
 
     private fun video(path: String) = File(library, path).also { it.parentFile.mkdirs(); it.writeText("video") }
 
     @Test
-    fun `should hand out each video once, the oldest first, with its url`() {
+    fun `should hand out each video once, the oldest first, and its file only to its client`() {
         val service = service()
         assertThat(service.enqueue(listOf("Series-Shows/D/Dobi/Dobi S01E01.mkv", "Movies/Kebi (2001)/Kebi.mkv"))).isEqualTo(2)
         assertThat(service.enqueue(listOf("Movies/Kebi (2001)/Kebi.mkv"))).isEqualTo(0)
@@ -31,19 +31,21 @@ internal class TranscriptionServiceTest {
         val second = service.claim("bert/gpu")!!
 
         assertThat(first.relativePath).isEqualTo("Series-Shows/D/Dobi/Dobi S01E01.mkv")
-        assertThat(first.mediaUrl).isEqualTo("https://boat.example.org:8443/library/Series-Shows/D/Dobi/Dobi%20S01E01.mkv")
-        assertThat(second.mediaUrl).isEqualTo("https://boat.example.org:8443/library/Movies/Kebi%20%282001%29/Kebi.mkv")
+        assertThat(second.relativePath).isEqualTo("Movies/Kebi (2001)/Kebi.mkv")
+        assertThat(service.video(first.id, "anna/pc")).isEqualTo(File(library, "Series-Shows/D/Dobi/Dobi S01E01.mkv"))
+        assertThat(service.video(first.id, "bert/gpu")).isNull()
         assertThat(service.claim("anna/pc")).isNull()
         assertThat(service.clientsSeen().map { it.client }).containsExactlyInAnyOrder("anna/pc", "bert/gpu")
     }
 
     @Test
-    fun `should hand nothing out without the url of the videos`() {
-        mediaUrl = null
+    fun `should hand nothing out without ffmpeg`() {
+        canExtractAudio = false
         val service = service()
         service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
 
         assertThat(service.isConfigured).isFalse()
+        assertThat(service.notConfiguredReason).isEqualTo("ffmpeg is not installed")
         assertThat(service.claim("anna/pc")).isNull()
         assertThat(service.count(TranscriptionState.QUEUED)).isEqualTo(1)
     }

@@ -6,7 +6,7 @@ can work in parallel, each on another video.
 Settings (environment):
   BOAT_URL          boat as the client reaches it, e.g. https://boat.example.org (the api is below /boat/api/transcription)
   BOAT_USER         a user with the role TRANSCRIBER (admin page: "Add transcription client")
-  BOAT_PASSWORD     its password, it reads the videos over the webdav of the library with the same login
+  BOAT_PASSWORD     its password; the client gets the sound of the videos from boat as well
   CLIENT_NAME       tells several clients of one user apart, default: the host name
   WHISPER_MODEL     default large-v3-turbo; small or medium are faster on a cpu
   WHISPER_DEVICE    auto (default), cpu or cuda (NVIDIA, and AMD with the ROCm build of CTranslate2)
@@ -16,6 +16,7 @@ Settings (environment):
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
 """
 import base64
+import io
 import json
 import logging
 import os
@@ -31,6 +32,9 @@ import urllib.request
 API = "/boat/api/transcription"
 HEARTBEAT_SECONDS = 60
 SAMPLING_RATE = 16000
+AUDIO_READ_TIMEOUT_SECONDS = 600
+# boat extracts the sound of a few videos at once, a client waits that long at most for its turn
+MAX_AUDIO_WAIT_SECONDS = 3 * 3600
 
 log = logging.getLogger("transcriber")
 
@@ -60,13 +64,38 @@ class Boat:
             return error.code, error.read()
 
     def claim(self):
-        """The next video {"id", "relativePath", "mediaUrl"}, None if there is nothing to do."""
+        """The next video {"id", "relativePath"}, None if there is nothing to do."""
         status, body = self._post("/claim")
         if status == 204:
             return None
         if status != 200:
             raise RuntimeError(f"claim: HTTP {status} {body[:200]!r}")
         return json.loads(body)
+
+    def audio(self, job_id, keep_going=lambda: True, sleep=time.sleep):
+        """The sound of the video as 16 kHz mono FLAC, boat extracts it with ffmpeg as it sends it (minutes for a film).
+        Waits for its turn while boat is busy with others; a connection boat broke off (ffmpeg failed midway) raises."""
+        query = urllib.parse.urlencode({"client": self.client})
+        waited = 0
+        while True:
+            request = urllib.request.Request(f"{self.url}{API}/{job_id}/audio?{query}")
+            request.add_header("Authorization", self.authorization)
+            try:
+                # the timeout is per read: ffmpeg sends as it reads the video
+                with urllib.request.urlopen(request, timeout=AUDIO_READ_TIMEOUT_SECONDS) as response:
+                    return response.read()
+            except urllib.error.HTTPError as error:
+                body = error.read()[:300].decode("utf-8", "replace")
+                if error.code == 409:
+                    raise NotOurs()
+                if error.code != 429:
+                    raise RuntimeError(f"audio: HTTP {error.code} {body}")
+                pause = int(error.headers.get("Retry-After") or 60)
+                if waited >= MAX_AUDIO_WAIT_SECONDS or not keep_going():
+                    raise RuntimeError("audio: boat stayed busy")
+                log.info("boat is busy with the sound of other videos, asking again in %s s", pause)
+                sleep(pause)
+                waited += pause
 
     def heartbeat(self, job_id):
         status, body = self._post(f"/{job_id}/heartbeat")
@@ -113,33 +142,18 @@ def to_srt(segments):
     return "\n".join(cues)
 
 
-def decode_audio(url, authorization):
-    """The first audio track of the video at [url] as 16 kHz mono float32, read over http (webdav) as it streams."""
+def decode_audio(flac):
+    """The FLAC of boat as 16 kHz mono float32, what faster-whisper takes."""
     import av
     import numpy as np
 
-    options = {
-        "headers": f"Authorization: {authorization}\r\n",
-        "reconnect": "1",
-        "reconnect_streamed": "1",
-        "reconnect_delay_max": "30",
-        "rw_timeout": "120000000",
-    }
-    resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=SAMPLING_RATE)
     chunks = []
-    with av.open(url, options=options) as container:
-        if not container.streams.audio:
-            raise RuntimeError("the video has no audio track")
-        stream = container.streams.audio[0]
-        for frame in container.decode(stream):
-            frame.pts = None
-            for resampled in resampler.resample(frame):
-                chunks.append(resampled.to_ndarray())
-        for resampled in resampler.resample(None):
-            chunks.append(resampled.to_ndarray())
+    with av.open(io.BytesIO(flac), format="flac") as container:
+        for frame in container.decode(audio=0):
+            chunks.append(frame.to_ndarray().reshape(-1).astype(np.float32) / float(1 << (8 * frame.format.bytes - 1)))
     if not chunks:
-        raise RuntimeError("no audio could be read")
-    return np.concatenate(chunks, axis=1).flatten().astype(np.float32) / 32768.0
+        raise RuntimeError("no audio in the answer of boat")
+    return np.concatenate(chunks)
 
 
 class Whisper:
@@ -195,7 +209,7 @@ def work_on(boat, job, transcribe, decode=decode_audio):
     started = time.monotonic()
     try:
         log.info("transcribing %s", job["relativePath"])
-        audio = decode(job["mediaUrl"], boat.authorization)
+        audio = decode(boat.audio(job["id"], lambda: not lost.is_set()))
         language, segments = transcribe(audio, lambda: not lost.is_set())
         if lost.is_set():
             raise NotOurs()

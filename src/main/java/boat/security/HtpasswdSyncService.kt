@@ -24,7 +24,8 @@ class HtpasswdSyncService internal constructor(private val userRepository: UserR
         try {
             val users = userRepository.findAll()
             val htpasswdContent = buildString {
-                for (user in users) {
+                // the transcription clients get the sound of their video from boat, not the library from the webdav
+                for (user in users.filter { User.TRANSCRIBER_ROLE !in it.roles }) {
                     val password = user.password
                     if (password.startsWith(BCRYPT_PREFIX)) {
                         val strippedPassword = password.substring(BCRYPT_PREFIX.length)

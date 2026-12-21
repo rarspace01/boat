@@ -19,6 +19,18 @@ class HtpasswdSyncServiceTest {
     private val htpasswdSyncService by lazy { HtpasswdSyncService(userRepository, htpasswdFile) }
 
     @Test
+    fun `should leave the transcription clients out, they don't read the webdav`() {
+        every { userRepository.findAll() } returns listOf(
+            User(id = "1", username = "testuser", password = "{bcrypt}\$2a\$10\$abcdefghijklmnopqrstuv"),
+            User(id = "2", username = "whisper", password = "{bcrypt}\$2a\$10\$zyxwvutsrqponmlkjihgfe", roles = listOf(User.TRANSCRIBER_ROLE)),
+        )
+
+        htpasswdSyncService.syncUsersToHtpasswd()
+
+        assertEquals("testuser:\$2a\$10\$abcdefghijklmnopqrstuv\n", htpasswdFile.readText())
+    }
+
+    @Test
     fun `should sync users with bcrypt passwords to htpasswd file`() {
         every { userRepository.findAll() } returns listOf(
             User(id = "1", username = "testuser", password = "{bcrypt}\$2a\$10\$abcdefghijklmnopqrstuv"),

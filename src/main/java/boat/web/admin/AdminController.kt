@@ -90,8 +90,8 @@ class AdminController(
             h3 { +"Add user" }
             userForm("./admin/addUser", "password", "add")
             h3 { +"Add transcription client" }
-            +("A user for the faster-whisper clients (TRANSCRIPTION_MEDIA_URL, see the missing subtitles): it may only take videos to " +
-                    "transcribe, read them over the webdav of the library and send the subtitles back, none of the pages.")
+            +("A user for the faster-whisper clients (see the missing subtitles): it may only take videos to transcribe, get their " +
+                    "sound and send the subtitles back, none of the pages and not the webdav of the library.")
             userForm("./admin/addUser", "password", "add", role = User.TRANSCRIBER_ROLE)
             h3 { +"Reset password" }
             userForm("./admin/resetPassword", "new password", "reset")

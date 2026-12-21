@@ -19,6 +19,7 @@ import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.data.mongodb.repository.support.MongoRepositoryFactory
 import java.time.Duration
+import java.io.File
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import boat.queue.QueueRepository
@@ -114,12 +115,12 @@ internal abstract class RepositoryContractTest {
     fun shouldKeepTheTranscriptionQueueAcrossARestart() {
         val store = MongoTranscriptionStore(template)
         val clock = Instant.parse("2026-12-21T10:00:00Z")
-        val first = TranscriptionService(store, { null }, { "https://boat.example.org/library" }, { clock })
+        val first = TranscriptionService(store, { File("/") }, { true }, { clock })
         first.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv", "Movies/Dobi/Dobi.mkv"))
         val claim = first.claim("whisper/pc")!!
         first.fail(first.claim("whisper/pc")!!.id, "whisper/pc", "no audio")
 
-        val restarted = TranscriptionService(store, { null }, { "https://boat.example.org/library" }, { clock })
+        val restarted = TranscriptionService(store, { File("/") }, { true }, { clock })
 
         assertThat(restarted.working().single().id).isEqualTo(claim.id)
         assertThat(restarted.working().single().client).isEqualTo("whisper/pc")

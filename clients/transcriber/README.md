@@ -4,10 +4,8 @@ Transcribes the videos boat queues (admin panel, *Missing subtitles*, *Transcrip
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and sends the subtitles back, which boat writes next to the
 videos. Run as many as you have machines for, each works on another video.
 
-It needs:
-
-- boat with `TRANSCRIPTION_MEDIA_URL` set: the webdav of the library as this machine reaches it;
-- a user with the role `TRANSCRIBER` (admin panel, *Add transcription client*), whose login reads the webdav too.
+It needs a user with the role `TRANSCRIBER` (admin panel, *Add transcription client*) and to reach boat, nothing
+else: boat sends it the sound of the video (16 kHz mono FLAC, about 150–200 MB for a two hour film).
 
 ## Docker
 
@@ -65,8 +63,8 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `WHISPER_THREADS` | all cores | |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |
 
-The client reads the sound of the whole video over the webdav as it streams (no copy on disk), so a video means the
-transfer of the whole file. A client stopped in the middle of a video (`docker stop` waits 10 seconds, then kills it) or a
+boat reads the whole video to extract its sound, two at a time; a client which has to wait for its turn keeps its
+video by its heartbeat. A client stopped in the middle of a video (`docker stop` waits 10 seconds, then kills it) or a
 crashed one loses the video to the next client after 10 minutes without a heartbeat.
 
 ## Tests
