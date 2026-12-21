@@ -38,6 +38,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `SUBDL_APIKEY` | | an api key of [SubDL](https://subdl.com) (free with an account), its subtitles are only looked up with it |
 | `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
 | `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
+| `TRANSCRIPTION_MAX_EXTRACTIONS` | `3` | how many videos (1 to 16) boat extracts the sound of at once for the transcription clients, each reads its whole video from the library |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
 | `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
@@ -317,8 +318,8 @@ another video. The page queues the videos, all of those without a downloadable s
 MongoDB over restarts. A client takes the next video from boat and gets its sound from boat: `ffmpeg` (in the Docker
 image) sends the first audio track as 16 kHz mono FLAC as it reads the video, what whisper listens to, about 150–200 MB
 for a two hour film whatever the track. A track with a center channel (5.1, 7.1) is mixed from the dialogue: the
-center with some of the front left and right, without the surround and LFE. boat extracts the sound of two videos at
-once, further clients wait for their turn. A video is only transcribed in the spoken languages it was queued for
+center with some of the front left and right, without the surround and LFE. boat extracts the sound of three videos at
+once (`TRANSCRIPTION_MAX_EXTRACTIONS`), further clients ask again every 10 s until it is their turn. A video is only transcribed in the spoken languages it was queued for
 (`SUBTITLE_LANGUAGES`, English by default, or the language the page is filtered by; those queued before take
 `SUBTITLE_LANGUAGES`): the client listens to five stretches of 30 s of speech spread over the video first and skips it
 when it speaks another language, nothing, or it isn't sure which (below 50 %). A skipped video isn't offered again,

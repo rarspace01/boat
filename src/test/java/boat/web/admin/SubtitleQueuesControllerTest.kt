@@ -42,7 +42,8 @@ internal class SubtitleQueuesControllerTest {
         assertThat(page).contains(
             "2 queued, 7 downloaded", "Stopped.", "Continue", "Movies/Kebi/Kebi.mkv", "opensubtitles", "subdl, synced",
             "Arapef.en.srt (fit 62 %)", "not kept: doesn't fit",
-            "1 queued, 1 worked on, 0 transcribed, 0 failed", "Clients: whisper/pc", "Dobi S01E01.mkv", "whisper/pc since",
+            "<th>Queued</th><th>Worked on</th><th>Transcribed</th><th>Failed</th><th>Skipped</th>", "<td>whisper/pc</td>",
+            "Series-Shows/D/Dobi/Dobi S01E01.mkv (since ",
             "Dobi S01E02.mkv",
             "name=\"from\" value=\"queues\"", "refresh",
         )

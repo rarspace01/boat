@@ -111,4 +111,13 @@ internal class BoatSettingsTest {
         assertThat(margin("-5")).isEqualTo(20)
         assertThat(margin("many")).isEqualTo(20)
     }
+
+    @Test
+    fun `boat extracts the sound of three videos at once unless set to 1 to 16`() {
+        fun limit(value: String?) = with(BoatSettings.TRANSCRIPTION_MAX_EXTRACTIONS, value).transcriptionMaxExtractions
+        assertThat(limit(null)).isEqualTo(3)
+        assertThat(limit("6")).isEqualTo(6)
+        assertThat(limit("0")).isEqualTo(3)
+        assertThat(limit("17")).isEqualTo(3)
+    }
 }

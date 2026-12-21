@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController
  * - `POST /boat/api/transcription/claim?client=` → 200 `{"id", "relativePath", "languages"}` (the spoken languages it is
  *   transcribed in, two letter codes), 204 when there is nothing to do
  * - `GET /boat/api/transcription/{id}/audio?client=` → 200 the first audio track as 16 kHz mono FLAC, 409, 422 when
- *   ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again in a minute
+ *   ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again after `Retry-After` (10 s)
  * - `POST /boat/api/transcription/{id}/heartbeat?client=` → 204, 409 when the video is no longer the client's: stop
  * - `POST /boat/api/transcription/{id}/skip?client=&language=ja&reason=` → 204, 409: the video speaks another language
  *   (no `language`: no speech, or the client isn't sure which, the `reason`), it isn't transcribed
@@ -38,6 +38,11 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
 
     companion object {
         const val AUDIO_FLAC = "audio/flac"
+        /**
+         * How soon a client asks again for the sound while boat extracts as many as it does at once: asking costs boat
+         * nothing, a gpu waiting longer than the slot stays taken costs its owner.
+         */
+        const val RETRY_AFTER_SECONDS = 10
         private val CLIENT_PATTERN = Regex("[A-Za-z0-9._@-]{1,64}")
 
         /** "user/client", the user of the login and the name the client gave itself. */
@@ -90,7 +95,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         when (result) {
             TranscriptionAudio.Result.Streamed -> {}
             TranscriptionAudio.Result.Busy -> {
-                response.setHeader(HttpHeaders.RETRY_AFTER, "60")
+                response.setHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS.toString())
                 answer(HttpStatus.TOO_MANY_REQUESTS, "boat is extracting as many as it does at once, ask again later")
             }
             is TranscriptionAudio.Result.Failed ->

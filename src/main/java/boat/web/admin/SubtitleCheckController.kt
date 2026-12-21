@@ -14,6 +14,7 @@ import boat.subtitles.TranscriptionService
 import boat.subtitles.TranscriptionState
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
+import boat.web.admin.TranscriptionSummary.transcriptionSummary
 import boat.web.admin.AdminPages.folderLink
 import boat.web.admin.AdminPages.localLibrary
 import boat.web.admin.AdminPages.seeOther
@@ -443,22 +444,8 @@ class SubtitleCheckController(
                     "${languages.joinToString(" or ") { languageText(it) }} are transcribed, the client skips the others when it has heard the language. The queue is kept " +
                     "over restarts, a client which stops answering for ${TranscriptionService.LEASE.toMinutes()} minutes loses its video to the next one.")
         }
-        val working = transcriptions.working()
         val failed = transcriptions.count(TranscriptionState.FAILED)
-        p {
-            +("${transcriptions.count(TranscriptionState.QUEUED)} queued, ${working.size} worked on, " +
-                    "${transcriptions.count(TranscriptionState.DONE)} transcribed, $failed failed")
-            val skipped = transcriptions.skippedLanguages()
-            if (skipped.isNotEmpty()) {
-                +(", ${skipped.sumOf { it.second }} skipped (" +
-                        skipped.joinToString(", ") { (code, count) -> "${if (code.isEmpty()) "no speech or unsure" else languageText(code)}: $count" } + ")")
-            }
-            +". "
-            val clients = transcriptions.clientsSeen()
-            +(if (clients.isEmpty()) "No client asked within ${TranscriptionService.LEASE.toMinutes()} minutes."
-            else "Clients: " + clients.joinToString(", ") { "${it.client} (${TIME_FORMAT.format(it.at)})" } + ".")
-            working.forEach { br(); +"${it.relativePath}: ${transcriptionText(it)}" }
-        }
+        transcriptionSummary(transcriptions)
         if (failed > 0) form(action = "./retryTranscriptions", method = FormMethod.post) {
             style = "display:inline"
             language?.let { hiddenInput(name = "language") { value = it } }

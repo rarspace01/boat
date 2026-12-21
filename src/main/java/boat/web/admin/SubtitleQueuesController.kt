@@ -1,12 +1,12 @@
 package boat.web.admin
 
-import boat.reencode.MissingSubtitles
 import boat.subtitles.SubtitleDownloadService
 import boat.subtitles.TranscriptionRecord
 import boat.subtitles.TranscriptionService
 import boat.subtitles.TranscriptionState
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
+import boat.web.admin.TranscriptionSummary.transcriptionSummary
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
@@ -130,27 +130,10 @@ class SubtitleQueuesController(
     private fun FlowContent.transcriptionQueue() {
         h4 { +"Transcription (faster-whisper)" }
         transcriptions.notConfiguredReason?.let { p { b { +"$it, so no video can be transcribed." } } }
-        val working = transcriptions.working()
         val failed = transcriptions.count(TranscriptionState.FAILED)
-        p {
-            +("${transcriptions.count(TranscriptionState.QUEUED)} queued, ${working.size} worked on, " +
-                    "${transcriptions.count(TranscriptionState.DONE)} transcribed, $failed failed")
-            val skipped = transcriptions.skippedLanguages()
-            if (skipped.isNotEmpty()) {
-                +(", ${skipped.sumOf { it.second }} skipped (" + skipped.joinToString(", ") { (code, count) ->
-                    "${if (code.isEmpty()) "no speech or unsure" else "${MissingSubtitles.languageName(code)} ($code)"}: $count"
-                } + ")")
-            }
-            +". "
-            val clients = transcriptions.clientsSeen()
-            +(if (clients.isEmpty()) "No client asked within ${TranscriptionService.LEASE.toMinutes()} minutes."
-            else "Clients: " + clients.joinToString(", ") { "${it.client} (${TIME_FORMAT.format(it.at)})" } + ".")
-        }
+        transcriptionSummary(transcriptions)
         if (failed > 0) action("retryTranscriptions", "Try the failed again")
         if (transcriptions.count(TranscriptionState.QUEUED) + failed > 0) action("clearTranscriptions", "Clear the queue")
-        records("Worked on:", working, "Client") { record ->
-            "${record.client}" + (record.claimedAt?.let { " since ${time(it)}" } ?: "") + if (record.attempts > 1) ", try ${record.attempts}" else ""
-        }
         records("Next:", transcriptions.firstQueued(ROWS), "Languages") { record ->
             record.languages.joinToString(", ").ifEmpty { "as set" } + (record.error?.let { ", again after: $it" } ?: "")
         }

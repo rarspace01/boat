@@ -1,5 +1,6 @@
 package boat.subtitles
 
+import boat.core.BoatSettings
 import boat.core.LoggerDelegate
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
@@ -15,13 +16,15 @@ import java.util.concurrent.TimeUnit
  * GB as well), instead of the whole video, and the client gets it from boat itself (no webdav to set up). A track with
  * a center channel (5.1, 7.1) is mixed from the dialogue: the center and some of the front left and right, without the
  * surround and LFE. A plain downmix adds their music and effects (and more of the front) to the speech. ffmpeg reads the whole file all the same (the sound is spread over
- * it), at most [maxRunning] at a time, so many clients don't load the server too much.
+ * it), at most [maxRunning] at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`), so many clients don't load the server too much.
  */
 @Component
 class TranscriptionAudio internal constructor(private val command: String, private val probe: String, private val maxRunning: Int) {
 
     @Autowired
-    constructor() : this("ffmpeg", "ffprobe", MAX_RUNNING)
+    constructor(settings: BoatSettings) : this("ffmpeg", "ffprobe", settings.transcriptionMaxExtractions)
+
+    internal constructor() : this("ffmpeg", "ffprobe", BoatSettings.DEFAULT_TRANSCRIPTION_MAX_EXTRACTIONS)
 
     sealed interface Result {
         data object Streamed : Result
@@ -106,7 +109,6 @@ class TranscriptionAudio internal constructor(private val command: String, priva
 
     companion object {
         private val logger by LoggerDelegate()
-        const val MAX_RUNNING = 2
         /** 5.1 and up have a center channel, where the dialogue is. */
         private const val SURROUND_CHANNELS = 6
         internal const val DIALOGUE_MIX = "pan=mono|c0=FC+0.3*FL+0.3*FR"

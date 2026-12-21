@@ -74,6 +74,9 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
      */
     val subtitleSyncMinFitPercent: Int get() = int(SUBTITLE_SYNC_MIN_FIT_PERCENT, 0..100, DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT)
 
+    /** How many videos boat extracts the sound of at once for the transcription clients, each reads its whole video. */
+    val transcriptionMaxExtractions: Int get() = int(TRANSCRIPTION_MAX_EXTRACTIONS, 1..16, DEFAULT_TRANSCRIPTION_MAX_EXTRACTIONS)
+
     /** `SEARCH`, `DOWNLOAD` or `BOTH` (the default, also for an invalid value, which is logged). */
     val mode: Mode
         get() = value(MODE)?.let { text ->
@@ -132,6 +135,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val SUBTITLE_PROVIDERS = "SUBTITLE_PROVIDERS"
         const val SUBDL_APIKEY = "SUBDL_APIKEY"
         const val SUBTITLE_SYNC_MIN_FIT_PERCENT = "SUBTITLE_SYNC_MIN_FIT_PERCENT"
+        const val TRANSCRIPTION_MAX_EXTRACTIONS = "TRANSCRIPTION_MAX_EXTRACTIONS"
         const val MODE = "MODE"
         const val CACHE_DIR = "CACHE_DIR"
         const val MEDIA_CACHE_TTL_DAYS = "MEDIA_CACHE_TTL_DAYS"
@@ -146,6 +150,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
 
         const val DEFAULT_SUBTITLE_LANGUAGE = "en"
         const val DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT = 50
+        const val DEFAULT_TRANSCRIPTION_MAX_EXTRACTIONS = 3
         const val DEFAULT_MEDIA_CACHE_TTL_DAYS = 90L
         const val DEFAULT_MEDIA_CACHE_NOT_FOUND_TTL_DAYS = 7L
         const val DEFAULT_SEARCH_MAX_RESULTS_PER_ENGINE = 500
