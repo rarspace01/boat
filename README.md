@@ -281,7 +281,7 @@ in turn. Their subtitles are "found by id" like those of OpenSubtitles:
 A provider which fails only leaves its subtitles out, the video is asked for again next time; one whose searches
 fail too often (3 of its last 5: no answer within its timeout, a server error) isn't asked for ten minutes, so the
 videos don't each wait for it (a circuit breaker). Then one search is tried: if it fails as well the break is twice as
-long (up to eight hours), if it is answered the provider is asked again. The breaks go on from one lookup to the next. A video looked up before a provider was turned on is looked up again where it has no hash match. The page tells
+long (up to eight hours), if it is answered the provider is asked again. The breaks go on from one lookup to the next and all end at 00:00 UTC, when the daily limits start again. A video looked up before a provider was turned on is looked up again where it has no hash match. The page tells
 which provider a subtitle comes from, and while looking up how long a search of each provider takes on average.
 
 With `OPENSUBTITLES_USER` and `OPENSUBTITLES_PASSWORD` set as well, the hash matches of OpenSubtitles can be downloaded,

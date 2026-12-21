@@ -432,4 +432,23 @@ internal class SubtitleLookupServiceTest {
 
         assertThat(bsPlayer.asked).hasSize(videos.size)
     }
+
+    @Test
+    fun `should end the breaks of the providers when a day begins (UTC)`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val bsPlayer = FakeSubtitleProvider("bsplayer", byHash = { SubtitleSearch.Failed("no answer from BSPlayer") })
+        val videos = (1..4).map { video("Movies/K/Kebi $it/Kebi.mkv") }
+        val service = service(providers = listOf(bsPlayer))
+        now = Instant.parse("2026-12-20T23:58:00Z")
+
+        service.lookup(base, videos, listOf("en"))
+        assertThat(bsPlayer.asked).hasSize(3)
+
+        // 3 minutes later the break of 10 would still go on, but it is another day
+        now = Instant.parse("2026-12-21T00:01:00Z")
+        bsPlayer.byHash = { SubtitleSearch.Found(emptyList()) }
+        service.lookup(base, videos, listOf("en"))
+
+        assertThat(bsPlayer.asked).hasSize(3 + videos.size)
+    }
 }
