@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component
 /**
  * A video to be transcribed by a faster-whisper client ([TranscriptionService]), one per video ([relativePath]). Its
  * [id] is random, the clients only see that and the url of the video. [state] is one of [TranscriptionState].
+ * [languages] are the spoken languages it is transcribed in (two letter codes), a video speaking another one is skipped;
+ * empty for those queued before, they take the languages of `SUBTITLE_LANGUAGES`.
  */
 @Document("transcriptions")
 data class TranscriptionRecord(
@@ -26,12 +28,14 @@ data class TranscriptionRecord(
     val error: String? = null,
     /** The subtitle written next to the video. */
     val fileName: String? = null,
-    /** The spoken language the client found. */
+    /** The spoken language the client found (for a skipped one: null if it found no speech). */
     val language: String? = null,
     val finishedAt: Long? = null,
+    val languages: List<String> = emptyList(),
 )
 
-enum class TranscriptionState { QUEUED, WORKING, DONE, FAILED }
+/** [SKIPPED]: the video speaks none of the languages wanted (or nothing), it isn't transcribed nor offered again in them. */
+enum class TranscriptionState { QUEUED, WORKING, DONE, FAILED, SKIPPED }
 
 /** Where the [TranscriptionService] keeps its videos. */
 interface TranscriptionStore {

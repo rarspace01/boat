@@ -44,9 +44,12 @@ echo "$*" >> '{self.log}'
 case "$1" in
   info) if [ "$2" = --format ]; then echo "${{FAKE_RUNTIMES:-{{}}}}"; fi ;;
   container) [ -n "$FAKE_RUNNING" ] || exit 1 ;;
-  run) echo "env BOAT_PASSWORD=$BOAT_PASSWORD" >> '{self.log}' ;;
+  run) echo "env BOAT_PASSWORD=$BOAT_PASSWORD" >> '{self.log}'; echo c0ffee ;;
 esac
 exit 0""")
+        # the real one would keep this machine awake: records what it would hold and for what, then holds a bit
+        self.inhibit_log = os.path.join(self.bin, "inhibit.log")
+        self.tool("systemd-inhibit", f"echo \"$*\" >> '{self.inhibit_log}'; sleep 3")
         self.tool("hostname", "echo 'my pc'")
 
     def tearDown(self):
@@ -69,6 +72,12 @@ exit 0""")
             **env,
         }
         return subprocess.run(["bash", SCRIPT, *args], env=environment, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+    def inhibited(self):
+        if not os.path.exists(self.inhibit_log):
+            return ""
+        with open(self.inhibit_log) as f:
+            return f.read()
 
     def docker_calls(self):
         with open(self.log) as f:
@@ -126,14 +135,38 @@ exit 0""")
         self.assertIn("NVIDIA Container Toolkit", result.stderr)
 
     def test_replaces_a_running_client_and_takes_the_options(self):
-        result = self.run_script("--model", "medium", "--language", "de", "--name", "whisper2", FAKE_RUNNING="1")
+        result = self.run_script("--model", "medium", "--name", "whisper2", FAKE_RUNNING="1")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.docker_calls()
         self.assertIn("rm -f whisper2", calls)
         self.assertIn("--name whisper2", calls)
         self.assertIn("WHISPER_MODEL=medium", calls)
-        self.assertIn("WHISPER_LANGUAGE=de", calls)
+
+    def test_keeps_the_machine_awake_while_the_container_runs(self):
+        result = self.run_script()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("stays awake while the client runs", result.stdout)
+        inhibited = self.inhibited()
+        self.assertIn("--what=sleep:idle:handle-lid-switch --mode=block", inhibited)
+        # held by a loop waiting for the container started, by its id
+        self.assertIn("docker wait", inhibited)
+        self.assertTrue(inhibited.strip().endswith("c0ffee"), inhibited)
+
+    def test_lets_the_machine_sleep_when_asked(self):
+        for args, env in [(("--allow-sleep",), {}), ((), {"BOAT_ALLOW_SLEEP": "1"})]:
+            result = self.run_script(*args, **env)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.inhibited(), "")
+            self.assertNotIn("stays awake", result.stdout)
+
+    def test_says_the_languages_are_boats(self):
+        result = self.run_script("--language", "de")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SUBTITLE_LANGUAGES", result.stderr)
 
     def test_only_prints_on_a_dry_run(self):
         result = self.run_script("--dry-run", "--amd")

@@ -55,6 +55,23 @@ class FakeBoat(BaseHTTPRequestHandler):
             self.end_headers()
 
 
+class FakeWhisper:
+    def __init__(self, heard=("en", 0.97, "en 97 %"), segments=None, error=None):
+        self.heard = heard
+        self.segments = segments or [(1.0, 2.0, "Hi.")]
+        self.error = error
+        self.transcribed = []
+
+    def detect(self, audio):
+        return self.heard
+
+    def transcribe(self, audio, language, keep_going):
+        if self.error:
+            raise self.error
+        self.transcribed.append((audio, language))
+        return self.segments
+
+
 class TranscriberTest(unittest.TestCase):
 
     def setUp(self):
@@ -78,19 +95,17 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual(transcriber.client_name(""), "client")
 
     def test_claims_transcribes_and_uploads(self):
-        FakeBoat.jobs = [{"id": "j1", "relativePath": "Movies/Kebi/Kebi.mkv"}]
+        FakeBoat.jobs = [{"id": "j1", "relativePath": "Movies/Kebi/Kebi.mkv", "languages": ["en"]}]
         decoded = []
+        whisper = FakeWhisper()
 
         def decode(flac):
             decoded.append(flac)
             return "audio"
 
-        def transcribe(audio, keep_going):
-            self.assertEqual(audio, "audio")
-            return "en", [(1.0, 2.0, "Hi.")]
-
         job = self.boat.claim()
-        self.assertEqual(transcriber.work_on(self.boat, job, transcribe, decode), "Kebi.en.srt")
+        self.assertEqual(transcriber.work_on(self.boat, job, whisper, decode), "Kebi.en.srt")
+        self.assertEqual(whisper.transcribed, [("audio", "en")])
         self.assertIsNone(self.boat.claim())
 
         self.assertEqual(decoded, [b"fLaC-sound"])
@@ -105,13 +120,61 @@ class TranscriberTest(unittest.TestCase):
         self.assertTrue(result[3].startswith("Basic "))
 
     def test_reports_a_failure(self):
-        def transcribe(audio, keep_going):
-            raise RuntimeError("out of memory")
+        whisper = FakeWhisper(error=RuntimeError("out of memory"))
 
-        transcriber.work_on(self.boat, {"id": "j2", "relativePath": "x.mkv"}, transcribe, lambda flac: "audio")
+        transcriber.work_on(self.boat, {"id": "j2", "relativePath": "x.mkv", "languages": ["en"]}, whisper, lambda flac: "audio")
 
         fail = [c for c in FakeBoat.calls if c[0].endswith("/fail")][0]
         self.assertEqual(fail[1]["error"], "RuntimeError: out of memory")
+
+    def test_skips_a_video_in_another_language(self):
+        whisper = FakeWhisper(heard=("ja", 0.95, "ja 95 %, en 2 %"))
+
+        self.assertIsNone(transcriber.work_on(self.boat, {"id": "j3", "relativePath": "x.mkv", "languages": ["en", "de"]}, whisper, lambda flac: "audio"))
+
+        self.assertEqual(whisper.transcribed, [])
+        skip = [c for c in FakeBoat.calls if c[0].endswith("/skip")][0]
+        self.assertEqual(skip[0], "/boat/api/transcription/j3/skip")
+        self.assertEqual(skip[1], {"client": "pc", "language": "ja"})
+        self.assertEqual([c for c in FakeBoat.calls if c[0].endswith("/result")], [])
+
+    def test_skips_a_video_without_speech_or_of_an_unsure_language(self):
+        for heard, reason in [((None, 0.0, "no speech"), "no speech found"),
+                              (("en", 0.4, "en 40 %, ja 35 %"), "not sure which language it speaks (en 40 %, ja 35 %)")]:
+            FakeBoat.calls = []
+            whisper = FakeWhisper(heard=heard)
+
+            transcriber.work_on(self.boat, {"id": "j4", "relativePath": "x.mkv", "languages": ["en"]}, whisper, lambda flac: "audio")
+
+            self.assertEqual(whisper.transcribed, [])
+            skip = [c for c in FakeBoat.calls if c[0].endswith("/skip")][0]
+            self.assertEqual(skip[1], {"client": "pc", "reason": reason})
+
+    def test_transcribes_any_language_for_a_boat_which_names_none(self):
+        whisper = FakeWhisper(heard=("ja", 0.95, "ja 95 %"))
+
+        transcriber.work_on(self.boat, {"id": "j5", "relativePath": "x.mkv"}, whisper, lambda flac: "audio")
+
+        self.assertEqual(whisper.transcribed, [("audio", "ja")])
+
+    def test_spreads_the_stretches_over_the_speech(self):
+        size = transcriber.WINDOW_SAMPLES
+        self.assertEqual(transcriber.windows(0), [])
+        self.assertEqual(transcriber.windows(size // 2), [(0, size // 2)])
+        self.assertEqual(transcriber.windows(2 * size + 10), [(0, size), (size + 10, 2 * size + 10)])
+        spread = transcriber.windows(100 * size)
+        self.assertEqual(len(spread), 5)
+        self.assertEqual(spread[0], (0, size))
+        self.assertEqual(spread[-1], (99 * size, 100 * size))
+
+    def test_takes_the_language_most_heard(self):
+        # an English song at the start, Japanese after
+        language, probability, text = transcriber.spoken_language(
+            [[("en", 0.9), ("ja", 0.1)], [("ja", 0.95), ("en", 0.05)], [("ja", 0.9), ("zh", 0.1)]])
+        self.assertEqual(language, "ja")
+        self.assertAlmostEqual(probability, 0.65)
+        self.assertEqual(text, "ja 65 %, en 32 %, zh 3 %")
+        self.assertEqual(transcriber.spoken_language([]), (None, 0.0, "no speech"))
 
     def test_waits_while_boat_is_busy(self):
         FakeBoat.audio = [(429, b"busy"), (429, b"busy"), (200, b"fLaC")]

@@ -18,7 +18,8 @@ import java.util.UUID
  * itself: clients on machines with a faster cpu (or a gpu) take a video each ([claim]), fetch its sound from boat
  * ([video], streamed by [TranscriptionAudio]), send a heartbeat while they work and upload the subtitle when done
  * ([complete]), which is written next to the video as "Video.en.srt" in the language they heard.
- * Several clients work in parallel, each on another video.
+ * Several clients work in parallel, each on another video. A video is only transcribed in the languages it was queued
+ * for: the client finds the spoken language first and [skip]s a video speaking another one (or nothing).
  *
  * The queue is kept in MongoDB ([TranscriptionStore]), so a restart loses nothing. A client which stops answering
  * (no heartbeat for [LEASE]) loses its video to the next client, after [MAX_ATTEMPTS] the video counts as failed.
@@ -29,6 +30,8 @@ class TranscriptionService internal constructor(
     private val library: () -> File?,
     private val canExtractAudio: () -> Boolean,
     private val clock: () -> Instant,
+    /** The languages of the videos queued without any, those of `SUBTITLE_LANGUAGES`. */
+    private val defaultLanguages: () -> List<String> = { listOf("en") },
 ) {
     @Autowired
     constructor(store: TranscriptionStore, settings: BoatSettings, audio: TranscriptionAudio) : this(
@@ -36,10 +39,11 @@ class TranscriptionService internal constructor(
         { settings.rcloneDir?.let(::File)?.takeIf { it.isAbsolute && it.isDirectory } },
         { audio.isAvailable },
         Instant::now,
+        { settings.subtitleLanguages.mapNotNull(MissingSubtitles::language).distinct() },
     )
 
-    /** A video taken by a client: the [id] to answer with. */
-    data class Claim(val id: String, val relativePath: String)
+    /** A video taken by a client: the [id] to answer with, the spoken [languages] it is transcribed in. */
+    data class Claim(val id: String, val relativePath: String, val languages: List<String>)
 
     sealed interface Result {
         /** Written next to the video. */
@@ -50,6 +54,9 @@ class TranscriptionService internal constructor(
 
         /** Nothing to write: no speech, not a subtitle, the video is gone, a subtitle was there already. */
         data class Rejected(val reason: String) : Result
+
+        /** Not written: the video speaks another language than it was queued for. */
+        data class Skipped(val reason: String) : Result
     }
 
     /** What a client did last, to see which clients are working. */
@@ -102,6 +109,19 @@ class TranscriptionService internal constructor(
 
     fun failed(): List<TranscriptionRecord> = synchronized(lock) { records.values.filter { it.state == TranscriptionState.FAILED } }
 
+    /** How many videos were skipped by their spoken language ("" for no speech or not sure which), the most first. */
+    fun skippedLanguages(): List<Pair<String, Int>> = synchronized(lock) {
+        records.values.filter { it.state == TranscriptionState.SKIPPED }.groupingBy { it.language.orEmpty() }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+
+    /** Whether [record] may be queued (again) to be transcribed in [languages]: new, failed or skipped for a language of those. */
+    fun canQueue(record: TranscriptionRecord?, languages: List<String>): Boolean = when (record?.state) {
+        null, TranscriptionState.FAILED -> true
+        TranscriptionState.SKIPPED -> record.language != null && record.language in languages
+        else -> false
+    }
+
     /** The clients which asked within [LEASE], the last first. */
     fun clientsSeen(): List<ClientSeen> = synchronized(lock) {
         val since = clock().minus(LEASE)
@@ -110,17 +130,24 @@ class TranscriptionService internal constructor(
 
     fun status(relativePath: String): TranscriptionRecord? = synchronized(lock) { byPath[relativePath]?.let(records::get) }
 
-    /** Queues the [videos] (paths below the library) which aren't queued, worked on or done; failed ones again. How many. */
-    fun enqueue(videos: List<String>): Int = synchronized(lock) {
+    /**
+     * Queues the [videos] (paths below the library) to be transcribed if they speak one of [languages] (two letter codes,
+     * default `SUBTITLE_LANGUAGES`), those which aren't queued, worked on or done; failed ones again, skipped ones if they
+     * speak one of [languages]. How many.
+     */
+    fun enqueue(videos: List<String>, languages: List<String> = defaultLanguages()): Int = synchronized(lock) {
         val now = clock().toEpochMilli()
+        val wanted = languages.mapNotNull(MissingSubtitles::language).distinct()
         val retried = mutableListOf<TranscriptionRecord>()
         val added = mutableListOf<TranscriptionRecord>()
         videos.distinct().forEachIndexed { index, path ->
             val existing = byPath[path]?.let(records::get)
             when {
-                existing == null -> added += TranscriptionRecord(UUID.randomUUID().toString(), path, now + index)
-                existing.state == TranscriptionState.FAILED ->
-                    retried += existing.copy(state = TranscriptionState.QUEUED, queuedAt = now + index, attempts = 0, error = null, client = null)
+                existing == null -> added += TranscriptionRecord(UUID.randomUUID().toString(), path, now + index, languages = wanted)
+                canQueue(existing, wanted) -> retried += existing.copy(
+                    state = TranscriptionState.QUEUED, queuedAt = now + index, attempts = 0, error = null, client = null,
+                    language = null, finishedAt = null, languages = wanted,
+                )
             }
         }
         write { store.insert(added) }
@@ -133,8 +160,11 @@ class TranscriptionService internal constructor(
         added.size + retried.size
     }
 
-    /** Queues the failed videos again. */
-    fun retryFailed(): Int = enqueue(failed().map { it.relativePath })
+    /** Queues the failed videos again, in the languages they were queued for. */
+    fun retryFailed(): Int = failed().groupBy { wanted(it) }.entries.sumOf { (languages, records) -> enqueue(records.map { it.relativePath }, languages) }
+
+    /** The spoken languages [record] is transcribed in. */
+    private fun wanted(record: TranscriptionRecord): List<String> = record.languages.ifEmpty { defaultLanguages() }
 
     /** Removes the videos which wait or failed, those worked on are finished, the done ones are kept (they aren't asked again). */
     fun clear(): Int = synchronized(lock) {
@@ -158,7 +188,7 @@ class TranscriptionService internal constructor(
         update(claimed)
         heartbeats[claimed.id] = now
         logger.info("transcription of {} taken by {}", claimed.relativePath, client)
-        Claim(claimed.id, claimed.relativePath)
+        Claim(claimed.id, claimed.relativePath, wanted(claimed))
     }
 
     /** The video [id] is still worked on by [client]. False if it isn't its any more: it should stop. */
@@ -181,12 +211,42 @@ class TranscriptionService internal constructor(
     }
 
     /**
+     * [client] found that [id] speaks [language], not one it was queued for: it isn't transcribed, nor offered again
+     * unless it is queued in that language. Null [language]: no speech, or the client isn't sure which ([reason]), it
+     * isn't offered again at all.
+     */
+    fun skip(id: String, client: String, language: String?, reason: String? = null): Boolean = synchronized(lock) {
+        clients[client] = clock()
+        val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return false
+        val spoken = MissingSubtitles.language(language)
+        val why = reason?.trim()?.ifEmpty { null }?.take(MAX_ERROR_LENGTH) ?: skipReason(record, spoken)
+        logger.info("transcription of {} skipped by {}: {}", record.relativePath, client, why)
+        finish(skippedRecord(record, spoken, why))
+        true
+    }
+
+    private fun skipReason(record: TranscriptionRecord, spoken: String?): String {
+        val wanted = wanted(record).joinToString(", ") { MissingSubtitles.languageName(it) }
+        return if (spoken == null) "no speech found" else "speaks ${MissingSubtitles.languageName(spoken)}, not $wanted"
+    }
+
+    private fun skippedRecord(record: TranscriptionRecord, spoken: String?, reason: String) = record.copy(
+        state = TranscriptionState.SKIPPED, language = spoken, error = reason, client = null, finishedAt = clock().toEpochMilli(),
+    )
+
+    /**
      * The subtitle [srt] of [id] from [client], heard in [language]: written next to the video as "Video.en.srt", an
      * existing subtitle in that language is never replaced.
      */
     fun complete(id: String, client: String, srt: ByteArray, language: String?): Result = synchronized(lock) {
         clients[client] = clock()
         val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return Result.NotYours
+        // a client which doesn't know the languages (an older one) transcribes whatever it hears
+        MissingSubtitles.language(language)?.takeIf { it !in wanted(record) }?.let { spoken ->
+            val reason = skipReason(record, spoken)
+            finish(skippedRecord(record, spoken, reason))
+            return Result.Skipped(reason)
+        }
         val reason = rejection(record, srt, language)
         if (reason != null) {
             finish(failedRecord(record, reason))

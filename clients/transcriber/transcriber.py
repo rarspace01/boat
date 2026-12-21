@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A transcription client of boat: takes a video without subtitles from boat, transcribes its speech with
 faster-whisper and uploads the subtitle, which boat writes next to the video. Runs until stopped, several clients
-can work in parallel, each on another video.
+can work in parallel, each on another video. boat says which spoken languages it wants (SUBTITLE_LANGUAGES, English by
+default): the client listens to a few stretches of speech first and skips a video which speaks another one.
 
 Settings (environment):
   BOAT_URL          boat as the client reaches it, e.g. https://boat.example.org (the api is below /boat/api/transcription)
@@ -11,7 +12,6 @@ Settings (environment):
   WHISPER_MODEL     default large-v3-turbo; small or medium are faster on a cpu
   WHISPER_DEVICE    auto (default), cpu or cuda (NVIDIA, and AMD with the ROCm build of CTranslate2)
   WHISPER_COMPUTE   default: int8 on a cpu, float16 on a gpu
-  WHISPER_LANGUAGE  the spoken language if all videos have the same one, default: detected per video
   WHISPER_THREADS   cpu threads, default: all
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
 """
@@ -35,6 +35,11 @@ SAMPLING_RATE = 16000
 AUDIO_READ_TIMEOUT_SECONDS = 600
 # boat extracts the sound of a few videos at once, a client waits that long at most for its turn
 MAX_AUDIO_WAIT_SECONDS = 3 * 3600
+# the spoken language is heard in that many stretches of 30 s of speech, spread over the video
+LANGUAGE_WINDOWS = 5
+WINDOW_SAMPLES = 30 * SAMPLING_RATE
+# below that (the mean of the stretches) the language counts as unsure and the video is skipped
+MIN_LANGUAGE_PROBABILITY = 0.5
 
 log = logging.getLogger("transcriber")
 
@@ -64,7 +69,7 @@ class Boat:
             return error.code, error.read()
 
     def claim(self):
-        """The next video {"id", "relativePath"}, None if there is nothing to do."""
+        """The next video {"id", "relativePath", "languages"}, None if there is nothing to do."""
         status, body = self._post("/claim")
         if status == 204:
             return None
@@ -114,6 +119,17 @@ class Boat:
         log.warning("boat didn't take the subtitle: HTTP %s %s", status, body[:300].decode("utf-8", "replace"))
         return None
 
+    def skip(self, job_id, language, reason=None):
+        """The video speaks [language], not one boat wants (None: no speech, or not sure which), it isn't transcribed."""
+        params = {"language": language or ""}
+        if reason:
+            params["reason"] = reason[:300]
+        status, body = self._post(f"/{job_id}/skip", params)
+        if status == 409:
+            raise NotOurs()
+        if status != 204:
+            raise RuntimeError(f"skip: HTTP {status} {body[:200]!r}")
+
     def fail(self, job_id, error):
         self._post(f"/{job_id}/fail", {"error": str(error)[:300]})
 
@@ -156,6 +172,40 @@ def decode_audio(flac):
     return np.concatenate(chunks)
 
 
+def windows(length, count=LANGUAGE_WINDOWS, size=WINDOW_SAMPLES):
+    """(start, end) of [count] stretches of [size] samples spread evenly over [length], fewer when it is short."""
+    if length <= size:
+        return [(0, length)] if length > 0 else []
+    count = min(count, length // size)
+    step = (length - size) / max(count - 1, 1)
+    return [(int(i * step), int(i * step) + size) for i in range(count)]
+
+
+def spoken_language(window_probabilities):
+    """(language, probability, text) from the language probabilities [(language, probability), ...] of each stretch:
+    the language with the highest mean, None when there was nothing to listen to."""
+    if not window_probabilities:
+        return None, 0.0, "no speech"
+    sums = {}
+    for probabilities in window_probabilities:
+        for language, probability in probabilities:
+            sums[language] = sums.get(language, 0.0) + probability
+    ranked = sorted(((total / len(window_probabilities), language) for language, total in sums.items()), reverse=True)
+    text = ", ".join(f"{language} {probability * 100:.0f} %" for probability, language in ranked[:3])
+    return ranked[0][1], ranked[0][0], text
+
+
+def check_language(language, probability, text, wanted):
+    """None if the video is to be transcribed in [language], else (language to report or None, reason) to skip it."""
+    if language is None:
+        return None, "no speech found"
+    if wanted and language not in wanted:
+        return language, None
+    if probability < MIN_LANGUAGE_PROBABILITY:
+        return None, f"not sure which language it speaks ({text})"
+    return None
+
+
 class Whisper:
     """faster-whisper, the model is loaded once."""
 
@@ -174,22 +224,36 @@ class Whisper:
         model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
         log.info("loading %s on %s (%s)", model, device, compute)
         self.model = WhisperModel(model, device=device, compute_type=compute, cpu_threads=int(os.environ.get("WHISPER_THREADS", "0")))
-        self.language = os.environ.get("WHISPER_LANGUAGE") or None
 
-    def transcribe(self, audio, keep_going):
-        """(language, segments), stops early when keep_going() turns false."""
-        segments, info = self.model.transcribe(audio, language=self.language, vad_filter=True, beam_size=5)
-        log.info("language %s (%.0f %%), %.0f minutes", info.language, info.language_probability * 100, info.duration / 60)
+    def detect(self, audio):
+        """(language, probability, text) of the speech of [audio], heard in a few stretches spread over it (the start
+        alone may be a song or a scene in another language); language None if there is no speech."""
+        import numpy as np
+        from faster_whisper.vad import VadOptions, collect_chunks, get_speech_timestamps
+
+        chunks, _ = collect_chunks(audio, get_speech_timestamps(audio, VadOptions()))
+        speech = np.concatenate(chunks, axis=0) if chunks else audio[:0]
+        found = []
+        for start, end in windows(len(speech)):
+            _, _, probabilities = self.model.detect_language(audio=speech[start:end])
+            found.append(probabilities)
+        return spoken_language(found)
+
+    def transcribe(self, audio, language, keep_going):
+        """The segments of [audio] spoken in [language], stops early when keep_going() turns false."""
+        segments, info = self.model.transcribe(audio, language=language, vad_filter=True, beam_size=5)
+        log.info("transcribing in %s, %.0f minutes", language, info.duration / 60)
         done = []
         for segment in segments:
             if not keep_going():
                 raise NotOurs()
             done.append((segment.start, segment.end, segment.text))
-        return info.language, done
+        return done
 
 
-def work_on(boat, job, transcribe, decode=decode_audio):
-    """Transcribes one video, with a heartbeat to boat while it works. The file name written, or None."""
+def work_on(boat, job, whisper, decode=decode_audio):
+    """Transcribes one video in a language boat wants, with a heartbeat to boat while it works. The file name written,
+    or None (skipped, failed or no longer ours)."""
     stop = threading.Event()
     lost = threading.Event()
 
@@ -210,7 +274,15 @@ def work_on(boat, job, transcribe, decode=decode_audio):
     try:
         log.info("transcribing %s", job["relativePath"])
         audio = decode(boat.audio(job["id"], lambda: not lost.is_set()))
-        language, segments = transcribe(audio, lambda: not lost.is_set())
+        language, probability, heard = whisper.detect(audio)
+        log.info("spoken: %s", heard)
+        skip = check_language(language, probability, heard, job.get("languages") or [])
+        if skip is not None:
+            reported, reason = skip
+            log.info("%s skipped: %s", job["relativePath"], reason or f"speaks {language}, wanted {', '.join(job['languages'])}")
+            boat.skip(job["id"], reported, reason)
+            return None
+        segments = whisper.transcribe(audio, language, lambda: not lost.is_set())
         if lost.is_set():
             raise NotOurs()
         file_name = boat.result(job["id"], to_srt(segments), language)
@@ -227,7 +299,7 @@ def work_on(boat, job, transcribe, decode=decode_audio):
         stop.set()
 
 
-def run(boat, transcribe, poll_seconds, running, decode=decode_audio):
+def run(boat, whisper, poll_seconds, running, decode=decode_audio):
     while running():
         try:
             job = boat.claim()
@@ -240,7 +312,7 @@ def run(boat, transcribe, poll_seconds, running, decode=decode_audio):
                     return
                 time.sleep(1)
             continue
-        work_on(boat, job, transcribe, decode)
+        work_on(boat, job, whisper, decode)
 
 
 def main():
@@ -254,7 +326,7 @@ def main():
     # stops after the video being worked on, if it is given the time (docker stop -t); else boat gives the video to the next client
     signal.signal(signal.SIGTERM, lambda *_: stopping.set())
     signal.signal(signal.SIGINT, lambda *_: stopping.set())
-    run(boat, whisper.transcribe, int(os.environ.get("POLL_SECONDS", "60")), lambda: not stopping.is_set())
+    run(boat, whisper, int(os.environ.get("POLL_SECONDS", "60")), lambda: not stopping.is_set())
 
 
 if __name__ == "__main__":

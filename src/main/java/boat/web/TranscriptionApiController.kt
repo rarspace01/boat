@@ -22,10 +22,13 @@ import org.springframework.web.bind.annotation.RestController
  * every minute while it transcribes and uploads the subtitle (`result`) or gives up (`fail`). [client] tells several
  * clients of one user apart.
  *
- * - `POST /boat/api/transcription/claim?client=` → 200 `{"id", "relativePath"}`, 204 when there is nothing to do
+ * - `POST /boat/api/transcription/claim?client=` → 200 `{"id", "relativePath", "languages"}` (the spoken languages it is
+ *   transcribed in, two letter codes), 204 when there is nothing to do
  * - `GET /boat/api/transcription/{id}/audio?client=` → 200 the first audio track as 16 kHz mono FLAC, 409, 422 when
  *   ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again in a minute
  * - `POST /boat/api/transcription/{id}/heartbeat?client=` → 204, 409 when the video is no longer the client's: stop
+ * - `POST /boat/api/transcription/{id}/skip?client=&language=ja&reason=` → 204, 409: the video speaks another language
+ *   (no `language`: no speech, or the client isn't sure which, the `reason`), it isn't transcribed
  * - `POST /boat/api/transcription/{id}/result?client=&language=en` with the SRT as body → 200 `{"fileName"}`, 409, 422
  * - `POST /boat/api/transcription/{id}/fail?client=&error=` → 204, 409
  */
@@ -57,7 +60,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.TEXT_PLAIN).body(transcriptions.notConfiguredReason)
         }
         val claim = transcriptions.claim(name) ?: return ResponseEntity.noContent().build()
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("id" to claim.id, "relativePath" to claim.relativePath))
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("id" to claim.id, "relativePath" to claim.relativePath, "languages" to claim.languages))
     }
 
     /**
@@ -115,6 +118,18 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         return if (transcriptions.fail(id, name, error?.ifBlank { null } ?: "no reason given")) ResponseEntity.noContent().build() else notYours()
     }
 
+    @PostMapping("/{id}/skip")
+    fun skip(
+        @PathVariable id: String,
+        @RequestParam(value = "client", required = false) client: String?,
+        @RequestParam(value = "language", required = false) language: String?,
+        @RequestParam(value = "reason", required = false) reason: String?,
+        authentication: Authentication,
+    ): ResponseEntity<Any> {
+        val name = clientName(authentication, client) ?: return badClient()
+        return if (transcriptions.skip(id, name, language?.ifBlank { null }, reason)) ResponseEntity.noContent().build() else notYours()
+    }
+
     @PostMapping("/{id}/result")
     fun result(
         @PathVariable id: String,
@@ -134,6 +149,8 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
             is TranscriptionService.Result.Written -> ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("fileName" to result.fileName))
             TranscriptionService.Result.NotYours -> notYours()
             is TranscriptionService.Result.Rejected ->
+                ResponseEntity.unprocessableContent().contentType(MediaType.TEXT_PLAIN).body(result.reason)
+            is TranscriptionService.Result.Skipped ->
                 ResponseEntity.unprocessableContent().contentType(MediaType.TEXT_PLAIN).body(result.reason)
         }
     }

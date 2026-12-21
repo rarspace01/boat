@@ -7,18 +7,20 @@
 # Options:
 #   --nvidia | --amd | --cpu   use that image instead of the one found
 #   --model NAME               the whisper model (default: large-v3-turbo on a gpu, small on a cpu)
-#   --language CODE            the spoken language if all videos have the same one (default: detected per video)
 #   --name NAME                the container name (default: boat-transcriber), a container of that name is replaced
+#   --allow-sleep              let the machine sleep while the client runs (or BOAT_ALLOW_SLEEP=1)
 #   --dry-run                  only print what it would run
 #
 # A client started again (a new model, a new password) replaces the one running. Stop it: docker rm -f boat-transcriber
+# The spoken languages to transcribe are boat's (SUBTITLE_LANGUAGES), videos in others are skipped.
 set -euo pipefail
 
 IMAGE=ghcr.io/rarspace01/boat-transcriber
 name=boat-transcriber
 kind=""
 model=""
-language=""
+allow_sleep=${BOAT_ALLOW_SLEEP:+true}
+allow_sleep=${allow_sleep:-false}
 dry_run=false
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -29,10 +31,11 @@ while [ $# -gt 0 ]; do
         --amd) kind=amd ;;
         --cpu) kind=cpu ;;
         --model) model="${2:?--model needs a name}"; shift ;;
-        --language) language="${2:?--language needs a code}"; shift ;;
+        --language) die "--language is gone: boat says which spoken languages it wants (SUBTITLE_LANGUAGES), the others are skipped" ;;
         --name) name="${2:?--name needs a name}"; shift ;;
+        --allow-sleep) allow_sleep=true ;;
         --dry-run) dry_run=true ;;
-        -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown option $1 (see --help)" ;;
     esac
     shift
@@ -128,13 +131,48 @@ check_login() {
 # -e NAME without a value takes it from this environment: the password isn't on the command line either
 # (the odd expansion: an empty array under set -u breaks the bash 3.2 of macOS)
 run=(docker run -d --restart unless-stopped --name "$name" ${gpu_args[@]+"${gpu_args[@]}"}
-    -e BOAT_URL -e BOAT_USER -e BOAT_PASSWORD -e CLIENT_NAME -e WHISPER_MODEL="$model")
-[ -n "$language" ] && run+=(-e WHISPER_LANGUAGE="$language")
-run+=(-v whisper-models:/models "$IMAGE:$tag")
+    -e BOAT_URL -e BOAT_USER -e BOAT_PASSWORD -e CLIENT_NAME -e WHISPER_MODEL="$model"
+    -v whisper-models:/models "$IMAGE:$tag")
+
+# --- keeping the machine awake --------------------------------------------------------------------------------------
+# A sleeping machine loses its video after 10 minutes. The inhibitor only holds while its command runs, and the
+# container runs on after this script: it waits for the container (by id, a replacing one has the same name) and
+# ends with it, or when it is removed. It doesn't come back after a reboot, start the script again then.
+awake_tool() {
+    if command -v systemd-inhibit >/dev/null; then echo systemd-inhibit
+    elif command -v caffeinate >/dev/null; then echo caffeinate
+    fi
+}
+
+keep_awake() {
+    local id=$1 tool pid
+    # shellcheck disable=SC2016 # expanded by the bash of the loop, $0 is the id
+    local wait_loop='while docker container inspect "$0" >/dev/null 2>&1; do docker wait "$0" >/dev/null 2>&1; sleep 5; done'
+    tool=$(awake_tool)
+    case "$tool" in
+        systemd-inhibit)
+            nohup systemd-inhibit --what=sleep:idle:handle-lid-switch --mode=block --who=boat-transcriber \
+                --why="transcribing videos for boat" bash -c "$wait_loop" "$id" >/dev/null 2>&1 & ;;
+        caffeinate)
+            # macOS: no idle sleep, no system sleep on power; a closed lid still sleeps
+            nohup caffeinate -i -s bash -c "$wait_loop" "$id" >/dev/null 2>&1 & ;;
+        *)
+            echo "note: neither systemd-inhibit nor caffeinate is there, keep the machine from sleeping yourself" >&2
+            return ;;
+    esac
+    pid=$!
+    sleep 1
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "the machine stays awake while the client runs (--allow-sleep or BOAT_ALLOW_SLEEP=1 to let it sleep)"
+    else
+        echo "note: $tool was refused (over ssh it may need a login on the machine), the machine may sleep" >&2
+    fi
+}
 
 if $dry_run; then
     echo "would run:"
     printf ' %q' "${run[@]}"; echo
+    if ! $allow_sleep && [ -n "$(awake_tool)" ]; then echo "and keep the machine awake with $(awake_tool) while it runs"; fi
     exit 0
 fi
 
@@ -145,6 +183,7 @@ if docker container inspect "$name" >/dev/null 2>&1; then
     echo "replacing the container $name"
     docker rm -f "$name" >/dev/null
 fi
-"${run[@]}" >/dev/null
+id=$("${run[@]}")
 echo "started $name ($kind, $model). The model is downloaded on the first start, then it takes the first video."
+$allow_sleep || keep_awake "$id"
 echo "follow it: docker logs -f $name"
