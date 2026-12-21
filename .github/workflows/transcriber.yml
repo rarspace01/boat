@@ -2,6 +2,8 @@ name: transcriber
 
 # the faster-whisper client of boat (clients/transcriber): its tests, and its images, published from main
 on:
+  # builds and publishes the images by hand, e.g. for the updates of their base images
+  workflow_dispatch:
   push:
     branches: [ main ]
     paths:
@@ -28,8 +30,41 @@ jobs:
         working-directory: clients/transcriber
         run: python3 -m unittest -v test_transcriber test_start_script
 
+  # the images hold transcriber.py and the requirements only: a change of the README, the start script or the tests
+  # needs none of them built (ROCm takes long)
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      image: ${{ steps.files.outputs.image }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          # by hand, a new branch or a file list that can't be had: build
+          files=everything
+          if [ -n "$PR" ]; then
+            files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename') || files=everything
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            files=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename') || files=everything
+          fi
+          echo "$files"
+          if [ "$files" = everything ] || grep -qE '^(clients/transcriber/(Dockerfile[^/]*|requirements[^/]*\.txt|transcriber\.py)|\.github/workflows/transcriber\.yml)$' <<<"$files"; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=false" >> "$GITHUB_OUTPUT"
+          fi
+
   image:
-    needs: test
+    needs: [ test, changes ]
+    if: needs.changes.outputs.image == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -69,7 +104,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to GHCR
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -83,8 +118,8 @@ jobs:
           file: clients/transcriber/${{ matrix.file }}
           build-args: GPU=${{ matrix.gpu }}
           # docker can only load an image of one platform, a pull request checks ARM in the steps below
-          platforms: ${{ github.event_name == 'push' && matrix.platforms || 'linux/amd64' }}
-          push: ${{ github.event_name == 'push' }}
+          platforms: ${{ github.event_name != 'pull_request' && matrix.platforms || 'linux/amd64' }}
+          push: ${{ github.event_name != 'pull_request' }}
           load: ${{ github.event_name == 'pull_request' }}
           tags: ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.tag }}
           cache-from: ${{ matrix.cache && format('type=gha,scope=transcriber-{0}', matrix.tag) || '' }}

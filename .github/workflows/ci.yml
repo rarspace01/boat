@@ -1,13 +1,20 @@
 name: CI/CD
 
+# the transcription client (clients/transcriber) is built and tested by its own workflow: a change of it alone
+# neither builds boat nor releases and restarts the server
 on:
   push:
     branches: [ main ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      - 'clients/transcriber/**'
+      - '.github/workflows/transcriber.yml'
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - 'clients/transcriber/**'
+      - '.github/workflows/transcriber.yml'
 
 # the jobs ask for more where they need it
 permissions:

@@ -326,6 +326,16 @@ class TranscriberTest(unittest.TestCase):
         self.assertIn("sees no gpu", logs.output[0])
         self.assertIn("no CUDA driver", logs.output[1])
 
+    def test_runs_a_client_on_each_gpu(self):
+        self.assertEqual(transcriber.gpu_clients("pc", "cpu", 0, None), [("pc", 0)])
+        self.assertEqual(transcriber.gpu_clients("pc", "cuda", 1, None), [("pc", 0)])
+        self.assertEqual(transcriber.gpu_clients("pc", "cuda", 2, None), [("pc-gpu0", 0), ("pc-gpu1", 1)])
+        self.assertEqual(transcriber.gpu_clients("pc", "cuda", 4, "2"), [("pc-gpu0", 0), ("pc-gpu1", 1)])
+        self.assertEqual(transcriber.gpu_clients("pc", "cuda", 2, "1"), [("pc", 0)])
+        self.assertEqual(transcriber.gpu_clients("pc", "cuda", 2, "8"), [("pc-gpu0", 0), ("pc-gpu1", 1)])
+        self.assertEqual(transcriber.gpu_clients("pc", "cuda", 2, "all"), [("pc-gpu0", 0), ("pc-gpu1", 1)])
+        self.assertEqual(transcriber.gpu_clients("pc", "cuda", 0, None), [("pc", 0)])
+
     def test_fetches_ahead_on_a_gpu_unless_set(self):
         original = dict(transcriber.os.environ)
         try:

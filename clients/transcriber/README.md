@@ -143,6 +143,7 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `WHISPER_THREADS` | all cores | |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |
 | `PREFETCH` | `auto` | `on` or `off`: fetch the sound of the next video while one is transcribed, auto is on with a gpu (it would wait for boat to read the video otherwise) and off on a cpu; it holds a second video's sound, about 0.5 GB more memory for a two hour film |
+| `GPU_CLIENTS` | all | with several gpus the client works on each as a client of its own, `CLIENT_NAME-gpu0`, `-gpu1` …; this many gpus at most |
 
 boat reads the whole video to extract its sound, three at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`); a client which has to wait for its turn keeps its
 video by its heartbeat. A gpu client takes its next video when it has the sound of the current one and fetches its

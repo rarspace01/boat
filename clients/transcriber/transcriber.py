@@ -15,6 +15,7 @@ Settings (environment):
   WHISPER_THREADS   cpu threads, default: all
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
   PREFETCH          auto (default: on with a gpu), on or off: fetch the sound of the next video while transcribing
+  GPU_CLIENTS       with several gpus a client works on each, as CLIENT_NAME-gpu0, -gpu1 ...; this many at most (default all)
 """
 import base64
 import http.client
@@ -268,20 +269,47 @@ def auto_device(count=None):
     return "cpu"
 
 
-class Whisper:
-    """faster-whisper, the model is loaded once."""
+def gpu_count():
+    """The gpus CTranslate2 sees (CUDA_VISIBLE_DEVICES limits them), 0 if it can't look."""
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count()
+    except Exception:
+        return 0
 
-    def __init__(self):
+
+def gpu_clients(name, device, gpus, setting):
+    """(client name, gpu index) of each client to run: one on each gpu, GPU_CLIENTS of them at most (all if not a
+    number above 0); with more than one, the name tells boat which gpu works on what."""
+    count = gpus if device == "cuda" else 1
+    try:
+        wanted = int(setting)
+        if wanted > 0:
+            count = min(count, wanted)
+    except (TypeError, ValueError):
+        pass
+    count = max(count, 1)
+    if count == 1:
+        return [(name, 0)]
+    return [(f"{name}-gpu{index}", index) for index in range(count)]
+
+
+class Whisper:
+    """faster-whisper, the model is loaded once, on gpu [index] for cuda."""
+
+    def __init__(self, device=None, index=0):
         from faster_whisper import WhisperModel
 
-        device = os.environ.get("WHISPER_DEVICE", "auto")
+        device = device or os.environ.get("WHISPER_DEVICE", "auto")
         if device == "auto":
             device = auto_device()
         compute = os.environ.get("WHISPER_COMPUTE") or ("float16" if device == "cuda" else "int8")
         model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
         self.device = device
-        log.info("loading %s on %s (%s)", model, device, compute)
-        self.model = WhisperModel(model, device=device, compute_type=compute, cpu_threads=int(os.environ.get("WHISPER_THREADS", "0")))
+        where = f"{device} {index}" if device == "cuda" else device
+        log.info("loading %s on %s (%s)", model, where, compute)
+        self.model = WhisperModel(model, device=device, device_index=index, compute_type=compute,
+                                  cpu_threads=int(os.environ.get("WHISPER_THREADS", "0")))
 
     def detect(self, audio):
         """(language, probability, text) of the speech of [audio], heard in a few stretches spread over it (the start
@@ -495,18 +523,35 @@ def prefetch_wanted(device):
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    boat = Boat(
-        os.environ["BOAT_URL"], os.environ["BOAT_USER"], os.environ["BOAT_PASSWORD"],
-        client_name(os.environ.get("CLIENT_NAME") or socket.gethostname()),
-    )
-    whisper = Whisper()
+    device = os.environ.get("WHISPER_DEVICE", "auto")
+    if device == "auto":
+        device = auto_device()
+    name = client_name(os.environ.get("CLIENT_NAME") or socket.gethostname())
+    clients = gpu_clients(name, device, gpu_count() if device == "cuda" else 0, os.environ.get("GPU_CLIENTS"))
+    if len(clients) > 1:
+        # which gpu a line is of
+        for handler in logging.getLogger().handlers:
+            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s [%(threadName)s] %(message)s"))
+        log.info("%d gpus, a client on each: %s", len(clients), ", ".join(client for client, _ in clients))
+    # the models one after the other: the first downloads it, the others find it
+    workers = [(Boat(os.environ["BOAT_URL"], os.environ["BOAT_USER"], os.environ["BOAT_PASSWORD"], client),
+                Whisper(device, index), index) for client, index in clients]
     stopping = threading.Event()
     # stops after the video being worked on, if it is given the time (docker stop -t); else boat gives the video to the next client
     signal.signal(signal.SIGTERM, lambda *_: stopping.set())
     signal.signal(signal.SIGINT, lambda *_: stopping.set())
-    prefetch = prefetch_wanted(whisper.device)
+    prefetch = prefetch_wanted(device)
     log.info("fetching the sound of the next video while transcribing: %s", "on" if prefetch else "off")
-    run(boat, whisper, int(os.environ.get("POLL_SECONDS", "60")), lambda: not stopping.is_set(), prefetch=prefetch)
+    poll_seconds = int(os.environ.get("POLL_SECONDS", "60"))
+    threads = [threading.Thread(target=run, name=f"gpu{index}" if len(workers) > 1 else "client",
+                                args=(boat, whisper, poll_seconds, lambda: not stopping.is_set()),
+                                kwargs={"prefetch": prefetch}) for boat, whisper, index in workers]
+    for thread in threads:
+        thread.start()
+    # joined with a timeout, so that the main thread still takes the signals
+    while any(thread.is_alive() for thread in threads):
+        for thread in threads:
+            thread.join(1)
 
 
 if __name__ == "__main__":
