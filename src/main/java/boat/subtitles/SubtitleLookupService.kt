@@ -46,7 +46,7 @@ class SubtitleLookupService internal constructor(
     private val workers: Int = 1,
     private val providers: List<SubtitleProvider> = emptyList(),
 ) {
-    /** One for each of the [providers], kept from one lookup to the next. */
+    /** One for each of the [providers], kept from one lookup to the next, until the day ends ([breakersOfToday]). */
     private val breakers: Map<String, CircuitBreaker> = providers.associate { provider ->
         provider.name to SubtitleProviders.circuitBreaker(provider.name, object : Clock() {
             override fun getZone(): ZoneId = ZoneOffset.UTC
@@ -56,6 +56,28 @@ class SubtitleLookupService internal constructor(
     }
 
     private class ProviderFailed(reason: String) : Exception(reason, null, false, false)
+
+    /** The day (UTC) the [breakers] were closed last. */
+    @Volatile
+    private var breakersDay: java.time.LocalDate? = null
+
+    /**
+     * The [breakers], all closed again at the first search of a day (UTC): the daily limits of the providers start
+     * again then, and one which didn't answer yesterday is worth a try, however long its break would still be.
+     */
+    private fun breakersOfToday(): Map<String, CircuitBreaker> {
+        val today = clock().atOffset(ZoneOffset.UTC).toLocalDate()
+        if (breakersDay != today) synchronized(breakers) {
+            if (breakersDay != today) {
+                if (breakersDay != null) breakers.values.filter { it.state != CircuitBreaker.State.CLOSED }.forEach { breaker ->
+                    logger.info("subtitle lookup: a new day, {} is asked again", breaker.name)
+                }
+                breakers.values.forEach { it.reset() }
+                breakersDay = today
+            }
+        }
+        return breakers
+    }
 
     @Autowired
     constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders) : this(
@@ -291,7 +313,7 @@ class SubtitleLookupService internal constructor(
                 if (running.resting.add(provider.name)) logger.warn("subtitle lookup: {} {}, it isn't asked again until the next lookup", provider.name, reason)
             }
             // one which doesn't answer costs every video its timeout: its circuit breaker leaves it out for a while
-            val breaker = breakers.getValue(provider.name)
+            val breaker = breakersOfToday().getValue(provider.name)
             if (!breaker.tryAcquirePermission()) return emptyList<SubtitleMatch>().also { failed[provider.name] = "it is taking a break, it failed too often" }
             val start = System.nanoTime()
             val result = runCatching(search).getOrElse { SubtitleSearch.Failed(it.message ?: it.javaClass.simpleName) }
