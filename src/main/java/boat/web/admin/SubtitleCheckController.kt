@@ -93,6 +93,7 @@ class SubtitleCheckController(
             TranscriptionState.WORKING -> "worked on by ${record.client}" + (record.claimedAt?.let { " since ${TIME_FORMAT.format(Instant.ofEpochMilli(it))}" } ?: "")
             TranscriptionState.DONE -> "${record.fileName}"
             TranscriptionState.FAILED -> "failed (${record.error})"
+            TranscriptionState.SKIPPED -> "skipped (${record.error})"
         }
 
         /** "en (2), de": the languages of the subtitles, with how many there are of each. */
@@ -412,14 +413,21 @@ class SubtitleCheckController(
             language?.let { hiddenInput(name = "language") { value = it } }
             button(type = ButtonType.submit) { disabled = toTranscribe.isEmpty(); +"Transcribe the ${toTranscribe.size} videos" }
             +(" without a subtitle to download: the clients (a user added as transcription client on the admin page) take one " +
-                    "video each, get its sound from boat and send the subtitle back, written next to the video as \"Video.en.srt\" in the language spoken. The queue is kept " +
+                    "video each, get its sound from boat and send the subtitle back, written next to the video as \"Video.en.srt\". Only videos speaking " +
+                    "${languages.joinToString(" or ") { languageText(it) }} are transcribed, the client skips the others when it has heard the language. The queue is kept " +
                     "over restarts, a client which stops answering for ${TranscriptionService.LEASE.toMinutes()} minutes loses its video to the next one.")
         }
         val working = transcriptions.working()
         val failed = transcriptions.count(TranscriptionState.FAILED)
         p {
             +("${transcriptions.count(TranscriptionState.QUEUED)} queued, ${working.size} worked on, " +
-                    "${transcriptions.count(TranscriptionState.DONE)} transcribed, $failed failed. ")
+                    "${transcriptions.count(TranscriptionState.DONE)} transcribed, $failed failed")
+            val skipped = transcriptions.skippedLanguages()
+            if (skipped.isNotEmpty()) {
+                +(", ${skipped.sumOf { it.second }} skipped (" +
+                        skipped.joinToString(", ") { (code, count) -> "${if (code.isEmpty()) "no speech or unsure" else languageText(code)}: $count" } + ")")
+            }
+            +". "
             val clients = transcriptions.clientsSeen()
             +(if (clients.isEmpty()) "No client asked within ${TranscriptionService.LEASE.toMinutes()} minutes."
             else "Clients: " + clients.joinToString(", ") { "${it.client} (${TIME_FORMAT.format(it.at)})" } + ".")
@@ -444,8 +452,7 @@ class SubtitleCheckController(
      */
     private fun transcribable(missing: List<String>, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?): List<String> =
         missing.filter { path ->
-            val status = transcriptions.status(path)
-            (status == null || status.state == TranscriptionState.FAILED) &&
+            transcriptions.canQueue(transcriptions.status(path), languages) &&
                     downloads.downloaded(path).none { it.rejected == null } && languages.none { downloads.isQueued(path, it) } &&
                     matchesOf(path)?.none { downloads.canFetch(it) } != false
         }
@@ -465,7 +472,7 @@ class SubtitleCheckController(
             val languages = lookupLanguages(chosen)
             transcribable(missing, languages) { p -> lookupMatches(p, sizes[p] ?: -1, languages) }
         }.orEmpty()
-        val added = transcriptions.enqueue(videos)
+        val added = transcriptions.enqueue(videos, lookupLanguages(chosen))
         logger.info("{} videos queued for transcription (admin {})", added, authentication?.name)
         return seeOther(page(chosen))
     }

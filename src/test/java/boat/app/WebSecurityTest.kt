@@ -101,6 +101,7 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(post("/boat/api/transcription/claim", mapOf("client" to "pc"), asUser).statusCode()).isEqualTo(403)
         assertThat(post("/boat/api/transcription/claim", mapOf("client" to "pc"), null).statusCode()).isEqualTo(401)
         assertThat(post("/boat/api/transcription/unknown/heartbeat", mapOf("client" to "pc"), asTranscriber).statusCode()).isEqualTo(409)
+        assertThat(post("/boat/api/transcription/unknown/skip", mapOf("client" to "pc", "language" to "ja"), asTranscriber).statusCode()).isEqualTo(409)
         assertThat(get("/boat/api/transcription/unknown/audio?client=pc", asTranscriber).statusCode()).isEqualTo(409)
         assertThat(get("/boat/api/transcription/unknown/audio?client=pc", asUser).statusCode()).isEqualTo(403)
         // and nothing else

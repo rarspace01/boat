@@ -152,4 +152,78 @@ internal class TranscriptionServiceTest {
         assertThat(service.clear()).isEqualTo(1)
         assertThat(store.records.values.map { it.state }).containsExactly(TranscriptionState.WORKING)
     }
+
+    @Test
+    fun `should skip a video speaking another language and queue it again only in that language`() {
+        video("Movies/Kebi/Kebi.mkv")
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+        val claim = service.claim("anna/pc")!!
+        assertThat(claim.languages).containsExactly("en")
+
+        assertThat(service.skip(claim.id, "bert/gpu", "ja")).isFalse()
+        assertThat(service.skip(claim.id, "anna/pc", "jpn")).isTrue()
+
+        val skipped = service.status("Movies/Kebi/Kebi.mkv")!!
+        assertThat(skipped.state).isEqualTo(TranscriptionState.SKIPPED)
+        assertThat(skipped.language).isEqualTo("ja")
+        assertThat(skipped.error).isEqualTo("speaks Japanese, not English")
+        assertThat(service.skippedLanguages()).containsExactly("ja" to 1)
+        assertThat(service.claim("anna/pc")).isNull()
+        assertThat(service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("en"))).isEqualTo(0)
+        assertThat(service.retryFailed()).isEqualTo(0)
+
+        assertThat(service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("ja"))).isEqualTo(1)
+        val again = service.claim("anna/pc")!!
+        assertThat(again.languages).containsExactly("ja")
+        assertThat(service.complete(again.id, "anna/pc", srt, "ja")).isEqualTo(TranscriptionService.Result.Written("Kebi.ja.srt"))
+    }
+
+    @Test
+    fun `should skip a video without speech for good`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("en", "de"))
+        val claim = service.claim("anna/pc")!!
+        assertThat(claim.languages).containsExactly("en", "de")
+
+        assertThat(service.skip(claim.id, "anna/pc", null)).isTrue()
+
+        assertThat(service.status("Movies/Kebi/Kebi.mkv")!!.error).isEqualTo("no speech found")
+        assertThat(service.skippedLanguages()).containsExactly("" to 1)
+        assertThat(service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("ja"))).isEqualTo(0)
+    }
+
+    @Test
+    fun `should keep the reason of a client not sure which language a video speaks`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+        val claim = service.claim("anna/pc")!!
+
+        assertThat(service.skip(claim.id, "anna/pc", null, "not sure which language it speaks (en 40 %, ja 35 %)")).isTrue()
+
+        assertThat(service.status("Movies/Kebi/Kebi.mkv")!!.error).isEqualTo("not sure which language it speaks (en 40 %, ja 35 %)")
+        assertThat(service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("ja"))).isEqualTo(0)
+    }
+
+    @Test
+    fun `should not write the subtitle of a client which transcribed another language`() {
+        video("Movies/Kebi/Kebi.mkv")
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+        val claim = service.claim("anna/pc")!!
+
+        assertThat(service.complete(claim.id, "anna/pc", srt, "ja"))
+            .isEqualTo(TranscriptionService.Result.Skipped("speaks Japanese, not English"))
+
+        assertThat(library.walk().filter { it.name.endsWith(".srt") }.toList()).isEmpty()
+        assertThat(service.status("Movies/Kebi/Kebi.mkv")!!.state).isEqualTo(TranscriptionState.SKIPPED)
+    }
+
+    @Test
+    fun `should take the languages of the settings for a video queued without any`() {
+        store.insert(listOf(TranscriptionRecord("old", "Movies/Kebi/Kebi.mkv", 1)))
+        val service = TranscriptionService(store, { library }, { canExtractAudio }, { now }, { listOf("de", "en") })
+
+        assertThat(service.claim("anna/pc")!!.languages).containsExactly("de", "en")
+    }
 }
