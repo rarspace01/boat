@@ -178,6 +178,8 @@ internal class SubtitleCheckControllerTest {
         assertThat(controller.subtitlesPage()).contains("looked up 0 of 2 videos", "stopSubtitleLookup", "refresh", "disabled")
         assertThat(SubtitleCheckController.timesText(null, null)).isEmpty()
         assertThat(SubtitleCheckController.timesText(850, 1200)).isEqualTo(", 850 ms reading the hash and 1200 ms asking for subtitles per video")
+        assertThat(SubtitleCheckController.timesText(3, 1200, linkedMapOf("opensubtitles" to 300L, "bsplayer" to 900L)))
+            .isEqualTo(", 3 ms reading the hash and 1200 ms asking for subtitles per video (a search of OpenSubtitles 300 ms, BSPlayer 900 ms)")
         controller.stopSubtitleLookup()
         verify { lookups.stop() }
     }

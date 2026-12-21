@@ -75,12 +75,24 @@ class SubtitleCheckController(
         private fun languageText(code: String) = "${MissingSubtitles.languageName(code)} ($code)"
 
         /**
-         * ", 850 ms reading the hash and 1200 ms asking for subtitles per video": where the time of a lookup goes, the
-         * mount or the subtitle services (with the wait for the turn of a request). Empty before a video was hashed.
+         * ", 850 ms reading the hash and 1200 ms asking for subtitles per video (a search of OpenSubtitles 300 ms,
+         * BSPlayer 900 ms)": where the time of a lookup goes, the mount or the subtitle services (with the wait for the
+         * turn of a request), and which of them is the slow one. Empty before a video was hashed.
          */
-        internal fun timesText(hashMillis: Long?, searchMillis: Long?): String {
+        internal fun timesText(hashMillis: Long?, searchMillis: Long?, sourceMillis: Map<String, Long> = emptyMap()): String {
             if (hashMillis == null) return ""
-            return ", $hashMillis ms reading the hash" + (searchMillis?.let { " and $it ms asking for subtitles" } ?: "") + " per video"
+            val bySource = sourceMillis.entries.takeIf { it.isNotEmpty() }
+                ?.joinToString(", ", " (a search of ", ")") { (source, millis) -> "${shortName(source)} $millis ms" } ?: ""
+            return ", $hashMillis ms reading the hash" + (searchMillis?.let { " and $it ms asking for subtitles" } ?: "") + " per video" + bySource
+        }
+
+        private fun shortName(source: String) = when (source) {
+            SubtitleLookupService.OPENSUBTITLES -> "OpenSubtitles"
+            "bsplayer" -> "BSPlayer"
+            "subtis" -> "Subtis"
+            "subvault" -> "Subvault"
+            "subdl" -> "SubDL"
+            else -> source
         }
 
         /** "Video.en.srt (synced, fits 85 %)" */
@@ -306,13 +318,13 @@ class SubtitleCheckController(
                 form(action = "./stopSubtitleLookup", method = FormMethod.post) {
                     language?.let { hiddenInput(name = "language") { value = it } }
                     +("looked up ${state.done} of ${state.total} videos (${state.fromCache} from the cache, ${state.failed} without an answer) " +
-                            "since ${TIME_FORMAT.format(state.since)}${timesText(state.hashMillis, state.searchMillis)}, this page reloads itself. ")
+                            "since ${TIME_FORMAT.format(state.since)}${timesText(state.hashMillis, state.searchMillis, state.sourceMillis)}, this page reloads itself. ")
                     button(type = ButtonType.submit) { +"Stop" }
                 }
             }
             is SubtitleLookupService.State.Done -> p {
                 +("Looked up ${state.done} of ${state.total} videos at ${TIME_FORMAT.format(state.finishedAt)} " +
-                        "(${state.fromCache} from the cache, ${state.failed} without an answer)${timesText(state.hashMillis, state.searchMillis)}.")
+                        "(${state.fromCache} from the cache, ${state.failed} without an answer)${timesText(state.hashMillis, state.searchMillis, state.sourceMillis)}.")
                 if (state.stopped) { +" "; b { +"Stopped before the end." } }
                 state.problem?.let { +" "; b { +it } }
             }
