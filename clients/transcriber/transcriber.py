@@ -10,8 +10,9 @@ Settings (environment):
   BOAT_PASSWORD     its password; the client gets the sound of the videos from boat as well
   CLIENT_NAME       tells several clients of one user apart, default: the host name
   WHISPER_MODEL     default large-v3-turbo; small or medium are faster on a cpu
-  WHISPER_DEVICE    auto (default), cpu or cuda (NVIDIA, and AMD with the ROCm build of CTranslate2)
-  WHISPER_COMPUTE   default: int8 on a cpu, float16 on a gpu
+  WHISPER_DEVICE    auto (default), cpu, cuda (NVIDIA, and AMD with the ROCm build of CTranslate2) or mlx (the gpu of
+                    an Apple chip, needs requirements-mlx.txt; auto doesn't take it)
+  WHISPER_COMPUTE   default: int8 on a cpu, float16 on a gpu (mlx chooses itself)
   WHISPER_THREADS   cpu threads, default: all
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
   PREFETCH          auto (default: on with a gpu), on or off: fetch the sound of the next video while transcribing
@@ -269,6 +270,28 @@ def auto_device(count=None):
     return "cpu"
 
 
+def speech_stretches(audio):
+    """A few stretches of the speech of [audio], without the silence and music between it."""
+    import numpy as np
+    from faster_whisper.vad import VadOptions, collect_chunks, get_speech_timestamps
+
+    chunks, _ = collect_chunks(audio, get_speech_timestamps(audio, VadOptions()))
+    speech = np.concatenate(chunks, axis=0) if chunks else audio[:0]
+    return [speech[start:end] for start, end in windows(len(speech))]
+
+
+def speech_groups(chunks, size):
+    """The speech [chunks] ({"start", "end"} in samples) in groups of about [size] samples of speech."""
+    groups, length = [], 0
+    for chunk in chunks:
+        if not groups or length >= size:
+            groups.append([])
+            length = 0
+        groups[-1].append(chunk)
+        length += chunk["end"] - chunk["start"]
+    return groups
+
+
 def gpu_count():
     """The gpus CTranslate2 sees (CUDA_VISIBLE_DEVICES limits them), 0 if it can't look."""
     try:
@@ -314,16 +337,7 @@ class Whisper:
     def detect(self, audio):
         """(language, probability, text) of the speech of [audio], heard in a few stretches spread over it (the start
         alone may be a song or a scene in another language); language None if there is no speech."""
-        import numpy as np
-        from faster_whisper.vad import VadOptions, collect_chunks, get_speech_timestamps
-
-        chunks, _ = collect_chunks(audio, get_speech_timestamps(audio, VadOptions()))
-        speech = np.concatenate(chunks, axis=0) if chunks else audio[:0]
-        found = []
-        for start, end in windows(len(speech)):
-            _, _, probabilities = self.model.detect_language(audio=speech[start:end])
-            found.append(probabilities)
-        return spoken_language(found)
+        return spoken_language([self.model.detect_language(audio=stretch)[2] for stretch in speech_stretches(audio)])
 
     def transcribe(self, audio, language, keep_going):
         """The segments of [audio] spoken in [language], stops early when keep_going() turns false."""
@@ -335,6 +349,100 @@ class Whisper:
                 raise NotOurs()
             done.append((segment.start, segment.end, segment.text))
         return done
+
+    def try_out(self, audio):
+        """Runs the model on [audio] whether it has speech or not, raises (or crashes) if it can't."""
+        self.model.detect_language(audio=audio)
+        segments, _ = self.model.transcribe(audio, language="en", beam_size=5, temperature=0)
+        list(segments)
+
+
+# the repositories of mlx-community aren't named alike
+MLX_MODELS = {"large-v3-turbo": "mlx-community/whisper-large-v3-turbo", "turbo": "mlx-community/whisper-large-v3-turbo"}
+# mlx-whisper transcribes in one go: after that much speech it is asked whether the video is still ours
+MLX_GROUP_SAMPLES = 300 * SAMPLING_RATE
+
+
+def mlx_repository(model):
+    """The Hugging Face repository of a whisper [model] for MLX; one with a / is taken as it is."""
+    return model if "/" in model else MLX_MODELS.get(model, f"mlx-community/whisper-{model}-mlx")
+
+
+class MlxWhisper:
+    """mlx-whisper, on the gpu of an Apple chip, which CTranslate2 can't use. Without beam search, and the speech is
+    found by the voice detection of faster-whisper: mlx-whisper has none and makes up text for music and silence."""
+
+    def __init__(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+        self.device = "mlx"
+        self.repository = mlx_repository(model)
+        # MLX works in the thread it was started in only: the model is loaded and used in this one
+        self.thread = ThreadPoolExecutor(1, "mlx")
+        log.info("loading %s on mlx (%s)", model, self.repository)
+        self.thread.submit(self._load).result()
+
+    def _load(self):
+        import mlx.core as mx
+        from mlx_whisper.transcribe import ModelHolder
+
+        # half precision is for the gpu, on a cpu it is many times slower
+        self.half = mx.metal.is_available()
+        # the one mlx_whisper.transcribe takes, it loads it only once
+        return ModelHolder.get_model(self.repository, mx.float16 if self.half else mx.float32)
+
+    def _language(self, audio):
+        import mlx.core as mx
+        from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
+
+        model = self._load()
+        mel = log_mel_spectrogram(audio, n_mels=model.dims.n_mels, padding=N_SAMPLES)
+        _, probabilities = model.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16 if self.half else mx.float32))
+        return list(probabilities.items())
+
+    def _segments(self, audio, language, **options):
+        import mlx_whisper
+
+        # condition_on_previous_text: without beam search it is prone to repeat a line over and over with it
+        return mlx_whisper.transcribe(audio, path_or_hf_repo=self.repository, language=language,
+                                      condition_on_previous_text=False, fp16=self.half, **options)["segments"]
+
+    def detect(self, audio):
+        """As Whisper.detect."""
+        return spoken_language([self.thread.submit(self._language, stretch).result() for stretch in speech_stretches(audio)])
+
+    def transcribe(self, audio, language, keep_going):
+        """As Whisper.transcribe."""
+        import numpy as np
+        from faster_whisper.vad import SpeechTimestampsMap, VadOptions, get_speech_timestamps
+
+        log.info("transcribing in %s, %.0f minutes", language, len(audio) / SAMPLING_RATE / 60)
+        done = []
+        for chunks in speech_groups(get_speech_timestamps(audio, VadOptions()), MLX_GROUP_SAMPLES):
+            if not keep_going():
+                raise NotOurs()
+            speech = np.concatenate([audio[chunk["start"]:chunk["end"]] for chunk in chunks])
+            # from the time in the speech to the time in the video
+            times = SpeechTimestampsMap(chunks, SAMPLING_RATE)
+            for segment in self.thread.submit(self._segments, speech, language).result():
+                done.append((times.get_original_time(segment["start"]),
+                             times.get_original_time(segment["end"], is_end=True), segment["text"]))
+        return done
+
+    def try_out(self, audio):
+        """As Whisper.try_out, and raises without a gpu: MLX is slower than CTranslate2 on a cpu."""
+        if not self.half:
+            raise RuntimeError("MLX has no gpu here")
+        self.thread.submit(self._language, audio).result()
+        self.thread.submit(self._segments, audio, "en", temperature=0.0).result()
+
+
+def load_whisper(device=None, index=0):
+    """The engine for [device] (default WHISPER_DEVICE)."""
+    if (device or os.environ.get("WHISPER_DEVICE")) == "mlx":
+        return MlxWhisper()
+    return Whisper(device, index)
 
 
 class Heartbeat:
@@ -518,7 +626,7 @@ def prefetch_wanted(device):
         return True
     if value in ("0", "false", "off", "no"):
         return False
-    return device == "cuda"
+    return device in ("cuda", "mlx")
 
 
 def main():
@@ -535,7 +643,7 @@ def main():
         log.info("%d gpus, a client on each: %s", len(clients), ", ".join(client for client, _ in clients))
     # the models one after the other: the first downloads it, the others find it
     workers = [(Boat(os.environ["BOAT_URL"], os.environ["BOAT_USER"], os.environ["BOAT_PASSWORD"], client),
-                Whisper(device, index), index) for client, index in clients]
+                load_whisper(device, index), index) for client, index in clients]
     stopping = threading.Event()
     # stops after the video being worked on, if it is given the time (docker stop -t); else boat gives the video to the next client
     signal.signal(signal.SIGTERM, lambda *_: stopping.set())

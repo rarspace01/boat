@@ -4,7 +4,7 @@
 #   BOAT_URL=https://boat.example.org BOAT_USER=whisper BOAT_PASSWORD=... \
 #     bash -c "$(curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/contribute.sh)"
 #
-# It installs everything into ~/.boat-transcriber, tries the gpu (NVIDIA) and starts the client in the background. It
+# It installs everything into ~/.boat-transcriber, tries the gpu (NVIDIA or Apple) and starts the client in the background. It
 # asks for what is left out in front. Run again, it updates and restarts the client without asking.
 #
 # Commands (~/.boat-transcriber/contribute.sh COMMAND):
@@ -132,6 +132,8 @@ has_nvidia() {
         command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1
 }
 
+has_apple_chip() { [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; }
+
 fetch() { curl -fsSL --retry 3 -o "$HOME_DIR/$1.new" "$SOURCE/$1" && mv "$HOME_DIR/$1.new" "$HOME_DIR/$1"; }
 
 install_client() {
@@ -148,7 +150,7 @@ install_client() {
                 { tail -n 5 "$HOME_DIR/install.log" >&2; die "uv couldn't be installed"; }
         fi
     fi
-    for file in transcriber.py requirements.txt requirements-gpu.txt contribute.sh; do
+    for file in transcriber.py requirements.txt requirements-gpu.txt requirements-mlx.txt contribute.sh; do
         fetch "$file" || die "$SOURCE/$file couldn't be downloaded"
     done
     chmod +x "$HOME_DIR/contribute.sh"
@@ -159,6 +161,13 @@ install_client() {
         "$uv" venv -q --clear --managed-python --python 3.12 "$HOME_DIR/venv" || die "Python couldn't be installed"
     fi
     "$uv" pip install -q --only-binary :all: --python "$PYTHON" "$@" || die "the packages couldn't be installed"
+    if has_apple_chip; then
+        # torch is several hundred MB, mlx-whisper only converts models with it
+        echo "torch; sys_platform == 'never'" >"$HOME_DIR/overrides.txt"
+        "$uv" pip install -q --only-binary :all: --python "$PYTHON" --override "$HOME_DIR/overrides.txt" \
+            -r "$HOME_DIR/requirements.txt" -r "$HOME_DIR/requirements-mlx.txt" ||
+            echo "note: MLX couldn't be installed (it needs macOS 13.5 or newer), this uses the cpu" >&2
+    fi
 }
 
 # where pip puts the CUDA libraries
@@ -177,11 +186,8 @@ works() {
 import numpy
 import transcriber
 
-whisper = transcriber.Whisper()
 noise = numpy.random.default_rng(1).normal(0, 0.05, 5 * transcriber.SAMPLING_RATE).astype("float32")
-whisper.detect(noise)
-segments, _ = whisper.model.transcribe(noise, language="en", beam_size=5, temperature=0)
-list(segments)
+transcriber.load_whisper().try_out(noise)
 PYTHON_TEST
     ) >"$HOME_DIR/test.log" 2>&1
 }
@@ -196,6 +202,8 @@ choose_device() {
         # float16 needs a GTX 16 or newer, int8 less of the gpu's memory
         if [ -n "${WHISPER_COMPUTE:-}" ]; then tries="cuda:$WHISPER_COMPUTE cpu:"
         else tries="cuda:float16 cuda:int8_float16 cuda:int8_float32 cpu:int8"; fi
+    elif has_apple_chip; then
+        tries="mlx: cpu:${WHISPER_COMPUTE:-int8}"
     else
         tries="cpu:${WHISPER_COMPUTE:-int8}"
         if [ -e /dev/kfd ]; then
@@ -283,7 +291,7 @@ uninstall() {
     [ -f "$CONFIG" ] || die "$HOME_DIR isn't an installation of the client"
     stop_client || true
     rm -rf "${HOME_DIR:?}"/{venv,python,cache,uv,models,__pycache__}
-    rm -f "${HOME_DIR:?}"/{pid,transcriber.py,requirements.txt,requirements-gpu.txt,contribute.sh,transcriber.log,install.log,test.log,config}
+    rm -f "${HOME_DIR:?}"/{pid,transcriber.py,requirements.txt,requirements-gpu.txt,requirements-mlx.txt,overrides.txt,contribute.sh,transcriber.log,install.log,test.log,config}
     rmdir "$HOME_DIR" 2>/dev/null || echo "note: $HOME_DIR has other files, they are kept"
     echo "removed"
 }

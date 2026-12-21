@@ -1,0 +1,2 @@
+# for the gpu of an Apple chip (WHISPER_DEVICE=mlx), macOS 13.5 or newer; its torch isn't needed, contribute.sh leaves it out
+mlx-whisper==0.4.3

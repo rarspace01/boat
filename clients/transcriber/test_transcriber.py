@@ -336,11 +336,23 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual(transcriber.gpu_clients("pc", "cuda", 2, "all"), [("pc-gpu0", 0), ("pc-gpu1", 1)])
         self.assertEqual(transcriber.gpu_clients("pc", "cuda", 0, None), [("pc", 0)])
 
+    def test_groups_the_speech_for_mlx(self):
+        chunks = [{"start": 10, "end": 50}, {"start": 60, "end": 130}, {"start": 200, "end": 210}]
+        self.assertEqual(transcriber.speech_groups(chunks, 100), [chunks[:2], chunks[2:]])
+        self.assertEqual(transcriber.speech_groups(chunks, 1000), [chunks])
+        self.assertEqual(transcriber.speech_groups([], 100), [])
+
+    def test_names_the_mlx_models(self):
+        self.assertEqual(transcriber.mlx_repository("large-v3-turbo"), "mlx-community/whisper-large-v3-turbo")
+        self.assertEqual(transcriber.mlx_repository("small"), "mlx-community/whisper-small-mlx")
+        self.assertEqual(transcriber.mlx_repository("some/model"), "some/model")
+
     def test_fetches_ahead_on_a_gpu_unless_set(self):
         original = dict(transcriber.os.environ)
         try:
             transcriber.os.environ.pop("PREFETCH", None)
             self.assertTrue(transcriber.prefetch_wanted("cuda"))
+            self.assertTrue(transcriber.prefetch_wanted("mlx"))
             self.assertFalse(transcriber.prefetch_wanted("cpu"))
             transcriber.os.environ["PREFETCH"] = "on"
             self.assertTrue(transcriber.prefetch_wanted("cpu"))
