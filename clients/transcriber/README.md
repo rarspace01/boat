@@ -85,7 +85,7 @@ boat keeps the video for it that long. Only then does it give up on the video, w
 | `no /dev/kfd` | the amdgpu driver isn't loaded, or not Linux |
 | `the … image is only built for x86-64` | use `--cpu` on ARM |
 | `systemd-inhibit was refused` | over ssh logind may want a login on the machine itself; it runs, but the machine may sleep |
-| log: `boat is busy with the sound of other videos` | boat extracts two at a time, the client waits for its turn |
+| log: `boat is busy with the sound of other videos` | boat extracts three at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`), the client asks again every 10 s |
 | page: `RCLONEDIR is not a local folder` / `ffmpeg is not installed` | boat's side: it needs the library as a folder and ffmpeg to send the sound |
 
 ## Docker
@@ -143,7 +143,7 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `WHISPER_THREADS` | all cores | |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |
 
-boat reads the whole video to extract its sound, two at a time; a client which has to wait for its turn keeps its
+boat reads the whole video to extract its sound, three at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`); a client which has to wait for its turn keeps its
 video by its heartbeat. A client stopped in the middle of a video (`docker stop` waits 10 seconds, then kills it) or a
 crashed one loses the video to the next client after 10 minutes without a heartbeat.
 
