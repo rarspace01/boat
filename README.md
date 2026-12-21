@@ -321,7 +321,8 @@ e.g. a mount), where the subtitles are written.
 The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Add transcription client*): it may
 only use the transcription api (`/boat/api/transcription`), none of the pages, and it is not written to the htpasswd
 file, so it can't read the webdav of the library either. The client is in
-[`clients/transcriber`](clients/transcriber/README.md), with Docker images for the cpu, NVIDIA gpus and AMD gpus (ROCm).
+[`clients/transcriber`](clients/transcriber/README.md), with Docker images for the cpu, NVIDIA gpus and AMD gpus (ROCm);
+`start_transcription_client.sh` there starts the one which fits the machine.
 
 ## Tests
 

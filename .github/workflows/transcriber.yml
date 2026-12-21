@@ -26,7 +26,7 @@ jobs:
       # the tests need nothing but the standard library, faster-whisper is only loaded to transcribe
       - name: Test
         working-directory: clients/transcriber
-        run: python3 -m unittest -v test_transcriber
+        run: python3 -m unittest -v test_transcriber test_start_script
 
   image:
     needs: test
@@ -37,19 +37,23 @@ jobs:
     strategy:
       matrix:
         include:
+          # the cpu one for ARM too (a Mac with Apple silicon, a Raspberry Pi), the gpu ones are x86-64 only
           - gpu: 'false'
             tag: latest
             file: Dockerfile
             cache: true
+            platforms: linux/amd64,linux/arm64
           - gpu: 'true'
             tag: gpu
             file: Dockerfile
             cache: true
+            platforms: linux/amd64
           # ROCm is several GB: no layer cache (the cache of the repository has 10 GB), the runner needs the space
           - gpu: 'false'
             tag: rocm
             file: Dockerfile.rocm
             cache: false
+            platforms: linux/amd64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,6 +63,9 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
+      - name: Set up QEMU (ARM on the x86-64 runner)
+        if: contains(matrix.platforms, 'arm64')
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to GHCR
@@ -75,6 +82,8 @@ jobs:
           context: clients/transcriber
           file: clients/transcriber/${{ matrix.file }}
           build-args: GPU=${{ matrix.gpu }}
+          # docker can only load an image of one platform, a pull request checks ARM in the steps below
+          platforms: ${{ github.event_name == 'push' && matrix.platforms || 'linux/amd64' }}
           push: ${{ github.event_name == 'push' }}
           load: ${{ github.event_name == 'pull_request' }}
           tags: ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.tag }}
@@ -87,6 +96,22 @@ jobs:
       - name: Import faster-whisper in the image
         if: github.event_name == 'pull_request'
         run: docker run --rm ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.tag }} python -c "import faster_whisper, av, ctranslate2, transcriber; print(faster_whisper.__version__, ctranslate2.__version__, ctranslate2.get_cuda_device_count())"
+      - name: Build for ARM
+        if: github.event_name == 'pull_request' && contains(matrix.platforms, 'arm64')
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: clients/transcriber
+          file: clients/transcriber/${{ matrix.file }}
+          build-args: GPU=${{ matrix.gpu }}
+          platforms: linux/arm64
+          load: true
+          tags: boat-transcriber:arm64
+          cache-from: type=gha,scope=transcriber-${{ matrix.tag }}
+          provenance: false
+          sbom: false
+      - name: Import faster-whisper in the ARM image
+        if: github.event_name == 'pull_request' && contains(matrix.platforms, 'arm64')
+        run: docker run --rm --platform linux/arm64 boat-transcriber:arm64 python -c "import faster_whisper, av, ctranslate2, transcriber, platform; print(platform.machine(), faster_whisper.__version__, ctranslate2.__version__)"
 
   cleanup:
     needs: image
