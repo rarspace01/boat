@@ -19,6 +19,7 @@ import boat.web.admin.AdminPages.localLibrary
 import boat.web.admin.AdminPages.seeOther
 import boat.web.admin.AdminPages.urlEncode
 import kotlinx.html.ButtonType
+import kotlinx.html.a
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
 import kotlinx.html.b
@@ -70,6 +71,13 @@ class SubtitleCheckController(
         internal const val RUNNING_ROWS = 100
 
         internal fun page(language: String?): String = "./subtitles" + (language?.let { "?language=" + urlEncode(it) } ?: "")
+
+        /** The `from` of the buttons of [SubtitleQueuesController], which come back to it. */
+        internal const val FROM_QUEUES = "queues"
+
+        /** Where a button of the queues goes back to: the page it was pressed on. */
+        internal fun back(language: String?, from: String?): String =
+            if (from == FROM_QUEUES) "./subtitleQueues" else page(MissingSubtitles.language(language))
 
         /** "English (en)" */
         private fun languageText(code: String) = "${MissingSubtitles.languageName(code)} ($code)"
@@ -154,6 +162,12 @@ class SubtitleCheckController(
     fun subtitlesPage(@RequestParam(value = "language", required = false) language: String? = null): String = adminPage {
         val chosen = MissingSubtitles.language(language)
         h3 { +"Missing subtitles" }
+        p {
+            +("${downloads.queued} subtitles queued to download, ${transcriptions.count(TranscriptionState.QUEUED)} videos to transcribe " +
+                    "(${transcriptions.working().size} worked on): ")
+            a(href = "./subtitleQueues") { +"Subtitle queues" }
+            +", also before the videos are read."
+        }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
         val isLocal = localLibrary(root) != null
         val state = analysis.state
@@ -490,16 +504,22 @@ class SubtitleCheckController(
     }
 
     @PostMapping("/retryTranscriptions")
-    fun retryTranscriptions(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+    fun retryTranscriptions(
+        @RequestParam(value = "language", required = false) language: String? = null,
+        @RequestParam(value = "from", required = false) from: String? = null,
+    ): ResponseEntity<Void> {
         transcriptions.retryFailed()
-        return seeOther(page(MissingSubtitles.language(language)))
+        return seeOther(back(language, from))
     }
 
     /** Removes the videos waiting or failed, those worked on are finished. */
     @PostMapping("/clearTranscriptions")
-    fun clearTranscriptions(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+    fun clearTranscriptions(
+        @RequestParam(value = "language", required = false) language: String? = null,
+        @RequestParam(value = "from", required = false) from: String? = null,
+    ): ResponseEntity<Void> {
         transcriptions.clear()
-        return seeOther(page(MissingSubtitles.language(language)))
+        return seeOther(back(language, from))
     }
 
     /**
@@ -520,23 +540,32 @@ class SubtitleCheckController(
 
     /** Stops the download after the subtitle being downloaded, the queue is kept. */
     @PostMapping("/pauseSubtitleDownload")
-    fun pauseSubtitleDownload(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+    fun pauseSubtitleDownload(
+        @RequestParam(value = "language", required = false) language: String? = null,
+        @RequestParam(value = "from", required = false) from: String? = null,
+    ): ResponseEntity<Void> {
         downloads.pause()
-        return seeOther(page(MissingSubtitles.language(language)))
+        return seeOther(back(language, from))
     }
 
     /** Goes on with the queue, at once unless it waits for the daily limit. */
     @PostMapping("/resumeSubtitleDownload")
-    fun resumeSubtitleDownload(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+    fun resumeSubtitleDownload(
+        @RequestParam(value = "language", required = false) language: String? = null,
+        @RequestParam(value = "from", required = false) from: String? = null,
+    ): ResponseEntity<Void> {
         downloads.resume()
-        return seeOther(page(MissingSubtitles.language(language)))
+        return seeOther(back(language, from))
     }
 
     /** Empties the queue, what was downloaded stays. */
     @PostMapping("/clearSubtitleDownloads")
-    fun clearSubtitleDownloads(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+    fun clearSubtitleDownloads(
+        @RequestParam(value = "language", required = false) language: String? = null,
+        @RequestParam(value = "from", required = false) from: String? = null,
+    ): ResponseEntity<Void> {
         downloads.clear()
-        return seeOther(page(MissingSubtitles.language(language)))
+        return seeOther(back(language, from))
     }
 
     /** Looks the videos without subtitles (in [language]) up on OpenSubtitles, nothing is downloaded. */

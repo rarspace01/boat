@@ -128,4 +128,18 @@ internal class SubtitleDownloadQueueTest {
 
         assertThat(queue.next()).isEqualTo(item(1))
     }
+
+    @Test
+    fun `should list the next items and the last downloaded ones`() {
+        val queue = SubtitleDownloadQueue(InMemorySubtitleDownloadStore())
+        val items = (1..3).map { SubtitleDownloadQueue.Item("Movies/Kebi $it/Kebi.mkv", "en", it.toLong(), false) }
+        queue.add(items)
+        queue.done(items[0], "Kebi.en.srt", java.time.Instant.ofEpochMilli(1000))
+        queue.rejected(items[1], "too far off", 0.1, java.time.Instant.ofEpochMilli(2000))
+
+        assertThat(queue.firstQueued(5)).containsExactly(items[2])
+        assertThat(queue.lastDownloaded(5).map { it.first to it.second.rejected })
+            .containsExactly("Movies/Kebi 2/Kebi.mkv" to "too far off", "Movies/Kebi 1/Kebi.mkv" to null)
+        assertThat(queue.lastDownloaded(1)).hasSize(1)
+    }
 }

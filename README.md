@@ -295,6 +295,9 @@ kept in MongoDB, with what was downloaded: it isn't a cache, a lost record would
 `subtitleDownloads.json` of before is taken over once). The subtitles of the other providers are fetched in the
 same run, also while those of OpenSubtitles wait for the next day. It can be stopped, continued and cleared on the page. A login is valid for a day and
 only sent to OpenSubtitles. The page lists a downloaded video until the videos are read again.
+The admin page *Subtitle queues* shows the download queue and the transcription queue without the videos being read,
+e.g. after a restart: how far they are, the next 20 and the last 20 downloaded, transcribed, failed or skipped, the
+clients, and the buttons to stop, continue, retry and clear them.
 
 The subtitles found by id are only downloaded when asked for (a button of their own) and when
 [ffsubsync](https://github.com/smacke/ffsubsync) is installed (the Docker image has it, with `ffmpeg`): per video and
