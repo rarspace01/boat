@@ -1,0 +1,153 @@
+package boat.subtitles
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+
+internal class TranscriptionServiceTest {
+
+    @TempDir
+    lateinit var library: File
+
+    private val store = InMemoryTranscriptionStore()
+    private var now = Instant.parse("2026-12-21T10:00:00Z")
+    private var mediaUrl: String? = "https://boat.example.org:8443/library/"
+    private val srt = "1\n00:00:01,000 --> 00:00:02,500\nHello there.\n".toByteArray()
+
+    private fun service() = TranscriptionService(store, { library }, { mediaUrl }, { now })
+
+    private fun video(path: String) = File(library, path).also { it.parentFile.mkdirs(); it.writeText("video") }
+
+    @Test
+    fun `should hand out each video once, the oldest first, with its url`() {
+        val service = service()
+        assertThat(service.enqueue(listOf("Series-Shows/D/Dobi/Dobi S01E01.mkv", "Movies/Kebi (2001)/Kebi.mkv"))).isEqualTo(2)
+        assertThat(service.enqueue(listOf("Movies/Kebi (2001)/Kebi.mkv"))).isEqualTo(0)
+
+        val first = service.claim("anna/pc")!!
+        val second = service.claim("bert/gpu")!!
+
+        assertThat(first.relativePath).isEqualTo("Series-Shows/D/Dobi/Dobi S01E01.mkv")
+        assertThat(first.mediaUrl).isEqualTo("https://boat.example.org:8443/library/Series-Shows/D/Dobi/Dobi%20S01E01.mkv")
+        assertThat(second.mediaUrl).isEqualTo("https://boat.example.org:8443/library/Movies/Kebi%20%282001%29/Kebi.mkv")
+        assertThat(service.claim("anna/pc")).isNull()
+        assertThat(service.clientsSeen().map { it.client }).containsExactlyInAnyOrder("anna/pc", "bert/gpu")
+    }
+
+    @Test
+    fun `should hand nothing out without the url of the videos`() {
+        mediaUrl = null
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+
+        assertThat(service.isConfigured).isFalse()
+        assertThat(service.claim("anna/pc")).isNull()
+        assertThat(service.count(TranscriptionState.QUEUED)).isEqualTo(1)
+    }
+
+    @Test
+    fun `should write the subtitle next to the video in the language heard`() {
+        val video = video("Movies/Kebi/Kebi.mkv")
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+        val claim = service.claim("anna/pc")!!
+
+        assertThat(service.complete(claim.id, "bert/gpu", srt, "en")).isEqualTo(TranscriptionService.Result.NotYours)
+        assertThat(service.complete(claim.id, "anna/pc", srt, "eng")).isEqualTo(TranscriptionService.Result.Written("Kebi.en.srt"))
+
+        assertThat(File(video.parentFile, "Kebi.en.srt").readBytes()).isEqualTo(srt)
+        assertThat(service.status("Movies/Kebi/Kebi.mkv")!!.state).isEqualTo(TranscriptionState.DONE)
+        // done stays done, it isn't queued again
+        assertThat(service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))).isEqualTo(0)
+    }
+
+    @Test
+    fun `should never replace a subtitle and reject what is no subtitle`() {
+        val video = video("Movies/Kebi/Kebi.mkv")
+        video("Movies/Arapef/Arapef.mkv")
+        File(video.parentFile, "Kebi.en.srt").writeText("mine")
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv"))
+
+        val kebi = service.claim("anna/pc")!!
+        assertThat(service.complete(kebi.id, "anna/pc", srt, "en")).isEqualTo(TranscriptionService.Result.Rejected("Kebi.en.srt is there already"))
+        assertThat(File(video.parentFile, "Kebi.en.srt").readText()).isEqualTo("mine")
+
+        val arapef = service.claim("anna/pc")!!
+        assertThat(service.complete(arapef.id, "anna/pc", "".toByteArray(), "en")).isEqualTo(TranscriptionService.Result.Rejected("no speech in the transcript"))
+        assertThat(service.failed().map { it.relativePath }).containsExactly("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv")
+    }
+
+    @Test
+    fun `should reject an unknown language`() {
+        video("Movies/Kebi/Kebi.mkv")
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+        val claim = service.claim("anna/pc")!!
+
+        assertThat(service.complete(claim.id, "anna/pc", srt, "../x")).isInstanceOf(TranscriptionService.Result.Rejected::class.java)
+        assertThat(library.walk().filter { it.name.endsWith(".srt") }.toList()).isEmpty()
+    }
+
+    @Test
+    fun `should give the video of a silent client to the next one and fail it after three tries`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+
+        val first = service.claim("anna/pc")!!
+        now = now.plus(Duration.ofMinutes(9))
+        assertThat(service.heartbeat(first.id, "anna/pc")).isTrue()
+        now = now.plus(Duration.ofMinutes(9))
+        assertThat(service.claim("bert/gpu")).isNull()
+
+        now = now.plus(Duration.ofMinutes(11))
+        val second = service.claim("bert/gpu")!!
+        assertThat(second.id).isEqualTo(first.id)
+        assertThat(service.heartbeat(first.id, "anna/pc")).isFalse()
+
+        assertThat(service.fail(second.id, "bert/gpu", "ffmpeg: 404")).isTrue()
+        assertThat(service.status("Movies/Kebi/Kebi.mkv")!!.state).isEqualTo(TranscriptionState.QUEUED)
+        service.fail(service.claim("bert/gpu")!!.id, "bert/gpu", "ffmpeg: 404")
+
+        assertThat(service.status("Movies/Kebi/Kebi.mkv")!!.state).isEqualTo(TranscriptionState.FAILED)
+        assertThat(service.retryFailed()).isEqualTo(1)
+        assertThat(service.status("Movies/Kebi/Kebi.mkv")!!.attempts).isEqualTo(0)
+    }
+
+    @Test
+    fun `should keep the queue over a restart, a client working gets its time to answer`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv"))
+        val claim = service.claim("anna/pc")!!
+        now = now.plus(Duration.ofMinutes(30))
+
+        val restarted = service()
+
+        assertThat(restarted.count(TranscriptionState.QUEUED)).isEqualTo(1)
+        assertThat(restarted.working().map { it.id }).containsExactly(claim.id)
+        assertThat(restarted.heartbeat(claim.id, "anna/pc")).isTrue()
+        assertThat(restarted.claim("bert/gpu")!!.relativePath).isEqualTo("Movies/Arapef/Arapef.mkv")
+    }
+
+    @Test
+    fun `should go on in memory when MongoDB fails`() {
+        store.failing = true
+        val service = service()
+
+        assertThat(service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))).isEqualTo(1)
+        assertThat(service.claim("anna/pc")).isNotNull()
+    }
+
+    @Test
+    fun `should clear what waits or failed and keep what is worked on`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv"))
+        service.claim("anna/pc")
+
+        assertThat(service.clear()).isEqualTo(1)
+        assertThat(store.records.values.map { it.state }).containsExactly(TranscriptionState.WORKING)
+    }
+}

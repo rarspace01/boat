@@ -1,0 +1,47 @@
+# The transcription client of boat for AMD gpus (ROCm 7.2): docker build -f Dockerfile.rocm -t boat-transcriber:rocm .
+# Run it with the gpu of the host: --device /dev/kfd --device /dev/dri --group-add video --group-add <gid of render>
+# The ROCm wheels of CTranslate2 are built for RDNA 2, 3, 3.5 and 4 (Radeon RX 6000-9000, Ryzen AI iGPUs):
+# gfx1030-gfx1035, gfx1100-gfx1103, gfx1150, gfx1151, gfx1200, gfx1201.
+FROM ubuntu:24.04
+
+ARG ROCM_VERSION=7.2
+ARG CTRANSLATE2_VERSION=4.9.4
+# of rocm-python-wheels-Linux.zip of the CTranslate2 release
+ARG CTRANSLATE2_ROCM_SHA256=09589137bfdd0fffdb51f24b5ecc8c40702a325b487be016dc78a4ba76a1f377
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg python3 python3-venv unzip \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor -o /etc/apt/keyrings/rocm.gpg \
+    && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/${ROCM_VERSION} noble main" > /etc/apt/sources.list.d/rocm.list \
+    && apt-get update \
+    # only what CTranslate2 links: the HIP runtime, hipBLAS and hipRAND (whose package doesn't name its rocRAND)
+    && apt-get install -y --no-install-recommends hip-runtime-amd hipblas hiprand rocrand \
+    # the kernels of the data center gpus (gfx9..), which the CTranslate2 wheels aren't built for, are most of the size
+    && find /opt/rocm/lib/rocblas/library /opt/rocm/lib/hipblaslt/library -name '*gfx9*' -delete \
+    && apt-get purge -y gnupg && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+ENV LD_LIBRARY_PATH=/opt/rocm/lib
+
+WORKDIR /app
+COPY requirements.txt ./
+# faster-whisper brings the CTranslate2 of PyPI (cpu and NVIDIA), replaced by the ROCm build of the same version
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt \
+    && curl -fsSL -o /tmp/rocm.zip https://github.com/OpenNMT/CTranslate2/releases/download/v${CTRANSLATE2_VERSION}/rocm-python-wheels-Linux.zip \
+    && echo "${CTRANSLATE2_ROCM_SHA256}  /tmp/rocm.zip" | sha256sum -c - \
+    && py=$(/opt/venv/bin/python -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")') \
+    && unzip -j -d /tmp/wheels /tmp/rocm.zip "temp-linux/ctranslate2-${CTRANSLATE2_VERSION}-${py}-${py}-*.whl" \
+    && /opt/venv/bin/pip install --no-cache-dir --no-deps --force-reinstall /tmp/wheels/*.whl \
+    && rm -rf /tmp/rocm.zip /tmp/wheels \
+    # the build fails if a library of the ROCm chain isn't there, not the first transcription
+    && missing=$(ldd /opt/venv/lib/python3*/site-packages/ctranslate2.libs/libctranslate2*.so* | grep "not found" || true) \
+    && if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
+ENV PATH=/opt/venv/bin:$PATH
+COPY transcriber.py ./
+
+RUN useradd --create-home transcriber && mkdir /models && chown transcriber /models
+USER transcriber
+# the models are downloaded once, keep them in a volume
+ENV HF_HOME=/models PYTHONUNBUFFERED=1
+VOLUME /models
+CMD ["python", "transcriber.py"]
