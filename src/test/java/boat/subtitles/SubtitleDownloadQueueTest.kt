@@ -71,6 +71,18 @@ internal class SubtitleDownloadQueueTest {
     }
 
     @Test
+    fun `should keep the provider and the url of a subtitle of another provider after a restart`() {
+        val store = InMemorySubtitleDownloadStore()
+        val other = SubtitleDownloadQueue.Item("Series-Shows/D/Dobi/Dobi.S01E01.mkv", "de", null, false, provider = "subvault", url = "https://api.subvault.tv/subtitles/download/a")
+        SubtitleDownloadQueue(store).add(listOf(item(2), other))
+
+        val queue = SubtitleDownloadQueue(store)
+
+        assertThat(queue.next { it.provider != null }).isEqualTo(other)
+        assertThat(queue.any { it.provider == null }).isTrue()
+    }
+
+    @Test
     fun `should queue many subtitles with one write`() {
         val store = InMemorySubtitleDownloadStore()
         val queue = SubtitleDownloadQueue(store)

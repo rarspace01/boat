@@ -62,4 +62,23 @@ internal class SubtitleLookupCacheTest {
 
         assertThat(SubtitleLookupCache(file).get("a.mkv")).isNull()
     }
+
+    @Test
+    fun `should look a video without a hash match up again for a provider which wasn't asked`(@TempDir base: File) {
+        val enabled = listOf("bsplayer", "subvault")
+        val none = lookup(emptyList(), Duration.ZERO)
+        assertThat(none.isValid(100, 200, listOf("en"), now, enabled)).isFalse()
+        assertThat(none.copy(providers = listOf("bsplayer")).isValid(100, 200, listOf("en"), now, enabled)).isFalse()
+        assertThat(none.copy(providers = enabled).isValid(100, 200, listOf("en"), now, enabled)).isTrue()
+        // a hash match needs nobody else
+        assertThat(lookup(listOf(match), Duration.ZERO).isValid(100, 200, listOf("en"), now, enabled)).isTrue()
+
+        val file = SubtitleLookupCache.file(base.path)
+        val fromProvider = match.copy(fileId = null, provider = "bsplayer", url = "http://s1.api.bsplayer-subtitles.com/x")
+        val kept = lookup(listOf(fromProvider), Duration.ZERO).copy(providers = enabled)
+        SubtitleLookupCache(file).apply { put("a.mkv", kept) }.save()
+        assertThat(SubtitleLookupCache(file).get("a.mkv")).isEqualTo(kept)
+        assertThat(SubtitleLookupCache(file).get("a.mkv")!!.matches.single().downloadable).isTrue()
+    }
 }
+

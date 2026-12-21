@@ -43,8 +43,11 @@ internal class SubtitleDownloadServiceTest {
             ?: SubtitleSync(File(base, "no-ffsubsync").path, 1) { 100.0 }
 
     // runs right away instead of on a thread of its own
-    private fun service(executor: Executor = Executor { it.run() }) =
-        SubtitleDownloadService(openSubtitles, lookups, SubtitleDownloadQueue(queueStore), { library }, executor, { now }, sync, { 0.3 })
+    private val bsPlayer = FakeSubtitleProvider("bsplayer")
+    private val providers = KeylessSubtitleProviders(listOf(bsPlayer))
+
+    private fun service(executor: Executor = Executor { it.run() }, client: OpenSubtitles = openSubtitles) =
+        SubtitleDownloadService(client, lookups, SubtitleDownloadQueue(queueStore), { library }, executor, { now }, sync, { 0.3 }, providers)
 
     private val srt = "1\n00:00:01,000 --> 00:00:04,000\nHello\n\n2\n00:01:36,500 --> 00:01:40,000\nWorld\n"
 
@@ -256,4 +259,97 @@ internal class SubtitleDownloadServiceTest {
         waiting.removeAt(0).run()
         assertThat(service.queued).isZero()
     }
+
+    @Test
+    fun `should fetch the subtitles of another provider without a login and go on with them past the daily limit`() {
+        downloadAnswers = listOf(link(0))
+        val fromOpenSubtitles = (1..2).map(::episode)
+        val fromBsPlayer = (3..4).map { video("Series-Shows/D/Dobi/Dobi.S01E0$it.mkv", bsPlayer.match("en", "$it", hashMatch = true)) }
+        val service = service()
+
+        assertThat(service.enqueue(fromOpenSubtitles + fromBsPlayer, listOf("en"))).isEqualTo(4)
+
+        // the first used up the downloads of today, the second waits, those of BSPlayer don't
+        assertThat(downloadedIds()).hasSize(1)
+        assertThat(bsPlayer.fetched).containsExactly("https://bsplayer/3", "https://bsplayer/4")
+        assertThat(File(library, "Series-Shows/D/Dobi/Dobi.S01E04.en.srt").readText()).contains("Hello")
+        assertThat(service.queued).isEqualTo(1)
+        assertThat(service.resumeAt).isEqualTo(reset.plus(Duration.ofMinutes(1)))
+        assertThat(service.isPaused).isFalse()
+    }
+
+    @Test
+    fun `should download from the other providers without an account of OpenSubtitles`() {
+        val noAccount = FakeOpenSubtitlesTransport.client(transport, credentials = null, clock = { now })
+        val path = video("Series-Shows/D/Dobi/Dobi.S01E01.mkv", match("en", 1, downloads = 900), bsPlayer.match("de", "1", hashMatch = true))
+        val service = service(client = noAccount)
+
+        assertThat(service.canDownload).isTrue()
+        assertThat(service.canDownloadFromOpenSubtitles).isFalse()
+        // the one of OpenSubtitles isn't queued, it couldn't be downloaded
+        assertThat(service.enqueue(listOf(path), listOf("en", "de"))).isEqualTo(1)
+
+        assertThat(transport.sent).isEmpty()
+        assertThat(File(library, "Series-Shows/D/Dobi/Dobi.S01E01.de.srt")).exists()
+        assertThat(service.problem).isNull()
+    }
+
+    @Test
+    fun `should drop a subtitle which is gone and try one which fails again later`() {
+        val gone = video("Series-Shows/D/Dobi/Dobi.S01E01.mkv", bsPlayer.match("en", "gone", hashMatch = true))
+        val failing = video("Series-Shows/D/Dobi/Dobi.S01E02.mkv", bsPlayer.match("en", "failing", hashMatch = true))
+        bsPlayer.files = { url -> if (url.endsWith("gone")) Fetched.Gone else Fetched.Failed("down") }
+        val service = service()
+
+        service.enqueue(listOf(gone, failing), listOf("en"))
+
+        assertThat(service.queued).isEqualTo(1)
+        assertThat(service.problem).contains("bsplayer failed 10 times in a row")
+        assertThat(service.resumeAt).isEqualTo(now.plus(Duration.ofHours(1)))
+    }
+
+    @Test
+    fun `should sync a subtitle of another provider found by id`() {
+        syncScore = 9000.0
+        val path = video("Series-Shows/D/Dobi/Dobi.S01E01.mkv", bsPlayer.match("en", "1", hashMatch = false, release = "WEB"))
+        bsPlayer.files = { Fetched.File(srt.toByteArray(), "x.srt") }
+        val service = service()
+
+        assertThat(service.enqueue(listOf(path), listOf("en"), byId = true)).isEqualTo(1)
+
+        assertThat(service.downloaded(path).single().fit).isNotNull()
+        assertThat(File(library, "Series-Shows/D/Dobi/Dobi.S01E01.en.srt")).exists()
+    }
+
+    @Test
+    fun `should fetch the subtitles of another provider queued while OpenSubtitles waits for the next day`() {
+        downloadAnswers = listOf(link(0))
+        val service = service()
+        service.enqueue((1..2).map(::episode), listOf("en"))
+        assertThat(service.resumeAt).isEqualTo(reset.plus(Duration.ofMinutes(1)))
+
+        val other = video("Series-Shows/D/Dobi/Dobi.S01E03.mkv", bsPlayer.match("en", "3", hashMatch = true))
+        assertThat(service.enqueue(listOf(other), listOf("en"))).isEqualTo(1)
+
+        assertThat(bsPlayer.fetched).containsExactly("https://bsplayer/3")
+        // OpenSubtitles wasn't asked again and still waits
+        assertThat(downloadedIds()).hasSize(1)
+        assertThat(service.queued).isEqualTo(1)
+        assertThat(service.resumeAt).isEqualTo(reset.plus(Duration.ofMinutes(1)))
+        service.resumeWhenDue()
+        assertThat(downloadedIds()).hasSize(1)
+    }
+
+    @Test
+    fun `should not fetch the subtitles of another provider during a break after failures`() {
+        downloadAnswers = listOf(HttpHelper.PageResponse(500, ""))
+        val service = service()
+        service.enqueue(listOf(episode(1)), listOf("en"))
+        assertThat(service.problem).contains("OpenSubtitles failed 10 times in a row")
+
+        service.enqueue(listOf(video("Series-Shows/D/Dobi/Dobi.S01E03.mkv", bsPlayer.match("en", "3", hashMatch = true))), listOf("en"))
+
+        assertThat(bsPlayer.fetched).isEmpty()
+    }
 }
+

@@ -69,12 +69,12 @@ class SubtitleCheckController(
         private fun languageText(code: String) = "${MissingSubtitles.languageName(code)} ($code)"
 
         /**
-         * ", 850 ms reading the hash and 1200 ms asking OpenSubtitles per video": where the time of a lookup goes, the
-         * mount or OpenSubtitles (with the wait for the turn of a request). Empty before a video was hashed.
+         * ", 850 ms reading the hash and 1200 ms asking for subtitles per video": where the time of a lookup goes, the
+         * mount or the subtitle services (with the wait for the turn of a request). Empty before a video was hashed.
          */
         internal fun timesText(hashMillis: Long?, searchMillis: Long?): String {
             if (hashMillis == null) return ""
-            return ", $hashMillis ms reading the hash" + (searchMillis?.let { " and $it ms asking OpenSubtitles" } ?: "") + " per video"
+            return ", $hashMillis ms reading the hash" + (searchMillis?.let { " and $it ms asking for subtitles" } ?: "") + " per video"
         }
 
         /** "Video.en.srt (synced, fits 85 %)" */
@@ -85,6 +85,21 @@ class SubtitleCheckController(
         internal fun matchesText(matches: List<SubtitleMatch>): String =
             matches.groupingBy { it.language }.eachCount().entries.sortedByDescending { it.value }
                 .joinToString(", ") { (language, count) -> if (count > 1) "$language ($count)" else language }
+
+        /** " from OpenSubtitles, bsplayer": where the [matches] come from, empty if all are of OpenSubtitles. */
+        internal fun sourcesText(matches: List<SubtitleMatch>): String {
+            if (matches.all { it.provider == null }) return ""
+            return " from " + matches.map { it.provider ?: "OpenSubtitles" }.distinct().joinToString(", ")
+        }
+
+        /** What [providers] (bsplayer, subvault) look up by. */
+        internal fun providersText(providers: List<String>): String = providers.joinToString(", ") { name ->
+            when (name) {
+                "bsplayer" -> "BSPlayer (by the hash)"
+                "subvault" -> "Subvault (the subtitles of Addic7ed, episodes by the {tvdb-…} of their series)"
+                else -> name
+            }
+        }
     }
 
     /** The languages looked up: the one chosen, else the ones of SUBTITLE_LANGUAGES. */
@@ -214,8 +229,8 @@ class SubtitleCheckController(
                             +" – "
                             val (byHash, byId) = matches.partition { it.hashMatch }
                             when {
-                                byHash.isNotEmpty() -> b { +"hash match: ${matchesText(byHash)}" }
-                                byId.isNotEmpty() -> +"found by id: ${matchesText(byId)}"
+                                byHash.isNotEmpty() -> b { +"hash match: ${matchesText(byHash)}${sourcesText(byHash)}" }
+                                byId.isNotEmpty() -> +"found by id: ${matchesText(byId)}${sourcesText(byId)}"
                                 else -> +"nothing found"
                             }
                             matches.firstNotNullOfOrNull { it.feature }?.let { +" ($it)" }
@@ -229,12 +244,24 @@ class SubtitleCheckController(
         }
     }
 
-    /** Looking the [missing] videos up on OpenSubtitles: the button, how far it is, what it found. */
+    /** Looking the [missing] videos up on OpenSubtitles and the other providers: the button, how far it is, what it found. */
     private fun FlowContent.lookup(missing: List<String>, language: String?, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?) {
-        h4 { +"OpenSubtitles" }
+        h4 { +"Looking up" }
         if (!lookups.isConfigured) {
-            p { +"Set OPENSUBTITLES_APIKEY (an api key of opensubtitles.com) to look the videos up by their hash." }
+            p {
+                +("Set OPENSUBTITLES_APIKEY (an api key of opensubtitles.com) to look the videos up by their hash, or turn on " +
+                        "the providers without an api key (SUBTITLE_PROVIDERS).")
+            }
             return
+        }
+        val others = lookups.otherProviders
+        p {
+            when {
+                !lookups.usesOpenSubtitles -> +("Without OPENSUBTITLES_APIKEY only ${providersText(others)} are asked. Set it to " +
+                        "ask OpenSubtitles first, which has the most subtitles.")
+                others.isNotEmpty() -> +"OpenSubtitles first, then for the languages without a hash match ${providersText(others)}."
+                else -> +"OpenSubtitles only, SUBTITLE_PROVIDERS turns the providers without an api key off."
+            }
         }
         val state = lookups.state
         val isRunning = state is SubtitleLookupService.State.Running
@@ -280,23 +307,27 @@ class SubtitleCheckController(
             p { +"Set OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD (the account whose daily download limit is used, VIP: 1000) to download the hash matches." }
             return
         }
+        if (!downloads.canDownloadFromOpenSubtitles && lookups.usesOpenSubtitles) p {
+            +("Only the subtitles of the providers without an api key are downloaded, they need no account. Set " +
+                    "OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD to download those of OpenSubtitles as well.")
+        }
         fun open(path: String, lang: String) = downloads.downloaded(path).none { it.language == lang } && !downloads.isQueued(path, lang)
         val toDownload = missing.count { path ->
             val matches = matchesOf(path) ?: return@count false
-            languages.any { lang -> open(path, lang) && matches.any { it.hashMatch && it.language == lang && it.fileId != null } }
+            languages.any { lang -> open(path, lang) && matches.any { it.hashMatch && it.language == lang && downloads.canFetch(it) } }
         }
         val toSync = missing.count { path ->
             val matches = matchesOf(path) ?: return@count false
             languages.any { lang ->
-                open(path, lang) && matches.none { it.hashMatch && it.language == lang } && matches.any { it.language == lang && it.fileId != null }
+                open(path, lang) && matches.none { it.hashMatch && it.language == lang } && matches.any { it.language == lang && downloads.canFetch(it) }
             }
         }
         form(action = "./downloadSubtitles", method = FormMethod.post) {
             language?.let { hiddenInput(name = "language") { value = it } }
             button(type = ButtonType.submit) { disabled = toDownload == 0; +"Download the hash matches of $toDownload videos" }
             +(" in ${languages.joinToString(", ") { languageText(it) }}: one subtitle per video and language, written next to the " +
-                    "video as \"Video.en.srt\", an existing file is never replaced. When the downloads of the day are used up, " +
-                    "it goes on by itself when OpenSubtitles renews them.")
+                    "video as \"Video.en.srt\", an existing file is never replaced. When the downloads of the day of OpenSubtitles are " +
+                    "used up, it goes on by itself when OpenSubtitles renews them; the other providers have no daily limit.")
         }
         if (toSync > 0 || downloads.rejectedCount > 0) {
             if (downloads.canSync) form(action = "./downloadSubtitles", method = FormMethod.post) {
@@ -305,7 +336,7 @@ class SubtitleCheckController(
                 button(type = ButtonType.submit) { disabled = toSync == 0; +"Download and sync the subtitles found by id of $toSync videos" }
                 +(" (the hash matches too): the release most like the video is synced to its speech with ffsubsync, which reads " +
                         "the whole video, and only kept when it then fits at least ${SubtitleDownloadService.percent(downloads.minimumFit)} % " +
-                        "(SUBTITLE_SYNC_MIN_FIT_PERCENT). One that doesn't fit is not downloaded again, it counts for the daily limit all the same.")
+                        "(SUBTITLE_SYNC_MIN_FIT_PERCENT). One that doesn't fit is not downloaded again, one of OpenSubtitles counts for the daily limit all the same.")
             } else p { +"$toSync videos have subtitles found by id. Install ffsubsync to sync and download them." }
         }
         p {

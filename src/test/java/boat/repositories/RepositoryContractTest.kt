@@ -100,6 +100,11 @@ internal abstract class RepositoryContractTest {
         queue.clear()
         assertThat(SubtitleDownloadQueue(store).size).isZero()
         assertThat(template.getCollection("subtitle_downloads").countDocuments()).isEqualTo(2)
+
+        // a subtitle of another provider has no file id of OpenSubtitles
+        val other = SubtitleDownloadQueue.Item("Series-Shows/D/Dobi/Dobi.S01E05.mkv", "de", null, false, provider = "subvault", url = "https://api.subvault.tv/subtitles/download/a")
+        SubtitleDownloadQueue(store).add(listOf(other))
+        assertThat(SubtitleDownloadQueue(store).next()).isEqualTo(other)
     }
 
     @Test
