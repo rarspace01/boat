@@ -226,4 +226,19 @@ internal class TranscriptionServiceTest {
 
         assertThat(service.claim("anna/pc")!!.languages).containsExactly("de", "en")
     }
+
+    @Test
+    fun `should list the next videos and the last finished ones, the latest first`() {
+        video("Movies/Kebi/Kebi.mkv")
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv", "Movies/Dobi/Dobi.mkv"))
+        val kebi = service.claim("anna/pc")!!
+        service.complete(kebi.id, "anna/pc", srt, "en")
+        now = now.plusSeconds(60)
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", "ja")
+
+        assertThat(service.firstQueued(5).map { it.relativePath }).containsExactly("Movies/Dobi/Dobi.mkv")
+        assertThat(service.lastFinished(TranscriptionState.DONE, 5).map { it.fileName }).containsExactly("Kebi.en.srt")
+        assertThat(service.lastFinished(TranscriptionState.SKIPPED, 5).map { it.relativePath }).containsExactly("Movies/Arapef/Arapef.mkv")
+    }
 }

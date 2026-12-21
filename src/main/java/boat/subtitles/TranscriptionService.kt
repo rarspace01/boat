@@ -109,6 +109,15 @@ class TranscriptionService internal constructor(
 
     fun failed(): List<TranscriptionRecord> = synchronized(lock) { records.values.filter { it.state == TranscriptionState.FAILED } }
 
+    /** The first [limit] videos waiting, the next one first. */
+    fun firstQueued(limit: Int): List<TranscriptionRecord> =
+        synchronized(lock) { records.values.filter { it.state == TranscriptionState.QUEUED }.take(limit) }
+
+    /** The last [limit] videos which ended in [state] (done, failed or skipped), the latest first. */
+    fun lastFinished(state: TranscriptionState, limit: Int): List<TranscriptionRecord> = synchronized(lock) {
+        records.values.filter { it.state == state }.sortedByDescending { it.finishedAt ?: 0 }.take(limit)
+    }
+
     /** How many videos were skipped by their spoken language ("" for no speech or not sure which), the most first. */
     fun skippedLanguages(): List<Pair<String, Int>> = synchronized(lock) {
         records.values.filter { it.state == TranscriptionState.SKIPPED }.groupingBy { it.language.orEmpty() }.eachCount()

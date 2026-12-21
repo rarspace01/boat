@@ -98,6 +98,12 @@ class SubtitleDownloadService internal constructor(
 
     fun downloaded(relativePath: String): List<SubtitleDownloadQueue.Downloaded> = queue.downloaded(relativePath)
 
+    /** The next [limit] subtitles to download. */
+    fun firstQueued(limit: Int): List<SubtitleDownloadQueue.Item> = queue.firstQueued(limit)
+
+    /** The last [limit] subtitles downloaded or rejected after syncing, by the path of their video, the latest first. */
+    fun lastDownloaded(limit: Int): List<Pair<String, SubtitleDownloadQueue.Downloaded>> = queue.lastDownloaded(limit)
+
     fun isQueued(relativePath: String, language: String): Boolean = queue.isQueued(relativePath, language)
 
     /**

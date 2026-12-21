@@ -187,6 +187,14 @@ class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile
     fun isQueued(relativePath: String, language: String): Boolean =
         synchronized(lock) { items.any { it.relativePath == relativePath && it.language == language } }
 
+    /** The first [limit] items of the queue, the next one first. */
+    fun firstQueued(limit: Int): List<Item> = synchronized(lock) { items.take(limit) }
+
+    /** The last [limit] subtitles downloaded or rejected, by the path of their video, the latest first. */
+    fun lastDownloaded(limit: Int): List<Pair<String, Downloaded>> = synchronized(lock) {
+        downloaded.flatMap { (path, list) -> list.map { path to it } }.sortedByDescending { it.second.at }.take(limit)
+    }
+
     /** The subtitles downloaded for the video at [relativePath]. */
     fun downloaded(relativePath: String): List<Downloaded> = synchronized(lock) { downloaded[relativePath].orEmpty() }
 
