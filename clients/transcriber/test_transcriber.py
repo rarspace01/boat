@@ -10,14 +10,23 @@ import transcriber
 class FakeBoat(BaseHTTPRequestHandler):
     jobs = []
     calls = []
-    # the answers of /audio in turn: (status, body)
+    # the answers of /audio in turn: (status, body); status "cut" sends a part of the body and breaks off
     audio = []
+    # the statuses of the next POSTs in turn, before the usual answer
+    posts = []
 
     def do_GET(self):
         url = urlparse(self.path)
         params = {k: v[0] for k, v in parse_qs(url.query).items()}
         FakeBoat.calls.append((url.path, params, b"", self.headers.get("Authorization")))
         status, body = FakeBoat.audio.pop(0) if FakeBoat.audio else (200, b"fLaC-sound")
+        if status == "cut":
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body) * 2))
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = True
+            return
         self.send_response(status)
         if status == 429:
             self.send_header("Retry-After", "7")
@@ -33,6 +42,14 @@ class FakeBoat(BaseHTTPRequestHandler):
         params = {k: v[0] for k, v in parse_qs(url.query).items()}
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         FakeBoat.calls.append((url.path, params, body, self.headers.get("Authorization")))
+        if FakeBoat.posts:
+            status = FakeBoat.posts.pop(0)
+            answer = b"boat is starting"
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+            return
         if url.path.endswith("/claim"):
             if not FakeBoat.jobs:
                 self.send_response(204)
@@ -78,6 +95,7 @@ class TranscriberTest(unittest.TestCase):
         FakeBoat.jobs = []
         FakeBoat.calls = []
         FakeBoat.audio = []
+        FakeBoat.posts = []
         self.server = HTTPServer(("127.0.0.1", 0), FakeBoat)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.boat = transcriber.Boat(f"http://127.0.0.1:{self.server.server_port}/", "whisper", "secret pw", "pc")
@@ -175,6 +193,73 @@ class TranscriberTest(unittest.TestCase):
         self.assertAlmostEqual(probability, 0.65)
         self.assertEqual(text, "ja 65 %, en 32 %, zh 3 %")
         self.assertEqual(transcriber.spoken_language([]), (None, 0.0, "no speech"))
+
+    def calls_to(self, end):
+        return [c for c in FakeBoat.calls if c[0].endswith(end)]
+
+    def test_keeps_the_video_and_the_transcript_while_boat_restarts(self):
+        # the sound breaks off and boat answers 503 twice; then the upload meets a restart too
+        FakeBoat.audio = [("cut", b"fLaC-half"), (503, b"starting"), (503, b"starting"), (200, b"fLaC-sound")]
+        FakeBoat.posts = [502, 503]
+        pauses = []
+        whisper = FakeWhisper()
+
+        file_name = transcriber.work_on(self.boat, {"id": "j6", "relativePath": "x.mkv", "languages": ["en"]}, whisper,
+                                        lambda flac: flac, sleep=pauses.append)
+
+        self.assertEqual(file_name, "Kebi.en.srt")
+        self.assertEqual(whisper.transcribed, [(b"fLaC-sound", "en")])
+        self.assertEqual(len(self.calls_to("/audio")), 4)
+        self.assertEqual(len(self.calls_to("/result")), 3)
+        self.assertEqual(self.calls_to("/fail"), [])
+        self.assertEqual(pauses, [transcriber.RETRY_PAUSE_SECONDS] * 5)
+
+    def test_gives_up_on_a_video_when_boat_stays_away_and_goes_on(self):
+        # nothing listens on the port any more
+        self.server.shutdown()
+        self.server.server_close()
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        whisper = FakeWhisper()
+        result = transcriber.work_on(self.boat, {"id": "j7", "relativePath": "x.mkv", "languages": ["en"]}, whisper,
+                                     lambda flac: flac, sleep=sleep, clock=lambda: now[0])
+
+        self.assertIsNone(result)
+        self.assertEqual(whisper.transcribed, [])
+        self.assertGreaterEqual(now[0], transcriber.RETRY_SECONDS)
+        # restarted for tearDown
+        self.server = HTTPServer(("127.0.0.1", 0), FakeBoat)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def test_tells_boat_of_a_restart_in_one_line(self):
+        FakeBoat.posts = [503]
+
+        with self.assertRaises(transcriber.BoatUnavailable) as raised:
+            self.boat.claim()
+        self.assertEqual(str(raised.exception), "claim: boat answers HTTP 503 (boat is starting)")
+
+    def test_goes_on_after_a_video_went_wrong(self):
+        FakeBoat.jobs = [{"id": "j8", "relativePath": "x.mkv", "languages": ["en"]}]
+        rounds = []
+
+        class Broken:
+            def detect(self, audio):
+                raise AssertionError("not expected")
+
+        def running():
+            rounds.append(1)
+            return len(rounds) <= 2
+
+        original = transcriber.work_on
+        transcriber.work_on = lambda *args: (_ for _ in ()).throw(RuntimeError("unexpected"))
+        try:
+            transcriber.run(self.boat, Broken(), 0, running)
+        finally:
+            transcriber.work_on = original
+        self.assertEqual(len(rounds), 3)
 
     def test_waits_while_boat_is_busy(self):
         FakeBoat.audio = [(429, b"busy"), (429, b"busy"), (200, b"fLaC")]

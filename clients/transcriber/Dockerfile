@@ -5,8 +5,10 @@ FROM python:3.13-slim
 ARG GPU=false
 WORKDIR /app
 COPY requirements.txt requirements-gpu.txt ./
-RUN pip install --no-cache-dir -r requirements.txt \
-    && if [ "$GPU" = "true" ]; then pip install --no-cache-dir -r requirements-gpu.txt; fi
+RUN pip install --no-cache-dir -r requirements.txt
+# a layer per CUDA library (about 0.6 and 0.8 GB): docker pulls the layers in parallel, one of them over one connection
+RUN if [ "$GPU" = "true" ]; then pip install --no-cache-dir $(grep '^nvidia-cublas' requirements-gpu.txt); fi
+RUN if [ "$GPU" = "true" ]; then pip install --no-cache-dir -r requirements-gpu.txt; fi
 # where pip puts the CUDA libraries, unused without them
 ENV LD_LIBRARY_PATH=/usr/local/lib/python3.13/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.13/site-packages/nvidia/cudnn/lib
 COPY transcriber.py ./
