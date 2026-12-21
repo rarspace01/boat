@@ -34,14 +34,27 @@ else: boat sends it the sound of the video (16 kHz mono FLAC, about 150–200 MB
    |---|---|
    | `--nvidia`, `--amd`, `--cpu` | use that image instead of the one found |
    | `--model NAME` | the whisper model, default `large-v3-turbo` on a gpu, `small` on a cpu |
-   | `--language CODE` | the spoken language if all videos have the same one, default detected per video |
+   | `--allow-sleep` | let the machine sleep while the client runs (or `BOAT_ALLOW_SLEEP=1`) |
    | `--name NAME` | the container name, default `boat-transcriber` |
    | `--dry-run` | only print the `docker run` it would do |
 
    The cpu image is built for x86-64 and ARM (Apple silicon, Raspberry Pi), the gpu images for x86-64.
+
+   Started again, it replaces the container of the same name at once (`docker rm -f`): a video it was working on goes
+   to a client again after 10 minutes.
+
+   The machine is kept from sleeping while the client runs, a sleeping one loses its video after 10 minutes: with
+   `systemd-inhibit` on Linux (sleep, idle and the lid switch) and `caffeinate` on macOS (idle sleep, and system
+   sleep on power; a closed lid still sleeps). It ends with the container, after a reboot Docker starts the client
+   again but nothing keeps the machine awake: start the script again then.
 4. **Give it work:** admin page, *Missing subtitles*, *Transcription (faster-whisper)*: *Transcribe the … videos*
    queues every video for which no subtitle can be downloaded. The same section shows the queue and the clients which
    asked within the last 10 minutes, by their name (the host name, or `CLIENT_NAME`).
+
+   Only videos speaking a language of `SUBTITLE_LANGUAGES` (English by default) are transcribed, or the one the page is
+   filtered by. The client listens to five stretches of 30 s of speech spread over the video first (a few seconds) and
+   skips a video which speaks another language, nothing, or not clearly one; the page counts the skipped ones by
+   language. Filtered by that language (e.g. Japanese), the page queues them again.
 
 The first start downloads the model (`large-v3-turbo` about 1.6 GB, `small` about 0.5 GB) into the volume
 `whisper-models`, later starts reuse it. Several machines can use the same user, each takes another video.
@@ -67,6 +80,7 @@ A video stopped in the middle goes to the next client after 10 minutes; nothing 
 | `an NVIDIA gpu is there, but not the NVIDIA Container Toolkit` | install the toolkit (step 2), it runs on the cpu meanwhile |
 | `no /dev/kfd` | the amdgpu driver isn't loaded, or not Linux |
 | `the … image is only built for x86-64` | use `--cpu` on ARM |
+| `systemd-inhibit was refused` | over ssh logind may want a login on the machine itself; it runs, but the machine may sleep |
 | log: `boat is busy with the sound of other videos` | boat extracts two at a time, the client waits for its turn |
 | page: `RCLONEDIR is not a local folder` / `ffmpeg is not installed` | boat's side: it needs the library as a folder and ffmpeg to send the sound |
 
@@ -122,7 +136,6 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `WHISPER_MODEL` | `large-v3-turbo` | `small` or `medium` are much faster on a cpu, `large-v3` is the most accurate |
 | `WHISPER_DEVICE` | `auto` | `cpu` or `cuda` (NVIDIA and AMD), auto takes the gpu if there is one |
 | `WHISPER_COMPUTE` | `int8` on a cpu, `float16` on a gpu | |
-| `WHISPER_LANGUAGE` | detected per video | the spoken language, if all videos have the same |
 | `WHISPER_THREADS` | all cores | |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |
 
