@@ -20,9 +20,10 @@ import java.util.concurrent.atomic.AtomicReference
  * subtitle which was timed on that very file. For a language without one it searches by the id of the movie or episode
  * ([SubtitleQueries]): those subtitles were timed on another release and have to be synced ([SubtitleSync]).
  *
- * For the languages OpenSubtitles has no hash match in, the other [providers] (without an api key) are asked: those
- * which know the hash first ([SubtitleProvider.searchByHash]), then, for a language still without a hash match, those
- * which know the movie or episode ([SubtitleProvider.searchById]). Without `OPENSUBTITLES_APIKEY` only they are asked.
+ * For the languages OpenSubtitles has no hash match in, the other [providers] are asked: those which know the hash
+ * first ([SubtitleProvider.searchByHash]), then, for a language still without a hash match, those which know the movie
+ * or episode ([SubtitleProvider.searchById]); the providers of each step at the same time. Without
+ * `OPENSUBTITLES_APIKEY` only they are asked.
  *
  * Several videos at a time, the requests of each service paced by its client, on threads of their own and stoppable.
  * What was found is kept in the [SubtitleLookupCache] (in `CACHE_DIR`), a video is only asked for again when it
@@ -240,9 +241,10 @@ class SubtitleLookupService internal constructor(
         val byHash = fromOpenSubtitles.matches.filter { it.hashMatch }.toMutableList()
         val byId = fromOpenSubtitles.matches.filter { !it.hashMatch }.toMutableList()
         fun missing() = languages.filter { language -> byHash.none { it.language == language } }
-        val failed = mutableMapOf<String, String>()
+        // written by the providers asked at the same time
+        val failed = java.util.concurrent.ConcurrentHashMap<String, String>()
         fun ask(provider: SubtitleProvider, search: () -> SubtitleSearch): List<SubtitleMatch> {
-            if (provider.name in failed) return emptyList()
+            if (failed.containsKey(provider.name)) return emptyList()
             if (provider.name in resting) return emptyList<SubtitleMatch>().also { failed[provider.name] = "it is resting until the next lookup" }
             fun rest(reason: String) {
                 failed[provider.name] = reason
@@ -255,29 +257,43 @@ class SubtitleLookupService internal constructor(
                 is SubtitleSearch.Refused -> emptyList<SubtitleMatch>().also { rest("refused (HTTP ${result.status}), a wrong api key or a daily limit") }
             }
         }
-        // the hash first: a subtitle timed on this very file needs no syncing
-        for (provider in providers) {
-            val wanted = missing().takeIf { it.isNotEmpty() } ?: break
-            val found = ask(provider) { provider.searchByHash(hash, size, wanted) }.filter { it.language in wanted }
+        // the hash first: a subtitle timed on this very file needs no syncing. The providers of a step are asked at
+        // the same time, each for all that is still missing: one may ask for a language another has a hash match in
+        missing().takeIf { it.isNotEmpty() }?.let { wanted ->
+            val found = inParallel(providers) { provider -> ask(provider) { provider.searchByHash(hash, size, wanted) } }.flatten()
+                .filter { it.language in wanted }
             byHash += found.filter { it.hashMatch }
             // made for a file of the same size: likely the same release, synced all the same
             byId += found.filter { !it.hashMatch }
         }
-        // a language with enough candidates for syncing isn't asked for again, a provider with a daily limit comes last
-        fun needed() = missing().filter { language -> byId.count { it.language == language } < MAX_ID_MATCHES }
-        if (id != null) for (provider in providers) {
-            val wanted = needed().takeIf { it.isNotEmpty() } ?: break
-            byId += ask(provider) { provider.searchById(id, wanted) }.filter { !it.hashMatch && it.language in wanted }
+        // a language with enough candidates for syncing (from OpenSubtitles or the step by hash) isn't asked for again
+        val needed = missing().filter { language -> byId.count { it.language == language } < MAX_ID_MATCHES }
+        if (id != null && needed.isNotEmpty()) {
+            byId += inParallel(providers) { provider -> ask(provider) { provider.searchById(id, needed) } }.flatten()
+                .filter { !it.hashMatch && it.language in needed }
         }
         failed.forEach { (provider, reason) -> logger.info("subtitle lookup of {}: {} failed, it is asked again next time: {}", relativePath, provider, reason) }
-        if (!usesOpenSubtitles && providers.isNotEmpty() && providers.all { it.name in failed }) {
+        if (!usesOpenSubtitles && providers.isNotEmpty() && providers.all { failed.containsKey(it.name) }) {
             return SubtitleSearch.Failed(failed.values.first()) to emptyList()
         }
         val withoutHashMatch = missing().toSet()
         // a page of OpenSubtitles has up to 50, only the best few are candidates for syncing (and the cache stays small)
         val best = byId.filter { it.language in withoutHashMatch }.groupBy { it.language }.values
             .flatMap { SubtitleQueries.rankedById(it, relativePath.substringAfterLast('/')).take(MAX_ID_MATCHES) }
-        return SubtitleSearch.Found(byHash + best) to providerNames.filter { it !in failed }
+        return SubtitleSearch.Found(byHash + best) to providerNames.filter { !failed.containsKey(it) }
+    }
+
+    /**
+     * [block] of each of the [providers] at the same time, each on a virtual thread of its own (they mostly wait for an
+     * answer, each provider keeps to its own pace), the results in the order of [providers].
+     */
+    private fun <T> inParallel(providers: List<SubtitleProvider>, block: (SubtitleProvider) -> T): List<T> {
+        if (providers.size <= 1) return providers.map(block)
+        val results = arrayOfNulls<Any?>(providers.size)
+        providers.mapIndexed { index, provider -> Thread.ofVirtual().start { results[index] = block(provider) } }.forEach { it.join() }
+        // join: each thread wrote its result before
+        @Suppress("UNCHECKED_CAST")
+        return results.toList() as List<T>
     }
 
     /**

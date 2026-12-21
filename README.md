@@ -267,8 +267,9 @@ otherwise.
 For the languages OpenSubtitles has no hash match in, the services of `SUBTITLE_PROVIDERS` are asked; all but SubDL need
 neither an api key nor an account and have no daily limit. Without `OPENSUBTITLES_APIKEY` only they are asked. Those
 which know the hash come first, a subtitle timed on that very file needs no syncing; then, for a language still without
-a hash match and with fewer than five candidates for syncing, those which know the movie or episode (SubDL, which has a
-daily limit, last). Their subtitles are "found by id" like those of OpenSubtitles:
+a hash match and with fewer than five candidates for syncing, those which know the movie or episode. The providers of
+each step are asked at the same time, each at its own pace, so a video waits for the slowest of them rather than for all
+in turn. Their subtitles are "found by id" like those of OpenSubtitles:
 
 | Provider | Finds | Languages | Notes |
 | --- | --- | --- | --- |
