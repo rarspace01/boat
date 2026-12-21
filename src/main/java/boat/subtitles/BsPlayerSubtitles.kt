@@ -82,7 +82,8 @@ internal class BsPlayerSubtitles(
 
     /**
      * A session of the next server which hands one out. At most [MAX_HOSTS_PER_LOGIN] are tried: a server which
-     * doesn't answer costs its timeout, the next search goes on with the servers after them.
+     * doesn't answer costs its timeout, and the names of the servers are one machine (one which doesn't answer an
+     * address mostly doesn't answer the others either); the next search goes on with the next one.
      */
     private fun logIn(): Session? {
         repeat(MAX_HOSTS_PER_LOGIN) {
@@ -139,7 +140,7 @@ internal class BsPlayerSubtitles(
         private val logger by LoggerDelegate()
 
         internal const val REQUESTS_PER_SECOND = 2L
-        internal const val MAX_HOSTS_PER_LOGIN = 3
+        internal const val MAX_HOSTS_PER_LOGIN = 1
         private const val NAMESPACE = "http://api.bsplayer-subtitles.com/v1.php"
         private const val APP_ID = "BSPlayer v2.67"
         private const val USER_AGENT = "BSPlayer/2.x (1022.12360)"

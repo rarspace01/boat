@@ -8,9 +8,14 @@ import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.io.File
+import io.github.resilience4j.circuitbreaker.CircuitBreaker
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -41,6 +46,17 @@ class SubtitleLookupService internal constructor(
     private val workers: Int = 1,
     private val providers: List<SubtitleProvider> = emptyList(),
 ) {
+    /** One for each of the [providers], kept from one lookup to the next. */
+    private val breakers: Map<String, CircuitBreaker> = providers.associate { provider ->
+        provider.name to SubtitleProviders.circuitBreaker(provider.name, object : Clock() {
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+            override fun withZone(zone: ZoneId?): Clock = this
+            override fun instant(): Instant = clock()
+        })
+    }
+
+    private class ProviderFailed(reason: String) : Exception(reason, null, false, false)
+
     @Autowired
     constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders) : this(
         openSubtitles,
@@ -68,12 +84,10 @@ class SubtitleLookupService internal constructor(
             val failed: Int get() = failedCount.get()
 
             /**
-             * The other providers not asked until the time they map to: those which refused or asked for a break (a
-             * daily limit) until the end of this run ([Instant.MAX]), those which didn't answer
-             * [MAX_PROVIDER_FAILURES_IN_A_ROW] times in a row for [PROVIDER_BREAK].
+             * The other providers which refused or asked for a break (a daily limit): not asked again in this run. One
+             * which fails is left out by its circuit breaker instead ([SubtitleProviders.circuitBreaker]).
              */
-            internal val resting = ConcurrentHashMap<String, Instant>()
-            internal val failuresInARow = ConcurrentHashMap<String, AtomicInteger>()
+            internal val resting: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
             private val sourceNanos = ConcurrentHashMap<String, AtomicLong>()
             private val sourceSearches = ConcurrentHashMap<String, AtomicInteger>()
@@ -271,33 +285,32 @@ class SubtitleLookupService internal constructor(
         val failed = java.util.concurrent.ConcurrentHashMap<String, String>()
         fun ask(provider: SubtitleProvider, search: () -> SubtitleSearch): List<SubtitleMatch> {
             if (failed.containsKey(provider.name)) return emptyList()
-            val resting = running.resting
-            resting[provider.name]?.let { until ->
-                if (clock() < until) return emptyList<SubtitleMatch>().also { failed[provider.name] = "it is taking a break" }
-                resting.remove(provider.name, until)
-            }
-            fun rest(reason: String, until: Instant = Instant.MAX) {
+            if (provider.name in running.resting) return emptyList<SubtitleMatch>().also { failed[provider.name] = "it is resting until the next lookup" }
+            fun rest(reason: String) {
                 failed[provider.name] = reason
-                if (resting.put(provider.name, until) == null) {
-                    logger.warn("subtitle lookup: {} {}, it isn't asked again {}", provider.name, reason,
-                        if (until == Instant.MAX) "until the next lookup" else "for ${PROVIDER_BREAK.toMinutes()} minutes")
-                }
+                if (running.resting.add(provider.name)) logger.warn("subtitle lookup: {} {}, it isn't asked again until the next lookup", provider.name, reason)
             }
+            // one which doesn't answer costs every video its timeout: its circuit breaker leaves it out for a while
+            val breaker = breakers.getValue(provider.name)
+            if (!breaker.tryAcquirePermission()) return emptyList<SubtitleMatch>().also { failed[provider.name] = "it is taking a break, it failed too often" }
             val start = System.nanoTime()
             val result = runCatching(search).getOrElse { SubtitleSearch.Failed(it.message ?: it.javaClass.simpleName) }
-            running.asked(provider.name, System.nanoTime() - start)
-            val failures = running.failuresInARow.computeIfAbsent(provider.name) { AtomicInteger() }
-            if (result is SubtitleSearch.Found) failures.set(0)
+            val nanos = System.nanoTime() - start
+            running.asked(provider.name, nanos)
+            if (result is SubtitleSearch.Failed) {
+                val before = breaker.state
+                breaker.onError(nanos, TimeUnit.NANOSECONDS, ProviderFailed(result.reason))
+                if (breaker.state == CircuitBreaker.State.OPEN && before != CircuitBreaker.State.OPEN) {
+                    logger.warn("subtitle lookup: {} failed too often ({}), it takes a break of {} minutes and more each time it fails after one",
+                        provider.name, result.reason, SubtitleProviders.PROVIDER_BREAK.toMinutes())
+                }
+            } else {
+                // refusing or asking to slow down is an answer: the provider is there
+                breaker.onSuccess(nanos, TimeUnit.NANOSECONDS)
+            }
             return when (result) {
                 is SubtitleSearch.Found -> result.matches
-                // one which doesn't answer costs every video its timeout: after a few in a row it takes a break
-                is SubtitleSearch.Failed -> emptyList<SubtitleMatch>().also {
-                    failed[provider.name] = result.reason
-                    if (failures.incrementAndGet() >= MAX_PROVIDER_FAILURES_IN_A_ROW) {
-                        failures.set(0)
-                        rest("failed $MAX_PROVIDER_FAILURES_IN_A_ROW times in a row (${result.reason})", clock().plus(PROVIDER_BREAK))
-                    }
-                }
+                is SubtitleSearch.Failed -> emptyList<SubtitleMatch>().also { failed[provider.name] = result.reason }
                 is SubtitleSearch.RateLimited -> emptyList<SubtitleMatch>().also { rest("asked to slow down (a daily limit?)") }
                 is SubtitleSearch.Refused -> emptyList<SubtitleMatch>().also { rest("refused (HTTP ${result.status}), a wrong api key or a daily limit") }
             }
@@ -370,8 +383,6 @@ class SubtitleLookupService internal constructor(
     companion object {
         private val logger by LoggerDelegate()
         private const val MAX_FAILED_IN_A_ROW = 10
-        internal const val MAX_PROVIDER_FAILURES_IN_A_ROW = 3
-        internal val PROVIDER_BREAK: java.time.Duration = java.time.Duration.ofMinutes(10)
         /** The name OpenSubtitles has among the [State.Running.sources]. */
         const val OPENSUBTITLES = "opensubtitles"
         /** The subtitles found by id kept per language, see [SubtitleQueries.rankedById]. */

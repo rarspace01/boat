@@ -93,26 +93,27 @@ internal class BsPlayerSubtitlesTest {
     }
 
     @Test
-    fun `should ask the next server when one doesn't answer`() {
+    fun `should ask the next server in the next search when one doesn't answer`() {
         val down = FakeProviderTransport({ request ->
             if ("s1." in request.url) HttpHelper.PageResponse(0, "") else HttpHelper.PageResponse(200, if ("logIn" in request.body.orEmpty()) login("x") else notFound)
         })
         val client = BsPlayerSubtitles(down, TestHosters.noRateLimit("bsplayer-test-down"), { now })
 
+        assertThat(client.searchByHash("a", 100, listOf("en"))).isInstanceOf(SubtitleSearch.Failed::class.java)
         assertThat(client.searchByHash("a", 100, listOf("en"))).isInstanceOf(SubtitleSearch.Found::class.java)
         assertThat(down.sent.map { it.url.substringAfter("//").substringBefore('.') }).containsExactly("s1", "s2", "s2")
     }
 
     @Test
-    fun `should try a few servers for a session, the next search the ones after them`() {
+    fun `should try one server for a session, the next search the one after it`() {
         val down = FakeProviderTransport({ HttpHelper.PageResponse(0, "") })
         val client = BsPlayerSubtitles(down, TestHosters.noRateLimit("bsplayer-test-all-down"), { now })
 
         assertThat(client.searchByHash("a", 100, listOf("en"))).isInstanceOf(SubtitleSearch.Failed::class.java)
         assertThat(client.searchByHash("a", 100, listOf("en"))).isInstanceOf(SubtitleSearch.Failed::class.java)
 
-        // each server that doesn't answer costs its timeout: not all eight for every search
-        assertThat(down.sent.map { it.url.substringAfter("//").substringBefore('.') }).containsExactly("s1", "s2", "s3", "s4", "s5", "s6")
+        // each server that doesn't answer costs its timeout: not all eight for every search, they are one machine
+        assertThat(down.sent.map { it.url.substringAfter("//").substringBefore('.') }).containsExactly("s1", "s2")
     }
 
     @Test

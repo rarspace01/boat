@@ -3,10 +3,14 @@ package boat.subtitles
 import boat.core.BoatSettings
 import boat.core.HttpHelper
 import boat.core.LoggerDelegate
+import io.github.resilience4j.circuitbreaker.CircuitBreaker
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig
+import io.github.resilience4j.core.IntervalFunction
 import io.github.resilience4j.ratelimiter.RateLimiter
 import io.github.resilience4j.ratelimiter.RateLimiterConfig
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
+import java.time.Clock
 import java.time.Duration
 import java.util.Locale
 
@@ -93,6 +97,27 @@ internal object SubtitleProviders {
             .limitForPeriod(1)
             .limitRefreshPeriod(Duration.ofSeconds(1).dividedBy(perSecond))
             .timeoutDuration(Duration.ofMinutes(1))
+            .build()
+    )
+
+    /** The first break of a provider which fails too often, twice as long each time it fails again after one. */
+    val PROVIDER_BREAK: Duration = Duration.ofMinutes(10)
+    private val LONGEST_BREAK: Duration = Duration.ofHours(8)
+
+    /**
+     * Leaves a provider out for a while once 3 of its last 5 searches failed (no answer within the timeout, an answer
+     * which can't be read): each one costs a video its wait, and a provider which doesn't answer the address of boat at
+     * all doesn't answer the next one either. After [PROVIDER_BREAK] one search is tried, its failure doubles the break
+     * (up to [LONGEST_BREAK]), its answer ends it. Once in a while one fails, that leaves the breaker closed.
+     */
+    fun circuitBreaker(name: String, clock: Clock = Clock.systemUTC()): CircuitBreaker = CircuitBreaker.of(
+        name,
+        CircuitBreakerConfig.custom()
+            .slidingWindow(5, 3, CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
+            .failureRateThreshold(60f)
+            .permittedNumberOfCallsInHalfOpenState(1)
+            .waitIntervalFunctionInOpenState(IntervalFunction.ofExponentialBackoff(PROVIDER_BREAK, 2.0, LONGEST_BREAK))
+            .clock(clock)
             .build()
     )
 

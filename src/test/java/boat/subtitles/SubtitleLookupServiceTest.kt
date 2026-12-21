@@ -374,7 +374,7 @@ internal class SubtitleLookupServiceTest {
     }
 
     @Test
-    fun `should give a provider which fails a few times in a row a break, and ask it again after it`() {
+    fun `should give a provider which fails too often a break, and ask it again after it`() {
         answers = listOf(HttpHelper.PageResponse(200, none))
         val bsPlayer = FakeSubtitleProvider("bsplayer", byHash = { SubtitleSearch.Failed("no answer from BSPlayer") })
         val subvault = FakeSubtitleProvider("subvault")
@@ -383,19 +383,53 @@ internal class SubtitleLookupServiceTest {
 
         service.lookup(base, videos, listOf("en"))
 
-        // each that doesn't answer costs a video its timeout
-        assertThat(bsPlayer.asked).hasSize(SubtitleLookupService.MAX_PROVIDER_FAILURES_IN_A_ROW)
+        // each that doesn't answer costs a video its timeout: after three it is left out
+        assertThat(bsPlayer.asked).hasSize(3)
         assertThat(subvault.asked).hasSize(videos.size)
         assertThat(cache.get(videos[4])!!.providers).containsExactly("subvault")
         assertThat(done(service).failed).isZero()
         assertThat(done(service).sourceMillis.keys).containsExactly(SubtitleLookupService.OPENSUBTITLES, "bsplayer", "subvault")
 
-        now = now.plus(SubtitleLookupService.PROVIDER_BREAK).plusSeconds(1)
+        now = now.plus(SubtitleProviders.PROVIDER_BREAK).plusSeconds(1)
         bsPlayer.byHash = { SubtitleSearch.Found(emptyList()) }
         service.lookup(base, videos, listOf("en"))
 
-        // the videos it didn't answer for are asked again, it answers them all
-        assertThat(bsPlayer.asked).hasSize(SubtitleLookupService.MAX_PROVIDER_FAILURES_IN_A_ROW + videos.size)
+        // the break is over, it answers the first and is asked for the others too
+        assertThat(bsPlayer.asked).hasSize(3 + videos.size)
         assertThat(cache.get(videos[4])!!.providers).containsExactly("bsplayer", "subvault")
+    }
+
+    @Test
+    fun `should make the break twice as long each time a provider fails again after one`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val bsPlayer = FakeSubtitleProvider("bsplayer", byHash = { SubtitleSearch.Failed("no answer from BSPlayer") })
+        val videos = (1..4).map { video("Movies/K/Kebi $it/Kebi.mkv") }
+        val service = service(providers = listOf(bsPlayer))
+        val start = now
+        fun lookUpAfter(minutes: Long): Int {
+            val before = bsPlayer.asked.size
+            now = start.plus(java.time.Duration.ofMinutes(minutes)).plusSeconds(1)
+            service.lookup(base, videos, listOf("en"))
+            return bsPlayer.asked.size - before
+        }
+
+        assertThat(lookUpAfter(0)).isEqualTo(3)
+        assertThat(lookUpAfter(9)).isZero()
+        // one try after 10 minutes, it fails: 20 minutes more
+        assertThat(lookUpAfter(11)).isEqualTo(1)
+        assertThat(lookUpAfter(30)).isZero()
+        assertThat(lookUpAfter(32)).isEqualTo(1)
+    }
+
+    @Test
+    fun `should not give a provider which fails once in a while a break`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        var searches = 0
+        val bsPlayer = FakeSubtitleProvider("bsplayer", byHash = { if (searches++ % 3 == 0) SubtitleSearch.Failed("no answer") else SubtitleSearch.Found(emptyList()) })
+        val videos = (1..9).map { video("Movies/K/Kebi $it/Kebi.mkv") }
+
+        service(providers = listOf(bsPlayer)).lookup(base, videos, listOf("en"))
+
+        assertThat(bsPlayer.asked).hasSize(videos.size)
     }
 }
