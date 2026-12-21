@@ -23,7 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * The account of OpenSubtitles may only download so many a day (VIP: 1000), so the [SubtitleDownloadQueue] is worked
  * through over days: when the downloads of today are used up it waits until OpenSubtitles renews them and then goes on
- * by itself ([resumeWhenDue]), also after a restart (the queue is kept in MongoDB). Stopping it keeps the queue.
+ * by itself ([resumeWhenDue]), also after a restart (the queue is kept in MongoDB). Stopping it keeps the queue. The
+ * subtitles of the other [providers] have no daily limit and no account: they are fetched in the same run, also while
+ * the ones of OpenSubtitles wait for the next day or for its account.
  */
 @Service
 class SubtitleDownloadService internal constructor(
@@ -35,10 +37,12 @@ class SubtitleDownloadService internal constructor(
     private val clock: () -> Instant,
     private val sync: SubtitleSync = SubtitleSync(),
     private val minFit: () -> Double = { BoatSettings.DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT / 100.0 },
+    private val providers: OtherSubtitleProviders = OtherSubtitleProviders(emptyList()),
 ) {
     @Autowired
     constructor(
         openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings, sync: SubtitleSync, store: SubtitleDownloadStore,
+        providers: OtherSubtitleProviders,
     ) : this(
         openSubtitles,
         lookups,
@@ -48,6 +52,7 @@ class SubtitleDownloadService internal constructor(
         Instant::now,
         sync,
         { settings.subtitleSyncMinFitPercent / 100.0 },
+        providers,
     )
 
     private val running = AtomicBoolean()
@@ -68,7 +73,15 @@ class SubtitleDownloadService internal constructor(
     /** Why the last run ended early, null if it didn't. */
     val problem: String? get() = lastProblem
 
-    val canDownload: Boolean get() = openSubtitles.canDownload
+    /** Whether anything can be downloaded: from OpenSubtitles with its account, or from one of the other providers. */
+    val canDownload: Boolean get() = openSubtitles.canDownload || providers.all.isNotEmpty()
+
+    /** Whether the subtitles of OpenSubtitles can be downloaded: an api key, a user and a password. */
+    val canDownloadFromOpenSubtitles: Boolean get() = openSubtitles.canDownload
+
+    /** Whether [match] can be downloaded: OpenSubtitles with its account, another provider if it is turned on. */
+    fun canFetch(match: SubtitleMatch): Boolean = match.downloadable &&
+            (match.provider?.let { providers.named(it) != null } ?: openSubtitles.canDownload)
     val isRunning: Boolean get() = running.get()
     val queued: Int get() = queue.size
     val downloadedCount: Int get() = queue.downloadedCount
@@ -98,9 +111,10 @@ class SubtitleDownloadService internal constructor(
         val items = videos.flatMap { relativePath ->
             val video = File(root, relativePath)
             val lookup = lookups.result(relativePath, video.length()) ?: return@flatMap emptyList()
+            val matches = lookup.matches.filter(::canFetch)
             languages.mapNotNull { language ->
-                best(lookup.matches, language)?.let { item(relativePath, language, it) }
-                    ?: if (withSync) bestById(lookup.matches, language, video.name)?.let { item(relativePath, language, it).copy(sync = true) } else null
+                best(matches, language)?.let { item(relativePath, language, it) }
+                    ?: if (withSync) bestById(matches, language, video.name)?.let { item(relativePath, language, it).copy(sync = true) } else null
             }
         }
         val added = queue.add(items)
@@ -112,13 +126,13 @@ class SubtitleDownloadService internal constructor(
     }
 
     private fun item(relativePath: String, language: String, match: SubtitleMatch) =
-        SubtitleDownloadQueue.Item(relativePath, language, match.fileId!!, match.hearingImpaired)
+        SubtitleDownloadQueue.Item(relativePath, language, match.fileId, match.hearingImpaired, provider = match.provider, url = match.url)
 
     /** Goes on after a stop, at once unless it waits for the daily limit. */
     fun resume() {
         queue.paused = false
         lastProblem = null
-        if (queue.resumeAt?.isAfter(clock()) != true) start()
+        if (isDue()) start()
     }
 
     /** Stops after the subtitle being downloaded, the queue is kept. */
@@ -131,13 +145,22 @@ class SubtitleDownloadService internal constructor(
     /** Goes on with the queue when it is due: after the daily limit renewed, a break after failures, a restart. */
     @Scheduled(fixedDelay = 10 * 60 * 1000, initialDelay = 2 * 60 * 1000)
     fun resumeWhenDue() {
-        if (queue.paused || queue.size == 0 || queue.resumeAt?.isAfter(clock()) == true) return
+        if (queue.paused || queue.size == 0 || !isDue()) return
         start()
+    }
+
+    /**
+     * Whether the queue may go on now: it waits for nothing, or only for the daily limit of OpenSubtitles while a
+     * subtitle of another provider is queued.
+     */
+    private fun isDue(): Boolean {
+        if (queue.resumeAt?.isAfter(clock()) != true) return true
+        return queue.onlyOpenSubtitlesWaits && queue.any { item -> item.provider?.let { providers.named(it) != null } == true }
     }
 
     @Synchronized
     private fun start(): Boolean {
-        if (queue.paused || queue.size == 0 || !canDownload || queue.resumeAt?.isAfter(clock()) == true) return false
+        if (queue.paused || queue.size == 0 || !canDownload || !isDue()) return false
         if (!running.compareAndSet(false, true)) return false
         executor.execute {
             try {
@@ -146,6 +169,7 @@ class SubtitleDownloadService internal constructor(
                 logger.error("the subtitle download failed", e)
                 lastProblem = "the subtitle download failed: ${e.message}"
                 queue.resumeAt = clock().plus(BREAK_AFTER_FAILURES)
+                queue.onlyOpenSubtitlesWaits = false
             } finally {
                 running.set(false)
             }
@@ -153,25 +177,63 @@ class SubtitleDownloadService internal constructor(
         return true
     }
 
-    /** Works through the queue until it is empty, stopped, or the daily limit is reached. Why it ended early, if it did. */
+    /**
+     * Works through the queue until it is empty, stopped, or only subtitles of OpenSubtitles are left while it can't
+     * download (the daily limit, its account). Why it ended early, if it did.
+     */
     private fun run(): String? {
         val root = library() ?: return pauseWith("RCLONEDIR is not a local folder")
+        // the subtitles of the other providers go on while OpenSubtitles waits for the next day, which stays as it is
+        val waitingUntil = queue.resumeAt?.takeIf { it.isAfter(clock()) && queue.onlyOpenSubtitlesWaits }
         queue.resumeAt = null
+        queue.onlyOpenSubtitlesWaits = false
         var failedInARow = 0
         var loggedInAgain = false
+        // once set the subtitles of OpenSubtitles are left for the others, it is called at the end if some are left
+        var openSubtitlesEnded: (() -> String?)? = when {
+            !openSubtitles.canDownload -> { -> "the subtitles of OpenSubtitles wait for OPENSUBTITLES_APIKEY, OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD" }
+            waitingUntil != null -> { -> waitUntil(waitingUntil); null }
+            else -> null
+        }
+        // the providers which asked for a break (a daily limit), with why
+        val resting = mutableMapOf<String, String>()
+        fun eligible(item: SubtitleDownloadQueue.Item) =
+            item.provider?.let { providers.named(it) != null && it !in resting } ?: (openSubtitlesEnded == null)
         while (!queue.paused) {
-            val item = queue.next() ?: break
+            val item = queue.next(::eligible) ?: break
             val video = File(root, item.relativePath)
             if (!video.isFile) { queue.drop(item); continue }
             existing(video, item.language)?.let { queue.done(item, it.name, clock()); continue }
             // checked before the download is asked for, which is counted
             if (item.sync && !sync.isAvailable) return pauseWith("ffsubsync is not installed, the subtitles found by id can't be synced")
+            val provider = item.provider?.let { providers.named(it) }
+            if (provider != null) {
+                when (val fetched = item.url?.let(provider::fetch) ?: Fetched.Gone) {
+                    is Fetched.File -> {
+                        keep(video, item, fetched.bytes, fetched.fileName)?.let { return pauseWith(it) }
+                        failedInARow = 0
+                    }
+                    Fetched.Gone -> queue.drop(item)
+                    is Fetched.LimitReached -> {
+                        logger.info("subtitle download: {} wants a break, its subtitles wait: {}", provider.name, fetched.reason)
+                        resting[provider.name] = fetched.reason
+                    }
+                    is Fetched.Failed -> {
+                        logger.warn("the subtitle of {} couldn't be fetched from {}: {}", item.relativePath, provider.name, fetched.reason)
+                        queue.requeue(item)
+                        if (++failedInARow >= MAX_FAILED_IN_A_ROW) return breakWith("${provider.name} failed $MAX_FAILED_IN_A_ROW times in a row (${fetched.reason})")
+                    }
+                }
+                continue
+            }
+            val fileId = item.fileId
+            if (fileId == null) { queue.drop(item); continue }
             val session = login?.takeIf { Duration.between(it.loggedInAt, clock()) < SESSION_RENEWAL } ?: when (val result = logIn()) {
                 is LoginResult.LoggedIn -> result.login
-                is LoginResult.Refused -> return pauseWith(result.reason)
-                is LoginResult.Failed -> return breakWith(result.reason)
+                is LoginResult.Refused -> { openSubtitlesEnded = { pauseWith(result.reason) }; continue }
+                is LoginResult.Failed -> { openSubtitlesEnded = { breakWith(result.reason) }; continue }
             }
-            when (val link = openSubtitles.downloadLink(item.fileId, session)) {
+            when (val link = openSubtitles.downloadLink(fileId, session)) {
                 is DownloadLink.Link -> {
                     link.resetAt?.let { queue.resetAt = it }
                     remaining = link.remaining
@@ -181,22 +243,15 @@ class SubtitleDownloadService internal constructor(
                         // each download asked for is counted, so it isn't asked for again and again while the files can't be fetched
                         queue.requeue(item)
                         return breakWith("the subtitle file of ${item.relativePath} couldn't be fetched")
-                    } else if (item.sync) {
-                        syncAndWrite(video, item, bytes, link.fileName)?.let { return pauseWith(it) }
-                        failedInARow = 0
-                    } else {
-                        val written = write(bytes, target(video, item, link.fileName))
-                            ?: return pauseWith("the subtitle couldn't be written next to ${item.relativePath}, is the library writable?")
-                        queue.done(item, written.name, clock())
-                        downloadedThisRun.incrementAndGet()
-                        failedInARow = 0
                     }
-                    if (link.remaining != null && link.remaining <= 0) return waitForTheNextDay()
+                    keep(video, item, bytes, link.fileName)?.let { return pauseWith(it) }
+                    failedInARow = 0
+                    if (link.remaining != null && link.remaining <= 0) openSubtitlesEnded = ::waitForTheNextDay
                 }
-                DownloadLink.LimitReached -> return waitForTheNextDay()
+                DownloadLink.LimitReached -> openSubtitlesEnded = ::waitForTheNextDay
                 DownloadLink.LoggedOut -> {
                     login = null
-                    if (loggedInAgain) return pauseWith("OpenSubtitles doesn't take the login, check OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD")
+                    if (loggedInAgain) openSubtitlesEnded = { pauseWith("OpenSubtitles doesn't take the login, check OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD") }
                     loggedInAgain = true
                 }
                 is DownloadLink.Gone -> queue.drop(item)
@@ -209,6 +264,23 @@ class SubtitleDownloadService internal constructor(
             }
         }
         logger.info("subtitle download: {} downloaded, {} queued{}", downloadedThisRun.get(), queue.size, if (queue.paused) ", stopped" else "")
+        if (queue.paused) return null
+        val ended = openSubtitlesEnded
+        val problem = if (ended != null && queue.any { it.provider == null }) ended() else null
+        if (resting.isNotEmpty() && queue.any { it.provider in resting }) return breakWith(resting.values.joinToString("; "))
+        return problem
+    }
+
+    /**
+     * Writes the subtitle [bytes] next to the [video], synced first if it was found by id ([syncAndWrite]). A problem
+     * only the admin can fix, if there is one.
+     */
+    private fun keep(video: File, item: SubtitleDownloadQueue.Item, bytes: ByteArray, fileName: String?): String? {
+        if (item.sync) return syncAndWrite(video, item, bytes, fileName)
+        val written = write(bytes, target(video, item, fileName))
+            ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
+        queue.done(item, written.name, clock())
+        downloadedThisRun.incrementAndGet()
         return null
     }
 
@@ -257,15 +329,22 @@ class SubtitleDownloadService internal constructor(
     private fun waitForTheNextDay(): String? {
         val now = clock()
         val resumeAt = queue.resetAt?.takeIf { it.isAfter(now) }?.plus(AFTER_RESET) ?: now.plus(BREAK_WITHOUT_RESET)
-        queue.resumeAt = resumeAt
+        waitUntil(resumeAt)
         remaining = 0
         logger.info("the subtitle downloads of today are used up, going on at {}", resumeAt)
         return null
     }
 
+    /** Only the subtitles of OpenSubtitles wait until [resumeAt], for its daily limit. */
+    private fun waitUntil(resumeAt: Instant) {
+        queue.resumeAt = resumeAt
+        queue.onlyOpenSubtitlesWaits = true
+    }
+
     /** Something which may pass by itself: on again in a while. */
     private fun breakWith(reason: String): String {
         queue.resumeAt = clock().plus(BREAK_AFTER_FAILURES)
+        queue.onlyOpenSubtitlesWaits = false
         logger.warn("subtitle download: {}, trying again in {}", reason, BREAK_AFTER_FAILURES)
         return reason
     }
@@ -293,7 +372,7 @@ class SubtitleDownloadService internal constructor(
          * then the one downloaded most. Null if there is none.
          */
         internal fun best(matches: List<SubtitleMatch>, language: String): SubtitleMatch? =
-            matches.filter { it.hashMatch && it.language == language && !it.foreignPartsOnly && it.fileId != null }
+            matches.filter { it.hashMatch && it.language == language && !it.foreignPartsOnly && it.downloadable }
                 .sortedWith(compareBy<SubtitleMatch> { it.hearingImpaired }.thenByDescending { it.downloadCount })
                 .firstOrNull()
 

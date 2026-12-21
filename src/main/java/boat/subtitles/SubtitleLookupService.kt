@@ -18,9 +18,15 @@ import java.util.concurrent.atomic.AtomicReference
  * Looks the videos without subtitles up on OpenSubtitles by their hash ([OpenSubtitlesHash]), for the admin page of the
  * missing subtitles. Nothing is downloaded and nothing in the library changes: it only tells which videos have a
  * subtitle which was timed on that very file. For a language without one it searches by the id of the movie or episode
- * ([SubtitleQueries]): those subtitles were timed on another release and have to be synced ([SubtitleSync]). One request at a time (paced by [OpenSubtitles]), on a thread of its own
- * and stoppable. What was found is kept in the [SubtitleLookupCache] (in `CACHE_DIR`), a video is only asked
- * for again when it changed or after a while.
+ * ([SubtitleQueries]): those subtitles were timed on another release and have to be synced ([SubtitleSync]).
+ *
+ * For the languages OpenSubtitles has no hash match in, the other [providers] (without an api key) are asked: those
+ * which know the hash first ([SubtitleProvider.searchByHash]), then, for a language still without a hash match, those
+ * which know the movie or episode ([SubtitleProvider.searchById]). Without `OPENSUBTITLES_APIKEY` only they are asked.
+ *
+ * Several videos at a time, the requests of each service paced by its client, on threads of their own and stoppable.
+ * What was found is kept in the [SubtitleLookupCache] (in `CACHE_DIR`), a video is only asked for again when it
+ * changed or after a while.
  */
 @Service
 class SubtitleLookupService internal constructor(
@@ -31,9 +37,10 @@ class SubtitleLookupService internal constructor(
     private val hash: (File) -> String?,
     private val query: (String) -> SubtitleQuery? = { null },
     private val workers: Int = 1,
+    private val providers: List<SubtitleProvider> = emptyList(),
 ) {
     @Autowired
-    constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService) : this(
+    constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders) : this(
         openSubtitles,
         SubtitleLookupCache(SubtitleLookupCache.file(settings.cacheDir)),
         Executor { Thread.ofVirtual().start(it) },
@@ -41,7 +48,10 @@ class SubtitleLookupService internal constructor(
         OpenSubtitlesHash::of,
         { relativePath -> SubtitleQueries.of(relativePath) { mediaProxyService.seriesImdbIdOf(it, MediaType.Series) } },
         WORKERS,
+        providers.all,
     )
+
+    private val providerNames = providers.map { it.name }
 
     sealed interface State {
         data object Idle : State
@@ -53,6 +63,9 @@ class SubtitleLookupService internal constructor(
             val done: Int get() = doneCount.get()
             val fromCache: Int get() = fromCacheCount.get()
             val failed: Int get() = failedCount.get()
+
+            /** The other providers which refused or asked for a break (a daily limit): not asked again in this run. */
+            internal val resting: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
             private val hashNanos = AtomicLong()
             private val hashes = AtomicInteger()
@@ -93,7 +106,14 @@ class SubtitleLookupService internal constructor(
 
     val state: State get() = currentState
 
-    val isConfigured: Boolean get() = openSubtitles.isConfigured
+    /** Whether anything can be asked: OpenSubtitles with its api key, or one of the other providers. */
+    val isConfigured: Boolean get() = openSubtitles.isConfigured || providers.isNotEmpty()
+
+    /** Whether OpenSubtitles is asked, it needs `OPENSUBTITLES_APIKEY`. */
+    val usesOpenSubtitles: Boolean get() = openSubtitles.isConfigured
+
+    /** The other providers asked, by their [SubtitleProvider.name]. */
+    val otherProviders: List<String> get() = providerNames
 
     /** What is known of the video at [relativePath] of [sizeBytes], null if it wasn't looked up (as it is now). */
     fun result(relativePath: String, sizeBytes: Long): SubtitleLookupCache.Lookup? = cache.get(relativePath)?.takeIf { it.size == sizeBytes }
@@ -166,7 +186,7 @@ class SubtitleLookupService internal constructor(
         if (!file.isFile) return null
         val size = file.length()
         val modified = file.lastModified()
-        if (cache.get(relativePath)?.isValid(size, modified, running.languages, clock()) == true) {
+        if (cache.get(relativePath)?.isValid(size, modified, running.languages, clock(), providerNames) == true) {
             running.fromCacheCount.incrementAndGet()
             return null
         }
@@ -179,17 +199,17 @@ class SubtitleLookupService internal constructor(
         }
         running.hashed(System.nanoTime() - hashStart)
         if (hash == null) {
-            // too small to be hashed, OpenSubtitles can't have it
-            cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, null, running.languages, clock().toEpochMilli(), emptyList()))
+            // too small to be hashed, nobody has it
+            cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, null, running.languages, clock().toEpochMilli(), emptyList(), providers = providerNames))
             return null
         }
         val searchStart = System.nanoTime()
-        val search = search(relativePath, hash, running.languages)
+        val (search, answered) = search(relativePath, hash, size, running.languages, running.resting)
         running.searched(System.nanoTime() - searchStart)
         return when (search) {
             is SubtitleSearch.Found -> {
                 failedInARow.set(0)
-                cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, hash, running.languages, clock().toEpochMilli(), search.matches))
+                cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, hash, running.languages, clock().toEpochMilli(), search.matches, providers = answered))
                 null
             }
             is SubtitleSearch.Refused -> "OpenSubtitles refused the api key (HTTP ${search.status}), check OPENSUBTITLES_APIKEY"
@@ -198,7 +218,7 @@ class SubtitleLookupService internal constructor(
                 logger.warn("the subtitle lookup of {} failed: {}", relativePath, search.reason)
                 running.failedCount.incrementAndGet()
                 if (failedInARow.incrementAndGet() >= MAX_FAILED_IN_A_ROW) {
-                    "OpenSubtitles didn't answer $MAX_FAILED_IN_A_ROW times in a row (${search.reason}), try again later"
+                    "${if (usesOpenSubtitles) "OpenSubtitles" else "the subtitle providers"} didn't answer $MAX_FAILED_IN_A_ROW times in a row (${search.reason}), try again later"
                 } else null
             }
         }
@@ -206,12 +226,67 @@ class SubtitleLookupService internal constructor(
 
     /**
      * The hash matches in [languages], and for the languages without one the best subtitles of the movie or episode (by
-     * its id), if the path tells it. Both with one request; only when the answer was cut (a movie with more than 50
-     * subtitles) and a language has no hash match is it asked for by the hash alone as well, the hash match may be among
-     * those cut. A failure of either is one of the lookup: it is looked up again.
+     * its id, if the path tells it), with the names of the other providers which answered. OpenSubtitles first
+     * ([searchOpenSubtitles]), its failure is one of the lookup (it is looked up again); then the [providers] for the
+     * languages still without a hash match, a failure of one of them only leaves it out (it is asked again next time).
+     * Without OpenSubtitles the lookup failed if none of them answered.
      */
-    private fun search(relativePath: String, hash: String, languages: List<String>): SubtitleSearch {
-        val id = runCatching { query(relativePath) }.getOrNull() ?: return openSubtitles.searchByHash(hash, languages)
+    private fun search(
+        relativePath: String, hash: String, size: Long, languages: List<String>, resting: MutableSet<String> = HashSet(),
+    ): Pair<SubtitleSearch, List<String>> {
+        val id = runCatching { query(relativePath) }.getOrNull()
+        val fromOpenSubtitles = if (usesOpenSubtitles) searchOpenSubtitles(hash, id, languages) else SubtitleSearch.Found(emptyList())
+        if (fromOpenSubtitles !is SubtitleSearch.Found) return fromOpenSubtitles to emptyList()
+        val byHash = fromOpenSubtitles.matches.filter { it.hashMatch }.toMutableList()
+        val byId = fromOpenSubtitles.matches.filter { !it.hashMatch }.toMutableList()
+        fun missing() = languages.filter { language -> byHash.none { it.language == language } }
+        val failed = mutableMapOf<String, String>()
+        fun ask(provider: SubtitleProvider, search: () -> SubtitleSearch): List<SubtitleMatch> {
+            if (provider.name in failed) return emptyList()
+            if (provider.name in resting) return emptyList<SubtitleMatch>().also { failed[provider.name] = "it is resting until the next lookup" }
+            fun rest(reason: String) {
+                failed[provider.name] = reason
+                if (resting.add(provider.name)) logger.warn("subtitle lookup: {} {}, it isn't asked again until the next lookup", provider.name, reason)
+            }
+            return when (val result = runCatching(search).getOrElse { SubtitleSearch.Failed(it.message ?: it.javaClass.simpleName) }) {
+                is SubtitleSearch.Found -> result.matches
+                is SubtitleSearch.Failed -> emptyList<SubtitleMatch>().also { failed[provider.name] = result.reason }
+                is SubtitleSearch.RateLimited -> emptyList<SubtitleMatch>().also { rest("asked to slow down (a daily limit?)") }
+                is SubtitleSearch.Refused -> emptyList<SubtitleMatch>().also { rest("refused (HTTP ${result.status}), a wrong api key or a daily limit") }
+            }
+        }
+        // the hash first: a subtitle timed on this very file needs no syncing
+        for (provider in providers) {
+            val wanted = missing().takeIf { it.isNotEmpty() } ?: break
+            val found = ask(provider) { provider.searchByHash(hash, size, wanted) }.filter { it.language in wanted }
+            byHash += found.filter { it.hashMatch }
+            // made for a file of the same size: likely the same release, synced all the same
+            byId += found.filter { !it.hashMatch }
+        }
+        // a language with enough candidates for syncing isn't asked for again, a provider with a daily limit comes last
+        fun needed() = missing().filter { language -> byId.count { it.language == language } < MAX_ID_MATCHES }
+        if (id != null) for (provider in providers) {
+            val wanted = needed().takeIf { it.isNotEmpty() } ?: break
+            byId += ask(provider) { provider.searchById(id, wanted) }.filter { !it.hashMatch && it.language in wanted }
+        }
+        failed.forEach { (provider, reason) -> logger.info("subtitle lookup of {}: {} failed, it is asked again next time: {}", relativePath, provider, reason) }
+        if (!usesOpenSubtitles && providers.isNotEmpty() && providers.all { it.name in failed }) {
+            return SubtitleSearch.Failed(failed.values.first()) to emptyList()
+        }
+        val withoutHashMatch = missing().toSet()
+        // a page of OpenSubtitles has up to 50, only the best few are candidates for syncing (and the cache stays small)
+        val best = byId.filter { it.language in withoutHashMatch }.groupBy { it.language }.values
+            .flatMap { SubtitleQueries.rankedById(it, relativePath.substringAfterLast('/')).take(MAX_ID_MATCHES) }
+        return SubtitleSearch.Found(byHash + best) to providerNames.filter { it !in failed }
+    }
+
+    /**
+     * The hash matches of OpenSubtitles in [languages] and the other subtitles of the movie or episode [id], both with
+     * one request; only when the answer was cut (a movie with more than 50 subtitles) and a language has no hash match
+     * is it asked for by the hash alone as well, the hash match may be among those cut.
+     */
+    private fun searchOpenSubtitles(hash: String, id: SubtitleQuery?, languages: List<String>): SubtitleSearch {
+        if (id == null) return openSubtitles.searchByHash(hash, languages)
         val combined = when (val search = openSubtitles.searchByHashAndId(hash, id, languages)) {
             is SubtitleSearch.Found -> search
             else -> return search
@@ -227,12 +302,8 @@ class SubtitleLookupService internal constructor(
                 else -> return search
             }
         }
-        val withoutHashMatch = missing().toSet()
         val known = byHash.mapNotNull { it.fileId }.toSet()
-        val others = combined.matches.filter { !it.hashMatch && it.language in withoutHashMatch && (it.fileId == null || it.fileId !in known) }
-        // a page of OpenSubtitles has up to 50, only the best few are candidates for syncing (and the cache stays small)
-        val best = others.groupBy { it.language }.values.flatMap { SubtitleQueries.rankedById(it, relativePath.substringAfterLast('/')).take(MAX_ID_MATCHES) }
-        return SubtitleSearch.Found(byHash + best)
+        return SubtitleSearch.Found(byHash + combined.matches.filter { !it.hashMatch && (it.fileId == null || it.fileId !in known) })
     }
 
     companion object {

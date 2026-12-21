@@ -3,13 +3,14 @@ package boat.subtitles
 /**
  * What a video of the library is to OpenSubtitles, for the search by id: the id in its folder name
  * ("Name (2020) {tmdb-123}", "Name {tvdb-456}") and, for an episode, the season and episode of its file name ("S01E02").
- * OpenSubtitles knows no TVDB ids, a TVDB series is asked for by its IMDb id ([seriesImdbId], from TheTVDB).
+ * OpenSubtitles knows no TVDB ids, a TVDB series is asked for there by its IMDb id ([seriesImdbId], from TheTVDB), Subvault
+ * by the TVDB id.
  */
 object SubtitleQueries {
     private val ID = Regex("""\{(tmdb|tvdb)-(\d+)}""", RegexOption.IGNORE_CASE)
     private val EPISODE = Regex("""(?i)(?<![a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})(?![0-9])""")
 
-    /** Null if the path has no id, or a TVDB id without an episode (a movie of TheTVDB) or without an IMDb id. */
+    /** Null if the path has no id, or a TVDB id without an episode (a movie of TheTVDB). */
     fun of(relativePath: String, seriesImdbId: (String) -> String?): SubtitleQuery? {
         val folders = relativePath.replace('\\', '/').split('/').dropLast(1)
         // the closest folder with an id, a series folder holds the season folders
@@ -21,7 +22,7 @@ object SubtitleQueries {
             provider.equals("tmdb", ignoreCase = true) && episode == null -> SubtitleQuery.Movie(number)
             provider.equals("tmdb", ignoreCase = true) -> SubtitleQuery.EpisodeByTmdb(number, episode!!.first, episode.second)
             episode == null -> null
-            else -> seriesImdbId("tvdb-$id")?.let { SubtitleQuery.EpisodeByImdb(it, episode.first, episode.second) }
+            else -> SubtitleQuery.EpisodeByTvdb(number, episode.first, episode.second, seriesImdbId("tvdb-$id"))
         }
     }
 
@@ -56,7 +57,7 @@ object SubtitleQueries {
      * ones and those without a file are left out.
      */
     fun rankedById(matches: List<SubtitleMatch>, videoName: String): List<SubtitleMatch> =
-        matches.filter { !it.foreignPartsOnly && it.fileId != null }
+        matches.filter { !it.foreignPartsOnly && it.downloadable }
             .sortedWith(
                 compareByDescending<SubtitleMatch> { similarity(videoName, it.release) }
                     .thenBy { it.hearingImpaired }

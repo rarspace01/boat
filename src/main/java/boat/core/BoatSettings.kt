@@ -54,6 +54,15 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
     val openSubtitlesUser: String? get() = value(OPENSUBTITLES_USER)
     val openSubtitlesPassword: String? get() = value(OPENSUBTITLES_PASSWORD)
 
+    /**
+     * The subtitle providers asked besides OpenSubtitles ("bsplayer,subtis,subvault,subdl"), all if not set, none for
+     * "none".
+     */
+    val subtitleProviders: String? get() = value(SUBTITLE_PROVIDERS)
+
+    /** The api key of SubDL (free with an account), its provider is only asked with it. */
+    val subDlApiKey: String? get() = value(SUBDL_APIKEY)
+
     /** The languages subtitles are looked for in, as written ("en,de"), English if not set. */
     val subtitleLanguages: List<String>
         get() = value(SUBTITLE_LANGUAGES)?.split(',', ' ')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
@@ -127,6 +136,8 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val OPENSUBTITLES_USER = "OPENSUBTITLES_USER"
         const val OPENSUBTITLES_PASSWORD = "OPENSUBTITLES_PASSWORD"
         const val SUBTITLE_LANGUAGES = "SUBTITLE_LANGUAGES"
+        const val SUBTITLE_PROVIDERS = "SUBTITLE_PROVIDERS"
+        const val SUBDL_APIKEY = "SUBDL_APIKEY"
         const val SUBTITLE_SYNC_MIN_FIT_PERCENT = "SUBTITLE_SYNC_MIN_FIT_PERCENT"
         const val TRANSCRIPTION_MEDIA_URL = "TRANSCRIPTION_MEDIA_URL"
         const val MODE = "MODE"

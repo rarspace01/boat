@@ -34,7 +34,9 @@ internal class SubtitleLookupServiceTest {
         hash: (File) -> String? = { it.nameWithoutExtension },
         executor: Executor = Executor { it.run() },
         query: (String) -> SubtitleQuery? = { null },
-    ) = SubtitleLookupService(openSubtitles, cache, executor, { now }, hash, query)
+        providers: List<SubtitleProvider> = emptyList(),
+        client: OpenSubtitles = openSubtitles,
+    ) = SubtitleLookupService(client, cache, executor, { now }, hash, query, providers = providers)
 
     private fun video(path: String) = File(base, path).apply { parentFile.mkdirs(); writeText("x") }.let { path }
 
@@ -202,7 +204,7 @@ internal class SubtitleLookupServiceTest {
 
         assertThat(asked).hasSize(10)
         assertThat(done(service).failed).isEqualTo(10)
-        assertThat(done(service).problem).contains("didn't answer 10 times")
+        assertThat(done(service).problem).contains("OpenSubtitles didn't answer 10 times")
         assertThat(service.result(videos[0], 1)).isNull()
     }
 
@@ -221,4 +223,129 @@ internal class SubtitleLookupServiceTest {
         assertThat(done(service).stopped).isTrue()
         assertThat(service.lookup(base, emptyList(), listOf("en"))).isFalse()
     }
+
+    private val episode = SubtitleQuery.EpisodeByTvdb(123, 1, 2, "tt0000042")
+
+    @Test
+    fun `should ask the other providers for the languages without a hash match, by the hash first and then by id`() {
+        // OpenSubtitles has a hash match in English only
+        answers = listOf(HttpHelper.PageResponse(200, match))
+        val bsPlayer = FakeSubtitleProvider("bsplayer")
+        bsPlayer.byHash = { languages -> SubtitleSearch.Found(listOf(bsPlayer.match("de", "1", hashMatch = true)).filter { it.language in languages }) }
+        val subvault = FakeSubtitleProvider("subvault")
+        subvault.byId = { _, languages -> SubtitleSearch.Found(languages.map { subvault.match(it, "s-$it", hashMatch = false, release = "WEB-GRP") }) }
+        val path = video("Series-Shows/D/Dobi {tvdb-123}/Dobi.S01E02.WEB-GRP.mkv")
+
+        service(query = { episode }, providers = listOf(bsPlayer, subvault)).lookup(base, listOf(path), listOf("en", "de", "fr"))
+
+        assertThat(bsPlayer.asked).containsExactly("hash:de,fr", "id:fr")
+        assertThat(subvault.asked).containsExactly("hash:fr", "id:fr")
+        val lookup = cache.get(path)!!
+        assertThat(lookup.matches.map { "${it.language}:${it.provider}:${it.hashMatch}" }).containsExactly(
+            "en:null:true", "de:bsplayer:true", "fr:subvault:false",
+        )
+        assertThat(lookup.providers).containsExactly("bsplayer", "subvault")
+    }
+
+    @Test
+    fun `should not ask the other providers when OpenSubtitles has hash matches in all languages`() {
+        val other = FakeSubtitleProvider("bsplayer")
+        val path = video("Series-Shows/D/Dobi/e01.mkv")
+
+        service(providers = listOf(other)).lookup(base, listOf(path), listOf("en"))
+
+        assertThat(other.asked).isEmpty()
+        assertThat(cache.get(path)!!.providers).containsExactly("bsplayer")
+    }
+
+    @Test
+    fun `should keep what was found when another provider fails and ask it again next time`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val other = FakeSubtitleProvider("bsplayer", byHash = { SubtitleSearch.Failed("down") })
+        val path = video("Series-Shows/D/Dobi/e01.mkv")
+        val service = service(providers = listOf(other))
+
+        service.lookup(base, listOf(path), listOf("en"))
+
+        assertThat(done(service).failed).isZero()
+        assertThat(cache.get(path)!!.providers).isEmpty()
+        service.lookup(base, listOf(path), listOf("en"))
+        assertThat(other.asked).hasSize(2)
+        assertThat(done(service).fromCache).isZero()
+
+        other.byHash = { SubtitleSearch.Found(emptyList()) }
+        service.lookup(base, listOf(path), listOf("en"))
+        service.lookup(base, listOf(path), listOf("en"))
+        assertThat(other.asked).hasSize(3)
+        assertThat(done(service).fromCache).isEqualTo(1)
+    }
+
+    @Test
+    fun `should look up without the api key of OpenSubtitles with the other providers only`() {
+        val noKey = FakeOpenSubtitlesTransport.client(FakeOpenSubtitlesTransport({ request -> asked += request.url; HttpHelper.PageResponse(200, none) }), key = null)
+        val other = FakeSubtitleProvider("bsplayer")
+        other.byHash = { languages -> SubtitleSearch.Found(languages.map { other.match(it, "1", hashMatch = true) }) }
+        val path = video("Series-Shows/D/Dobi/e01.mkv")
+
+        assertThat(service(client = noKey).isConfigured).isFalse()
+        val service = service(client = noKey, providers = listOf(other))
+        assertThat(service.isConfigured).isTrue()
+        assertThat(service.usesOpenSubtitles).isFalse()
+        service.lookup(base, listOf(path), listOf("en"))
+
+        assertThat(asked).isEmpty()
+        assertThat(cache.get(path)!!.matches.single().provider).isEqualTo("bsplayer")
+    }
+
+    @Test
+    fun `should count a video as failed without OpenSubtitles when no provider answered`() {
+        val noKey = FakeOpenSubtitlesTransport.client(FakeOpenSubtitlesTransport({ HttpHelper.PageResponse(200, none) }), key = null)
+        val other = FakeSubtitleProvider("bsplayer", byHash = { SubtitleSearch.Failed("down") })
+        val path = video("Series-Shows/D/Dobi/e01.mkv")
+        val service = service(client = noKey, providers = listOf(other))
+
+        service.lookup(base, listOf(path), listOf("en"))
+
+        assertThat(done(service).failed).isEqualTo(1)
+        assertThat(service.result(path, 1)).isNull()
+    }
+
+    @Test
+    fun `should keep a subtitle of a file of the same size as found by id, and not ask the id providers with enough candidates`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val subtis = FakeSubtitleProvider("subtis")
+        subtis.byHash = { SubtitleSearch.Found(listOf(subtis.match("es", "1", hashMatch = false, release = "Kebi.WEB"))) }
+        val subDl = FakeSubtitleProvider("subdl")
+        subDl.byId = { _, languages -> SubtitleSearch.Found(languages.flatMap { l -> (1..6).map { subDl.match(l, "$l$it", hashMatch = false) } }) }
+        val subvault = FakeSubtitleProvider("subvault")
+        val path = video("Movies/K/Kebi (2001) {tmdb-5}/Kebi.mkv")
+
+        service(query = { SubtitleQuery.Movie(5) }, providers = listOf(subtis, subDl, subvault)).lookup(base, listOf(path), listOf("es", "en"))
+
+        assertThat(subDl.asked).containsExactly("hash:es,en", "id:es,en")
+        // SubDL gave enough of both
+        assertThat(subvault.asked).containsExactly("hash:es,en")
+        val matches = cache.get(path)!!.matches
+        assertThat(matches.filter { it.provider == "subtis" }.single().hashMatch).isFalse()
+        assertThat(matches.count { it.language == "en" }).isEqualTo(SubtitleLookupService.MAX_ID_MATCHES)
+    }
+
+    @Test
+    fun `should not ask a provider again in the same lookup after it refused, and again in the next`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val subDl = FakeSubtitleProvider("subdl", byId = { _, _ -> SubtitleSearch.Refused(403) })
+        val videos = (1..3).map { video("Movies/K/Kebi $it {tmdb-$it}/Kebi.mkv") }
+        val service = service(query = { SubtitleQuery.Movie(1) }, providers = listOf(subDl))
+
+        service.lookup(base, videos, listOf("en"))
+
+        assertThat(subDl.asked.filter { it.startsWith("id") }).hasSize(1)
+        assertThat(done(service).failed).isZero()
+        assertThat(done(service).problem).isNull()
+        assertThat(cache.get(videos[2])!!.providers).isEmpty()
+
+        service.lookup(base, videos, listOf("en"))
+        assertThat(subDl.asked.filter { it.startsWith("id") }).hasSize(2)
+    }
 }
+
