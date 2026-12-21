@@ -112,18 +112,3 @@ jobs:
       - name: Import faster-whisper in the ARM image
         if: github.event_name == 'pull_request' && contains(matrix.platforms, 'arm64')
         run: docker run --rm --platform linux/arm64 boat-transcriber:arm64 python -c "import faster_whisper, av, ctranslate2, transcriber, platform; print(platform.machine(), faster_whisper.__version__, ctranslate2.__version__)"
-
-  cleanup:
-    needs: image
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      packages: write
-    steps:
-      - name: Delete old images except latest, gpu and rocm
-        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
-        with:
-          package-name: boat-transcriber
-          package-type: container
-          min-versions-to-keep: 3
-          ignore-versions: '^(latest|gpu|rocm)$'
