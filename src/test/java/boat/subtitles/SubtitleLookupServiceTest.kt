@@ -239,7 +239,8 @@ internal class SubtitleLookupServiceTest {
         service(query = { episode }, providers = listOf(bsPlayer, subvault)).lookup(base, listOf(path), listOf("en", "de", "fr"))
 
         assertThat(bsPlayer.asked).containsExactly("hash:de,fr", "id:fr")
-        assertThat(subvault.asked).containsExactly("hash:fr", "id:fr")
+        // asked with BSPlayer, it doesn't know of its hash match in German
+        assertThat(subvault.asked).containsExactly("hash:de,fr", "id:fr")
         val lookup = cache.get(path)!!
         assertThat(lookup.matches.map { "${it.language}:${it.provider}:${it.hashMatch}" }).containsExactly(
             "en:null:true", "de:bsplayer:true", "fr:subvault:false",
@@ -311,7 +312,7 @@ internal class SubtitleLookupServiceTest {
     }
 
     @Test
-    fun `should keep a subtitle of a file of the same size as found by id, and not ask the id providers with enough candidates`() {
+    fun `should keep a subtitle of a file of the same size as found by id, and keep only the best candidates`() {
         answers = listOf(HttpHelper.PageResponse(200, none))
         val subtis = FakeSubtitleProvider("subtis")
         subtis.byHash = { SubtitleSearch.Found(listOf(subtis.match("es", "1", hashMatch = false, release = "Kebi.WEB"))) }
@@ -323,8 +324,8 @@ internal class SubtitleLookupServiceTest {
         service(query = { SubtitleQuery.Movie(5) }, providers = listOf(subtis, subDl, subvault)).lookup(base, listOf(path), listOf("es", "en"))
 
         assertThat(subDl.asked).containsExactly("hash:es,en", "id:es,en")
-        // SubDL gave enough of both
-        assertThat(subvault.asked).containsExactly("hash:es,en")
+        // asked with SubDL, it doesn't know SubDL gave enough of both
+        assertThat(subvault.asked).containsExactly("hash:es,en", "id:es,en")
         val matches = cache.get(path)!!.matches
         assertThat(matches.filter { it.provider == "subtis" }.single().hashMatch).isFalse()
         assertThat(matches.count { it.language == "en" }).isEqualTo(SubtitleLookupService.MAX_ID_MATCHES)
@@ -347,5 +348,28 @@ internal class SubtitleLookupServiceTest {
         service.lookup(base, videos, listOf("en"))
         assertThat(subDl.asked.filter { it.startsWith("id") }).hasSize(2)
     }
-}
 
+    @Test
+    fun `should ask the providers of a step at the same time`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        // each answers only once the other was asked too: one after the other, the first would wait in vain
+        val bothAsked = java.util.concurrent.CountDownLatch(2)
+        fun waiting(name: String) = FakeSubtitleProvider(name).also { provider ->
+            provider.byHash = {
+                bothAsked.countDown()
+                if (bothAsked.await(5, java.util.concurrent.TimeUnit.SECONDS)) SubtitleSearch.Found(listOf(provider.match("en", name, hashMatch = true)))
+                else SubtitleSearch.Failed("asked one after the other")
+            }
+        }
+        val bsPlayer = waiting("bsplayer")
+        val subtis = waiting("subtis")
+        val path = video("Movies/K/Kebi (2001) {tmdb-5}/Kebi.mkv")
+
+        service(query = { SubtitleQuery.Movie(5) }, providers = listOf(bsPlayer, subtis)).lookup(base, listOf(path), listOf("en"))
+
+        val lookup = cache.get(path)!!
+        // in the order of the providers, whichever answered first
+        assertThat(lookup.matches.map { it.provider }).containsExactly("bsplayer", "subtis")
+        assertThat(lookup.providers).containsExactly("bsplayer", "subtis")
+    }
+}

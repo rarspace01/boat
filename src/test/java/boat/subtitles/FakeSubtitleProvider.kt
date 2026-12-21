@@ -10,7 +10,7 @@ internal class FakeSubtitleProvider(
     var files: (String) -> Fetched = { Fetched.File("1\n00:00:01,000 --> 00:00:02,000\nHello\n".toByteArray()) },
 ) : SubtitleProvider {
     /** "hash:en,de" and "id:en" in turn. */
-    val asked = mutableListOf<String>()
+    val asked: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
     val fetched = mutableListOf<String>()
 
     override fun searchByHash(hash: String, size: Long, languages: Collection<String>): SubtitleSearch {
