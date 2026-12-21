@@ -15,11 +15,18 @@ RUN apt-get update \
     && curl -fsSL https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor -o /etc/apt/keyrings/rocm.gpg \
     && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/${ROCM_VERSION} noble main" > /etc/apt/sources.list.d/rocm.list \
     && apt-get update \
-    # only what CTranslate2 links: the HIP runtime, hipBLAS and hipRAND (whose package doesn't name its rocRAND)
-    && apt-get install -y --no-install-recommends hip-runtime-amd hipblas hiprand rocrand \
-    # the kernels of the data center gpus (gfx9..), which the CTranslate2 wheels aren't built for, are most of the size
-    && find /opt/rocm/lib/rocblas/library /opt/rocm/lib/hipblaslt/library -name '*gfx9*' -delete \
+    && apt-get install -y --no-install-recommends hip-runtime-amd \
     && apt-get purge -y gnupg && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+# Only what CTranslate2 links: the HIP runtime (above), hipRAND (whose package doesn't name its rocRAND) and hipBLAS
+# with what it needs. A layer per big library: docker pulls the layers in parallel, one of them over one connection.
+# The kernels of the data center gpus (gfx9..), which the CTranslate2 wheels aren't built for, are most of rocBLAS and
+# hipBLASLt; they are deleted in the layer which installs them, a later one wouldn't make the image smaller.
+RUN apt-get update && apt-get install -y --no-install-recommends rocrand hiprand && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends rocblas \
+    && find /opt/rocm/lib/rocblas/library -name '*gfx9*' -delete && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends hipblaslt \
+    && find /opt/rocm/lib/hipblaslt/library -name '*gfx9*' -delete && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends hipblas && rm -rf /var/lib/apt/lists/*
 ENV LD_LIBRARY_PATH=/opt/rocm/lib
 
 WORKDIR /app
