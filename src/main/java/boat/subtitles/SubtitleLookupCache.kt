@@ -8,7 +8,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * What OpenSubtitles had for the videos of the library, by their path below the library root, so the lookup only asks
+ * What OpenSubtitles (and the other [SubtitleProvider]s) had for the videos of the library, by their path below the library root, so the lookup only asks
  * again for the new or changed files and after a while ([FOUND_AGAIN_AFTER], [NONE_AGAIN_AFTER]): subtitles are often
  * uploaded days after an episode. Kept in [file] (null only in memory), which is written every [saveEvery] lookups too.
  */
@@ -17,7 +17,8 @@ class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 
     /**
      * [hash] null if the file can't be hashed, [languages] the ones searched for. [matches] has the hash matches and,
      * for the languages without one, the subtitles found by id ([SubtitleMatch.hashMatch] false). [idSearched] false in
-     * a lookup of before the search by id: one without a hash match is looked up again.
+     * a lookup of before the search by id: one without a hash match is looked up again. [providers] the other
+     * [SubtitleProvider]s which answered (null in a lookup of before there were any).
      */
     data class Lookup(
         val size: Long,
@@ -27,11 +28,17 @@ class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 
         val searchedAt: Long,
         val matches: List<SubtitleMatch>,
         val idSearched: Boolean = true,
+        val providers: List<String>? = null,
     ) {
-        /** Whether it still tells what OpenSubtitles has for the file in [wanted] at [now]. */
-        fun isValid(size: Long, modified: Long, wanted: Collection<String>, now: Instant): Boolean {
+        /**
+         * Whether it still tells what OpenSubtitles and the [enabled] providers have for the file in [wanted] at [now].
+         * A provider which wasn't asked (it failed, or it came since) only matters for a language without a hash match.
+         */
+        fun isValid(size: Long, modified: Long, wanted: Collection<String>, now: Instant, enabled: Collection<String> = emptyList()): Boolean {
             if (size != this.size || modified != this.modified || !languages.containsAll(wanted)) return false
-            if (!idSearched && wanted.any { language -> matches.none { it.hashMatch && it.language == language } }) return false
+            val withoutHashMatch = wanted.any { language -> matches.none { it.hashMatch && it.language == language } }
+            if (!idSearched && withoutHashMatch) return false
+            if (withoutHashMatch && !providers.orEmpty().containsAll(enabled)) return false
             val again = if (matches.any { it.language in wanted }) FOUND_AGAIN_AFTER else NONE_AGAIN_AFTER
             return Instant.ofEpochMilli(searchedAt).plus(again).isAfter(now)
         }

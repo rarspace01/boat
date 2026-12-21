@@ -33,7 +33,9 @@ internal class SubtitleCheckControllerTest {
         }
     }
     private val lookups: SubtitleLookupService = mockk(relaxed = true)
-    private val downloads: SubtitleDownloadService = mockk(relaxed = true)
+    private val downloads: SubtitleDownloadService = mockk<SubtitleDownloadService>(relaxed = true).also { downloads ->
+        every { downloads.canFetch(any()) } answers { firstArg<SubtitleMatch>().downloadable }
+    }
     private val controller = SubtitleCheckController(analysis, settings, lookups, downloads)
 
     private fun streams(vararg subtitles: SubtitleStream) =
@@ -169,7 +171,7 @@ internal class SubtitleCheckControllerTest {
 
         assertThat(controller.subtitlesPage()).contains("looked up 0 of 2 videos", "stopSubtitleLookup", "refresh", "disabled")
         assertThat(SubtitleCheckController.timesText(null, null)).isEmpty()
-        assertThat(SubtitleCheckController.timesText(850, 1200)).isEqualTo(", 850 ms reading the hash and 1200 ms asking OpenSubtitles per video")
+        assertThat(SubtitleCheckController.timesText(850, 1200)).isEqualTo(", 850 ms reading the hash and 1200 ms asking for subtitles per video")
         controller.stopSubtitleLookup()
         verify { lookups.stop() }
     }

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component
 /**
  * A subtitle of the [SubtitleDownloadQueue], one per video ([relativePath]) and [language]: queued while [queuedAt]
  * is set (the order of the queue), else downloaded as [fileName] or [rejected] after syncing. Its id joins both.
+ * [fileId] is the one of OpenSubtitles, a subtitle of another [provider] is fetched from its [url].
  */
 @Document("subtitle_downloads")
 data class SubtitleDownloadRecord(
@@ -17,7 +18,7 @@ data class SubtitleDownloadRecord(
     val id: String,
     val relativePath: String,
     val language: String,
-    val fileId: Long,
+    val fileId: Long?,
     val hearingImpaired: Boolean,
     val sync: Boolean = false,
     val queuedAt: Long? = null,
@@ -25,6 +26,8 @@ data class SubtitleDownloadRecord(
     val at: Long? = null,
     val fit: Double? = null,
     val rejected: String? = null,
+    val provider: String? = null,
+    val url: String? = null,
 ) {
     companion object {
         fun id(relativePath: String, language: String) = "$language:$relativePath"
@@ -39,6 +42,8 @@ data class SubtitleDownloadState(
     val resumeAt: Long? = null,
     val paused: Boolean = false,
     val resetAt: Long? = null,
+    /** [resumeAt] is the wait for the daily limit of OpenSubtitles: the subtitles of the other providers go on meanwhile */
+    val onlyOpenSubtitlesWaits: Boolean = false,
 ) {
     companion object {
         const val ID = "state"

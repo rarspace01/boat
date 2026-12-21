@@ -15,7 +15,10 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.time.Instant
 
-/** A subtitle OpenSubtitles has for a video. [hashMatch] if it was uploaded with the hash of this very file. */
+/**
+ * A subtitle OpenSubtitles or another [SubtitleProvider] has for a video. [hashMatch] if it was uploaded with the hash
+ * of this very file.
+ */
 data class SubtitleMatch(
     val language: String,
     val release: String?,
@@ -29,7 +32,14 @@ data class SubtitleMatch(
     val fileId: Long?,
     /** what OpenSubtitles takes the video for, e.g. "Show S01E02" */
     val feature: String?,
-)
+    /** the [SubtitleProvider.name] which found it, null for OpenSubtitles (and in the lookups of before there were others) */
+    val provider: String? = null,
+    /** where the file of a [provider] is fetched from, it has no download step */
+    val url: String? = null,
+) {
+    /** Whether it can be downloaded: OpenSubtitles needs the [fileId], another provider the [url]. */
+    val downloadable: Boolean get() = if (provider == null) fileId != null else url != null
+}
 
 /** What a video is to OpenSubtitles, for the search by id when its hash isn't known there. */
 sealed interface SubtitleQuery {
@@ -41,6 +51,12 @@ sealed interface SubtitleQuery {
 
     /** An episode of the series with the TMDB id [tmdbId]. */
     data class EpisodeByTmdb(val tmdbId: Long, val season: Int, val episode: Int) : SubtitleQuery
+
+    /**
+     * An episode of the series with the TVDB id [tvdbId] (Subvault knows it), [imdbId] the IMDb id TheTVDB tells for it
+     * (OpenSubtitles knows no TVDB ids), null if it tells none.
+     */
+    data class EpisodeByTvdb(val tvdbId: Long, val season: Int, val episode: Int, val imdbId: String?) : SubtitleQuery
 }
 
 /** What a search gave. */
@@ -284,8 +300,12 @@ class OpenSubtitles internal constructor(
             when (query) {
                 is SubtitleQuery.Movie -> parameters["tmdb_id"] = query.tmdbId.toString()
                 is SubtitleQuery.EpisodeByImdb -> {
-                    // the number without "tt" and leading zeros
-                    parameters["parent_imdb_id"] = query.imdbId.removePrefix("tt").trimStart('0').takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return null
+                    parameters["parent_imdb_id"] = imdbNumber(query.imdbId) ?: return null
+                    parameters["season_number"] = query.season.toString()
+                    parameters["episode_number"] = query.episode.toString()
+                }
+                is SubtitleQuery.EpisodeByTvdb -> {
+                    parameters["parent_imdb_id"] = query.imdbId?.let(::imdbNumber) ?: return null
                     parameters["season_number"] = query.season.toString()
                     parameters["episode_number"] = query.episode.toString()
                 }
@@ -297,6 +317,9 @@ class OpenSubtitles internal constructor(
             }
             return "$API_URL/subtitles?" + parameters.entries.joinToString("&") { (name, value) -> name + "=" + encode(value) }
         }
+
+        /** The number of an IMDb id without "tt" and leading zeros, null if it isn't one. */
+        private fun imdbNumber(imdbId: String) = imdbId.removePrefix("tt").trimStart('0').takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
 
         private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8).replace("%2C", ",")
 
@@ -331,7 +354,6 @@ class OpenSubtitles internal constructor(
             )
         }
 
-        /** The subtitles of an answer of `/subtitles`, null if it isn't one. */
         /** Whether the answer with [read] subtitles has all of them: OpenSubtitles tells how many there are. */
         internal fun isComplete(json: String, read: Int): Boolean {
             val root = runCatching { JsonParser.parseString(json) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return true
@@ -339,6 +361,7 @@ class OpenSubtitles internal constructor(
             return total <= read
         }
 
+        /** The subtitles of an answer of `/subtitles`, null if it isn't one. */
         internal fun parse(json: String): List<SubtitleMatch>? {
             val root = runCatching { JsonParser.parseString(json) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
             val data = root["data"]?.takeIf { it.isJsonArray }?.asJsonArray ?: return null

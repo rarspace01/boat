@@ -17,15 +17,18 @@ import java.time.Instant
 class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile: File? = null) {
 
     /**
-     * The subtitle [fileId] of OpenSubtitles for the video at [relativePath] in [language]. [sync]: it was found by id,
-     * not by the hash of the video, and is synced to it before it is kept ([SubtitleSync]).
+     * The subtitle [fileId] of OpenSubtitles for the video at [relativePath] in [language], or the one at [url] of
+     * another [provider] ([SubtitleProvider.name]). [sync]: it was found by id, not by the hash of the video, and is
+     * synced to it before it is kept ([SubtitleSync]).
      */
     data class Item(
         val relativePath: String,
         val language: String,
-        val fileId: Long,
+        val fileId: Long?,
         val hearingImpaired: Boolean,
         val sync: Boolean = false,
+        val provider: String? = null,
+        val url: String? = null,
     )
 
     /**
@@ -102,11 +105,11 @@ class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile
         }
     }
 
-    private fun SubtitleDownloadRecord.item() = Item(relativePath, language, fileId, hearingImpaired, sync)
+    private fun SubtitleDownloadRecord.item() = Item(relativePath, language, fileId, hearingImpaired, sync, provider, url)
 
     private fun record(item: Item, queuedAt: Long) = SubtitleDownloadRecord(
         SubtitleDownloadRecord.id(item.relativePath, item.language), item.relativePath, item.language, item.fileId,
-        item.hearingImpaired, item.sync, queuedAt = queuedAt,
+        item.hearingImpaired, item.sync, queuedAt = queuedAt, provider = item.provider, url = item.url,
     )
 
     /** A change in memory, then written to the store; a failed write is logged, the queue goes on. */
@@ -133,8 +136,11 @@ class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile
         }
     }
 
-    /** The next item to download, null if the queue is empty. */
-    fun next(): Item? = synchronized(lock) { items.firstOrNull() }
+    /** The next item to download which is [eligible], null if there is none. */
+    fun next(eligible: (Item) -> Boolean = { true }): Item? = synchronized(lock) { items.firstOrNull(eligible) }
+
+    /** Whether an item which is [eligible] is queued. */
+    fun any(eligible: (Item) -> Boolean): Boolean = synchronized(lock) { items.any(eligible) }
 
     private fun finish(item: Item, result: Downloaded) {
         change({
@@ -172,7 +178,7 @@ class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile
         change({ store.delete(ids); store.save(state) }) {
             ids = items.map { SubtitleDownloadRecord.id(it.relativePath, it.language) }
             items.clear()
-            state = state.copy(resumeAt = null)
+            state = state.copy(resumeAt = null, onlyOpenSubtitlesWaits = false)
         }
     }
 
@@ -197,6 +203,11 @@ class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile
     var resumeAt: Instant?
         get() = synchronized(lock) { state.resumeAt?.let(Instant::ofEpochMilli) }
         set(value) = changeState { it.copy(resumeAt = value?.toEpochMilli()) }
+
+    /** Whether [resumeAt] is only the wait for the daily limit of OpenSubtitles, the other providers have none. */
+    var onlyOpenSubtitlesWaits: Boolean
+        get() = synchronized(lock) { state.onlyOpenSubtitlesWaits }
+        set(value) = changeState { it.copy(onlyOpenSubtitlesWaits = value) }
 
     /** Stopped by the admin: it only goes on when asked. */
     var paused: Boolean

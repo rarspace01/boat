@@ -34,6 +34,8 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
 | `OPENSUBTITLES_APIKEY` | | an api key of [opensubtitles.com](https://www.opensubtitles.com/consumers), to look the videos without subtitles up by their hash (admin panel, *Missing subtitles*) |
 | `OPENSUBTITLES_USER`, `OPENSUBTITLES_PASSWORD` | | the account of opensubtitles.com whose daily download limit the downloads of subtitles use (VIP: 1000 a day) |
+| `SUBTITLE_PROVIDERS` | `bsplayer,subtis,subvault,subdl` | the other subtitle services asked for the languages OpenSubtitles has no hash match in (and on their own without `OPENSUBTITLES_APIKEY`), `none` turns them off; see [Videos without subtitles](#videos-without-subtitles) |
+| `SUBDL_APIKEY` | | an api key of [SubDL](https://subdl.com) (free with an account), its subtitles are only looked up with it |
 | `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
 | `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
@@ -262,14 +264,32 @@ Of the subtitles found by id only the five best of each language are kept; a loo
 again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
 otherwise.
 
-With `OPENSUBTITLES_USER` and `OPENSUBTITLES_PASSWORD` set as well, the hash matches can be downloaded: per video and
+For the languages OpenSubtitles has no hash match in, the services of `SUBTITLE_PROVIDERS` are asked; all but SubDL need
+neither an api key nor an account and have no daily limit. Without `OPENSUBTITLES_APIKEY` only they are asked. Those
+which know the hash come first, a subtitle timed on that very file needs no syncing; then, for a language still without
+a hash match and with fewer than five candidates for syncing, those which know the movie or episode (SubDL, which has a
+daily limit, last). Their subtitles are "found by id" like those of OpenSubtitles:
+
+| Provider | Finds | Languages | Notes |
+| --- | --- | --- | --- |
+| `bsplayer` | hash matches, by the hash of OpenSubtitles and the size of the file | 23 (English, German, French, Spanish, …) | the SOAP api of [BSPlayer](https://bsplayer-subtitles.com), two requests a second. It only answers on plain http (its https certificate isn't valid); no account and nothing secret is sent |
+| `subtis` | Spanish subtitles of movies by the hash, else by the size of the file | Spanish | [Subtis](https://subt.is). One found by the size was made for a file of the same size, most likely the same release: it is synced and checked all the same. Two requests a second |
+| `subvault` | episodes, by the `{tvdb-…}` of their series | 43 | [Subvault](https://subvault.tv) (Gestdown before) has the subtitles of Addic7ed, made for a named release ("WEB-GROUP"), which helps picking the one to sync. Two requests a second; an episode it is still fetching from Addic7ed is asked for again next time. No movies |
+| `subdl` | movies by their `{tmdb-…}`, episodes by the `{tmdb-…}` or the IMDb id of their series | 70 | needs `SUBDL_APIKEY`, whose searches and downloads of a day are limited. One request a second. Its files are zip archives, those with more than one subtitle (season packs, a movie on two discs) are left out. When it refuses (the limit, a wrong key) it isn't asked again until the next lookup, and its downloads wait an hour |
+
+A provider which fails only leaves its subtitles out, the video is asked for again next time; a video looked up before a
+provider was turned on is looked up again where it has no hash match. The page tells which provider a subtitle comes from.
+
+With `OPENSUBTITLES_USER` and `OPENSUBTITLES_PASSWORD` set as well, the hash matches of OpenSubtitles can be downloaded,
+those of the other providers without them: per video and
 language the best one (no forced ones, those without the sounds written out first, then the one downloaded most) is
 written next to the video as `Video.en.srt` (`Video.en.sdh.srt` if there is only one with the sounds written out), the
 names Plex and VLC take. An existing subtitle file is never replaced, and the library has to be writable. Each download
 counts against the daily limit of the account (VIP: 1000), so the queue is worked through over days: when the downloads of
 the day are used up it waits until OpenSubtitles renews them and goes on by itself, also after a restart (the queue is
 kept in MongoDB, with what was downloaded: it isn't a cache, a lost record would cost downloads again; a
-`subtitleDownloads.json` of before is taken over once). It can be stopped, continued and cleared on the page. A login is valid for a day and
+`subtitleDownloads.json` of before is taken over once). The subtitles of the other providers are fetched in the
+same run, also while those of OpenSubtitles wait for the next day. It can be stopped, continued and cleared on the page. A login is valid for a day and
 only sent to OpenSubtitles. The page lists a downloaded video until the videos are read again.
 
 The subtitles found by id are only downloaded when asked for (a button of their own) and when
@@ -278,7 +298,7 @@ language the release most like the file name (the same release group, source and
 the speech of the video by ffsubsync (moved, and stretched for another frame rate) and only kept if it then fits at least
 `SUBTITLE_SYNC_MIN_FIT_PERCENT`. The fit compares how often subtitle and speech agree with how often they would by chance:
 a subtitle of the same cut fits far better than one of another cut or video (the default is a first guess); the page
-shows the fit of each synced subtitle, so the setting can be tuned. One which doesn't fit is not written and not downloaded again, it counts
+shows the fit of each synced subtitle, so the setting can be tuned. One which doesn't fit is not written and not downloaded again, one of OpenSubtitles counts
 against the daily limit all the same. ffsubsync decodes the sound of the whole video, which on the mount means reading
 the whole file, a minute or more per video.
 
@@ -286,7 +306,7 @@ the whole file, a minute or more per video.
 
 `./gradlew test` runs the offline unit tests, `./gradlew integrationTest` the integration tests (`boat.app`,
 `boat.repositories`), `./gradlew check` both. `./gradlew liveTest` runs those which need the internet (search engines,
-TMDB, TVDB, trackers). `./gradlew jacocoTestReport` writes the coverage of unit and integration tests to
+TMDB, TVDB, trackers, the subtitle providers). `./gradlew jacocoTestReport` writes the coverage of unit and integration tests to
 `build/reports/jacoco/test`. CI runs the integration tests in a job of their own, next to the build.
 
 The tests in `boat.app` start the whole application offline: MongoDB runs in the test JVM, the internet is replaced by
