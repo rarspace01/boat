@@ -16,6 +16,7 @@ Settings (environment):
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
 """
 import base64
+import http.client
 import io
 import json
 import logging
@@ -40,12 +41,44 @@ LANGUAGE_WINDOWS = 5
 WINDOW_SAMPLES = 30 * SAMPLING_RATE
 # below that (the mean of the stretches) the language counts as unsure and the video is skipped
 MIN_LANGUAGE_PROBABILITY = 0.5
+# boat keeps a video for its client 10 minutes without a heartbeat, also over a restart of boat: a client asks again
+# that long while boat can't be reached, then gives up on the video
+RETRY_SECONDS = 9 * 60
+RETRY_PAUSE_SECONDS = 15
+# what boat (or a proxy in front of it) answers while it starts or stops
+UNAVAILABLE_STATUSES = {502, 503, 504}
 
 log = logging.getLogger("transcriber")
 
 
 class NotOurs(Exception):
     """boat gave the video to another client (this one was silent too long) or it was cleared."""
+
+
+class BoatUnavailable(Exception):
+    """boat can't be reached or broke the connection off, mostly because it restarts: worth asking again."""
+
+
+# what urllib raises when the connection fails or breaks off (ConnectionError covers refused and reset)
+CONNECTION_ERRORS = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, socket.timeout)
+
+
+def unavailable(what, error):
+    return BoatUnavailable(f"{what}: {getattr(error, 'reason', None) or error}")
+
+
+def with_retries(action, keep_going=lambda: True, sleep=time.sleep, clock=time.monotonic, seconds=RETRY_SECONDS):
+    """action() again while boat is unavailable, for [seconds] at most; the last BoatUnavailable is raised then."""
+    deadline = None
+    while True:
+        try:
+            return action()
+        except BoatUnavailable as error:
+            deadline = deadline if deadline is not None else clock() + seconds
+            if clock() >= deadline or not keep_going():
+                raise
+            log.warning("%s, asking again in %s s", error, RETRY_PAUSE_SECONDS)
+            sleep(RETRY_PAUSE_SECONDS)
 
 
 class Boat:
@@ -66,7 +99,14 @@ class Boat:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 return response.status, response.read()
         except urllib.error.HTTPError as error:
-            return error.code, error.read()
+            body = error.read()
+            if error.code in UNAVAILABLE_STATUSES:
+                # 503 is also boat's answer to a claim while it can't hand out videos, with the reason
+                reason = body[:200].decode("utf-8", "replace").strip()
+                raise BoatUnavailable(f"{path.rsplit('/', 1)[-1]}: boat answers HTTP {error.code}" + (f" ({reason})" if reason else ""))
+            return error.code, body
+        except CONNECTION_ERRORS as error:
+            raise unavailable(f"{path.rsplit('/', 1)[-1]}: boat can't be reached", error)
 
     def claim(self):
         """The next video {"id", "relativePath", "languages"}, None if there is nothing to do."""
@@ -79,7 +119,8 @@ class Boat:
 
     def audio(self, job_id, keep_going=lambda: True, sleep=time.sleep):
         """The sound of the video as 16 kHz mono FLAC, boat extracts it with ffmpeg as it sends it (minutes for a film).
-        Waits for its turn while boat is busy with others; a connection boat broke off (ffmpeg failed midway) raises."""
+        Waits for its turn while boat is busy with others. A connection which fails or breaks off raises BoatUnavailable:
+        boat restarted, or ffmpeg failed midway (it breaks the connection off then, a short answer would look whole)."""
         query = urllib.parse.urlencode({"client": self.client})
         waited = 0
         while True:
@@ -93,6 +134,8 @@ class Boat:
                 body = error.read()[:300].decode("utf-8", "replace")
                 if error.code == 409:
                     raise NotOurs()
+                if error.code in UNAVAILABLE_STATUSES:
+                    raise BoatUnavailable(f"audio: boat answers HTTP {error.code}")
                 if error.code != 429:
                     raise RuntimeError(f"audio: HTTP {error.code} {body}")
                 pause = int(error.headers.get("Retry-After") or 60)
@@ -101,6 +144,8 @@ class Boat:
                 log.info("boat is busy with the sound of other videos, asking again in %s s", pause)
                 sleep(pause)
                 waited += pause
+            except CONNECTION_ERRORS as error:
+                raise unavailable("audio: the sound was cut off or boat can't be reached", error)
 
     def heartbeat(self, job_id):
         status, body = self._post(f"/{job_id}/heartbeat")
@@ -251,7 +296,7 @@ class Whisper:
         return done
 
 
-def work_on(boat, job, whisper, decode=decode_audio):
+def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=time.monotonic):
     """Transcribes one video in a language boat wants, with a heartbeat to boat while it works. The file name written,
     or None (skipped, failed or no longer ours)."""
     stop = threading.Event()
@@ -273,30 +318,47 @@ def work_on(boat, job, whisper, decode=decode_audio):
     started = time.monotonic()
     try:
         log.info("transcribing %s", job["relativePath"])
-        audio = decode(boat.audio(job["id"], lambda: not lost.is_set()))
+        def retried(action):
+            return with_retries(action, lambda: not lost.is_set(), sleep, clock)
+
+        audio = decode(retried(lambda: boat.audio(job["id"], lambda: not lost.is_set())))
         language, probability, heard = whisper.detect(audio)
         log.info("spoken: %s", heard)
         skip = check_language(language, probability, heard, job.get("languages") or [])
         if skip is not None:
             reported, reason = skip
             log.info("%s skipped: %s", job["relativePath"], reason or f"speaks {language}, wanted {', '.join(job['languages'])}")
-            boat.skip(job["id"], reported, reason)
+            retried(lambda: boat.skip(job["id"], reported, reason))
             return None
         segments = whisper.transcribe(audio, language, lambda: not lost.is_set())
         if lost.is_set():
             raise NotOurs()
-        file_name = boat.result(job["id"], to_srt(segments), language)
+        srt = to_srt(segments)
+        # the transcript is kept while boat restarts
+        file_name = retried(lambda: boat.result(job["id"], srt, language))
         log.info("%s written in %.0f minutes", file_name, (time.monotonic() - started) / 60)
         return file_name
     except NotOurs:
         log.warning("%s was given to another client, dropped", job["relativePath"])
         return None
+    except BoatUnavailable as error:
+        log.warning("gave up on %s: %s", job["relativePath"], error)
+        report_failure(boat, job, str(error))
+        return None
     except Exception as error:
         log.exception("transcription of %s failed", job["relativePath"])
-        boat.fail(job["id"], f"{type(error).__name__}: {error}")
+        report_failure(boat, job, f"{type(error).__name__}: {error}")
         return None
     finally:
         stop.set()
+
+
+def report_failure(boat, job, error):
+    """Tells boat the video failed; if boat can't be reached, it gives the video to the next client by itself."""
+    try:
+        boat.fail(job["id"], error)
+    except (BoatUnavailable, NotOurs) as unreachable:
+        log.warning("couldn't tell boat that %s failed: %s", job["relativePath"], unreachable)
 
 
 def run(boat, whisper, poll_seconds, running, decode=decode_audio):
@@ -304,7 +366,8 @@ def run(boat, whisper, poll_seconds, running, decode=decode_audio):
         try:
             job = boat.claim()
         except Exception as error:
-            log.warning("boat can't be reached: %s", error)
+            # restarting, or not configured (503 with the reason): asked again after the pause
+            log.warning("no video from boat: %s", error)
             job = None
         if job is None:
             for _ in range(poll_seconds):
@@ -312,7 +375,11 @@ def run(boat, whisper, poll_seconds, running, decode=decode_audio):
                     return
                 time.sleep(1)
             continue
-        work_on(boat, job, whisper, decode)
+        try:
+            work_on(boat, job, whisper, decode)
+        except Exception:
+            # a client which stops would wait for Docker to start it again, the video goes on after the lease
+            log.exception("working on %s went wrong", job.get("relativePath"))
 
 
 def main():

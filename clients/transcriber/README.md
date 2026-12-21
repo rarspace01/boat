@@ -69,6 +69,10 @@ docker rm -f boat-transcriber            # stops and removes it
 
 A video stopped in the middle goes to the next client after 10 minutes; nothing else has to be cleaned up.
 
+A restart of boat doesn't cost the video: while boat can't be reached (or answers 502, 503 or 504), the client asks
+again every 15 seconds for up to 9 minutes, with the sound it is fetching or the finished subtitle it is uploading;
+boat keeps the video for it that long. Only then does it give up on the video, which goes to a client again.
+
 ### When it doesn't work
 
 | Message | |
