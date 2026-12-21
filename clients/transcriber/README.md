@@ -30,7 +30,9 @@ The values have to reach `bash`: in `BOAT_URL=... curl ... | bash` only `curl` w
 
 - **NVIDIA** (Linux x86-64, also in WSL 2) needs only the driver, not the Container Toolkit. It takes `large-v3-turbo`,
   with less memory (`int8_float16`) or on the cpu if the gpu can't do it. **AMD** gpus need Docker (below).
-- **A Mac** and a computer without a gpu use the cpu with the model `small`; `WHISPER_MODEL=medium` in front takes
+- **A Mac with an Apple chip** (M1 or newer, macOS 13.5 or newer) uses its gpu with `large-v3-turbo`, through
+  [MLX](https://github.com/ml-explore/mlx-examples/tree/main/whisper); if that doesn't work, its cpu.
+- **A Mac with an Intel chip** and a computer without a gpu use the cpu with the model `small`; `WHISPER_MODEL=medium` in front takes
   another one, as with every [setting](#settings).
 - It needs about 1.5 GB of disk, 5 GB with an NVIDIA gpu. Linux without glibc (Alpine) needs Docker.
 - The password is kept in `~/.boat-transcriber/config`, readable by that user only. Whoever has it can fetch the sound
@@ -167,7 +169,7 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `BOAT_USER`, `BOAT_PASSWORD` | | **required**, the user with the role `TRANSCRIBER` |
 | `CLIENT_NAME` | host name | tells several clients of one user apart on the page of boat |
 | `WHISPER_MODEL` | `large-v3-turbo` | `small` or `medium` are much faster on a cpu, `large-v3` is the most accurate |
-| `WHISPER_DEVICE` | `auto` | `cpu` or `cuda` (NVIDIA and AMD), auto takes the gpu if there is one |
+| `WHISPER_DEVICE` | `auto` | `cpu`, `cuda` (NVIDIA and AMD) or `mlx` (the gpu of an Apple chip, needs `requirements-mlx.txt`); auto takes a `cuda` gpu if there is one, `contribute.sh` tries `mlx` as well |
 | `WHISPER_COMPUTE` | `int8` on a cpu, `float16` on a gpu | |
 | `WHISPER_THREADS` | all cores | |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |

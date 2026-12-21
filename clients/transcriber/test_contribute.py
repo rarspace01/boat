@@ -96,6 +96,7 @@ echo "uv $*" >> '{self.log}'""")
         client = f"{self.home}/transcriber.py cpu:int8 small {address} p\"w $x'"
         self.assertIn(client, self.logged())
         self.assertNotIn("requirements-gpu.txt", self.logged())
+        self.assertNotIn("requirements-mlx.txt", self.logged())
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.home, "config")).st_mode), 0o600)
         self.assertNotIn("p\"w", result.stdout + result.stderr)
         self.assertIn("running (pid", self.run_script("status").stdout)
@@ -121,6 +122,20 @@ echo "uv $*" >> '{self.log}'""")
     def test_takes_the_cpu_when_the_gpu_doesnt_work(self):
         self.tool("nvidia-smi", "echo 'GPU 0: Some Card'")
         self.run_script(FAKE_BROKEN="cuda:float16 cuda:int8_float16 cuda:int8_float32")
+
+        self.assertIn("transcriber.py cpu:int8 small", self.logged())
+
+    def test_takes_the_gpu_of_an_apple_chip(self):
+        self.tool("uname", 'case "$1" in -s) echo Darwin ;; *) echo arm64 ;; esac')
+        result = self.run_script()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("requirements-mlx.txt", self.logged())
+        self.assertIn("transcriber.py mlx: large-v3-turbo", self.logged())
+
+    def test_takes_the_cpu_of_an_apple_chip_when_mlx_doesnt_work(self):
+        self.tool("uname", 'case "$1" in -s) echo Darwin ;; *) echo arm64 ;; esac')
+        self.run_script(FAKE_BROKEN="mlx:")
 
         self.assertIn("transcriber.py cpu:int8 small", self.logged())
 
