@@ -183,11 +183,15 @@ cuda_libraries() {
 # library ends the process, it doesn't raise an error.
 works() {
     (cd "$HOME_DIR" && "$PYTHON" - <<'PYTHON_TEST'
+import os
+
 import numpy
 import transcriber
 
 noise = numpy.random.default_rng(1).normal(0, 0.05, 5 * transcriber.SAMPLING_RATE).astype("float32")
 transcriber.load_whisper().try_out(noise)
+# without the clean-up of Python: MLX can abort in it, after it has transcribed
+os._exit(0)
 PYTHON_TEST
     ) >"$HOME_DIR/test.log" 2>&1
 }
