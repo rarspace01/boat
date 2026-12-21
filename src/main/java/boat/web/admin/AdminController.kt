@@ -89,6 +89,10 @@ class AdminController(
             ADMIN_PAGES.forEachIndexed { index, (href, text) -> if (index > 0) +" "; a(href = href) { +text } }
             h3 { +"Add user" }
             userForm("./admin/addUser", "password", "add")
+            h3 { +"Add transcription client" }
+            +("A user for the faster-whisper clients (TRANSCRIPTION_MEDIA_URL, see the missing subtitles): it may only take videos to " +
+                    "transcribe, read them over the webdav of the library and send the subtitles back, none of the pages.")
+            userForm("./admin/addUser", "password", "add", role = User.TRANSCRIBER_ROLE)
             h3 { +"Reset password" }
             userForm("./admin/resetPassword", "new password", "reset")
             h3 { +"Media cache" }
@@ -122,8 +126,9 @@ class AdminController(
         }
     }
 
-    private fun FlowContent.userForm(action: String, passwordPlaceholder: String, buttonText: String) {
+    private fun FlowContent.userForm(action: String, passwordPlaceholder: String, buttonText: String, role: String? = null) {
         form(action = action, method = FormMethod.post) {
+            role?.let { hiddenInput(name = "role") { value = it } }
             textInput(name = "username") { placeholder = "username"; required = true; maxLength = "64" }
             +" "
             passwordInput(name = "password") {
@@ -139,13 +144,20 @@ class AdminController(
     fun addUser(
         @RequestParam("username") username: String,
         @RequestParam("password") password: String,
+        @RequestParam(value = "role", required = false) role: String? = null,
     ): ResponseEntity<Void> {
         val name = username.trim()
+        // only the role of the transcription clients can be chosen, admins are made by hand (README)
+        val roles = when (role?.ifBlank { null }) {
+            null -> listOf("USER")
+            User.TRANSCRIBER_ROLE -> listOf(User.TRANSCRIBER_ROLE)
+            else -> return redirectToAdmin("unknown role [$role]")
+        }
         val error = validateUsername(name) ?: validatePassword(password)
         if (error != null) return redirectToAdmin(error)
         if (userRepository.findByUsername(name) != null) return redirectToAdmin("user [$name] already exists")
-        userRepository.save(User(username = name, password = passwordEncoder.encode(password)!!))
-        logger.info("added user [{}]", name)
+        userRepository.save(User(username = name, password = passwordEncoder.encode(password)!!, roles = roles))
+        logger.info("added user [{}] ({})", name, roles.joinToString())
         return redirectToAdmin("added user [$name]")
     }
 

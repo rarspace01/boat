@@ -206,6 +206,7 @@ class PackageDependencyTest {
             "boat.web -> boat.rename",
             "boat.web -> boat.search",
             "boat.web -> boat.subscription",
+            "boat.web -> boat.subtitles",
             "boat.web -> boat.transfer",
             "boat.web -> boat.web.admin",
             "boat.web -> boat.web.html",

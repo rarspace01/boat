@@ -17,6 +17,9 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.http.HttpHeaders
+import boat.subtitles.InMemoryTranscriptionStore
+import boat.subtitles.TranscriptionService
+import boat.subtitles.TranscriptionState
 import java.io.File
 import java.time.Instant
 
@@ -36,7 +39,10 @@ internal class SubtitleCheckControllerTest {
     private val downloads: SubtitleDownloadService = mockk<SubtitleDownloadService>(relaxed = true).also { downloads ->
         every { downloads.canFetch(any()) } answers { firstArg<SubtitleMatch>().downloadable }
     }
-    private val controller = SubtitleCheckController(analysis, settings, lookups, downloads)
+    private val transcriptionStore = InMemoryTranscriptionStore()
+    private var mediaUrl: String? = null
+    private val transcriptions = TranscriptionService(transcriptionStore, { null }, { mediaUrl }, Instant::now)
+    private val controller = SubtitleCheckController(analysis, settings, lookups, downloads, transcriptions)
 
     private fun streams(vararg subtitles: SubtitleStream) =
         MediaStreams("h264", 1920, 1080, 8_000_000, emptyList(), 2700.0, subtitles = subtitles.toList())
@@ -257,5 +263,36 @@ internal class SubtitleCheckControllerTest {
         )
         every { downloads.canSync } returns false
         assertThat(controller.subtitlesPage()).contains("Install ffsubsync").doesNotContain("Download and sync")
+    }
+
+    @Test
+    fun `should queue the videos for transcription and show who works on them`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns analysed(twoEpisodes)
+
+        assertThat(controller.subtitlesPage()).contains("Set TRANSCRIPTION_MEDIA_URL", "Transcribe the 2 videos", "No client asked")
+        controller.transcribeSubtitles(path = "Series-Shows/D/Dobi/Dobi.S01E02.mkv")
+        assertThat(transcriptions.count(TranscriptionState.QUEUED)).isEqualTo(1)
+        controller.transcribeSubtitles()
+        assertThat(transcriptions.count(TranscriptionState.QUEUED)).isEqualTo(2)
+
+        mediaUrl = "https://boat.example.org/library"
+        transcriptions.claim("anna/pc")
+        val page = controller.subtitlesPage()
+        assertThat(page).contains("1 queued, 1 worked on", "worked on by anna/pc", "Clients: anna/pc", "Transcribe the 0 videos")
+        assertThat(page).doesNotContain("Set TRANSCRIPTION_MEDIA_URL")
+        controller.clearTranscriptions()
+        assertThat(transcriptions.count(TranscriptionState.QUEUED)).isEqualTo(0)
+        assertThat(transcriptions.working()).hasSize(1)
+    }
+
+    @Test
+    fun `should only queue a video for transcription which has no subtitles`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns analysed(twoEpisodes)
+
+        controller.transcribeSubtitles(path = "Series-Shows/Elsewhere/Other.mkv")
+
+        assertThat(transcriptions.count(TranscriptionState.QUEUED)).isEqualTo(0)
     }
 }

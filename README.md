@@ -38,6 +38,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `SUBDL_APIKEY` | | an api key of [SubDL](https://subdl.com) (free with an account), its subtitles are only looked up with it |
 | `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
 | `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
+| `TRANSCRIPTION_MEDIA_URL` | | the webdav of the library as the transcription clients reach it, e.g. `https://boat.example.org:8443/library`: a client reads a video from there, the path below the library added (see *Transcribing with faster-whisper*) |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
 | `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
@@ -302,6 +303,22 @@ a subtitle of the same cut fits far better than one of another cut or video (the
 shows the fit of each synced subtitle, so the setting can be tuned. One which doesn't fit is not written and not downloaded again, one of OpenSubtitles counts
 against the daily limit all the same. ffsubsync decodes the sound of the whole video, which on the mount means reading
 the whole file, a minute or more per video.
+
+### Transcribing with faster-whisper
+
+A video without any subtitle on OpenSubtitles can be transcribed with [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
+boat doesn't transcribe itself: clients on other machines (a faster cpu, a gpu) do, as many as there are, each on
+another video. The page queues the videos, all of those without a downloadable subtitle or one by one; the queue is kept in
+MongoDB over restarts. A client takes the next video from boat, reads it over the webdav of the library
+(`TRANSCRIPTION_MEDIA_URL`, the Docker image serves the library read only with `rclone serve webdav`), sends a heartbeat
+every minute and uploads the subtitle when done, which boat writes next to the video as `Video.en.srt` in the language
+spoken (an existing subtitle is never replaced). A transcription may take as long as it needs while the heartbeats come;
+a client silent for 10 minutes loses its video to the next client, after 3 tries the video counts as failed.
+
+The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Add transcription client*): it may
+use the transcription api (`/boat/api/transcription`) and read the webdav, which has all users, but none of the pages.
+The client is in [`clients/transcriber`](clients/transcriber/README.md), with Docker images for the cpu, NVIDIA gpus
+and AMD gpus (ROCm).
 
 ## Tests
 

@@ -9,6 +9,9 @@ import boat.subtitles.SubtitleDownloadQueue
 import boat.subtitles.SubtitleDownloadService
 import boat.subtitles.SubtitleLookupService
 import boat.subtitles.SubtitleMatch
+import boat.subtitles.TranscriptionRecord
+import boat.subtitles.TranscriptionService
+import boat.subtitles.TranscriptionState
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.folderLink
@@ -34,6 +37,7 @@ import kotlinx.html.p
 import kotlinx.html.select
 import kotlinx.html.style
 import kotlinx.html.summary
+import kotlinx.html.title
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
@@ -41,6 +45,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.Instant
 
 /**
  * The videos of a local library without subtitles ([MissingSubtitles]), in any language or in the one chosen. It shows
@@ -56,6 +61,7 @@ class SubtitleCheckController(
     private val settings: BoatSettings,
     private val lookups: SubtitleLookupService,
     private val downloads: SubtitleDownloadService,
+    private val transcriptions: TranscriptionService,
 ) {
     companion object {
         private val logger by LoggerDelegate()
@@ -80,6 +86,14 @@ class SubtitleCheckController(
         /** "Video.en.srt (synced, fits 85 %)" */
         internal fun downloadedText(downloaded: SubtitleDownloadQueue.Downloaded): String =
             downloaded.fileName + (downloaded.fit?.let { " (synced, fits ${SubtitleDownloadService.percent(it)} %)" } ?: "")
+
+        /** "transcription: queued", "transcription: worked on by anna/pc since 21:02", ... */
+        internal fun transcriptionText(record: TranscriptionRecord): String = "transcription: " + when (record.state) {
+            TranscriptionState.QUEUED -> "queued" + (record.error?.let { " again ($it)" } ?: "")
+            TranscriptionState.WORKING -> "worked on by ${record.client}" + (record.claimedAt?.let { " since ${TIME_FORMAT.format(Instant.ofEpochMilli(it))}" } ?: "")
+            TranscriptionState.DONE -> "${record.fileName}"
+            TranscriptionState.FAILED -> "failed (${record.error})"
+        }
 
         /** "en (2), de": the languages of the subtitles, with how many there are of each. */
         internal fun matchesText(matches: List<SubtitleMatch>): String =
@@ -204,6 +218,7 @@ class SubtitleCheckController(
         }
         if (groups.isEmpty()) return
         if (canLookUp) lookup(groups.flatMap { it.missing }, language, languages, ::matchesOf)
+        if (canLookUp) transcription(groups.flatMap { it.missing }, language, languages, ::matchesOf)
         groups.groupBy { it.category }.forEach { (category, categoryGroups) ->
             h4 { +"$category: ${categoryGroups.sumOf { it.missing.size }} videos in ${categoryGroups.count { it.missing.isNotEmpty() }} folders" }
             categoryGroups.take(maxRows).forEach { group ->
@@ -227,6 +242,8 @@ class SubtitleCheckController(
                         if (written.isNotEmpty()) +" – downloaded: ${written.joinToString(", ") { downloadedText(it) }}"
                         if (rejected.isNotEmpty()) +" – not kept: ${rejected.joinToString(", ") { "${it.language} (${it.rejected})" }}"
                         if (queued.isNotEmpty()) +" – queued: ${queued.joinToString(", ")}"
+                        val transcription = transcriptions.status(path)
+                        transcription?.let { +" – ${transcriptionText(it)}" }
                         if (downloaded.isEmpty() && queued.isEmpty()) matchesOf(path)?.let { matches ->
                             +" – "
                             val (byHash, byId) = matches.partition { it.hashMatch }
@@ -236,6 +253,15 @@ class SubtitleCheckController(
                                 else -> +"nothing found"
                             }
                             matches.firstNotNullOfOrNull { it.feature }?.let { +" ($it)" }
+                        }
+                        if (canLookUp && downloaded.isEmpty() && queued.isEmpty() && (transcription == null || transcription.state == TranscriptionState.FAILED)) {
+                            +" "
+                            form(action = "./transcribeSubtitles", method = FormMethod.post) {
+                                style = "display:inline"
+                                language?.let { hiddenInput(name = "language") { value = it } }
+                                hiddenInput(name = "path") { value = path }
+                                button(type = ButtonType.submit) { title = "transcribe with faster-whisper"; +"transcribe" }
+                            }
                         }
                         br()
                     }
@@ -373,6 +399,89 @@ class SubtitleCheckController(
                 button(type = ButtonType.submit) { +"Clear the queue" }
             }
         }
+    }
+
+    /** Transcribing the [missing] videos with the faster-whisper clients: the button, the queue, the clients. */
+    private fun FlowContent.transcription(missing: List<String>, language: String?, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?) {
+        h4 { +"Transcription (faster-whisper)" }
+        if (!transcriptions.isConfigured) p {
+            +("Set TRANSCRIPTION_MEDIA_URL (the webdav of the library as the clients reach it) and add a transcription client on " +
+                    "the admin page to transcribe the videos with faster-whisper on other machines. Videos can be queued already.")
+        }
+        val toTranscribe = transcribable(missing, languages, matchesOf)
+        form(action = "./transcribeSubtitles", method = FormMethod.post) {
+            language?.let { hiddenInput(name = "language") { value = it } }
+            button(type = ButtonType.submit) { disabled = toTranscribe.isEmpty(); +"Transcribe the ${toTranscribe.size} videos" }
+            +(" without a hash match or a subtitle found by id: the clients take one video each, read it over the webdav and send " +
+                    "the subtitle back, written next to the video as \"Video.en.srt\" in the language spoken. The queue is kept " +
+                    "over restarts, a client which stops answering for ${TranscriptionService.LEASE.toMinutes()} minutes loses its video to the next one.")
+        }
+        val working = transcriptions.working()
+        val failed = transcriptions.count(TranscriptionState.FAILED)
+        p {
+            +("${transcriptions.count(TranscriptionState.QUEUED)} queued, ${working.size} worked on, " +
+                    "${transcriptions.count(TranscriptionState.DONE)} transcribed, $failed failed. ")
+            val clients = transcriptions.clientsSeen()
+            +(if (clients.isEmpty()) "No client asked within ${TranscriptionService.LEASE.toMinutes()} minutes."
+            else "Clients: " + clients.joinToString(", ") { "${it.client} (${TIME_FORMAT.format(it.at)})" } + ".")
+            working.forEach { br(); +"${it.relativePath}: ${transcriptionText(it)}" }
+        }
+        if (failed > 0) form(action = "./retryTranscriptions", method = FormMethod.post) {
+            style = "display:inline"
+            language?.let { hiddenInput(name = "language") { value = it } }
+            button(type = ButtonType.submit) { +"Try the failed again" }
+            +" "
+        }
+        if (transcriptions.count(TranscriptionState.QUEUED) + failed > 0) form(action = "./clearTranscriptions", method = FormMethod.post) {
+            style = "display:inline"
+            language?.let { hiddenInput(name = "language") { value = it } }
+            button(type = ButtonType.submit) { +"Clear the queue" }
+        }
+    }
+
+    /**
+     * The [missing] videos to transcribe: nothing found on OpenSubtitles that can be downloaded (if they were looked up),
+     * nothing downloaded or queued and not transcribed yet.
+     */
+    private fun transcribable(missing: List<String>, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?): List<String> =
+        missing.filter { path ->
+            val status = transcriptions.status(path)
+            (status == null || status.state == TranscriptionState.FAILED) &&
+                    downloads.downloaded(path).none { it.rejected == null } && languages.none { downloads.isQueued(path, it) } &&
+                    matchesOf(path)?.none { downloads.canFetch(it) } != false
+        }
+
+    /** Queues the videos without subtitles (in [language]) for the transcription clients, only [path] if given. */
+    @PostMapping("/transcribeSubtitles")
+    fun transcribeSubtitles(
+        @RequestParam(value = "language", required = false) language: String? = null,
+        @RequestParam(value = "path", required = false) path: String? = null,
+        authentication: Authentication? = null,
+    ): ResponseEntity<Void> {
+        val chosen = MissingSubtitles.language(language)
+        val analysed = analysis.state as? ReencodeAnalysisService.State.Analysed
+        val missing = missingVideos(chosen)
+        val videos = if (path != null) listOf(path).filter { it in missing } else analysed?.let {
+            val sizes = it.files.associate { file -> file.relativePath to file.sizeBytes }
+            val languages = lookupLanguages(chosen)
+            transcribable(missing, languages) { p -> lookupMatches(p, sizes[p] ?: -1, languages) }
+        }.orEmpty()
+        val added = transcriptions.enqueue(videos)
+        logger.info("{} videos queued for transcription (admin {})", added, authentication?.name)
+        return seeOther(page(chosen))
+    }
+
+    @PostMapping("/retryTranscriptions")
+    fun retryTranscriptions(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+        transcriptions.retryFailed()
+        return seeOther(page(MissingSubtitles.language(language)))
+    }
+
+    /** Removes the videos waiting or failed, those worked on are finished. */
+    @PostMapping("/clearTranscriptions")
+    fun clearTranscriptions(@RequestParam(value = "language", required = false) language: String? = null): ResponseEntity<Void> {
+        transcriptions.clear()
+        return seeOther(page(MissingSubtitles.language(language)))
     }
 
     /**

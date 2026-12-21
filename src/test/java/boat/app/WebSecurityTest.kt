@@ -50,6 +50,7 @@ internal class WebSecurityTest : BoatSpringTest() {
         authenticationProvider.clearAuthenticationCache()
         userRepository.save(User(username = "user", password = passwordEncoder.encode(userPassword)!!))
         userRepository.save(User(username = "admin", password = passwordEncoder.encode(adminPassword)!!, roles = listOf("USER", AdminController.ADMIN_ROLE)))
+        userRepository.save(User(username = "whisper", password = passwordEncoder.encode(userPassword)!!, roles = listOf(User.TRANSCRIBER_ROLE)))
     }
 
     private fun basic(username: String, password: String) =
@@ -88,6 +89,22 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(response.statusCode()).isEqualTo(200)
         assertThat(response.body()).isEqualTo("ok")
         assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("text/plain")
+    }
+
+    @Test
+    fun shouldLetOnlyTheTranscriptionClientsAndAdminsUseTheTranscriptionApi() {
+        val asTranscriber = basic("whisper", userPassword)
+
+        // no TRANSCRIPTION_MEDIA_URL in the tests: nothing to hand out, but past the security
+        assertThat(post("/boat/api/transcription/claim", mapOf("client" to "pc"), asTranscriber).statusCode()).isEqualTo(503)
+        assertThat(post("/boat/api/transcription/claim", mapOf("client" to "pc"), asAdmin).statusCode()).isEqualTo(503)
+        assertThat(post("/boat/api/transcription/claim", mapOf("client" to "pc"), asUser).statusCode()).isEqualTo(403)
+        assertThat(post("/boat/api/transcription/claim", mapOf("client" to "pc"), null).statusCode()).isEqualTo(401)
+        assertThat(post("/boat/api/transcription/unknown/heartbeat", mapOf("client" to "pc"), asTranscriber).statusCode()).isEqualTo(409)
+        // and nothing else
+        for (path in listOf("/boat/info", "/boat/progress", "/boat/admin")) {
+            assertThat(get(path, asTranscriber).statusCode()).describedAs(path).isEqualTo(403)
+        }
     }
 
     @Test
@@ -148,7 +165,7 @@ internal class WebSecurityTest : BoatSpringTest() {
 
         val admin = get("/boat/admin", asAdmin)
         assertThat(admin.statusCode()).isEqualTo(200)
-        assertThat(admin.body()).contains("Users [2]", "admin (USER, ADMIN)")
+        assertThat(admin.body()).contains("Users [3]", "admin (USER, ADMIN)")
         assertThat(get("/boat/progress", asAdmin).body()).contains("<a href=\"./admin\">Admin</a>")
         assertThat(get("/boat/admin/status", asUser).statusCode()).isEqualTo(403)
         // only an admin restarts boat

@@ -1,0 +1,260 @@
+package boat.subtitles
+
+import boat.core.BoatSettings
+import boat.core.LoggerDelegate
+import boat.reencode.MissingSubtitles
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.stereotype.Service
+import java.io.File
+import java.net.URLEncoder
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.ByteBuffer
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * The videos to be transcribed with faster-whisper, for those without a subtitle anywhere. boat doesn't transcribe
+ * itself: clients on machines with a faster cpu (or a gpu) take a video each ([claim]), read it over the webdav of the
+ * library (`TRANSCRIPTION_MEDIA_URL`, with the login of their user), send a heartbeat while they work and upload the
+ * subtitle when done ([complete]), which is written next to the video as "Video.en.srt" in the language they heard.
+ * Several clients work in parallel, each on another video.
+ *
+ * The queue is kept in MongoDB ([TranscriptionStore]), so a restart loses nothing. A client which stops answering
+ * (no heartbeat for [LEASE]) loses its video to the next client, after [MAX_ATTEMPTS] the video counts as failed.
+ */
+@Service
+class TranscriptionService internal constructor(
+    private val store: TranscriptionStore,
+    private val library: () -> File?,
+    private val mediaUrl: () -> String?,
+    private val clock: () -> Instant,
+) {
+    @Autowired
+    constructor(store: TranscriptionStore, settings: BoatSettings) : this(
+        store,
+        { settings.rcloneDir?.let(::File)?.takeIf { it.isAbsolute && it.isDirectory } },
+        { settings.transcriptionMediaUrl },
+        Instant::now,
+    )
+
+    /** A video taken by a client: the [id] to answer with and where to read it. */
+    data class Claim(val id: String, val relativePath: String, val mediaUrl: String)
+
+    sealed interface Result {
+        /** Written next to the video. */
+        data class Written(val fileName: String) : Result
+
+        /** The video is not (any more) the client's: it took too long, or the video was cleared. */
+        data object NotYours : Result
+
+        /** Nothing to write: no speech, not a subtitle, the video is gone, a subtitle was there already. */
+        data class Rejected(val reason: String) : Result
+    }
+
+    /** What a client did last, to see which clients are working. */
+    data class ClientSeen(val client: String, val at: Instant)
+
+    private val lock = Any()
+    private val records = LinkedHashMap<String, TranscriptionRecord>()
+    private val byPath = HashMap<String, String>()
+    // in memory only, a write per minute and client isn't worth it; after a restart the clients have [LEASE] to answer
+    private val heartbeats = HashMap<String, Instant>()
+    private val clients = HashMap<String, Instant>()
+
+    init {
+        val loaded = try {
+            store.records()
+        } catch (e: Exception) {
+            logger.warn("the transcription queue can't be read: {}", e.message)
+            emptyList()
+        }
+        val now = clock()
+        loaded.sortedBy { it.queuedAt }.forEach { record ->
+            records[record.id] = record
+            byPath[record.relativePath] = record.id
+            if (record.state == TranscriptionState.WORKING) heartbeats[record.id] = now
+        }
+    }
+
+    val isConfigured: Boolean get() = mediaUrl() != null
+
+    fun count(state: TranscriptionState): Int = synchronized(lock) { records.values.count { it.state == state } }
+
+    fun working(): List<TranscriptionRecord> = synchronized(lock) { records.values.filter { it.state == TranscriptionState.WORKING } }
+
+    fun failed(): List<TranscriptionRecord> = synchronized(lock) { records.values.filter { it.state == TranscriptionState.FAILED } }
+
+    /** The clients which asked within [LEASE], the last first. */
+    fun clientsSeen(): List<ClientSeen> = synchronized(lock) {
+        val since = clock().minus(LEASE)
+        clients.filterValues { it >= since }.map { ClientSeen(it.key, it.value) }.sortedByDescending { it.at }
+    }
+
+    fun status(relativePath: String): TranscriptionRecord? = synchronized(lock) { byPath[relativePath]?.let(records::get) }
+
+    /** Queues the [videos] (paths below the library) which aren't queued, worked on or done; failed ones again. How many. */
+    fun enqueue(videos: List<String>): Int = synchronized(lock) {
+        val now = clock().toEpochMilli()
+        val retried = mutableListOf<TranscriptionRecord>()
+        val added = mutableListOf<TranscriptionRecord>()
+        videos.distinct().forEachIndexed { index, path ->
+            val existing = byPath[path]?.let(records::get)
+            when {
+                existing == null -> added += TranscriptionRecord(UUID.randomUUID().toString(), path, now + index)
+                existing.state == TranscriptionState.FAILED ->
+                    retried += existing.copy(state = TranscriptionState.QUEUED, queuedAt = now + index, attempts = 0, error = null, client = null)
+            }
+        }
+        write { store.insert(added) }
+        retried.forEach { record -> write { store.save(record) } }
+        (added + retried).forEach { record ->
+            records.remove(record.id)
+            records[record.id] = record
+            byPath[record.relativePath] = record.id
+        }
+        added.size + retried.size
+    }
+
+    /** Queues the failed videos again. */
+    fun retryFailed(): Int = enqueue(failed().map { it.relativePath })
+
+    /** Removes the videos which wait or failed, those worked on are finished, the done ones are kept (they aren't asked again). */
+    fun clear(): Int = synchronized(lock) {
+        val removed = records.values.filter { it.state == TranscriptionState.QUEUED || it.state == TranscriptionState.FAILED }
+        write { store.delete(removed.map { it.id }) }
+        removed.forEach { records.remove(it.id); byPath.remove(it.relativePath) }
+        removed.size
+    }
+
+    /**
+     * The next video for [client], the oldest waiting one or one whose client stopped answering. Null if there is none,
+     * or no url of the videos is set ([isConfigured]).
+     */
+    fun claim(client: String): Claim? = synchronized(lock) {
+        val now = clock()
+        clients[client] = now
+        val base = mediaUrl() ?: return null
+        expireLeases(now)
+        val next = records.values.firstOrNull { it.state == TranscriptionState.QUEUED } ?: return null
+        val claimed = next.copy(state = TranscriptionState.WORKING, client = client, claimedAt = now.toEpochMilli(), attempts = next.attempts + 1)
+        update(claimed)
+        heartbeats[claimed.id] = now
+        logger.info("transcription of {} taken by {}", claimed.relativePath, client)
+        Claim(claimed.id, claimed.relativePath, url(base, claimed.relativePath))
+    }
+
+    /** The video [id] is still worked on by [client]. False if it isn't its any more: it should stop. */
+    fun heartbeat(id: String, client: String): Boolean = synchronized(lock) {
+        val now = clock()
+        clients[client] = now
+        if (!isWorkingOn(id, client)) return false
+        heartbeats[id] = now
+        true
+    }
+
+    /** [client] gives up on [id], it is queued again unless it was tried [MAX_ATTEMPTS] times. */
+    fun fail(id: String, client: String, error: String): Boolean = synchronized(lock) {
+        clients[client] = clock()
+        val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return false
+        val reason = error.take(MAX_ERROR_LENGTH)
+        logger.info("transcription of {} failed at {}: {}", record.relativePath, client, reason)
+        finish(if (record.attempts >= MAX_ATTEMPTS) failedRecord(record, reason) else record.copy(state = TranscriptionState.QUEUED, client = null, error = reason))
+        true
+    }
+
+    /**
+     * The subtitle [srt] of [id] from [client], heard in [language]: written next to the video as "Video.en.srt", an
+     * existing subtitle in that language is never replaced.
+     */
+    fun complete(id: String, client: String, srt: ByteArray, language: String?): Result = synchronized(lock) {
+        clients[client] = clock()
+        val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return Result.NotYours
+        val reason = rejection(record, srt, language)
+        if (reason != null) {
+            finish(failedRecord(record, reason))
+            return Result.Rejected(reason)
+        }
+        val code = MissingSubtitles.language(language)!!
+        val video = File(library()!!, record.relativePath)
+        val written = SubtitleDownloadService.write(srt, File(video.parentFile, "${video.nameWithoutExtension}.$code.srt"))
+            ?: return Result.Rejected("the subtitle can't be written next to the video").also { finish(failedRecord(record, it.reason)) }
+        finish(record.copy(state = TranscriptionState.DONE, fileName = written.name, language = code, error = null, finishedAt = clock().toEpochMilli()))
+        logger.info("transcription of {} written as {} by {}", record.relativePath, written.name, client)
+        Result.Written(written.name)
+    }
+
+    /** Why [srt] can't be written for [record], null if it can. */
+    private fun rejection(record: TranscriptionRecord, srt: ByteArray, language: String?): String? {
+        val code = MissingSubtitles.language(language) ?: return "unknown language [${language?.take(10)}]"
+        val text = utf8(srt) ?: return "the subtitle is not UTF-8"
+        if (!text.contains("-->")) return "no speech in the transcript"
+        val root = library() ?: return "RCLONEDIR is not a local folder"
+        val video = File(root, record.relativePath)
+        if (!video.isFile) return "the video is gone"
+        SubtitleDownloadService.existing(video, code)?.let { return "${it.name} is there already" }
+        return null
+    }
+
+    private fun isWorkingOn(id: String, client: String): Boolean {
+        val record = records[id] ?: return false
+        return record.state == TranscriptionState.WORKING && record.client == client
+    }
+
+    /** The videos whose client didn't answer within [LEASE] go back to the queue, or fail after [MAX_ATTEMPTS]. */
+    private fun expireLeases(now: Instant) {
+        val expired = records.values.filter { record ->
+            record.state == TranscriptionState.WORKING && (heartbeats[record.id] ?: Instant.EPOCH) < now.minus(LEASE)
+        }
+        expired.forEach { record ->
+            logger.info("transcription of {} given up: {} stopped answering", record.relativePath, record.client)
+            val reason = "${record.client} stopped answering"
+            finish(if (record.attempts >= MAX_ATTEMPTS) failedRecord(record, reason) else record.copy(state = TranscriptionState.QUEUED, client = null, error = reason))
+        }
+    }
+
+    private fun failedRecord(record: TranscriptionRecord, reason: String) =
+        record.copy(state = TranscriptionState.FAILED, error = reason, finishedAt = clock().toEpochMilli())
+
+    private fun finish(record: TranscriptionRecord) {
+        heartbeats.remove(record.id)
+        update(record)
+    }
+
+    private fun update(record: TranscriptionRecord) {
+        write { store.save(record) }
+        records[record.id] = record
+    }
+
+    /** A failed write is logged, the queue goes on in memory (and is written with the next change of that video). */
+    private fun write(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            logger.warn("the transcription queue can't be written: {}", e.message)
+        }
+    }
+
+    companion object {
+        private val logger by LoggerDelegate()
+
+        /** How long a client may be silent before its video goes to the next one, the clients send a heartbeat every minute. */
+        val LEASE: Duration = Duration.ofMinutes(10)
+        const val MAX_ATTEMPTS = 3
+        /** An hour of speech is about 100 KiB of subtitle, 5 MiB is far more than any video. */
+        const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
+        private const val MAX_ERROR_LENGTH = 300
+
+        /** [relativePath] below [base], each part of the path encoded ("Some Show/S01 E01.mkv" → "Some%20Show/S01%20E01.mkv"). */
+        internal fun url(base: String, relativePath: String): String =
+            base.trimEnd('/') + "/" + relativePath.split('/').joinToString("/") { URLEncoder.encode(it, Charsets.UTF_8).replace("+", "%20") }
+
+        private fun utf8(bytes: ByteArray): String? = try {
+            Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (e: CharacterCodingException) {
+            null
+        }
+    }
+}

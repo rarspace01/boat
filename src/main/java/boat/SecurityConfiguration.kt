@@ -4,6 +4,11 @@ import boat.web.ProgressController
 import boat.web.WebPages
 import boat.web.admin.AdminPages
 import boat.security.CachedAuthenticationProvider
+import boat.security.User
+import boat.web.admin.AdminController
+import org.springframework.security.authorization.AuthenticatedAuthorizationManager
+import org.springframework.security.authorization.AuthorityAuthorizationManager
+import org.springframework.security.authorization.AuthorizationManagers
 import boat.security.CrossSiteRequestFilter
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -42,7 +47,14 @@ class SecurityConfiguration(private val cachedAuthenticationProvider: CachedAuth
                     .requestMatchers(HttpMethod.OPTIONS).permitAll()
                     .requestMatchers("/boat/shutdown", "/").permitAll()
                     .requestMatchers("/boat/admin", "/boat/admin/**").hasRole("ADMIN")
-                    .anyRequest().authenticated()
+                    .requestMatchers("/boat/api/transcription", "/boat/api/transcription/**").hasAnyRole(User.TRANSCRIBER_ROLE, AdminController.ADMIN_ROLE)
+                    // the users of the transcription clients get nothing else
+                    .anyRequest().access(
+                        AuthorizationManagers.allOf(
+                            AuthenticatedAuthorizationManager.authenticated(),
+                            AuthorizationManagers.not(AuthorityAuthorizationManager.hasRole(User.TRANSCRIBER_ROLE)),
+                        )
+                    )
             }
             .httpBasic(Customizer.withDefaults())
             .headers { headers -> headers.contentSecurityPolicy { it.policyDirectives(CONTENT_SECURITY_POLICY) } }
