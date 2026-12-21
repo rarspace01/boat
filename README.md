@@ -296,8 +296,8 @@ a client silent for 10 minutes loses its video to the next client, after 3 tries
 
 The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Add transcription client*): it may
 use the transcription api (`/boat/api/transcription`) and read the webdav, which has all users, but none of the pages.
-The client is in [`clients/transcriber`](clients/transcriber/README.md), with a Docker image for the cpu and one for
-NVIDIA gpus.
+The client is in [`clients/transcriber`](clients/transcriber/README.md), with Docker images for the cpu, NVIDIA gpus
+and AMD gpus (ROCm).
 
 ## Tests
 

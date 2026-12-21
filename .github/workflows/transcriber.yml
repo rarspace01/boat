@@ -39,12 +39,26 @@ jobs:
         include:
           - gpu: 'false'
             tag: latest
+            file: Dockerfile
+            cache: true
           - gpu: 'true'
             tag: gpu
+            file: Dockerfile
+            cache: true
+          # ROCm is several GB: no layer cache (the cache of the repository has 10 GB), the runner needs the space
+          - gpu: 'false'
+            tag: rocm
+            file: Dockerfile.rocm
+            cache: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - name: Free disk space
+        if: matrix.tag == 'rocm'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to GHCR
@@ -59,19 +73,20 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: clients/transcriber
+          file: clients/transcriber/${{ matrix.file }}
           build-args: GPU=${{ matrix.gpu }}
           push: ${{ github.event_name == 'push' }}
           load: ${{ github.event_name == 'pull_request' }}
           tags: ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.tag }}
-          cache-from: type=gha,scope=transcriber-${{ matrix.tag }}
-          cache-to: type=gha,mode=max,scope=transcriber-${{ matrix.tag }}
+          cache-from: ${{ matrix.cache && format('type=gha,scope=transcriber-{0}', matrix.tag) || '' }}
+          cache-to: ${{ matrix.cache && format('type=gha,mode=max,scope=transcriber-{0}', matrix.tag) || '' }}
           provenance: false
           sbom: false
           labels: |
             org.opencontainers.image.description=faster-whisper transcription client of boat
       - name: Import faster-whisper in the image
         if: github.event_name == 'pull_request'
-        run: docker run --rm ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.tag }} python -c "import faster_whisper, av, ctranslate2, transcriber; print(faster_whisper.__version__)"
+        run: docker run --rm ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.tag }} python -c "import faster_whisper, av, ctranslate2, transcriber; print(faster_whisper.__version__, ctranslate2.__version__, ctranslate2.get_cuda_device_count())"
 
   cleanup:
     needs: image
@@ -80,10 +95,10 @@ jobs:
     permissions:
       packages: write
     steps:
-      - name: Delete old images except latest and gpu
+      - name: Delete old images except latest, gpu and rocm
         uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
         with:
           package-name: boat-transcriber
           package-type: container
-          min-versions-to-keep: 2
-          ignore-versions: '^(latest|gpu)$'
+          min-versions-to-keep: 3
+          ignore-versions: '^(latest|gpu|rocm)$'

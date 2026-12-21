@@ -9,7 +9,7 @@ Settings (environment):
   BOAT_PASSWORD     its password, it reads the videos over the webdav of the library with the same login
   CLIENT_NAME       tells several clients of one user apart, default: the host name
   WHISPER_MODEL     default large-v3-turbo; small or medium are faster on a cpu
-  WHISPER_DEVICE    auto (default), cpu or cuda
+  WHISPER_DEVICE    auto (default), cpu or cuda (NVIDIA, and AMD with the ROCm build of CTranslate2)
   WHISPER_COMPUTE   default: int8 on a cpu, float16 on a gpu
   WHISPER_LANGUAGE  the spoken language if all videos have the same one, default: detected per video
   WHISPER_THREADS   cpu threads, default: all
@@ -152,6 +152,7 @@ class Whisper:
         if device == "auto":
             try:
                 import ctranslate2
+                # the ROCm build of CTranslate2 (Dockerfile.rocm) has the AMD gpus as "cuda" too
                 device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
             except Exception:
                 device = "cpu"

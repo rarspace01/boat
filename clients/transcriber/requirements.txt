@@ -1,1 +1,3 @@
 faster-whisper==1.2.1
+# the same version as the ROCm build of Dockerfile.rocm
+ctranslate2==4.9.4
