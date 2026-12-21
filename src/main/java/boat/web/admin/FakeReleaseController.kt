@@ -14,17 +14,14 @@ import kotlinx.html.b
 import kotlinx.html.br
 import kotlinx.html.button
 import kotlinx.html.code
+import kotlinx.html.div
 import kotlinx.html.form
 import kotlinx.html.h3
 import kotlinx.html.hiddenInput
 import kotlinx.html.input
 import kotlinx.html.p
-import kotlinx.html.style
-import kotlinx.html.table
-import kotlinx.html.td
-import kotlinx.html.th
+import kotlinx.html.strong
 import kotlinx.html.title
-import kotlinx.html.tr
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
@@ -71,20 +68,17 @@ class FakeReleaseController(private val fakeReleases: FakeReleases) {
             return@adminPage
         }
         +"${fakes.size} blocked"
-        table {
-            tr { th { +"found" }; th { +"name" }; th { +"why" }; th { +"info hash" }; th { } }
-            fakes.forEach { fake ->
-                tr {
-                    td { +TIME_FORMAT.format(fake.foundAt) }
-                    td { +fake.name }
-                    td { +fake.reason }
-                    td { code { +fake.infoHash } }
-                    td {
-                        form(action = "./unblockFakeRelease", method = FormMethod.post) {
-                            style = "display:inline"
-                            hiddenInput(name = "infoHash") { value = fake.infoHash }
-                            button(type = ButtonType.submit) { title = "show it in the search again"; +"Unblock" }
-                        }
+        fakes.forEach { fake ->
+            div(classes = "item") {
+                div(classes = "main") {
+                    strong { +fake.name }
+                    div(classes = "meta") { +"${TIME_FORMAT.format(fake.foundAt)} · ${fake.reason}" }
+                    div(classes = "meta") { code { +fake.infoHash } }
+                }
+                div(classes = "actions") {
+                    form(action = "./unblockFakeRelease", method = FormMethod.post) {
+                        hiddenInput(name = "infoHash") { value = fake.infoHash }
+                        button(type = ButtonType.submit) { title = "show it in the search again"; +"Unblock" }
                     }
                 }
             }

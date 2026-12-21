@@ -88,5 +88,7 @@ progress{width:100%;max-width:24rem;height:.6rem;display:block;margin-top:.25rem
 details>summary{cursor:pointer;color:var(--accent);padding:.25rem 0}
 img.poster{display:block;height:5.5rem;width:auto;border-radius:.3rem}
 .searching:has(~.results){display:none}
+table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:.5rem 0}
+th,td{padding:.4rem .6rem .4rem 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:break-word}
 @media(max-width:40rem){.item>.actions:not(:has(.icon)){width:100%}.item>.actions:not(:has(.icon))>form{flex:1}.item>.actions:not(:has(.icon)) button{width:100%}}
 """
