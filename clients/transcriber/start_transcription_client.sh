@@ -131,7 +131,7 @@ check_login() {
 # -e NAME without a value takes it from this environment: the password isn't on the command line either
 # (the odd expansion: an empty array under set -u breaks the bash 3.2 of macOS)
 run=(docker run -d --restart unless-stopped --name "$name" ${gpu_args[@]+"${gpu_args[@]}"}
-    -e BOAT_URL -e BOAT_USER -e BOAT_PASSWORD -e CLIENT_NAME -e WHISPER_MODEL="$model" -e PREFETCH
+    -e BOAT_URL -e BOAT_USER -e BOAT_PASSWORD -e CLIENT_NAME -e WHISPER_MODEL="$model" -e PREFETCH -e GPU_CLIENTS
     -v whisper-models:/models "$IMAGE:$tag")
 
 # --- keeping the machine awake --------------------------------------------------------------------------------------
