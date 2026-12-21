@@ -131,6 +131,34 @@ class TranscriptionService internal constructor(
         else -> false
     }
 
+    /**
+     * A client which asked within [LEASE] or still has a video: when it asked last ([lastSeen], null if not since boat
+     * started), the videos it [working] on, how many it [transcribed] and how long one took it on average.
+     */
+    data class ClientWork(
+        val client: String,
+        val lastSeen: Instant?,
+        val working: List<TranscriptionRecord>,
+        val transcribed: Int,
+        val averagePerVideo: Duration?,
+    )
+
+    /** The clients at work, see [ClientWork], by name. */
+    fun clientsWork(): List<ClientWork> = synchronized(lock) {
+        val since = clock().minus(LEASE)
+        val working = records.values.filter { it.state == TranscriptionState.WORKING }.groupBy { it.client.orEmpty() }
+        val done = records.values.filter { it.state == TranscriptionState.DONE && it.client != null }.groupBy { it.client!! }
+        (clients.filterValues { it >= since }.keys + working.keys).filter { it.isNotEmpty() }.sorted().map { client ->
+            val durations = done[client].orEmpty().mapNotNull { record ->
+                record.claimedAt?.let { claimed -> record.finishedAt?.minus(claimed) }?.takeIf { it >= 0 }
+            }
+            ClientWork(
+                client, clients[client], working[client].orEmpty(), done[client].orEmpty().size,
+                durations.takeIf { it.isNotEmpty() }?.let { Duration.ofMillis(it.average().toLong()) },
+            )
+        }
+    }
+
     /** The clients which asked within [LEASE], the last first. */
     fun clientsSeen(): List<ClientSeen> = synchronized(lock) {
         val since = clock().minus(LEASE)

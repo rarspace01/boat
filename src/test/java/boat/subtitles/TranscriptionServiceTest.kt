@@ -241,4 +241,28 @@ internal class TranscriptionServiceTest {
         assertThat(service.lastFinished(TranscriptionState.DONE, 5).map { it.fileName }).containsExactly("Kebi.en.srt")
         assertThat(service.lastFinished(TranscriptionState.SKIPPED, 5).map { it.relativePath }).containsExactly("Movies/Arapef/Arapef.mkv")
     }
+
+    @Test
+    fun `should tell per client what it works on, how many it transcribed and how long one took`() {
+        video("Movies/Kebi/Kebi.mkv")
+        video("Movies/Arapef/Arapef.mkv")
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv", "Movies/Dobi/Dobi.mkv"))
+        val kebi = service.claim("anna/pc")!!
+        now = now.plusSeconds(600)
+        service.complete(kebi.id, "anna/pc", srt, "en")
+        val arapef = service.claim("anna/pc")!!
+        now = now.plusSeconds(1200)
+        service.complete(arapef.id, "anna/pc", srt, "en")
+        service.claim("bert/gpu")
+
+        val work = service.clientsWork()
+
+        assertThat(work.map { it.client }).containsExactly("anna/pc", "bert/gpu")
+        assertThat(work[0].transcribed).isEqualTo(2)
+        assertThat(work[0].averagePerVideo).isEqualTo(Duration.ofMinutes(15))
+        assertThat(work[0].working).isEmpty()
+        assertThat(work[1].working.map { it.relativePath }).containsExactly("Movies/Dobi/Dobi.mkv")
+        assertThat(work[1].averagePerVideo).isNull()
+    }
 }
