@@ -7,6 +7,21 @@ videos. Run as many as you have machines for, each works on another video.
 It needs a user with the role `TRANSCRIBER` (admin panel, *Add transcription client*) and to reach boat, nothing
 else: boat sends it the sound of the video (16 kHz mono FLAC, about 150–200 MB for a two hour film).
 
+## Start it
+
+On Linux or macOS with Docker, the script picks the image for the machine (NVIDIA gpu, AMD gpu or cpu), checks the
+login with boat and starts the client; it asks for boat's address, the user and its password:
+
+```shell
+curl -fsSLO https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/start_transcription_client.sh
+bash start_transcription_client.sh
+```
+
+`--nvidia`, `--amd` or `--cpu` choose the image, `--model` the model (default `large-v3-turbo` on a gpu, `small` on a
+cpu), `--language` the spoken language, `--dry-run` only prints the command. Started again it replaces the client
+running; `docker logs -f boat-transcriber` follows it, `docker rm -f boat-transcriber` stops it. The cpu image is
+built for x86-64 and ARM (Apple silicon, Raspberry Pi), the gpu images for x86-64.
+
 ## Docker
 
 ```shell
@@ -69,4 +84,5 @@ crashed one loses the video to the next client after 10 minutes without a heartb
 
 ## Tests
 
-`python3 -m unittest -v test_transcriber` (standard library only, faster-whisper isn't needed).
+`python3 -m unittest -v test_transcriber test_start_script` (standard library only, faster-whisper isn't needed; the
+script's tests need bash and curl and run it with a fake docker).
