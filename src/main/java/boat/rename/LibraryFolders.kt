@@ -109,6 +109,8 @@ object LibraryFolders {
         // extras named after their folder like "Season 03 Extras - Inside The X-Favuc.avi"
         val fileName = decodeIfEncoded(file.nameWithoutExtension)
         if (outermostExtrasFolder < 0 && fileName.contains(" - ") && isExtrasFolder(fileName.substringBefore(" - "))) return decodeIfEncoded(file.name)
+        // and with the show in front like "BOGABO S02 Extras - Getting the Dobi Together.avi"
+        if (outermostExtrasFolder < 0 && seasonExtrasInNamePattern.containsMatchIn(fileName)) return decodeIfEncoded(file.name)
         if (outermostExtrasFolder < 0) return null
         val subFolders = folders.take(outermostExtrasFolder).reversed().map { decodeIfEncoded(it.name) }
         return (subFolders + decodeIfEncoded(file.name)).joinToString(" - ")
