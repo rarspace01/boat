@@ -3,6 +3,10 @@ name: buildAndPublishDocker
 on:
   push:
     branches: [ main ]
+    # the image of boat has nothing of the transcription client, which has images of its own (transcriber.yml)
+    paths-ignore:
+      - 'clients/transcriber/**'
+      - '.github/workflows/transcriber.yml'
 
 permissions:
   contents: read
