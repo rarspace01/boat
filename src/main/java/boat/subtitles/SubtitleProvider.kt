@@ -73,7 +73,7 @@ internal object SubtitleProviders {
     const val SUBVAULT = "subvault"
     const val SUBDL = "subdl"
 
-    /** All there are, the hash providers first, the id providers without a daily limit before those with one. */
+    /** All there are, the hash providers first: the order their subtitles are listed in. */
     val ALL = listOf(BSPLAYER, SUBTIS, SUBVAULT, SUBDL)
 
     /**
