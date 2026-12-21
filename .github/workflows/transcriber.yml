@@ -28,7 +28,22 @@ jobs:
       # the tests need nothing but the standard library, faster-whisper is only loaded to transcribe
       - name: Test
         working-directory: clients/transcriber
-        run: python3 -m unittest -v test_transcriber test_start_script
+        run: python3 -m unittest -v test_transcriber test_start_script test_contribute
+
+  # the one-liner as somebody runs it, with the real packages and a model: the tests above only have a fake uv
+  contribute:
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Install, start, stop and uninstall
+        working-directory: clients/transcriber
+        run: ./test_contribute_real.sh
 
   # the images hold transcriber.py and the requirements only: a change of the README, the start script or the tests
   # needs none of them built (ROCm takes long)

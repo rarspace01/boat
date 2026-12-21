@@ -7,7 +7,38 @@ videos. Run as many as you have machines for, each works on another video.
 It needs a user with the role `TRANSCRIBER` (admin panel, *Add transcription client*) and to reach boat, nothing
 else: boat sends it the sound of the video (16 kHz mono FLAC, about 150–200 MB for a two hour film).
 
-## Set up a client
+## Contribute a computer with one command
+
+On any Linux or macOS computer, without Docker, root or Python:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/contribute.sh | bash
+```
+
+It asks for boat's address and for the user and password of a transcription client (step 1 below), then it installs
+everything into `~/.boat-transcriber`, tries out whisper and starts the client in the background, with a low priority
+and keeping the computer awake. To hand it to somebody with the address and user filled in, only the password is asked:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/contribute.sh | BOAT_URL=https://boat.example.org BOAT_USER=whisper bash
+```
+
+| | |
+|---|---|
+| `~/.boat-transcriber/contribute.sh` | updates and starts it again, also after a reboot (it doesn't start by itself), without asking |
+| `… contribute.sh status`, `logs` | whether it runs, what it does |
+| `… contribute.sh stop` | stops it, its video goes to another client after 10 minutes |
+| `… contribute.sh uninstall` | stops it and deletes all it installed |
+
+- **NVIDIA** (Linux x86-64, also in WSL 2) needs only the driver, not the Container Toolkit. It takes `large-v3-turbo`,
+  with less memory (`int8_float16`) or on the cpu if the gpu can't do it. **AMD** gpus need Docker (below).
+- **A Mac** and a computer without a gpu use the cpu with the model `small`; `WHISPER_MODEL=medium` before `bash` takes
+  another one, as with every [setting](#settings).
+- It needs about 1.5 GB of disk, 5 GB with an NVIDIA gpu. Linux without glibc (Alpine) needs Docker.
+- The password is kept in `~/.boat-transcriber/config`, readable by that user only. Whoever has it can fetch the sound
+  and the file names of the queued videos: give each person a user of their own, to be able to remove one.
+
+## Set up a client with Docker
 
 1. **In boat:** open the admin page and fill in *Add transcription client* (a user name such as `whisper` and a
    password). That user can only fetch videos to transcribe, their sound, and send the subtitles back: it can't open
@@ -152,5 +183,6 @@ crashed one loses the video to the next client after 10 minutes without a heartb
 
 ## Tests
 
-`python3 -m unittest -v test_transcriber test_start_script` (standard library only, faster-whisper isn't needed; the
-script's tests need bash and curl and run it with a fake docker).
+`python3 -m unittest -v test_transcriber test_start_script test_contribute` (standard library only, faster-whisper isn't
+needed; the scripts' tests need bash and curl and run them with a fake docker and uv). The workflow also runs
+`contribute.sh` for real on Linux and macOS, with `test_contribute_real.sh`.
