@@ -41,6 +41,7 @@ if command -v say >/dev/null; then
     device=$(sed -n 's/.* loading [^ ]* on \([a-z]*\).*/\1/p' "$BOAT_HOME/transcriber.log" | head -n 1)
     [ "$device" = mlx ] || echo "::warning::MLX wasn't used on this machine but $device: $(tail -n 1 "$BOAT_HOME/test.log")"
     (cd "$BOAT_HOME" && WHISPER_DEVICE=$device HF_HOME="$BOAT_HOME/models" venv/bin/python - "$work/speech.flac" <<'PYTHON'
+import os
 import sys
 import threading
 import time
@@ -73,6 +74,9 @@ print(transcriber.to_srt(segments))
 assert language == "en"
 assert "forest" in " ".join(text for _, _, text in segments).lower()
 assert 18 < segments[0][0] < 23, "the subtitle doesn't start with the speech"
+# as in contribute.sh: MLX can abort while Python exits
+sys.stdout.flush()
+os._exit(0)
 PYTHON
     )
 fi
