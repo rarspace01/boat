@@ -15,8 +15,8 @@ RUN apt-get update \
     && curl -fsSL https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor -o /etc/apt/keyrings/rocm.gpg \
     && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/${ROCM_VERSION} noble main" > /etc/apt/sources.list.d/rocm.list \
     && apt-get update \
-    # only what CTranslate2 links: the HIP runtime, hipBLAS and hipRAND
-    && apt-get install -y --no-install-recommends hip-runtime-amd hipblas hiprand \
+    # only what CTranslate2 links: the HIP runtime, hipBLAS and hipRAND (whose package doesn't name its rocRAND)
+    && apt-get install -y --no-install-recommends hip-runtime-amd hipblas hiprand rocrand \
     # the kernels of the data center gpus (gfx9..), which the CTranslate2 wheels aren't built for, are most of the size
     && find /opt/rocm/lib/rocblas/library /opt/rocm/lib/hipblaslt/library -name '*gfx9*' -delete \
     && apt-get purge -y gnupg && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
@@ -32,7 +32,10 @@ RUN python3 -m venv /opt/venv \
     && py=$(/opt/venv/bin/python -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")') \
     && unzip -j -d /tmp/wheels /tmp/rocm.zip "temp-linux/ctranslate2-${CTRANSLATE2_VERSION}-${py}-${py}-*.whl" \
     && /opt/venv/bin/pip install --no-cache-dir --no-deps --force-reinstall /tmp/wheels/*.whl \
-    && rm -rf /tmp/rocm.zip /tmp/wheels
+    && rm -rf /tmp/rocm.zip /tmp/wheels \
+    # the build fails if a library of the ROCm chain isn't there, not the first transcription
+    && missing=$(ldd /opt/venv/lib/python3*/site-packages/ctranslate2.libs/libctranslate2*.so* | grep "not found" || true) \
+    && if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
 ENV PATH=/opt/venv/bin:$PATH
 COPY transcriber.py ./
 
