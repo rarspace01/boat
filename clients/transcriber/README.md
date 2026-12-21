@@ -12,16 +12,14 @@ else: boat sends it the sound of the video (16 kHz mono FLAC, about 150–200 MB
 On any Linux or macOS computer, without Docker, root or Python:
 
 ```shell
-curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/contribute.sh | bash
+BOAT_URL=https://boat.example.org BOAT_USER=whisper BOAT_PASSWORD=... bash -c "$(curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/contribute.sh)"
 ```
 
-It asks for boat's address and for the user and password of a transcription client (step 1 below), then it installs
+With the address, user and password of a transcription client (step 1 below) in front, it asks nothing. It installs
 everything into `~/.boat-transcriber`, tries out whisper and starts the client in the background, with a low priority
-and keeping the computer awake. To hand it to somebody with the address and user filled in, only the password is asked:
+and keeping the computer awake. What is left out it asks for, e.g. the password, which then isn't in the shell's history.
 
-```shell
-curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/contribute.sh | BOAT_URL=https://boat.example.org BOAT_USER=whisper bash
-```
+The values have to reach `bash`: in `BOAT_URL=... curl ... | bash` only `curl` would get them.
 
 | | |
 |---|---|
@@ -32,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transc
 
 - **NVIDIA** (Linux x86-64, also in WSL 2) needs only the driver, not the Container Toolkit. It takes `large-v3-turbo`,
   with less memory (`int8_float16`) or on the cpu if the gpu can't do it. **AMD** gpus need Docker (below).
-- **A Mac** and a computer without a gpu use the cpu with the model `small`; `WHISPER_MODEL=medium` before `bash` takes
+- **A Mac** and a computer without a gpu use the cpu with the model `small`; `WHISPER_MODEL=medium` in front takes
   another one, as with every [setting](#settings).
 - It needs about 1.5 GB of disk, 5 GB with an NVIDIA gpu. Linux without glibc (Alpine) needs Docker.
 - The password is kept in `~/.boat-transcriber/config`, readable by that user only. Whoever has it can fetch the sound
