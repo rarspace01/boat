@@ -7,20 +7,68 @@ videos. Run as many as you have machines for, each works on another video.
 It needs a user with the role `TRANSCRIBER` (admin panel, *Add transcription client*) and to reach boat, nothing
 else: boat sends it the sound of the video (16 kHz mono FLAC, about 150–200 MB for a two hour film).
 
-## Start it
+## Set up a client
 
-On Linux or macOS with Docker, the script picks the image for the machine (NVIDIA gpu, AMD gpu or cpu), checks the
-login with boat and starts the client; it asks for boat's address, the user and its password:
+1. **In boat:** open the admin page and fill in *Add transcription client* (a user name such as `whisper` and a
+   password). That user can only fetch videos to transcribe, their sound, and send the subtitles back: it can't open
+   boat's pages or the WebDAV of the library, so the password may be stored on a machine you trust less.
+2. **On the client machine:** install Docker (Linux or macOS; on Windows in WSL 2, not tried) and, for a gpu:
+   - NVIDIA: the driver (CUDA 12) and the
+     [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
+     check with `docker run --rm --gpus all ubuntu nvidia-smi`.
+   - AMD (Linux only): the amdgpu driver of the kernel is enough (`/dev/kfd` has to exist); the user running Docker
+     needs nothing else, the container gets the devices.
+3. **Start it** with the script, it picks the image (NVIDIA gpu, AMD gpu or cpu), checks the login with boat and starts
+   the client in the background, restarted with Docker and the machine:
+
+   ```shell
+   curl -fsSLO https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/start_transcription_client.sh
+   bash start_transcription_client.sh
+   ```
+
+   It asks for boat's address as this machine reaches it (e.g. `https://boat.example.org`, with or without `/boat`),
+   the user and its password; or give them as `BOAT_URL`, `BOAT_USER` and `BOAT_PASSWORD`, e.g. to run it unattended.
+   Options:
+
+   | Option | |
+   |---|---|
+   | `--nvidia`, `--amd`, `--cpu` | use that image instead of the one found |
+   | `--model NAME` | the whisper model, default `large-v3-turbo` on a gpu, `small` on a cpu |
+   | `--language CODE` | the spoken language if all videos have the same one, default detected per video |
+   | `--name NAME` | the container name, default `boat-transcriber` |
+   | `--dry-run` | only print the `docker run` it would do |
+
+   The cpu image is built for x86-64 and ARM (Apple silicon, Raspberry Pi), the gpu images for x86-64.
+4. **Give it work:** admin page, *Missing subtitles*, *Transcription (faster-whisper)*: *Transcribe the … videos*
+   queues every video for which no subtitle can be downloaded. The same section shows the queue and the clients which
+   asked within the last 10 minutes, by their name (the host name, or `CLIENT_NAME`).
+
+The first start downloads the model (`large-v3-turbo` about 1.6 GB, `small` about 0.5 GB) into the volume
+`whisper-models`, later starts reuse it. Several machines can use the same user, each takes another video.
+
+### Check, update, stop
 
 ```shell
-curl -fsSLO https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/start_transcription_client.sh
-bash start_transcription_client.sh
+docker logs -f boat-transcriber          # "loading … on cuda" means the gpu is used, "on cpu" it isn't
+bash start_transcription_client.sh       # again: pulls the newest image and replaces the client (new model, password)
+docker rm -f boat-transcriber            # stops and removes it
 ```
 
-`--nvidia`, `--amd` or `--cpu` choose the image, `--model` the model (default `large-v3-turbo` on a gpu, `small` on a
-cpu), `--language` the spoken language, `--dry-run` only prints the command. Started again it replaces the client
-running; `docker logs -f boat-transcriber` follows it, `docker rm -f boat-transcriber` stops it. The cpu image is
-built for x86-64 and ARM (Apple silicon, Raspberry Pi), the gpu images for x86-64.
+A video stopped in the middle goes to the next client after 10 minutes; nothing else has to be cleaned up.
+
+### When it doesn't work
+
+| Message | |
+|---|---|
+| `boat doesn't take this user and password` | wrong password, reset it on the admin page |
+| `… isn't a transcription client` | the user is a normal one: add it with *Add transcription client* |
+| `no transcription api at …` | boat is older than the client, or the address points somewhere else |
+| `boat can't be reached at …` | the address, or a firewall between the machine and boat |
+| `an NVIDIA gpu is there, but not the NVIDIA Container Toolkit` | install the toolkit (step 2), it runs on the cpu meanwhile |
+| `no /dev/kfd` | the amdgpu driver isn't loaded, or not Linux |
+| `the … image is only built for x86-64` | use `--cpu` on ARM |
+| log: `boat is busy with the sound of other videos` | boat extracts two at a time, the client waits for its turn |
+| page: `RCLONEDIR is not a local folder` / `ffmpeg is not installed` | boat's side: it needs the library as a folder and ffmpeg to send the sound |
 
 ## Docker
 
