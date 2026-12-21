@@ -28,7 +28,7 @@ sleep 1
 
 export BOAT_HOME="$work/client" BOAT_SOURCE="file://$PWD" WHISPER_MODEL=tiny
 # /bin/bash: the 3.2 of macOS, not a newer one of Homebrew
-BOAT_URL=http://127.0.0.1:18099 BOAT_USER=whisper BOAT_PASSWORD=secret /bin/bash <contribute.sh
+BOAT_URL=http://127.0.0.1:18099 BOAT_USER=whisper BOAT_PASSWORD=secret /bin/bash -c "$(curl -fsSL "$BOAT_SOURCE/contribute.sh")"
 for _ in $(seq 30); do grep -q '/claim$' "$work/boat.log" && break; sleep 1; done
 "$BOAT_HOME/contribute.sh" status
 grep -q '/claim$' "$work/boat.log" || { echo "the client never asked for a video"; exit 1; }

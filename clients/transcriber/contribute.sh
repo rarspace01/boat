@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Lets this computer (Linux or macOS) transcribe videos for boat. Needs neither Docker nor root nor Python:
 #
-#   curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/contribute.sh | bash
+#   BOAT_URL=https://boat.example.org BOAT_USER=whisper BOAT_PASSWORD=... \
+#     bash -c "$(curl -fsSL https://raw.githubusercontent.com/rarspace01/boat/main/clients/transcriber/contribute.sh)"
 #
-# It asks for boat's address, the user and the password (or takes BOAT_URL, BOAT_USER and BOAT_PASSWORD), installs
-# everything into ~/.boat-transcriber, tries the gpu (NVIDIA) and starts the client in the background. Run again, it
-# updates and restarts the client without asking.
+# It installs everything into ~/.boat-transcriber, tries the gpu (NVIDIA) and starts the client in the background. It
+# asks for what is left out in front. Run again, it updates and restarts the client without asking.
 #
-# Commands (~/.boat-transcriber/contribute.sh COMMAND, or ... | bash -s -- COMMAND):
+# Commands (~/.boat-transcriber/contribute.sh COMMAND):
 #   start       install or update, and start (default)
 #   status      whether it runs, and the last lines of its log
 #   logs        follow the log
