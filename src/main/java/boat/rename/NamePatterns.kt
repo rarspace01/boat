@@ -82,6 +82,11 @@ internal val multiNumberTrailingPattern = "(?<=[0-9])\\s+([0-9]{1,3})$".toRegex(
 internal val extrasFolderPattern = ("(?i)^(?:(?:season|series)\\s*[0-9]+\\s+)?(?:dvd\\s+|bd\\s+|bonus\\s+|special\\s+)?" +
         "(?:extras|extra|featurettes|featurette|bonus|bekem favobevo|special features)$").toRegex()
 
+// extras of a season named after their show like "BOGABO S02 Extras - Getting the Dobi Together", the season in front
+// tells them from a show called "Extras", an episode number behind the season is no match
+internal val seasonExtrasInNamePattern = ("(?i)(?<![a-z0-9])(?:season|series|s)[\\s._-]*[0-9]{1,2}[\\s._-]+(?:dvd[\\s._-]+|bd[\\s._-]+|bonus[\\s._-]+|special[\\s._-]+)?" +
+        "(?:extras|extra|featurettes|featurette|bonus|special[\\s._-]+features)(?=\\s+-\\s|$)").toRegex()
+
 internal val subtitleFolderPattern = "(?i)^(?:english\\s+|eng\\s+)?(?:subtitles|subtitle|subs)(?:\\s+folder)?$".toRegex()
 
 internal val subtitleFlags = setOf("sdh", "forced", "cc")
