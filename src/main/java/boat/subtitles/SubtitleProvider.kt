@@ -11,17 +11,20 @@ import java.time.Duration
 import java.util.Locale
 
 /**
- * A subtitle service besides OpenSubtitles which needs neither an api key nor an account, asked for the languages
- * OpenSubtitles has no hash match in. A hash provider ([searchByHash]) knows subtitles by the hash of the file they
- * were timed on (the one of OpenSubtitles, [OpenSubtitlesHash]); an id provider ([searchById]) by the movie or episode,
- * those were timed on another release and are synced ([SubtitleSync]). Their matches carry [SubtitleMatch.provider]
- * and the [SubtitleMatch.url] of the file: there is no daily limit and no download step, the file is [fetch]ed as it is.
+ * A subtitle service besides OpenSubtitles, asked for the languages OpenSubtitles has no hash match in. A hash provider
+ * ([searchByHash]) knows subtitles by the hash of the file they were timed on (the one of OpenSubtitles,
+ * [OpenSubtitlesHash]); an id provider ([searchById]) by the movie or episode, those were timed on another release and
+ * are synced ([SubtitleSync]). Their matches carry [SubtitleMatch.provider] and the [SubtitleMatch.url] of the file:
+ * there is no download step, the file is [fetch]ed as it is.
  */
 interface SubtitleProvider {
     /** As kept in [SubtitleMatch.provider] and in the queue, never changed: "bsplayer". */
     val name: String
 
-    /** The hash matches ([SubtitleMatch.hashMatch]) in [languages] of the file of [size] bytes with the [hash]. */
+    /**
+     * The hash matches ([SubtitleMatch.hashMatch]) in [languages] of the file of [size] bytes with the [hash]. A provider
+     * may add subtitles which aren't hash matches (made for a file of the same size), those count as found by id.
+     */
     fun searchByHash(hash: String, size: Long, languages: Collection<String>): SubtitleSearch = SubtitleSearch.Found(emptyList())
 
     /** The subtitles in [languages] of the movie or episode [query], of any release. */
@@ -38,6 +41,9 @@ sealed interface Fetched {
 
     /** It isn't there anymore, or never was a subtitle (404, 410, an empty answer). */
     data object Gone : Fetched
+
+    /** The provider wants a break (its daily limit, too many requests): none of its files is fetched for a while. */
+    data class LimitReached(val reason: String) : Fetched
 
     /** No answer, or one which can't be read: maybe later. */
     data class Failed(val reason: String) : Fetched
@@ -63,14 +69,16 @@ internal object SubtitleProviders {
     private val logger by LoggerDelegate()
 
     const val BSPLAYER = "bsplayer"
+    const val SUBTIS = "subtis"
     const val SUBVAULT = "subvault"
+    const val SUBDL = "subdl"
 
-    /** All there are, the hash providers first. */
-    val ALL = listOf(BSPLAYER, SUBVAULT)
+    /** All there are, the hash providers first, the id providers without a daily limit before those with one. */
+    val ALL = listOf(BSPLAYER, SUBTIS, SUBVAULT, SUBDL)
 
     /**
      * The providers named in `SUBTITLE_PROVIDERS` ("bsplayer,subvault", all if it isn't set, none for "none"), in the
-     * order of [ALL]; an unknown name is logged and left out.
+     * order of [ALL]; an unknown name is logged and left out. SubDL needs an api key besides.
      */
     fun enabled(setting: String?): List<String> {
         val names = setting?.split(',', ' ')?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() } ?: return ALL
@@ -93,17 +101,19 @@ internal object SubtitleProviders {
 }
 
 /**
- * The [SubtitleProvider]s without an api key which `SUBTITLE_PROVIDERS` turns on (all if it isn't set), one instance
- * of each: the lookup and the downloads share their pace and their sessions.
+ * The [SubtitleProvider]s besides OpenSubtitles which `SUBTITLE_PROVIDERS` turns on (all if it isn't set; SubDL only
+ * with `SUBDL_APIKEY`), one instance of each: the lookup and the downloads share their pace and their sessions.
  */
 @Component
-class KeylessSubtitleProviders internal constructor(val all: List<SubtitleProvider>) {
+class OtherSubtitleProviders internal constructor(val all: List<SubtitleProvider>) {
     @Autowired
     constructor(settings: BoatSettings, httpHelper: HttpHelper) : this(
-        SubtitleProviders.enabled(settings.subtitleProviders).map { name ->
+        SubtitleProviders.enabled(settings.subtitleProviders).mapNotNull { name ->
             when (name) {
                 SubtitleProviders.BSPLAYER -> BsPlayerSubtitles(httpHelper)
+                SubtitleProviders.SUBTIS -> SubtisSubtitles(httpHelper)
                 SubtitleProviders.SUBVAULT -> SubvaultSubtitles(httpHelper)
+                SubtitleProviders.SUBDL -> settings.subDlApiKey?.let { SubDlSubtitles(it, httpHelper) }
                 else -> error("no subtitle provider $name")
             }
         }

@@ -309,4 +309,43 @@ internal class SubtitleLookupServiceTest {
         assertThat(done(service).failed).isEqualTo(1)
         assertThat(service.result(path, 1)).isNull()
     }
+
+    @Test
+    fun `should keep a subtitle of a file of the same size as found by id, and not ask the id providers with enough candidates`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val subtis = FakeSubtitleProvider("subtis")
+        subtis.byHash = { SubtitleSearch.Found(listOf(subtis.match("es", "1", hashMatch = false, release = "Kebi.WEB"))) }
+        val subDl = FakeSubtitleProvider("subdl")
+        subDl.byId = { _, languages -> SubtitleSearch.Found(languages.flatMap { l -> (1..6).map { subDl.match(l, "$l$it", hashMatch = false) } }) }
+        val subvault = FakeSubtitleProvider("subvault")
+        val path = video("Movies/K/Kebi (2001) {tmdb-5}/Kebi.mkv")
+
+        service(query = { SubtitleQuery.Movie(5) }, providers = listOf(subtis, subDl, subvault)).lookup(base, listOf(path), listOf("es", "en"))
+
+        assertThat(subDl.asked).containsExactly("hash:es,en", "id:es,en")
+        // SubDL gave enough of both
+        assertThat(subvault.asked).containsExactly("hash:es,en")
+        val matches = cache.get(path)!!.matches
+        assertThat(matches.filter { it.provider == "subtis" }.single().hashMatch).isFalse()
+        assertThat(matches.count { it.language == "en" }).isEqualTo(SubtitleLookupService.MAX_ID_MATCHES)
+    }
+
+    @Test
+    fun `should not ask a provider again in the same lookup after it refused, and again in the next`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val subDl = FakeSubtitleProvider("subdl", byId = { _, _ -> SubtitleSearch.Refused(403) })
+        val videos = (1..3).map { video("Movies/K/Kebi $it {tmdb-$it}/Kebi.mkv") }
+        val service = service(query = { SubtitleQuery.Movie(1) }, providers = listOf(subDl))
+
+        service.lookup(base, videos, listOf("en"))
+
+        assertThat(subDl.asked.filter { it.startsWith("id") }).hasSize(1)
+        assertThat(done(service).failed).isZero()
+        assertThat(done(service).problem).isNull()
+        assertThat(cache.get(videos[2])!!.providers).isEmpty()
+
+        service.lookup(base, videos, listOf("en"))
+        assertThat(subDl.asked.filter { it.startsWith("id") }).hasSize(2)
+    }
 }
+

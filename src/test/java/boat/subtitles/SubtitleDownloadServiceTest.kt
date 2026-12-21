@@ -44,7 +44,8 @@ internal class SubtitleDownloadServiceTest {
 
     // runs right away instead of on a thread of its own
     private val bsPlayer = FakeSubtitleProvider("bsplayer")
-    private val providers = KeylessSubtitleProviders(listOf(bsPlayer))
+    private val subDl = FakeSubtitleProvider("subdl")
+    private val providers = OtherSubtitleProviders(listOf(bsPlayer, subDl))
 
     private fun service(executor: Executor = Executor { it.run() }, client: OpenSubtitles = openSubtitles) =
         SubtitleDownloadService(client, lookups, SubtitleDownloadQueue(queueStore), { library }, executor, { now }, sync, { 0.3 }, providers)
@@ -350,6 +351,23 @@ internal class SubtitleDownloadServiceTest {
         service.enqueue(listOf(video("Series-Shows/D/Dobi/Dobi.S01E03.mkv", bsPlayer.match("en", "3", hashMatch = true))), listOf("en"))
 
         assertThat(bsPlayer.fetched).isEmpty()
+    }
+
+    @Test
+    fun `should leave the subtitles of a provider at its daily limit for an hour and go on with the others`() {
+        subDl.files = { Fetched.LimitReached("daily limit") }
+        val limited = (1..2).map { video("Series-Shows/D/Dobi/Dobi.S01E0$it.mkv", subDl.match("en", "$it", hashMatch = true)) }
+        val other = video("Series-Shows/D/Dobi/Dobi.S01E03.mkv", bsPlayer.match("en", "3", hashMatch = true))
+        val service = service()
+
+        service.enqueue(limited + other, listOf("en"))
+
+        assertThat(subDl.fetched).hasSize(1)
+        assertThat(bsPlayer.fetched).hasSize(1)
+        assertThat(service.queued).isEqualTo(2)
+        assertThat(service.problem).isEqualTo("daily limit")
+        assertThat(service.resumeAt).isEqualTo(now.plus(Duration.ofHours(1)))
+        assertThat(service.isPaused).isFalse()
     }
 }
 

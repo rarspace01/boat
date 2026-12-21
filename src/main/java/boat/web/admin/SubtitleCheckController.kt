@@ -96,7 +96,9 @@ class SubtitleCheckController(
         internal fun providersText(providers: List<String>): String = providers.joinToString(", ") { name ->
             when (name) {
                 "bsplayer" -> "BSPlayer (by the hash)"
+                "subtis" -> "Subtis (Spanish, movies by the hash or the size of the file)"
                 "subvault" -> "Subvault (the subtitles of Addic7ed, episodes by the {tvdb-…} of their series)"
+                "subdl" -> "SubDL (by the {tmdb-…} or the IMDb id, SUBDL_APIKEY)"
                 else -> name
             }
         }
@@ -250,7 +252,7 @@ class SubtitleCheckController(
         if (!lookups.isConfigured) {
             p {
                 +("Set OPENSUBTITLES_APIKEY (an api key of opensubtitles.com) to look the videos up by their hash, or turn on " +
-                        "the providers without an api key (SUBTITLE_PROVIDERS).")
+                        "the other providers (SUBTITLE_PROVIDERS).")
             }
             return
         }
@@ -260,7 +262,7 @@ class SubtitleCheckController(
                 !lookups.usesOpenSubtitles -> +("Without OPENSUBTITLES_APIKEY only ${providersText(others)} are asked. Set it to " +
                         "ask OpenSubtitles first, which has the most subtitles.")
                 others.isNotEmpty() -> +"OpenSubtitles first, then for the languages without a hash match ${providersText(others)}."
-                else -> +"OpenSubtitles only, SUBTITLE_PROVIDERS turns the providers without an api key off."
+                else -> +"OpenSubtitles only, SUBTITLE_PROVIDERS turns the other providers off."
             }
         }
         val state = lookups.state
@@ -308,7 +310,7 @@ class SubtitleCheckController(
             return
         }
         if (!downloads.canDownloadFromOpenSubtitles && lookups.usesOpenSubtitles) p {
-            +("Only the subtitles of the providers without an api key are downloaded, they need no account. Set " +
+            +("Only the subtitles of the other providers are downloaded, they need no account of OpenSubtitles. Set " +
                     "OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD to download those of OpenSubtitles as well.")
         }
         fun open(path: String, lang: String) = downloads.downloaded(path).none { it.language == lang } && !downloads.isQueued(path, lang)
@@ -327,7 +329,7 @@ class SubtitleCheckController(
             button(type = ButtonType.submit) { disabled = toDownload == 0; +"Download the hash matches of $toDownload videos" }
             +(" in ${languages.joinToString(", ") { languageText(it) }}: one subtitle per video and language, written next to the " +
                     "video as \"Video.en.srt\", an existing file is never replaced. When the downloads of the day of OpenSubtitles are " +
-                    "used up, it goes on by itself when OpenSubtitles renews them; the other providers have no daily limit.")
+                    "used up, it goes on by itself when OpenSubtitles renews them; the other providers go on meanwhile (SubDL waits an hour when its limit is reached).")
         }
         if (toSync > 0 || downloads.rejectedCount > 0) {
             if (downloads.canSync) form(action = "./downloadSubtitles", method = FormMethod.post) {

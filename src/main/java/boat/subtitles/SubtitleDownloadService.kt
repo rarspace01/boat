@@ -37,12 +37,12 @@ class SubtitleDownloadService internal constructor(
     private val clock: () -> Instant,
     private val sync: SubtitleSync = SubtitleSync(),
     private val minFit: () -> Double = { BoatSettings.DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT / 100.0 },
-    private val providers: KeylessSubtitleProviders = KeylessSubtitleProviders(emptyList()),
+    private val providers: OtherSubtitleProviders = OtherSubtitleProviders(emptyList()),
 ) {
     @Autowired
     constructor(
         openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings, sync: SubtitleSync, store: SubtitleDownloadStore,
-        providers: KeylessSubtitleProviders,
+        providers: OtherSubtitleProviders,
     ) : this(
         openSubtitles,
         lookups,
@@ -195,7 +195,10 @@ class SubtitleDownloadService internal constructor(
             waitingUntil != null -> { -> waitUntil(waitingUntil); null }
             else -> null
         }
-        fun eligible(item: SubtitleDownloadQueue.Item) = item.provider?.let { providers.named(it) != null } ?: (openSubtitlesEnded == null)
+        // the providers which asked for a break (a daily limit), with why
+        val resting = mutableMapOf<String, String>()
+        fun eligible(item: SubtitleDownloadQueue.Item) =
+            item.provider?.let { providers.named(it) != null && it !in resting } ?: (openSubtitlesEnded == null)
         while (!queue.paused) {
             val item = queue.next(::eligible) ?: break
             val video = File(root, item.relativePath)
@@ -211,6 +214,10 @@ class SubtitleDownloadService internal constructor(
                         failedInARow = 0
                     }
                     Fetched.Gone -> queue.drop(item)
+                    is Fetched.LimitReached -> {
+                        logger.info("subtitle download: {} wants a break, its subtitles wait: {}", provider.name, fetched.reason)
+                        resting[provider.name] = fetched.reason
+                    }
                     is Fetched.Failed -> {
                         logger.warn("the subtitle of {} couldn't be fetched from {}: {}", item.relativePath, provider.name, fetched.reason)
                         queue.requeue(item)
@@ -257,8 +264,11 @@ class SubtitleDownloadService internal constructor(
             }
         }
         logger.info("subtitle download: {} downloaded, {} queued{}", downloadedThisRun.get(), queue.size, if (queue.paused) ", stopped" else "")
+        if (queue.paused) return null
         val ended = openSubtitlesEnded
-        return if (!queue.paused && ended != null && queue.any { it.provider == null }) ended() else null
+        val problem = if (ended != null && queue.any { it.provider == null }) ended() else null
+        if (resting.isNotEmpty() && queue.any { it.provider in resting }) return breakWith(resting.values.joinToString("; "))
+        return problem
     }
 
     /**
