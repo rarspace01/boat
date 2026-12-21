@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -57,7 +58,8 @@ class SubtitleLookupService internal constructor(
     sealed interface State {
         data object Idle : State
 
-        class Running(val since: Instant, val total: Int, val languages: List<String>) : State {
+        /** [sources] the names of the services asked, OpenSubtitles ([OPENSUBTITLES]) first. */
+        class Running(val since: Instant, val total: Int, val languages: List<String>, val sources: List<String> = emptyList()) : State {
             internal val doneCount = AtomicInteger()
             internal val fromCacheCount = AtomicInteger()
             internal val failedCount = AtomicInteger()
@@ -65,8 +67,27 @@ class SubtitleLookupService internal constructor(
             val fromCache: Int get() = fromCacheCount.get()
             val failed: Int get() = failedCount.get()
 
-            /** The other providers which refused or asked for a break (a daily limit): not asked again in this run. */
-            internal val resting: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+            /**
+             * The other providers not asked until the time they map to: those which refused or asked for a break (a
+             * daily limit) until the end of this run ([Instant.MAX]), those which didn't answer
+             * [MAX_PROVIDER_FAILURES_IN_A_ROW] times in a row for [PROVIDER_BREAK].
+             */
+            internal val resting = ConcurrentHashMap<String, Instant>()
+            internal val failuresInARow = ConcurrentHashMap<String, AtomicInteger>()
+
+            private val sourceNanos = ConcurrentHashMap<String, AtomicLong>()
+            private val sourceSearches = ConcurrentHashMap<String, AtomicInteger>()
+
+            internal fun asked(source: String, nanos: Long) {
+                sourceNanos.computeIfAbsent(source) { AtomicLong() }.addAndGet(nanos)
+                sourceSearches.computeIfAbsent(source) { AtomicInteger() }.incrementAndGet()
+            }
+
+            /** How long a search of each of the [sources] took on average (its turn included), those asked so far. */
+            val sourceMillis: Map<String, Long> get() = sources.mapNotNull { source ->
+                val searches = sourceSearches[source]?.get()?.takeIf { it > 0 } ?: return@mapNotNull null
+                source to sourceNanos.getValue(source).get() / searches / 1_000_000
+            }.toMap()
 
             private val hashNanos = AtomicLong()
             private val hashes = AtomicInteger()
@@ -99,6 +120,7 @@ class SubtitleLookupService internal constructor(
             val problem: String?,
             val hashMillis: Long? = null,
             val searchMillis: Long? = null,
+            val sourceMillis: Map<String, Long> = emptyMap(),
         ) : State
     }
 
@@ -126,7 +148,7 @@ class SubtitleLookupService internal constructor(
     @Synchronized
     fun lookup(libraryFolder: File, videos: List<String>, languages: List<String>): Boolean {
         if (state is State.Running || videos.isEmpty() || languages.isEmpty() || !isConfigured) return false
-        val running = State.Running(clock(), videos.size, languages)
+        val running = State.Running(clock(), videos.size, languages, listOfNotNull(OPENSUBTITLES.takeIf { usesOpenSubtitles }) + providerNames)
         currentState = running
         executor.execute {
             currentState = try {
@@ -153,7 +175,7 @@ class SubtitleLookupService internal constructor(
 
     private fun done(running: State.Running, problem: String?) = State.Done(
         clock(), running.total, running.done, running.fromCache, running.failed, running.languages, running.stopRequested, problem,
-        running.hashMillis, running.searchMillis,
+        running.hashMillis, running.searchMillis, running.sourceMillis,
     )
 
     private fun run(libraryFolder: File, videos: List<String>, running: State.Running): State {
@@ -175,9 +197,9 @@ class SubtitleLookupService internal constructor(
             threads.forEach { it.join() }
         }
         problem.get()?.let { return done(running, it) }
-        logger.info("subtitle lookup: {} of {} videos, {} from the cache, {} failed{}, hashing {} ms and OpenSubtitles {} ms on average",
+        logger.info("subtitle lookup: {} of {} videos, {} from the cache, {} failed{}, hashing {} ms and asking {} ms a video on average, a search {}",
             running.done, running.total, running.fromCache, running.failed, if (running.stopRequested) ", stopped" else "",
-            running.hashMillis, running.searchMillis)
+            running.hashMillis, running.searchMillis, running.sourceMillis.entries.joinToString(", ") { "${it.key} ${it.value} ms" })
         return done(running, null)
     }
 
@@ -205,7 +227,7 @@ class SubtitleLookupService internal constructor(
             return null
         }
         val searchStart = System.nanoTime()
-        val (search, answered) = search(relativePath, hash, size, running.languages, running.resting)
+        val (search, answered) = search(relativePath, hash, size, running)
         running.searched(System.nanoTime() - searchStart)
         return when (search) {
             is SubtitleSearch.Found -> {
@@ -233,10 +255,14 @@ class SubtitleLookupService internal constructor(
      * Without OpenSubtitles the lookup failed if none of them answered.
      */
     private fun search(
-        relativePath: String, hash: String, size: Long, languages: List<String>, resting: MutableSet<String> = HashSet(),
+        relativePath: String, hash: String, size: Long, running: State.Running,
     ): Pair<SubtitleSearch, List<String>> {
+        val languages = running.languages
         val id = runCatching { query(relativePath) }.getOrNull()
-        val fromOpenSubtitles = if (usesOpenSubtitles) searchOpenSubtitles(hash, id, languages) else SubtitleSearch.Found(emptyList())
+        val fromOpenSubtitles = if (!usesOpenSubtitles) SubtitleSearch.Found(emptyList()) else {
+            val start = System.nanoTime()
+            searchOpenSubtitles(hash, id, languages).also { running.asked(OPENSUBTITLES, System.nanoTime() - start) }
+        }
         if (fromOpenSubtitles !is SubtitleSearch.Found) return fromOpenSubtitles to emptyList()
         val byHash = fromOpenSubtitles.matches.filter { it.hashMatch }.toMutableList()
         val byId = fromOpenSubtitles.matches.filter { !it.hashMatch }.toMutableList()
@@ -245,14 +271,33 @@ class SubtitleLookupService internal constructor(
         val failed = java.util.concurrent.ConcurrentHashMap<String, String>()
         fun ask(provider: SubtitleProvider, search: () -> SubtitleSearch): List<SubtitleMatch> {
             if (failed.containsKey(provider.name)) return emptyList()
-            if (provider.name in resting) return emptyList<SubtitleMatch>().also { failed[provider.name] = "it is resting until the next lookup" }
-            fun rest(reason: String) {
-                failed[provider.name] = reason
-                if (resting.add(provider.name)) logger.warn("subtitle lookup: {} {}, it isn't asked again until the next lookup", provider.name, reason)
+            val resting = running.resting
+            resting[provider.name]?.let { until ->
+                if (clock() < until) return emptyList<SubtitleMatch>().also { failed[provider.name] = "it is taking a break" }
+                resting.remove(provider.name, until)
             }
-            return when (val result = runCatching(search).getOrElse { SubtitleSearch.Failed(it.message ?: it.javaClass.simpleName) }) {
+            fun rest(reason: String, until: Instant = Instant.MAX) {
+                failed[provider.name] = reason
+                if (resting.put(provider.name, until) == null) {
+                    logger.warn("subtitle lookup: {} {}, it isn't asked again {}", provider.name, reason,
+                        if (until == Instant.MAX) "until the next lookup" else "for ${PROVIDER_BREAK.toMinutes()} minutes")
+                }
+            }
+            val start = System.nanoTime()
+            val result = runCatching(search).getOrElse { SubtitleSearch.Failed(it.message ?: it.javaClass.simpleName) }
+            running.asked(provider.name, System.nanoTime() - start)
+            val failures = running.failuresInARow.computeIfAbsent(provider.name) { AtomicInteger() }
+            if (result is SubtitleSearch.Found) failures.set(0)
+            return when (result) {
                 is SubtitleSearch.Found -> result.matches
-                is SubtitleSearch.Failed -> emptyList<SubtitleMatch>().also { failed[provider.name] = result.reason }
+                // one which doesn't answer costs every video its timeout: after a few in a row it takes a break
+                is SubtitleSearch.Failed -> emptyList<SubtitleMatch>().also {
+                    failed[provider.name] = result.reason
+                    if (failures.incrementAndGet() >= MAX_PROVIDER_FAILURES_IN_A_ROW) {
+                        failures.set(0)
+                        rest("failed $MAX_PROVIDER_FAILURES_IN_A_ROW times in a row (${result.reason})", clock().plus(PROVIDER_BREAK))
+                    }
+                }
                 is SubtitleSearch.RateLimited -> emptyList<SubtitleMatch>().also { rest("asked to slow down (a daily limit?)") }
                 is SubtitleSearch.Refused -> emptyList<SubtitleMatch>().also { rest("refused (HTTP ${result.status}), a wrong api key or a daily limit") }
             }
@@ -325,6 +370,10 @@ class SubtitleLookupService internal constructor(
     companion object {
         private val logger by LoggerDelegate()
         private const val MAX_FAILED_IN_A_ROW = 10
+        internal const val MAX_PROVIDER_FAILURES_IN_A_ROW = 3
+        internal val PROVIDER_BREAK: java.time.Duration = java.time.Duration.ofMinutes(10)
+        /** The name OpenSubtitles has among the [State.Running.sources]. */
+        const val OPENSUBTITLES = "opensubtitles"
         /** The subtitles found by id kept per language, see [SubtitleQueries.rankedById]. */
         internal const val MAX_ID_MATCHES = 5
         /** Videos looked up at the same time. */

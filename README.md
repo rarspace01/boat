@@ -273,13 +273,15 @@ in turn. Their subtitles are "found by id" like those of OpenSubtitles:
 
 | Provider | Finds | Languages | Notes |
 | --- | --- | --- | --- |
-| `bsplayer` | hash matches, by the hash of OpenSubtitles and the size of the file | 23 (English, German, French, Spanish, …) | the SOAP api of [BSPlayer](https://bsplayer-subtitles.com), two requests a second. It only answers on plain http (its https certificate isn't valid); no account and nothing secret is sent |
+| `bsplayer` | hash matches, by the hash of OpenSubtitles and the size of the file | 23 (English, German, French, Spanish, …) | the SOAP api of [BSPlayer](https://bsplayer-subtitles.com), two requests a second. Of its eight servers a search tries up to three for a session, some take a while to answer at times. It only answers on plain http (its https certificate isn't valid); no account and nothing secret is sent |
 | `subtis` | Spanish subtitles of movies by the hash, else by the size of the file | Spanish | [Subtis](https://subt.is). One found by the size was made for a file of the same size, most likely the same release: it is synced and checked all the same. Two requests a second |
 | `subvault` | episodes, by the `{tvdb-…}` of their series | 43 | [Subvault](https://subvault.tv) (Gestdown before) has the subtitles of Addic7ed, made for a named release ("WEB-GROUP"), which helps picking the one to sync. Two requests a second; an episode it is still fetching from Addic7ed is asked for again next time. No movies |
 | `subdl` | movies by their `{tmdb-…}`, episodes by the `{tmdb-…}` or the IMDb id of their series | 70 | needs `SUBDL_APIKEY`, whose searches and downloads of a day are limited. One request a second. Its files are zip archives, those with more than one subtitle (season packs, a movie on two discs) are left out. When it refuses (the limit, a wrong key) it isn't asked again until the next lookup, and its downloads wait an hour |
 
-A provider which fails only leaves its subtitles out, the video is asked for again next time; a video looked up before a
-provider was turned on is looked up again where it has no hash match. The page tells which provider a subtitle comes from.
+A provider which fails only leaves its subtitles out, the video is asked for again next time; one which fails three
+times in a row (no answer within its timeout, a server error) isn't asked for ten minutes, so the videos don't each wait
+for it. A video looked up before a provider was turned on is looked up again where it has no hash match. The page tells
+which provider a subtitle comes from, and while looking up how long a search of each provider takes on average.
 
 With `OPENSUBTITLES_USER` and `OPENSUBTITLES_PASSWORD` set as well, the hash matches of OpenSubtitles can be downloaded,
 those of the other providers without them: per video and

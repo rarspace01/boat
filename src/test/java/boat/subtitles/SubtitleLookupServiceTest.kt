@@ -372,4 +372,30 @@ internal class SubtitleLookupServiceTest {
         assertThat(lookup.matches.map { it.provider }).containsExactly("bsplayer", "subtis")
         assertThat(lookup.providers).containsExactly("bsplayer", "subtis")
     }
+
+    @Test
+    fun `should give a provider which fails a few times in a row a break, and ask it again after it`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val bsPlayer = FakeSubtitleProvider("bsplayer", byHash = { SubtitleSearch.Failed("no answer from BSPlayer") })
+        val subvault = FakeSubtitleProvider("subvault")
+        val videos = (1..5).map { video("Movies/K/Kebi $it/Kebi.mkv") }
+        val service = service(providers = listOf(bsPlayer, subvault))
+
+        service.lookup(base, videos, listOf("en"))
+
+        // each that doesn't answer costs a video its timeout
+        assertThat(bsPlayer.asked).hasSize(SubtitleLookupService.MAX_PROVIDER_FAILURES_IN_A_ROW)
+        assertThat(subvault.asked).hasSize(videos.size)
+        assertThat(cache.get(videos[4])!!.providers).containsExactly("subvault")
+        assertThat(done(service).failed).isZero()
+        assertThat(done(service).sourceMillis.keys).containsExactly(SubtitleLookupService.OPENSUBTITLES, "bsplayer", "subvault")
+
+        now = now.plus(SubtitleLookupService.PROVIDER_BREAK).plusSeconds(1)
+        bsPlayer.byHash = { SubtitleSearch.Found(emptyList()) }
+        service.lookup(base, videos, listOf("en"))
+
+        // the videos it didn't answer for are asked again, it answers them all
+        assertThat(bsPlayer.asked).hasSize(SubtitleLookupService.MAX_PROVIDER_FAILURES_IN_A_ROW + videos.size)
+        assertThat(cache.get(videos[4])!!.providers).containsExactly("bsplayer", "subvault")
+    }
 }
