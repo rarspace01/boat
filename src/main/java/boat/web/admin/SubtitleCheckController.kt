@@ -404,16 +404,15 @@ class SubtitleCheckController(
     /** Transcribing the [missing] videos with the faster-whisper clients: the button, the queue, the clients. */
     private fun FlowContent.transcription(missing: List<String>, language: String?, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?) {
         h4 { +"Transcription (faster-whisper)" }
-        if (!transcriptions.isConfigured) p {
-            +("Set TRANSCRIPTION_MEDIA_URL (the webdav of the library as the clients reach it) and add a transcription client on " +
-                    "the admin page to transcribe the videos with faster-whisper on other machines. Videos can be queued already.")
+        transcriptions.notConfiguredReason?.let { reason ->
+            p { +"$reason, so no video can be transcribed. Videos can be queued already." }
         }
         val toTranscribe = transcribable(missing, languages, matchesOf)
         form(action = "./transcribeSubtitles", method = FormMethod.post) {
             language?.let { hiddenInput(name = "language") { value = it } }
             button(type = ButtonType.submit) { disabled = toTranscribe.isEmpty(); +"Transcribe the ${toTranscribe.size} videos" }
-            +(" without a hash match or a subtitle found by id: the clients take one video each, read it over the webdav and send " +
-                    "the subtitle back, written next to the video as \"Video.en.srt\" in the language spoken. The queue is kept " +
+            +(" without a subtitle to download: the clients (a user added as transcription client on the admin page) take one " +
+                    "video each, get its sound from boat and send the subtitle back, written next to the video as \"Video.en.srt\" in the language spoken. The queue is kept " +
                     "over restarts, a client which stops answering for ${TranscriptionService.LEASE.toMinutes()} minutes loses its video to the next one.")
         }
         val working = transcriptions.working()

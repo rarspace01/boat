@@ -6,7 +6,6 @@ import boat.reencode.MissingSubtitles
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.io.File
-import java.net.URLEncoder
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.ByteBuffer
@@ -16,9 +15,9 @@ import java.util.UUID
 
 /**
  * The videos to be transcribed with faster-whisper, for those without a subtitle anywhere. boat doesn't transcribe
- * itself: clients on machines with a faster cpu (or a gpu) take a video each ([claim]), read it over the webdav of the
- * library (`TRANSCRIPTION_MEDIA_URL`, with the login of their user), send a heartbeat while they work and upload the
- * subtitle when done ([complete]), which is written next to the video as "Video.en.srt" in the language they heard.
+ * itself: clients on machines with a faster cpu (or a gpu) take a video each ([claim]), fetch its sound from boat
+ * ([video], streamed by [TranscriptionAudio]), send a heartbeat while they work and upload the subtitle when done
+ * ([complete]), which is written next to the video as "Video.en.srt" in the language they heard.
  * Several clients work in parallel, each on another video.
  *
  * The queue is kept in MongoDB ([TranscriptionStore]), so a restart loses nothing. A client which stops answering
@@ -28,19 +27,19 @@ import java.util.UUID
 class TranscriptionService internal constructor(
     private val store: TranscriptionStore,
     private val library: () -> File?,
-    private val mediaUrl: () -> String?,
+    private val canExtractAudio: () -> Boolean,
     private val clock: () -> Instant,
 ) {
     @Autowired
-    constructor(store: TranscriptionStore, settings: BoatSettings) : this(
+    constructor(store: TranscriptionStore, settings: BoatSettings, audio: TranscriptionAudio) : this(
         store,
         { settings.rcloneDir?.let(::File)?.takeIf { it.isAbsolute && it.isDirectory } },
-        { settings.transcriptionMediaUrl },
+        { audio.isAvailable },
         Instant::now,
     )
 
-    /** A video taken by a client: the [id] to answer with and where to read it. */
-    data class Claim(val id: String, val relativePath: String, val mediaUrl: String)
+    /** A video taken by a client: the [id] to answer with. */
+    data class Claim(val id: String, val relativePath: String)
 
     sealed interface Result {
         /** Written next to the video. */
@@ -78,7 +77,24 @@ class TranscriptionService internal constructor(
         }
     }
 
-    val isConfigured: Boolean get() = mediaUrl() != null
+    /** Whether videos can be handed out: the library is a local folder (the subtitles are written there) and ffmpeg is there. */
+    val isConfigured: Boolean get() = library() != null && canExtractAudio()
+
+    /** Why [isConfigured] is false, null if it isn't. */
+    val notConfiguredReason: String?
+        get() = when {
+            library() == null -> "RCLONEDIR is not a local folder"
+            !canExtractAudio() -> "ffmpeg is not installed"
+            else -> null
+        }
+
+    /** The video [id] if [client] works on it, for its sound. Null if it isn't the client's. */
+    fun video(id: String, client: String): File? = synchronized(lock) {
+        clients[client] = clock()
+        val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return null
+        heartbeats[id] = clock()
+        File(library() ?: return null, record.relativePath)
+    }
 
     fun count(state: TranscriptionState): Int = synchronized(lock) { records.values.count { it.state == state } }
 
@@ -130,19 +146,19 @@ class TranscriptionService internal constructor(
 
     /**
      * The next video for [client], the oldest waiting one or one whose client stopped answering. Null if there is none,
-     * or no url of the videos is set ([isConfigured]).
+     * or videos can't be handed out ([isConfigured]).
      */
     fun claim(client: String): Claim? = synchronized(lock) {
         val now = clock()
         clients[client] = now
-        val base = mediaUrl() ?: return null
+        if (!isConfigured) return null
         expireLeases(now)
         val next = records.values.firstOrNull { it.state == TranscriptionState.QUEUED } ?: return null
         val claimed = next.copy(state = TranscriptionState.WORKING, client = client, claimedAt = now.toEpochMilli(), attempts = next.attempts + 1)
         update(claimed)
         heartbeats[claimed.id] = now
         logger.info("transcription of {} taken by {}", claimed.relativePath, client)
-        Claim(claimed.id, claimed.relativePath, url(base, claimed.relativePath))
+        Claim(claimed.id, claimed.relativePath)
     }
 
     /** The video [id] is still worked on by [client]. False if it isn't its any more: it should stop. */
@@ -245,10 +261,6 @@ class TranscriptionService internal constructor(
         /** An hour of speech is about 100 KiB of subtitle, 5 MiB is far more than any video. */
         const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
         private const val MAX_ERROR_LENGTH = 300
-
-        /** [relativePath] below [base], each part of the path encoded ("Some Show/S01 E01.mkv" → "Some%20Show/S01%20E01.mkv"). */
-        internal fun url(base: String, relativePath: String): String =
-            base.trimEnd('/') + "/" + relativePath.split('/').joinToString("/") { URLEncoder.encode(it, Charsets.UTF_8).replace("+", "%20") }
 
         private fun utf8(bytes: ByteArray): String? = try {
             Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)

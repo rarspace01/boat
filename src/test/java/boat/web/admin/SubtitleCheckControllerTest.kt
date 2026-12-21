@@ -40,8 +40,8 @@ internal class SubtitleCheckControllerTest {
         every { downloads.canFetch(any()) } answers { firstArg<SubtitleMatch>().downloadable }
     }
     private val transcriptionStore = InMemoryTranscriptionStore()
-    private var mediaUrl: String? = null
-    private val transcriptions = TranscriptionService(transcriptionStore, { null }, { mediaUrl }, Instant::now)
+    private var canExtractAudio = false
+    private val transcriptions = TranscriptionService(transcriptionStore, { libraryRoot?.let(::File)?.takeIf { it.isDirectory } }, { canExtractAudio }, Instant::now)
     private val controller = SubtitleCheckController(analysis, settings, lookups, downloads, transcriptions)
 
     private fun streams(vararg subtitles: SubtitleStream) =
@@ -270,17 +270,17 @@ internal class SubtitleCheckControllerTest {
         libraryRoot = base.path
         every { analysis.state } returns analysed(twoEpisodes)
 
-        assertThat(controller.subtitlesPage()).contains("Set TRANSCRIPTION_MEDIA_URL", "Transcribe the 2 videos", "No client asked")
+        assertThat(controller.subtitlesPage()).contains("ffmpeg is not installed, so no video can be transcribed", "Transcribe the 2 videos", "No client asked")
         controller.transcribeSubtitles(path = "Series-Shows/D/Dobi/Dobi.S01E02.mkv")
         assertThat(transcriptions.count(TranscriptionState.QUEUED)).isEqualTo(1)
         controller.transcribeSubtitles()
         assertThat(transcriptions.count(TranscriptionState.QUEUED)).isEqualTo(2)
 
-        mediaUrl = "https://boat.example.org/library"
+        canExtractAudio = true
         transcriptions.claim("anna/pc")
         val page = controller.subtitlesPage()
         assertThat(page).contains("1 queued, 1 worked on", "worked on by anna/pc", "Clients: anna/pc", "Transcribe the 0 videos")
-        assertThat(page).doesNotContain("Set TRANSCRIPTION_MEDIA_URL")
+        assertThat(page).doesNotContain("no video can be transcribed")
         controller.clearTranscriptions()
         assertThat(transcriptions.count(TranscriptionState.QUEUED)).isEqualTo(0)
         assertThat(transcriptions.working()).hasSize(1)
