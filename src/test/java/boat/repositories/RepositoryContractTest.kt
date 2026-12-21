@@ -27,6 +27,9 @@ import boat.transfer.TransferRepository
 import boat.search.FakeReleaseRepository
 import boat.search.StoredFakeReleases
 import boat.subtitles.MongoSubtitleDownloadStore
+import boat.subtitles.MongoTranscriptionStore
+import boat.subtitles.TranscriptionService
+import boat.subtitles.TranscriptionState
 import boat.subtitles.SubtitleDownloadQueue
 
 /**
@@ -100,6 +103,26 @@ internal abstract class RepositoryContractTest {
         queue.clear()
         assertThat(SubtitleDownloadQueue(store).size).isZero()
         assertThat(template.getCollection("subtitle_downloads").countDocuments()).isEqualTo(2)
+    }
+
+    @Test
+    fun shouldKeepTheTranscriptionQueueAcrossARestart() {
+        val store = MongoTranscriptionStore(template)
+        val clock = Instant.parse("2026-12-21T10:00:00Z")
+        val first = TranscriptionService(store, { null }, { "https://boat.example.org/library" }, { clock })
+        first.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv", "Movies/Dobi/Dobi.mkv"))
+        val claim = first.claim("whisper/pc")!!
+        first.fail(first.claim("whisper/pc")!!.id, "whisper/pc", "no audio")
+
+        val restarted = TranscriptionService(store, { null }, { "https://boat.example.org/library" }, { clock })
+
+        assertThat(restarted.working().single().id).isEqualTo(claim.id)
+        assertThat(restarted.working().single().client).isEqualTo("whisper/pc")
+        assertThat(restarted.status("Movies/Arapef/Arapef.mkv")!!.state).isEqualTo(TranscriptionState.QUEUED)
+        assertThat(restarted.status("Movies/Arapef/Arapef.mkv")!!.error).isEqualTo("no audio")
+        assertThat(restarted.count(TranscriptionState.QUEUED)).isEqualTo(2)
+        restarted.clear()
+        assertThat(template.getCollection("transcriptions").countDocuments()).isEqualTo(1)
     }
 
     @Test

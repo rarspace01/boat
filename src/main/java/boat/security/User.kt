@@ -13,4 +13,12 @@ data class User(
     val roles: List<String> = listOf("USER"),
     // null until the first login after this field was introduced
     val lastLogin: Instant? = null
-)
+) {
+    companion object {
+        /**
+         * The role of the users of the transcription clients: they may only use the transcription api of boat (and read
+         * the library over webdav, which has all users), none of the pages.
+         */
+        const val TRANSCRIBER_ROLE = "TRANSCRIBER"
+    }
+}

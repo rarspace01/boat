@@ -63,6 +63,13 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
      * How well (percent, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be
      * kept, see the subtitles page.
      */
+    /**
+     * The base url the faster-whisper clients read the videos from, the webdav of the library as the clients reach it
+     * (e.g. "https://boat.example.org:8443/library"), a path below the library is added. Null if not set or not http(s).
+     */
+    val transcriptionMediaUrl: String?
+        get() = value(TRANSCRIPTION_MEDIA_URL)?.trimEnd('/')?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+
     val subtitleSyncMinFitPercent: Int get() = int(SUBTITLE_SYNC_MIN_FIT_PERCENT, 0..100, DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT)
 
     /** `SEARCH`, `DOWNLOAD` or `BOTH` (the default, also for an invalid value, which is logged). */
@@ -121,6 +128,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val OPENSUBTITLES_PASSWORD = "OPENSUBTITLES_PASSWORD"
         const val SUBTITLE_LANGUAGES = "SUBTITLE_LANGUAGES"
         const val SUBTITLE_SYNC_MIN_FIT_PERCENT = "SUBTITLE_SYNC_MIN_FIT_PERCENT"
+        const val TRANSCRIPTION_MEDIA_URL = "TRANSCRIPTION_MEDIA_URL"
         const val MODE = "MODE"
         const val CACHE_DIR = "CACHE_DIR"
         const val MEDIA_CACHE_TTL_DAYS = "MEDIA_CACHE_TTL_DAYS"
