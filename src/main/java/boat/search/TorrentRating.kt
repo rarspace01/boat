@@ -266,15 +266,24 @@ object TorrentRating {
 
     /**
      * Adult releases carry "XXX" as a tag after their title. The movies "xXx" (2002, 2005, 2017) start with it, so
-     * when the search itself is for "xxx", torrents named after the movie are kept.
+     * when the search itself is for "xxx", torrents named after the movie are kept. Those without the tag are told by
+     * [explicitWordsRegex], unless the search has such a word itself.
      */
     fun isExplicitContent(torrent: SearchHit, searchName: String): Boolean {
         val torrentNameLowerCased = torrent.name.lowercase(Locale.getDefault())
         if (torrentNameLowerCased.contains("porn") || torrentNameLowerCased.contains("sluts")) return true
+        val searchNameLowerCased = searchName.lowercase(Locale.getDefault())
+        if (torrentNameLowerCased.contains(explicitWordsRegex) && !searchNameLowerCased.contains(explicitWordsRegex)) return true
         if (!torrentNameLowerCased.contains("xxx")) return false
-        val isSearchForXxx = searchName.lowercase(Locale.getDefault()).contains(xxxWordRegex)
+        val isSearchForXxx = searchNameLowerCased.contains(xxxWordRegex)
         return !(isSearchForXxx && torrentNameLowerCased.contains(startsWithXxxWordRegex))
     }
+
+    // whole words, and only studios whose name is hardly in the name of another movie (not "Vixen" or "Private")
+    private val explicitWordsRegex = Regex(
+        "(?<![a-z0-9])(?:slut|evil[ ._-]?angel|brazzers|bang[ ._-]?bros|naughty[ ._-]?america|reality[ ._-]?kings|" +
+            "digital[ ._-]?playground|girlsway|mofos|team[ ._-]?skeet|tushy)(?![a-z0-9])"
+    )
 
     private val xxxWordRegex = Regex("(?<![a-z0-9])xxx(?![a-z0-9])")
     // leading release groups like "[ETRG] " are skipped

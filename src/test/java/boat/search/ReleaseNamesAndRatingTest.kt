@@ -338,6 +338,19 @@ internal class ReleaseNamesAndRatingTest {
     }
 
     @Test
+    fun shouldFilterExplicitContentWithoutTheXxxTag() {
+        fun isExplicit(name: String, search: String) = TorrentRating.isExplicitContent(SearchHit("Test", name = name), search)
+
+        Assertions.assertTrue(isExplicit("Slut Kevus #3 2017 WEB-DL 2160p Dobi Scenes", "Dobi 2016"))
+        Assertions.assertTrue(isExplicit("Kevus 3 (Evil Angel) 2017 WEB-DL 2160p", "Kevus"))
+        Assertions.assertTrue(isExplicit("Kevus.EvilAngel.2017.1080p", "Kevus"))
+        // only whole words, and not what is searched itself
+        Assertions.assertFalse(isExplicit("Slutzk.Kevus.2017.1080p", "Kevus"))
+        Assertions.assertFalse(isExplicit("Evil.Angels.2017.1080p", "Kevus"))
+        Assertions.assertFalse(isExplicit("Evil.Angel.2017.1080p", "Evil Angel 2017"))
+    }
+
+    @Test
     fun shouldKeepTheMovieXxxWhenSearchingForIt() {
         Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test", name = "xXx.2002.1080p.BluRay.x264"), "xxx 2002"))
         Assertions.assertFalse(TorrentRating.isExplicitContent(SearchHit("Test", name = "XXX (2002) [1080p]"), "xXx"))

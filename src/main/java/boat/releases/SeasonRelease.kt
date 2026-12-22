@@ -131,20 +131,40 @@ object SeasonRelease {
     }
 
     /**
-     * True if the release [name] names the [title]: its words one after the other as whole words, somewhere in the name
-     * (a site or a group may be in front, the original title behind). Written together counts too ("Dobi.Fana" and
+     * True if the release [name] names the [title]: its words one after the other as whole words, in front of the year
+     * and the quality ([titlePartOf]; a site or a group may be in front, the original title behind). Written together counts too ("Dobi.Fana" and
      * "DobiFana"), a leading article of the title may be left out where the name starts. Not a name which only has the
-     * words of the title inside other words or apart ("My Dobi Friends Secret Fanatic" isn't "Dobi Fana"). What
+     * words of the title inside other words or apart ("My Dobi Friends Secret Fanatic" isn't "Dobi Fana"), or has them
+     * in the tags behind ("Kevu Pabi 2017 WEB-DL 2160p Dobi Scenes" isn't "Dobi"). What
      * [titleWordsOf] leaves out doesn't count, a title without other words is in any name.
      */
     fun namesTitle(name: String, title: String): Boolean {
-        val releaseWords = titleWordsOf(name.replace(sitePrefixPattern, ""))
+        val releaseWords = titleWordsOf(titlePartOf(name.replace(sitePrefixPattern, ""), title))
         val titleWords = titleWordsOf(title)
         if (titleWords.isEmpty()) return true
         if (releaseWords.indices.any { startsWithTitle(releaseWords, it, titleWords) }) return true
         // without its article only where the name starts: "Kevus Fana" isn't "The Fana"
         val withoutArticle = titleWords.drop(1).takeIf { titleWords.size > 1 && titleWords.first() in articles } ?: return false
         return startsWithTitle(releaseWords, 0, withoutArticle)
+    }
+
+    // where the title of a movie ends: its year, the resolution or the source
+    private val movieTitleEndPattern = ("(?i)(?<![\\p{L}\\p{N}])(?:(?:19|20)[0-9]{2}|[0-9]{3,4}[pi]|4k|uhd|web[ ._-]?(?:dl|rip)|blu-?ray|" +
+            "bd-?rip|br-?rip|dvd-?rip|hdtv|remux|[xh][ .]?26[45]|hevc)(?![\\p{L}\\p{N}])").toRegex()
+
+    // "[Group] [1080p] Title 2019", the tags there don't end the title
+    private val leadingBracketsPattern = "^(?:\\s*(?:$bracketPattern))+".toRegex()
+
+    /**
+     * The release [name] up to its year or quality, whichever is first. Not one the [title] has itself ("Dobi 1999 II")
+     * and none without a word in front ("2019 Dobi Fana 1080p"). The whole name if it has neither.
+     */
+    private fun titlePartOf(name: String, title: String): String {
+        val start = leadingBracketsPattern.find(name)?.range?.last?.plus(1) ?: 0
+        val inTitle = movieTitleEndPattern.findAll(title).map { it.value.lowercase() }.toSet()
+        val end = movieTitleEndPattern.findAll(name, start)
+            .firstOrNull { it.value.lowercase() !in inTitle && titleWordsOf(name.substring(start, it.range.first)).isNotEmpty() }
+        return if (end == null) name else name.substring(0, end.range.first)
     }
 
     private val articles = setOf("the", "a", "an")
