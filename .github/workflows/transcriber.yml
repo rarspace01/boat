@@ -8,11 +8,13 @@ on:
     branches: [ main ]
     paths:
       - 'clients/transcriber/**'
+      - '!clients/transcriber/**/*.md'
       - '.github/workflows/transcriber.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'clients/transcriber/**'
+      - '!clients/transcriber/**/*.md'
       - '.github/workflows/transcriber.yml'
 
 permissions:
@@ -30,11 +32,13 @@ jobs:
         working-directory: clients/transcriber
         run: python3 -m unittest -v test_transcriber test_start_script test_contribute
 
-  # the one-liner as somebody runs it, with the real packages and a model: the tests above only have a fake uv
+  # the one-liner as somebody runs it, with the real packages and a model: the tests above only have a fake uv. On macOS
+  # (MLX on an Apple chip) only if a file it runs changed: a free runner can take 20 minutes
   contribute:
+    needs: changes
     strategy:
       matrix:
-        os: [ ubuntu-latest, macos-latest ]
+        os: ${{ fromJSON(needs.changes.outputs.contribute_on) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -45,7 +49,7 @@ jobs:
         working-directory: clients/transcriber
         run: ./test_contribute_real.sh
 
-  # the images hold transcriber.py and the requirements only: a change of the README, the start script or the tests
+  # the images hold transcriber.py and the requirements only: a change of the start script or the tests
   # needs none of them built (ROCm takes long)
   changes:
     runs-on: ubuntu-latest
@@ -54,6 +58,7 @@ jobs:
       pull-requests: read
     outputs:
       image: ${{ steps.files.outputs.image }}
+      contribute_on: ${{ steps.files.outputs.contribute_on }}
     steps:
       - id: files
         env:
@@ -75,6 +80,11 @@ jobs:
             echo "image=true" >> "$GITHUB_OUTPUT"
           else
             echo "image=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$files" = everything ] || grep -qE '^clients/transcriber/(contribute\.sh|test_contribute_real\.sh|transcriber\.py|requirements(-mlx)?\.txt)$' <<<"$files"; then
+            echo 'contribute_on=["ubuntu-latest", "macos-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'contribute_on=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
           fi
 
   image:

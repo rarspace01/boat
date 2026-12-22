@@ -41,6 +41,8 @@ class SubtitleDownloadService internal constructor(
     private val providers: OtherSubtitleProviders = OtherSubtitleProviders(emptyList()),
     /** Called with the video and the language of a subtitle which didn't fit. */
     private val onRejected: (String, String) -> Unit = { _, _ -> },
+    /** Whether a video waits to be transcribed in a language or is worked on, see [TranscriptionService.isUnderway]. */
+    private val isTranscribed: (String, String) -> Boolean = { _, _ -> false },
 ) {
     @Autowired
     constructor(
@@ -57,6 +59,7 @@ class SubtitleDownloadService internal constructor(
         { settings.subtitleSyncMinFitPercent / 100.0 },
         providers,
         { relativePath, language -> transcriptions.enqueueRejected(mapOf(relativePath to listOf(language))) },
+        transcriptions::isUnderway,
     )
 
     private val running = AtomicBoolean()
@@ -116,7 +119,8 @@ class SubtitleDownloadService internal constructor(
     /**
      * Queues the best hash match of each of the [videos] (paths below the library) in each of the [languages] and
      * starts. Only videos which were looked up have one. With [byId] (and ffsubsync installed) the best subtitle found by
-     * id is queued for the languages without a hash match, to be synced. How many subtitles were added.
+     * id is queued for the languages without a hash match, to be synced. A language in which the video is being
+     * transcribed is left out, one of the two subtitles would be for nothing. How many subtitles were added.
      */
     fun enqueue(videos: List<String>, languages: List<String>, byId: Boolean = false): Int {
         val root = library() ?: return 0
@@ -125,7 +129,7 @@ class SubtitleDownloadService internal constructor(
             val video = File(root, relativePath)
             val lookup = lookups.result(relativePath, video.length()) ?: return@flatMap emptyList()
             val matches = lookup.matches.filter(::canFetch)
-            languages.mapNotNull { language ->
+            languages.filterNot { isTranscribed(relativePath, it) }.mapNotNull { language ->
                 best(matches, language)?.let { item(relativePath, language, it) }
                     ?: if (withSync) bestById(matches, language, video.name)?.let { item(relativePath, language, it).copy(sync = true) } else null
             }

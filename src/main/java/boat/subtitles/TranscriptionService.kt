@@ -198,6 +198,12 @@ class TranscriptionService internal constructor(
 
     fun status(relativePath: String): TranscriptionRecord? = synchronized(lock) { byPath[relativePath]?.let(records::get) }
 
+    /** Whether the video at [relativePath] waits to be transcribed in [language] or is worked on: that subtitle may be on its way. */
+    fun isUnderway(relativePath: String, language: String): Boolean = synchronized(lock) {
+        val record = status(relativePath) ?: return false
+        (record.state == TranscriptionState.QUEUED || record.state == TranscriptionState.WORKING) && language in wanted(record)
+    }
+
     /**
      * Queues the [videos] (paths below the library) to be transcribed if they speak one of [languages] (two letter codes,
      * default `SUBTITLE_LANGUAGES`), those which aren't queued, worked on or done; failed ones again, skipped ones if they

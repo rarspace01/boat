@@ -140,6 +140,23 @@ internal class TranscriptionServiceTest {
     }
 
     @Test
+    fun `should tell in which languages a video waits or is worked on`() {
+        val path = "Movies/Kebi/Kebi.mkv"
+        val service = service()
+        assertThat(service.isUnderway(path, "en")).isFalse()
+
+        service.enqueue(listOf(path), listOf("en"))
+        assertThat(service.isUnderway(path, "en")).isTrue()
+        assertThat(service.isUnderway(path, "de")).isFalse()
+
+        val claim = service.claim("anna/pc")!!
+        assertThat(service.isUnderway(path, "en")).isTrue()
+
+        service.skip(claim.id, "anna/pc", "ja")
+        assertThat(service.isUnderway(path, "en")).isFalse()
+    }
+
+    @Test
     fun `should fail a video which is gone from the library`() {
         val service = service()
         service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
