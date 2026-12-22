@@ -29,7 +29,6 @@ import boat.web.html.sourceComment
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
-import kotlinx.html.a
 import kotlinx.html.b
 import kotlinx.html.br
 import kotlinx.html.button
@@ -44,9 +43,10 @@ import kotlinx.html.p
 import kotlinx.html.pre
 import kotlinx.html.style
 import java.io.File
+import java.io.PrintWriter
 
 /**
- * The duplicates of the library: list them from the listings of the letter folders, and, if the library is a local
+ * The duplicates of the library on one page: list them by the names of the files, and, if the library is a local
  * folder, analyse which versions are worse and delete them after a confirmation.
  */
 @RestController
@@ -65,9 +65,8 @@ class DuplicateController(
     }
 
     /**
-     * Lists the movies and episodes which are there more than once, matched like [DuplicateCleaner] does it, nothing
-     * changes. The files come from the cached listings of the letter folders, so the videos aren't read and it doesn't
-     * say which version is better. A folder which isn't cached is listed first, so the page is written meanwhile.
+     * The duplicates, each of them once: the analysis of the library if there is one, otherwise the list by the names of
+     * the files ([duplicatesByName]). Nothing changes.
      */
     @GetMapping("/duplicates")
     fun duplicates(response: HttpServletResponse) {
@@ -77,32 +76,58 @@ class DuplicateController(
         output.adminPage {
             h3 { +"Duplicates" }
             val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
-            cleanupStart(root)
-            val files = mutableListOf<String>()
-            for (folder in libraryIndex.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS))) {
-                if (output.checkError()) return@adminPage
-                val listing = cloudFileService.getFilesInPath(folder)
-                if (listing == null) {
-                    b { +"${folder.removePrefix("$root/")} can't be listed, not checked" }
-                    br()
-                } else {
-                    files += listing
-                }
-                // keeps the connection busy while the folders are listed
-                sourceComment(" listed ")
+            val library = localLibrary(root)
+            val state = duplicateCleanup.state
+            if (state is DuplicateCleanupService.State.Running) {
+                meta { httpEquiv = "refresh"; content = "10" }
+                +"${state.task} since ${TIME_FORMAT.format(state.since)}, this page reloads itself."
+                return@adminPage
             }
-            val keyed = files.distinct()
-                .mapNotNull { path -> DuplicateCleaner.duplicateKey(File(path))?.let { key -> key to path } }
-            // a movie there whole and in parts has other keys for them, the parts together are another version
-            val groups = (keyed.groupBy({ it.first }, { it.second }).filterValues { it.size > 1 }.toList() +
-                    DuplicateCleaner.wholeAndInParts(keyed).map { it.key to it.files })
-                .map { (key, paths) -> key to paths.map { it.removePrefix("$root/") }.sorted() }
-                .sortedBy { (_, paths) -> paths.first().lowercase() }
-            groups.forEach { (key, paths) -> duplicateGroup(key, paths) }
-            br()
-            b { +"${groups.size} duplicate(s), ${groups.sumOf { it.second.size }} files" }
-            subtitleDuplicates(SubtitleDuplicates.find(files.distinct().map { it.removePrefix("$root/") }))
+            cleanupStart(library != null)
+            // an analysis of another library says nothing about this one
+            if (state is DuplicateCleanupService.State.Analysed && library != null && state.libraryFolder == library) {
+                cleanupPreview(state, library)
+                return@adminPage
+            }
+            when (state) {
+                is DuplicateCleanupService.State.Failed -> p { +state.message }
+                is DuplicateCleanupService.State.Cleaned -> pre { style = "white-space:pre-wrap"; +state.report }
+                else -> {}
+            }
+            duplicatesByName(root, output)
         }
+    }
+
+    /**
+     * Lists the movies and episodes which are there more than once, matched like [DuplicateCleaner] does it. The videos
+     * aren't read, so it doesn't say which version is better. Listing the letter folders takes a while, the page is
+     * written meanwhile.
+     */
+    private fun FlowContent.duplicatesByName(root: String, output: PrintWriter) {
+        val files = mutableListOf<String>()
+        for (folder in libraryIndex.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS))) {
+            if (output.checkError()) return
+            val listing = cloudFileService.getFilesInPath(folder)
+            if (listing == null) {
+                b { +"${folder.removePrefix("$root/")} can't be listed, not checked" }
+                br()
+            } else {
+                files += listing
+            }
+            // keeps the connection busy while the folders are listed
+            sourceComment(" listed ")
+        }
+        val keyed = files.distinct()
+            .mapNotNull { path -> DuplicateCleaner.duplicateKey(File(path))?.let { key -> key to path } }
+        // a movie there whole and in parts has other keys for them, the parts together are another version
+        val groups = (keyed.groupBy({ it.first }, { it.second }).filterValues { it.size > 1 }.toList() +
+                DuplicateCleaner.wholeAndInParts(keyed).map { it.key to it.files })
+            .map { (key, paths) -> key to paths.map { it.removePrefix("$root/") }.sorted() }
+            .sortedBy { (_, paths) -> paths.first().lowercase() }
+        groups.forEach { (key, paths) -> duplicateGroup(key, paths) }
+        br()
+        b { +"${groups.size} duplicate(s), ${groups.sumOf { it.second.size }} files" }
+        subtitleDuplicates(SubtitleDuplicates.find(files.distinct().map { it.removePrefix("$root/") }))
     }
 
     /** The subtitles which are there more than once, to be deleted one by one: their names don't say which one fits. */
@@ -142,17 +167,12 @@ class DuplicateController(
         }
     }
 
-    private fun FlowContent.cleanupStart(root: String) {
-        val isLocal = localLibrary(root) != null
+    private fun FlowContent.cleanupStart(isLocal: Boolean) {
         form(action = "./analyseDuplicates", method = FormMethod.post) {
             button(type = ButtonType.submit) { disabled = !isLocal; +"Analyse for cleanup" }
         }
-        +(if (isLocal) "Reads the videos to find the better versions, you confirm before anything is deleted."
+        +(if (isLocal) "Reads the videos to find the better versions and lists the subtitles, you confirm before anything is deleted."
         else "Cleanup needs RCLONEDIR to be a local folder, e.g. a mounted library.")
-        if (duplicateCleanup.state != DuplicateCleanupService.State.Idle) {
-            +" "
-            a(href = "./duplicateCleanup") { +"Show the last analysis" }
-        }
         br(); br()
     }
 
@@ -160,29 +180,14 @@ class DuplicateController(
     @PostMapping("/analyseDuplicates")
     fun analyseDuplicates(): ResponseEntity<Void> {
         settings.rcloneDir?.let { localLibrary(it) }?.let { duplicateCleanup.analyse(it) }
-        return redirectToCleanup()
+        return redirectToDuplicates()
     }
 
-    /** The progress of the cleanup, its preview with the button which deletes, or what was deleted. */
-    @GetMapping("/duplicateCleanup")
-    fun duplicateCleanupPage(): String = adminPage {
-        a(href = "./duplicates") { +"Duplicates" }
-        h3 { +"Duplicate cleanup" }
-        when (val state = duplicateCleanup.state) {
-            DuplicateCleanupService.State.Idle -> +"Nothing analysed yet."
-            is DuplicateCleanupService.State.Running -> {
-                meta { httpEquiv = "refresh"; content = "10" }
-                +"${state.task} since ${TIME_FORMAT.format(state.since)}, this page reloads itself."
-            }
-            is DuplicateCleanupService.State.Failed -> +state.message
-            is DuplicateCleanupService.State.Cleaned -> pre { style = "white-space:pre-wrap"; +state.report }
-            is DuplicateCleanupService.State.Analysed -> cleanupPreview(state)
-        }
-    }
-
-    private fun FlowContent.cleanupPreview(analysis: DuplicateCleanupService.State.Analysed) {
-        val root = settings.rcloneDir?.let { localLibrary(it) }
-        fun name(file: File) = root?.let { file.path.removePrefix(it.path + "/") } ?: file.path
+    /** What the analysis of the library at [root] found, with the button which deletes the worse versions. */
+    private fun FlowContent.cleanupPreview(analysis: DuplicateCleanupService.State.Analysed, root: File) {
+        fun name(file: File) = file.path.removePrefix(root.path + "/")
+        +"Analysed ${TIME_FORMAT.format(analysis.finishedAt)}."
+        br()
         if (analysis.groups.isEmpty()) {
             +"No clear cases."
             br()
@@ -228,14 +233,14 @@ class DuplicateController(
                     // the button sticks to the last words, a line which is too long must not leave it alone in the next one
                     group.versions.firstOrNull { it.file == file }?.description()?.let { +" (${it.replace(lastSpacePattern, NBSP)})" }
                     if (odd?.file == file) { +" "; b { +"⚠ differs most from the official runtime, delete this one?" } }
-                    root?.let {
-                        +NBSP
-                        deleteFileForm(file.path.removePrefix(it.path + "/"), target = "_blank")
-                    }
+                    +NBSP
+                    deleteFileForm(name(file), target = "_blank")
                     br()
                 }
             }
         }
+        // the ones deleted by their buttons since are left out
+        subtitleDuplicates(analysis.subtitles.stillThere { File(root, it).isFile })
     }
 
     /** Deletes the worse versions of the groups ticked in the preview. */
@@ -245,16 +250,16 @@ class DuplicateController(
         @RequestParam(value = "group", required = false) selected: List<Int>?,
         authentication: Authentication?,
     ): ResponseEntity<Void> {
-        val root = settings.rcloneDir?.takeIf { localLibrary(it) != null } ?: return redirectToCleanup()
+        val root = settings.rcloneDir?.takeIf { localLibrary(it) != null } ?: return redirectToDuplicates()
         if (!selected.isNullOrEmpty()) {
             logger.info("cleanup of {} duplicates (admin {})", selected.size, authentication?.name)
             duplicateCleanup.clean(id, selected.toSet()) { groups ->
                 groups.flatMap { it.remove }.forEach { libraryIndex.forgetListingOf(root, it.file.path.removePrefix(File(root).path + "/")) }
             }
         }
-        return redirectToCleanup()
+        return redirectToDuplicates()
     }
 
-    private fun redirectToCleanup(): ResponseEntity<Void> =
-        seeOther("./duplicateCleanup")
+    private fun redirectToDuplicates(): ResponseEntity<Void> =
+        seeOther("./duplicates")
 }

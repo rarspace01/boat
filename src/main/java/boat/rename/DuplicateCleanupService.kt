@@ -13,9 +13,10 @@ import java.util.UUID
 import java.util.concurrent.Executor
 
 /**
- * The cleanup of duplicates of the admin panel, in two steps: [analyse] reads the videos with the [DuplicateCleaner],
- * [clean] deletes the worse versions of the groups picked from that analysis. It needs the library as a local folder
- * (e.g. an rclone mount). Both take long, so they run on their own thread, one at a time. The [state] is only kept in
+ * The cleanup of duplicates of the admin panel, in two steps: [analyse] reads the videos with the [DuplicateCleaner]
+ * and looks for the subtitles which are there more than once ([SubtitleDuplicates], they are only listed), [clean]
+ * deletes the worse versions of the groups picked from that analysis. It needs the library as a local folder (e.g. an
+ * rclone mount). Both take long, so they run on their own thread, one at a time. The [state] is only kept in
  * memory. What ffprobe read is kept ([LibraryVideoProbes], the probe cache of the re-encode analysis), so a video either
  * of them read is only read again once it changed.
  */
@@ -52,13 +53,15 @@ class DuplicateCleanupService internal constructor(
 
         /**
          * [id] tells which analysis was shown, so nothing else is deleted than what was seen. [libraryFolder] is the
-         * library which was analysed.
+         * library which was analysed, the paths of the [subtitles] are relative to it.
          */
         class Analysed(
             val id: String,
             val groups: List<DuplicateCleaner.DuplicateGroup>,
             val unsureGroups: List<DuplicateCleaner.UnsureGroup>,
             val libraryFolder: File,
+            val subtitles: SubtitleDuplicates.Result = SubtitleDuplicates.Result(emptyList(), emptyList()),
+            val finishedAt: Instant = Instant.now(),
         ) : State
 
         class Cleaned(val report: String) : State
@@ -70,20 +73,24 @@ class DuplicateCleanupService internal constructor(
 
     val state: State get() = currentState
 
-    /** Reads the videos of the movies and series below [libraryFolder], nothing changes. False if a task is running. */
+    /** Reads the videos and lists the subtitles of the movies and series below [libraryFolder], nothing changes. False if a task is running. */
     @Synchronized
     fun analyse(libraryFolder: File): Boolean {
         if (state is State.Running) return false
-        run("analysing the videos") {
+        run("analysing the videos and subtitles") {
             val folders = listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS).map { File(libraryFolder, it.type) }.filter { it.isDirectory }
             check(folders.isNotEmpty()) { "no movies or series folder in $libraryFolder" }
             val cleaner = newCleaner(libraryFolder)
+            val filesByFolder = folders.map { folder -> folder.walkTopDown().filter { it.isFile }.toList() }
+            val subtitles = SubtitleDuplicates.find(filesByFolder.flatten().map { it.relativeTo(libraryFolder).invariantSeparatorsPath })
             val results = try {
-                folders.map { cleaner.findDuplicates(it.path) }
+                filesByFolder.map { cleaner.findDuplicates(it) }
             } finally {
                 saveProbes()
             }
-            State.Analysed(UUID.randomUUID().toString(), results.flatMap { it.groups }, results.flatMap { it.unsureGroups }, libraryFolder)
+            State.Analysed(
+                UUID.randomUUID().toString(), results.flatMap { it.groups }, results.flatMap { it.unsureGroups }, libraryFolder, subtitles,
+            )
         }
         return true
     }

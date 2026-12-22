@@ -489,9 +489,9 @@ internal class AdminControllerTest {
             DuplicateCleaner.Version(file, boat.rename.VideoInfo("h264", 1920, 1080, 1_000_000, if (index == 0) 2520.0 else 2515.0))
         }
         val group = DuplicateCleaner.UnsureGroup("series {tvdb-1} S04E14", files, "the episode numbering is probably shifted", versions, officialSeconds = 2520.0)
-        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group), java.io.File("library"))
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group), library)
 
-        val page = duplicateController.duplicateCleanupPage()
+        val page = org.springframework.mock.web.MockHttpServletResponse().also { duplicateController.duplicates(it) }.contentAsString
 
         assertThat(page).contains("Series-Shows/S/Show {tvdb-1}/Season 4/Show.S04E14.mp4 (1080p, h264, 1.0 Mbit/s, 0:41:55")
         assertThat(page).contains("official runtime: 0:42:00")

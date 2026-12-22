@@ -182,9 +182,10 @@ episodes it already queued stay in the queue.
 
 ## Duplicates in the library
 
-The admin panel lists them (*Check for duplicates*), from the cached file list: it neither reads the videos nor changes
+The admin panel lists them (*Check for duplicates*) by the names of the files: it neither reads the videos nor changes
 anything. If `RCLONEDIR` is a local folder (e.g. a mounted library) and `ffprobe` is there, *Analyse for cleanup* shows
-which version of each clear case would be kept, and deletes the others of the ticked ones after a confirmation.
+which version of each clear case would be kept, and deletes the others of the ticked ones after a confirmation. The
+result of the analysis replaces the list on the same page.
 
 `boat.rename.DuplicateCleaner` finds the same movie or episode more than once in the renamed library (same
 `{tmdb-…}`/`{tvdb-…}` id, same season and episode) and deletes the worse versions. It needs `ffprobe` (see
@@ -203,8 +204,8 @@ abbreviation (`DS9`) and words in front of the title of the show (the creator or
 different. The subtitles of a deleted version move to the version which stays, unless it has one of the same language
 and kind (`en` and `eng` are the same, forced and SDH subtitles are others), then they are deleted with it.
 
-The list of the duplicates also shows videos with more than one subtitle of the same language, and subtitles of another
-release than the ones which are there. They are never deleted automatically, each one has its own delete button.
+The list of the duplicates and the analysis also show videos with more than one subtitle of the same language, and
+subtitles of another release than the ones which are there. They are never deleted automatically, each one has its own delete button.
 
 Start with a test run: the manual tests in `DuplicateCleanerIntegrationTest` (remove the `@Disabled`) write
 `duplicates.log` and delete nothing. The first line of the log tells how fast `ffprobe` was (files per second, average,
