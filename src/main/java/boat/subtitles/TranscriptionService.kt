@@ -322,6 +322,14 @@ class TranscriptionService internal constructor(
         true
     }
 
+    /** The video [id] of [client] has no audio track: it failed at once, another try wouldn't find one either. */
+    fun failWithoutAudio(id: String, client: String): Boolean = synchronized(lock) {
+        val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return false
+        logger.info("transcription of {} failed: {}", record.relativePath, NO_AUDIO)
+        finish(failedRecord(record, NO_AUDIO))
+        true
+    }
+
     private fun skipReason(record: TranscriptionRecord, spoken: String?): String {
         val wanted = wanted(record).joinToString(", ") { MissingSubtitles.languageName(it) }
         return if (spoken == null) "no speech found" else "speaks ${MissingSubtitles.languageName(spoken)}, not $wanted"
@@ -424,6 +432,7 @@ class TranscriptionService internal constructor(
         /** An hour of speech is about 100 KiB of subtitle, 5 MiB is far more than any video. */
         const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
         private const val MAX_ERROR_LENGTH = 300
+        const val NO_AUDIO = "the video has no audio track"
         private const val NO_LIBRARY = "RCLONEDIR is not a local folder"
         private const val EMPTY_LIBRARY = "the library is empty, it may not be mounted yet"
 

@@ -2,6 +2,7 @@ package boat.web.admin
 
 import boat.core.BoatSettings
 import boat.reencode.AnalysedFile
+import boat.reencode.AudioStream
 import boat.reencode.MediaStreams
 import boat.reencode.ReencodeAnalysisService
 import boat.reencode.SubtitleStream
@@ -45,7 +46,7 @@ internal class SubtitleCheckControllerTest {
     private val controller = SubtitleCheckController(analysis, settings, lookups, downloads, transcriptions)
 
     private fun streams(vararg subtitles: SubtitleStream) =
-        MediaStreams("h264", 1920, 1080, 8_000_000, emptyList(), 2700.0, subtitles = subtitles.toList())
+        MediaStreams("h264", 1920, 1080, 8_000_000, listOf(AudioStream("aac", 2, 128_000, null)), 2700.0, subtitles = subtitles.toList())
 
     private fun analysed(files: List<AnalysedFile>, subtitleFiles: List<String> = emptyList()) =
         ReencodeAnalysisService.State.Analysed(Instant.now(), Instant.now(), files, includesMovies = false, stopped = false, fromCache = 0, subtitleFiles)
@@ -324,6 +325,36 @@ internal class SubtitleCheckControllerTest {
         assertThat(controller.subtitlesPage()).contains("Transcribe the 1 videos")
         controller.transcribeSubtitles()
         assertThat(transcriptions.status(path)!!.state).isEqualTo(TranscriptionState.QUEUED)
+    }
+
+    @Test
+    fun `should neither transcribe nor sync a video without an audio track`(@TempDir base: File) {
+        libraryRoot = base.path
+        val silent = "Series-Shows/D/Dobi/Dobi.S01E01.mkv"
+        val unread = "Series-Shows/D/Dobi/Dobi.S01E03.mkv"
+        // the one ffprobe couldn't read has a subtitle in another language next to it: it may have sound
+        every { analysis.state } returns analysed(
+            listOf(twoEpisodes[0].copy(streams = streams().copy(audio = emptyList())), twoEpisodes[1], AnalysedFile(unread, 1000, null)),
+            listOf("Series-Shows/D/Dobi/Dobi.S01E03.de.srt"),
+        )
+        every { lookups.isConfigured } returns true
+        every { lookups.state } returns SubtitleLookupService.State.Idle
+        every { downloads.canDownload } returns true
+        every { downloads.canSync } returns true
+
+        assertThat(controller.subtitlesPage(language = "en")).contains("Dobi.S01E01.mkv – no audio track", "Transcribe the 2 videos")
+        controller.transcribeSubtitles(language = "en", path = silent)
+        controller.transcribeSubtitles(language = "en")
+        assertThat(transcriptions.status(silent)).isNull()
+        assertThat(transcriptions.firstQueued(5).map { it.relativePath }).containsExactly(twoEpisodes[1].relativePath, unread)
+
+        every { lookups.result(any(), 1000) } returns lookup(match("en").copy(hashMatch = false))
+        assertThat(controller.subtitlesPage(language = "en")).doesNotContain("Download and sync")
+        transcriptions.clear()
+        assertThat(controller.subtitlesPage(language = "en")).contains("Download and sync the subtitles found by id of 2 videos")
+        controller.downloadSubtitles(language = "en", byId = true)
+        verify { downloads.enqueue(listOf(twoEpisodes[1].relativePath, unread), listOf("en"), true) }
+        verify { downloads.enqueue(listOf(silent), listOf("en"), false) }
     }
 
     @Test

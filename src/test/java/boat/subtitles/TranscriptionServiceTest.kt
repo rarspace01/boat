@@ -277,6 +277,22 @@ internal class TranscriptionServiceTest {
     }
 
     @Test
+    fun `should fail a video without an audio track at the first try`() {
+        val path = "Movies/Kebi/Kebi.mkv"
+        val service = service()
+        service.enqueue(listOf(path))
+        val claim = service.claim("anna/pc")!!
+
+        assertThat(service.failWithoutAudio(claim.id, "bert/gpu")).isFalse()
+        assertThat(service.failWithoutAudio(claim.id, "anna/pc")).isTrue()
+
+        assertThat(service.failed().map { it.relativePath to it.error }).containsExactly(path to "the video has no audio track")
+        assertThat(service.claim("anna/pc")).isNull()
+        // it may be replaced by one with sound
+        assertThat(service.retryFailed()).isEqualTo(1)
+    }
+
+    @Test
     fun `should keep the reason of a client not sure which language a video speaks`() {
         val service = service()
         service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))

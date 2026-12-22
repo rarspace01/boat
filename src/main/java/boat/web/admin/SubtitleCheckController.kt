@@ -153,6 +153,13 @@ class SubtitleCheckController(
         return lookup.matches.filter { it.language in languages && !it.foreignPartsOnly }
     }
 
+    /**
+     * The videos of [files] which were read and have no audio track: there is nothing to transcribe or to sync a
+     * subtitle to.
+     */
+    private fun silentVideos(files: List<AnalysedFile>): Set<String> =
+        files.filter { it.streams?.audio?.isEmpty() == true }.map { it.relativePath }.toSet()
+
     /** The videos without subtitles (in [language]) of the last analysis, empty while it runs. */
     private fun missingVideos(language: String?): List<String> {
         val analysed = analysis.state as? ReencodeAnalysisService.State.Analysed ?: return emptyList()
@@ -219,6 +226,7 @@ class SubtitleCheckController(
         val sizes = files.associate { it.relativePath to it.sizeBytes }
         val languages = lookupLanguages(language)
         fun matchesOf(path: String) = lookupMatches(path, sizes[path] ?: -1, languages)
+        val silent = silentVideos(files)
         val videos = MissingSubtitles.videos(files, subtitleFiles)
         form(action = "./subtitles", method = FormMethod.get) {
             label {
@@ -245,8 +253,8 @@ class SubtitleCheckController(
             +"."
         }
         if (groups.isEmpty()) return
-        if (canLookUp) lookup(groups.flatMap { it.missing }, language, languages, ::matchesOf)
-        if (canLookUp) transcription(groups.flatMap { it.missing }, language, languages, ::matchesOf)
+        if (canLookUp) lookup(groups.flatMap { it.missing }, silent, language, languages, ::matchesOf)
+        if (canLookUp) transcription(groups.flatMap { it.missing } - silent, language, languages, ::matchesOf)
         groups.groupBy { it.category }.forEach { (category, categoryGroups) ->
             h4 { +"$category: ${categoryGroups.sumOf { it.missing.size }} videos in ${categoryGroups.count { it.missing.isNotEmpty() }} folders" }
             categoryGroups.take(maxRows).forEach { group ->
@@ -270,6 +278,7 @@ class SubtitleCheckController(
                         if (written.isNotEmpty()) +" – downloaded: ${written.joinToString(", ") { downloadedText(it) }}"
                         if (rejected.isNotEmpty()) +" – not kept: ${rejected.joinToString(", ") { "${it.language} (${it.rejected})" }}"
                         if (queued.isNotEmpty()) +" – queued: ${queued.joinToString(", ")}"
+                        if (path in silent) +" – no audio track"
                         val transcription = transcriptions.status(path)
                         transcription?.let { +" – ${transcriptionText(it)}" }
                         if (downloaded.isEmpty() && queued.isEmpty()) matchesOf(path)?.let { matches ->
@@ -282,7 +291,7 @@ class SubtitleCheckController(
                             }
                             matches.firstNotNullOfOrNull { it.feature }?.let { +" ($it)" }
                         }
-                        if (canLookUp && downloaded.isEmpty() && queued.isEmpty() && (transcription == null || transcription.state == TranscriptionState.FAILED)) {
+                        if (canLookUp && path !in silent && downloaded.isEmpty() && queued.isEmpty() && (transcription == null || transcription.state == TranscriptionState.FAILED)) {
                             +" "
                             form(action = "./transcribeSubtitles", method = FormMethod.post) {
                                 style = "display:inline"
@@ -301,7 +310,7 @@ class SubtitleCheckController(
     }
 
     /** Looking the [missing] videos up on OpenSubtitles and the other providers: the button, how far it is, what it found. */
-    private fun FlowContent.lookup(missing: List<String>, language: String?, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?) {
+    private fun FlowContent.lookup(missing: List<String>, silent: Set<String>, language: String?, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?) {
         h4 { +"Looking up" }
         if (!lookups.isConfigured) {
             p {
@@ -353,11 +362,11 @@ class SubtitleCheckController(
             if (byId > 0) +("$byId more have subtitles found by id, timed on another release: they are synced to the video " +
                     "with ffsubsync before they are kept.")
         }
-        download(missing, language, languages, matchesOf)
+        download(missing, silent, language, languages, matchesOf)
     }
 
     /** Downloading the hash matches: the button, the queue and how far it is. */
-    private fun FlowContent.download(missing: List<String>, language: String?, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?) {
+    private fun FlowContent.download(missing: List<String>, silent: Set<String>, language: String?, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?) {
         h4 { +"Download" }
         if (!downloads.canDownload) {
             p { +"Set OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD (the account whose daily download limit is used, VIP: 1000) to download the hash matches." }
@@ -373,7 +382,7 @@ class SubtitleCheckController(
             val matches = matchesOf(path) ?: return@count false
             languages.any { lang -> open(path, lang) && matches.any { it.hashMatch && it.language == lang && downloads.canFetch(it) } }
         }
-        val toSync = missing.count { path ->
+        val toSync = (missing - silent).count { path ->
             val matches = matchesOf(path) ?: return@count false
             languages.any { lang ->
                 open(path, lang) && matches.none { it.hashMatch && it.language == lang } && matches.any { it.language == lang && downloads.canFetch(it) }
@@ -483,7 +492,7 @@ class SubtitleCheckController(
     ): ResponseEntity<Void> {
         val chosen = MissingSubtitles.language(language)
         val analysed = analysis.state as? ReencodeAnalysisService.State.Analysed
-        val missing = missingVideos(chosen)
+        val missing = missingVideos(chosen) - silentVideos(analysed?.files.orEmpty())
         val videos = if (path != null) listOf(path).filter { it in missing } else analysed?.let {
             val sizes = it.files.associate { file -> file.relativePath to file.sizeBytes }
             val languages = lookupLanguages(chosen)
@@ -524,7 +533,11 @@ class SubtitleCheckController(
         authentication: Authentication? = null,
     ): ResponseEntity<Void> {
         val chosen = MissingSubtitles.language(language)
-        val added = downloads.enqueue(missingVideos(chosen), lookupLanguages(chosen), byId)
+        val silent = silentVideos((analysis.state as? ReencodeAnalysisService.State.Analysed)?.files.orEmpty())
+        val (withoutSound, withSound) = missingVideos(chosen).partition { it in silent }
+        var added = downloads.enqueue(withSound, lookupLanguages(chosen), byId)
+        // a hash match is timed on that very file and needs no sync
+        if (withoutSound.isNotEmpty()) added += downloads.enqueue(withoutSound, lookupLanguages(chosen))
         logger.info("{} subtitles queued for download (admin {})", added, authentication?.name)
         return seeOther(page(chosen))
     }

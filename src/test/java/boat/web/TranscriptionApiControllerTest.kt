@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import java.io.File
 
 internal class TranscriptionApiControllerTest {
 
@@ -34,6 +35,16 @@ internal class TranscriptionApiControllerTest {
         assertThat(listOf(claim, result).map { it.statusCode.value() to it.body }).containsOnly(503 to "not mounted")
         assertThat(audioStatus(TranscriptionService.Video.Unavailable("not mounted"))).isEqualTo(503)
         verify(exactly = 0) { audio.stream(any(), any()) }
+    }
+
+    @Test
+    fun `should give up on a video without an audio track and send its client on`() {
+        every { audio.stream(any(), any()) } returns TranscriptionAudio.Result.NoAudio
+        every { transcriptions.failWithoutAudio("1", "anna/pc") } returns true
+
+        assertThat(audioStatus(TranscriptionService.Video.Found(File("Kebi.mkv")))).isEqualTo(409)
+
+        verify(exactly = 1) { transcriptions.failWithoutAudio("1", "anna/pc") }
     }
 
     @Test

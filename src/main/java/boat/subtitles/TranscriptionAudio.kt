@@ -32,7 +32,10 @@ class TranscriptionAudio internal constructor(private val command: String, priva
         /** All of them are running, the client asks again later. */
         data object Busy : Result
 
-        /** Nothing was sent: no audio track, the file can't be read. */
+        /** Nothing was sent: the video was read and has no audio track. */
+        data object NoAudio : Result
+
+        /** Nothing was sent: the file can't be read. */
         data class Failed(val reason: String) : Result
     }
 
@@ -60,6 +63,15 @@ class TranscriptionAudio internal constructor(private val command: String, priva
         else null.also { process.destroyForcibly() }
     }.getOrNull()
 
+    /** Whether ffprobe read [video] and found no audio track, false if it couldn't read it. */
+    private fun hasNoAudio(video: File): Boolean = runCatching {
+        val process = ProcessBuilder(probe, "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", video.absolutePath)
+            .redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        if (process.waitFor(PROBE_SECONDS, TimeUnit.SECONDS)) process.exitValue() == 0 && output.isBlank()
+        else false.also { process.destroyForcibly() }
+    }.getOrDefault(false)
+
     /**
      * Streams the sound of [video] to what [open] gives, which is only asked for once ffmpeg sent its first bytes: a
      * video ffmpeg can't read gives [Result.Failed] with nothing sent (an error status can still be answered).
@@ -78,6 +90,7 @@ class TranscriptionAudio internal constructor(private val command: String, priva
                 errorReader.join()
                 return when {
                     exit == 0 && sent > 0 -> Result.Streamed
+                    sent == 0L && hasNoAudio(video) -> Result.NoAudio
                     sent == 0L -> Result.Failed(errors.toString().trim().ifEmpty { "ffmpeg ended with $exit" }.take(MAX_ERROR_LENGTH))
                     // cut off: the client finds the end missing and tells it failed
                     else -> Result.Failed("ffmpeg ended with $exit after $sent bytes: ${errors.toString().trim()}".take(MAX_ERROR_LENGTH))

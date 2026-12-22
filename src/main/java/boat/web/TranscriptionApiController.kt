@@ -24,8 +24,8 @@ import org.springframework.web.bind.annotation.RestController
  *
  * - `POST /boat/api/transcription/claim?client=` → 200 `{"id", "relativePath", "languages"}` (the spoken languages it is
  *   transcribed in, two letter codes), 204 when there is nothing to do
- * - `GET /boat/api/transcription/{id}/audio?client=` → 200 the first audio track as 16 kHz mono FLAC, 409, 422 when
- *   ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again after `Retry-After` (10 s)
+ * - `GET /boat/api/transcription/{id}/audio?client=` → 200 the first audio track as 16 kHz mono FLAC, 409 (also
+ *   when the video has no audio track, it failed then), 422 when ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again after `Retry-After` (10 s)
  * - `POST /boat/api/transcription/{id}/heartbeat?client=` → 204, 409 when the video is no longer the client's: stop
  * - `POST /boat/api/transcription/{id}/skip?client=&language=ja&reason=` → 204, 409: the video speaks another language
  *   (no `language`: no speech, or the client isn't sure which, the `reason`), it isn't transcribed
@@ -105,6 +105,11 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
             TranscriptionAudio.Result.Busy -> {
                 response.setHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS.toString())
                 answer(HttpStatus.TOO_MANY_REQUESTS, "boat is extracting as many as it does at once, ask again later")
+            }
+            TranscriptionAudio.Result.NoAudio -> {
+                // nothing the client could do about it: it failed for good, and with 409 it goes on with the next video
+                transcriptions.failWithoutAudio(id, name)
+                answer(HttpStatus.CONFLICT, TranscriptionService.NO_AUDIO)
             }
             is TranscriptionAudio.Result.Failed ->
                 if (!response.isCommitted) answer(HttpStatus.UNPROCESSABLE_CONTENT, result.reason)
