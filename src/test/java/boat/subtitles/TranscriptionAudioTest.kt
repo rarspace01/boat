@@ -65,6 +65,18 @@ internal class TranscriptionAudioTest {
     }
 
     @Test
+    fun `should tell a video without an audio track from one which can't be read`() {
+        assumeTrue(TranscriptionAudio().isAvailable, "ffmpeg is not installed")
+        val silent = File(dir, "silent.mkv")
+        val made = ProcessBuilder("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=1", silent.absolutePath).inheritIO().start().waitFor()
+        assertThat(made).isZero()
+        val broken = File(dir, "broken.mkv").apply { writeText("no video") }
+
+        assertThat(TranscriptionAudio().stream(silent) { ByteArrayOutputStream() }).isEqualTo(TranscriptionAudio.Result.NoAudio)
+        assertThat(TranscriptionAudio().stream(broken) { ByteArrayOutputStream() }).isInstanceOf(TranscriptionAudio.Result.Failed::class.java)
+    }
+
+    @Test
     fun `should only run so many at once`() {
         val marker = File(dir, "started")
         val audio = audio(fakeFfmpeg("touch '${marker.absolutePath}'; sleep 2; printf x"))
