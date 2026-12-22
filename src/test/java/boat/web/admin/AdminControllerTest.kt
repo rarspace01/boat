@@ -452,7 +452,8 @@ internal class AdminControllerTest {
         every { libraryIndex.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS)) } returns listOf(movies, series, broken)
         every { cloudFileService.getFilesInPath(movies) } returns listOf(
             "${movies}Arapef (2009) {tmdb-1}.1080p.mkv", "${movies}Arapef (2009) {tmdb-1}.720p.mp4",
-            "${movies}Arapef (2009) {tmdb-1}.en.srt", "${movies}Opave (2010) {tmdb-2}.mkv"
+            "${movies}Arapef (2009) {tmdb-1}.en.srt", "${movies}Opave (2010) {tmdb-2}.mkv",
+            "${movies}Opave (2010) {tmdb-2}.en.srt", "${movies}Opave (2010) {tmdb-2}.eng.srt", "${movies}Opave (2010) {tmdb-2}.de.srt"
         )
         val show = "${series}Ivakisaka {tvdb-3}/Season 1/"
         every { cloudFileService.getFilesInPath(series) } returns listOf(
@@ -472,7 +473,11 @@ internal class AdminControllerTest {
             "movie {tmdb-1} pt0", "Movies/A/Arapef (2009) {tmdb-1}.720p.mp4", "series {tvdb-3} S01E01",
             "different titles", "Movies/B/ can't be listed", "<b>2 duplicate(s), 4 files</b>"
         )
-        assertThat(response.contentAsString).doesNotContain(".srt", "Opave", "S01E02")
+        assertThat(response.contentAsString).contains(
+            "Duplicate subtitles [1]", "Movies/A/Opave (2010) {tmdb-2}.mkv (en)", "name=\"path\" value=\"Movies/A/Opave (2010) {tmdb-2}.eng.srt\"",
+            "Subtitles of another release [1]", "value=\"Movies/A/Arapef (2009) {tmdb-1}.en.srt\""
+        )
+        assertThat(response.contentAsString).doesNotContain(".de.srt", "S01E02")
     }
 
     @Test

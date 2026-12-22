@@ -14,6 +14,7 @@ import boat.library.CloudFileService
 import boat.library.LibraryIndex
 import boat.rename.DuplicateCleaner
 import boat.rename.DuplicateCleanupService
+import boat.rename.SubtitleDuplicates
 import boat.releases.TorrentType
 import boat.core.LoggerDelegate
 import jakarta.servlet.http.HttpServletResponse
@@ -100,6 +101,35 @@ class DuplicateController(
             groups.forEach { (key, paths) -> duplicateGroup(key, paths) }
             br()
             b { +"${groups.size} duplicate(s), ${groups.sumOf { it.second.size }} files" }
+            subtitleDuplicates(SubtitleDuplicates.find(files.distinct().map { it.removePrefix("$root/") }))
+        }
+    }
+
+    /** The subtitles which are there more than once, to be deleted one by one: their names don't say which one fits. */
+    private fun FlowContent.subtitleDuplicates(result: SubtitleDuplicates.Result) {
+        fun FlowContent.row(path: String, note: String = "") {
+            +"$path$note "
+            folderLink(parentPath(path))
+            +" "
+            deleteFileForm(path, "_blank")
+            br()
+        }
+        h3 { +"Duplicate subtitles [${result.duplicates.size}]" }
+        if (result.duplicates.isNotEmpty()) +"More than one subtitle of the same language for a video. Their timing may differ, check which one fits."
+        result.duplicates.forEach { duplicate ->
+            p {
+                b { +"${duplicate.video} (${duplicate.variant.tags.joinToString(", ")})" }
+                br()
+                duplicate.subtitles.forEach { row(it) }
+            }
+        }
+        if (result.leftovers.isEmpty()) return
+        h3 { +"Subtitles of another release [${result.leftovers.size}]" }
+        +"The movie or episode is there, but no video next to them has their name, so Plex and VLC don't show them."
+        p {
+            result.leftovers.forEach { leftover ->
+                row(leftover.subtitle, leftover.sameAs?.let { " (the same language as ${it.substringAfterLast('/')})" }.orEmpty())
+            }
         }
     }
 

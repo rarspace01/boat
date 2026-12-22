@@ -1,5 +1,6 @@
 package boat.reencode
 
+import boat.rename.FileAttributes
 import boat.rename.OrphanSubtitles
 import java.util.Locale
 
@@ -34,25 +35,8 @@ object MissingSubtitles {
 
     private val subtitleFolderNames = setOf("subs", "sub", "subtitles", "subtitle")
 
-    // the bibliographic codes ("ger") which the files use as well as the terminology codes ("deu") of Locale
-    private val bibliographicCodes = mapOf(
-        "alb" to "sq", "arm" to "hy", "baq" to "eu", "bur" to "my", "chi" to "zh", "cze" to "cs", "dut" to "nl",
-        "fre" to "fr", "geo" to "ka", "ger" to "de", "gre" to "el", "ice" to "is", "mac" to "mk", "mao" to "mi",
-        "may" to "ms", "per" to "fa", "rum" to "ro", "slo" to "sk", "tib" to "bo", "wel" to "cy",
-    )
-    private val twoLetterCodes: Map<String, String> = Locale.getISOLanguages()
-        .mapNotNull { code -> runCatching { Locale.of(code).isO3Language }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { it to code } }
-        .toMap() + bibliographicCodes
-
     /** "en" for "eng", "en" and "EN", null for anything which isn't a language code. */
-    fun language(code: String?): String? {
-        val lower = code?.lowercase()?.trim() ?: return null
-        return when {
-            lower.length == 2 && lower in Locale.getISOLanguages() -> lower
-            lower.length == 3 -> twoLetterCodes[lower]
-            else -> null
-        }
-    }
+    fun language(code: String?): String? = FileAttributes.languageCode(code)
 
     /** "English" for "en", the code itself if Java doesn't know a name for it. */
     fun languageName(code: String): String = Locale.of(code).getDisplayLanguage(Locale.ENGLISH).takeIf { it.isNotBlank() && it != code } ?: code

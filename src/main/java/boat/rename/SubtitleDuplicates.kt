@@ -1,0 +1,103 @@
+package boat.rename
+
+import boat.rename.FileAttributes.languageCode
+import boat.rename.FileAttributes.subtitleExtensions
+import boat.rename.FileAttributes.videoExtensions
+import java.io.File
+
+/**
+ * Finds the subtitles which are there more than once for the same video ("Movie.en.srt" and "Movie.eng.srt") and those
+ * of a release which is gone while another one of the movie or episode is still there. Which of them fits the video
+ * can't be told from the names, so they are only listed. The paths are relative to the library.
+ */
+object SubtitleDuplicates {
+
+    /**
+     * What a subtitle is besides the video it belongs to. [tags] are the language, as a two letter code, and everything
+     * else behind the name of the video ("forced", "sdh"). A picture subtitle doesn't replace one with text.
+     */
+    data class Variant(val tags: Set<String>, val isPicture: Boolean)
+
+    /** The [subtitles] of [video] which are the same [variant]. */
+    data class Duplicate(val video: String, val variant: Variant, val subtitles: List<String>)
+
+    /** A subtitle not named like a video next to it, [sameAs] is one of the same variant which is named like a video. */
+    data class Leftover(val subtitle: String, val sameAs: String?)
+
+    data class Result(val duplicates: List<Duplicate>, val leftovers: List<Leftover>)
+
+    private val pictureExtensions = setOf("sub", "idx", "sup")
+    private val subtitleFolderNames = setOf("subs", "sub", "subtitles", "subtitle")
+
+    private fun folderOf(path: String) = path.substringBeforeLast('/', "")
+    private fun nameOf(path: String) = path.substringAfterLast('/')
+    private fun extensionOf(path: String) = nameOf(path).substringAfterLast('.', "").lowercase()
+
+    private fun languageOf(tag: String): String? = languageCode(tag) ?: languageNames[tag]
+
+    private fun tagsOf(rest: String): List<String> =
+        rest.substringBeforeLast('.', "").lowercase().split('.').filter { it.isNotEmpty() }
+
+    /**
+     * The variant of a subtitle by the [rest] of its name behind the name of its video (".eng.forced.srt"), null if it
+     * doesn't say the language: two of those may be in different languages.
+     */
+    internal fun variantOf(rest: String): Variant? {
+        val tags = tagsOf(rest)
+        if (tags.none { languageOf(it) != null }) return null
+        return Variant(tags.map { languageOf(it) ?: it }.toSet(), extensionOf(rest) in pictureExtensions)
+    }
+
+    /** The variant of a subtitle without a video of its name, from the language and flags at the end of the name. */
+    private fun variantByEnd(name: String): Variant? {
+        val stem = name.substringBeforeLast('.')
+        val tags = stem.split('.').drop(1).takeLastWhile { it.lowercase().let { tag -> languageOf(tag) != null || tag in subtitleFlags } }
+        return variantOf("." + tags.joinToString(".") + "." + extensionOf(name))
+    }
+
+    /** ".en.srt" of "Movie.en.srt" for "Movie", null if the name goes on with something else, e.g. a resolution or ".dup1". */
+    private fun restBehind(videoStem: String, name: String): String? {
+        if (!name.startsWith("$videoStem.", ignoreCase = true)) return null
+        val rest = name.drop(videoStem.length)
+        val first = tagsOf(rest).firstOrNull() ?: return rest
+        return rest.takeIf { languageOf(first) != null || first in subtitleFlags }
+    }
+
+    /** The two files of a VobSub subtitle (idx and sub) are one. */
+    private fun subtitleOf(path: String) = if (extensionOf(path) in setOf("idx", "sub")) path.substringBeforeLast('.') else path
+
+    fun find(files: List<String>): Result {
+        val videos = files.filter { extensionOf(it) in videoExtensions }
+        val videosByFolder = videos.groupBy { folderOf(it) }
+        val keyOfVideo = videos.associateWith { DuplicateCleaner.mediaKey(File(it)) }
+        val knownKeys = keyOfVideo.values.filterNotNull().toSet()
+
+        class Named(val path: String, val video: String, val variant: Variant?)
+
+        val named = mutableListOf<Named>()
+        val others = mutableListOf<String>()
+        files.filter { extensionOf(it) in subtitleExtensions }.forEach { path ->
+            val folder = folderOf(path)
+            // the subtitles of a "Subs" folder belong to the videos next to it
+            val candidates = videosByFolder[folder].orEmpty() +
+                    (if (nameOf(folder).lowercase() in subtitleFolderNames) videosByFolder[folderOf(folder)].orEmpty() else emptyList())
+            val match = candidates
+                .mapNotNull { video -> restBehind(nameOf(video).substringBeforeLast('.'), nameOf(path))?.let { video to it } }
+                .minByOrNull { (_, rest) -> rest.length }
+            if (match != null) named += Named(path, match.first, variantOf(match.second)) else others += path
+        }
+
+        val duplicates = named.filter { it.variant != null }.groupBy { it.video to it.variant!! }
+            .filterValues { group -> group.distinctBy { subtitleOf(it.path) }.size > 1 }
+            .map { (key, group) -> Duplicate(key.first, key.second, group.map { it.path }.sorted()) }
+            .sortedBy { it.video.lowercase() }
+
+        val namedByKey = named.groupBy { keyOfVideo[it.video] }
+        val leftovers = others.mapNotNull { path ->
+            val key = DuplicateCleaner.mediaKey(File(path))?.takeIf { it in knownKeys } ?: return@mapNotNull null
+            val variant = variantByEnd(nameOf(path))
+            Leftover(path, variant?.let { namedByKey[key].orEmpty().firstOrNull { it.variant == variant }?.path })
+        }.sortedBy { it.subtitle.lowercase() }
+        return Result(duplicates, leftovers)
+    }
+}
