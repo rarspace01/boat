@@ -345,6 +345,8 @@ class ContentRenamer(
     /** The result of [suggestRename]: [targetPath] is relative to the library, null with the [problem] why there is none. */
     data class RenameSuggestion(
         val targetPath: String?, val mediaItem: MediaItem? = null, val isUnsure: Boolean = false, val problem: String? = null,
+        /** The file is taken for a trailer, sample or other extra of the movie, those keep their name. */
+        val isExtra: Boolean = false,
     )
 
     /**
@@ -373,7 +375,8 @@ class ContentRenamer(
                 file, mediaResult, identification.extractedName, identification.season, identification.episode, library.absolutePath
             )
             return RenameSuggestion(
-                target.removePrefix(library.absolutePath + "/"), mediaResult, isUnsureMovie(mediaResult, identification.extractedName)
+                target.removePrefix(library.absolutePath + "/"), mediaResult, isUnsureMovie(mediaResult, identification.extractedName),
+                isExtra = mediaResult.type == MediaType.Movie && FileAttributes.isMovieExtra(file, mediaResult.title),
             )
         } finally {
             temporaryFolder.deleteRecursively()
@@ -381,7 +384,8 @@ class ContentRenamer(
         }
     }
 
-    private fun isInExtrasReleaseFolder(file: File) = file.parentFile?.name?.let { extrasReleaseFolderPattern.containsMatchIn(it) } == true
+    private fun isInExtrasReleaseFolder(file: File) = file.parentFile?.name?.let { extrasReleaseFolderPattern.containsMatchIn(it) } == true &&
+            !FileAttributes.isMovieInFolderWithExtras(file)
 
     /**
      * [assignedTargets] are the targets of this run, a test run reports the files which would collide as well. [videoMarks]

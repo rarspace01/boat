@@ -96,7 +96,29 @@ object FileAttributes {
     private fun extraWord(match: MatchResult) = match.value.lowercase().filter { it.isLetter() }
 
     // "Movie (1960) + Extras" is the movie released together with its extras, "Movie+Title+Extras" has plus signs for spaces
-    private val withExtrasPattern = "(?i)(?:\\+|(?<![a-z0-9])(?:with|and))[\\s._-]+(?:extras?|bonus)(?![a-z0-9])".toRegex()
+    // ("Movie +Extras" has a separator in front of the plus sign)
+    private val withExtrasPattern = ("(?i)(?:\\+[\\s._-]+|(?<=[\\s._-])\\+|&[\\s._-]*|(?<![a-z0-9])(?:with|and|incl|including|includes)[\\s._-]+)" +
+            "(?:extras?|bonus|samples?|trailers?|featurettes?)(?![a-z0-9])").toRegex()
+
+    // extras which movieExtraPattern doesn't know, they are common words of titles
+    private val otherExtraPattern = "(?i)(?<![a-z0-9])(?:making[\\s._-]*of|bloopers?|outtakes?|gag[\\s._-]*reel|deleted|commentary)(?![a-z0-9])".toRegex()
+
+    /** [name] without the extras the movie comes with: "Movie (1960)" of "Movie (1960) + Extras" or "Movie (1960) with Sample". */
+    fun withoutIncludedExtras(name: String): String = name.replace(withExtrasPattern, " ")
+
+    /**
+     * True for the movie in a folder which has its extras as well, like "Movie (1960) + Extras/Movie.1960.mkv". Only a
+     * file with the title of the folder is the movie, any other one next to it ("Making of.mkv") may be an extra.
+     */
+    fun isMovieInFolderWithExtras(file: File): Boolean {
+        val folder = file.parentFile?.let { decodeIfEncoded(it.name) } ?: return false
+        val folderTitle = withoutIncludedExtras(folder)
+        if (folderTitle == folder || movieExtraPattern.containsMatchIn(folderTitle)) return false
+        val name = decodeIfEncoded(file.nameWithoutExtension)
+        if (isExtraName(name) || otherExtraPattern.containsMatchIn(name)) return false
+        val title = MovieNameParser.normalizeMovieTitle(MovieNameParser.parseMovieName(folderTitle).first)
+        return title.isNotEmpty() && title == MovieNameParser.normalizeMovieTitle(MovieNameParser.parseMovieName(withoutIncludedExtras(name)).first)
+    }
 
     /**
      * A leading "Interview" or "Trailer" followed by a year is the title of a movie ("Interview.with.the.Vampire.1994"), no
@@ -104,7 +126,7 @@ object FileAttributes {
      * extra words in the title of the movie the file was identified as.
      */
     private fun isExtraName(name: String, titleWords: Set<String> = emptySet()): Boolean {
-        val ownName = name.replace(withExtrasPattern, " ")
+        val ownName = withoutIncludedExtras(name)
         return movieExtraPattern.findAll(ownName).any { match ->
             extraWord(match) !in titleWords &&
                     (match.range.first != 0 || !titleYearPattern.containsMatchIn(ownName.substring(match.range.last + 1)))
@@ -118,7 +140,7 @@ object FileAttributes {
     fun isMovieExtra(file: File, movieTitle: String? = null): Boolean {
         val titleWords = movieTitle?.let { title -> movieExtraPattern.findAll(title).map(::extraWord).toSet() } ?: emptySet()
         return isExtraName(decodeIfEncoded(file.nameWithoutExtension), titleWords) ||
-                file.parentFile?.let { folder ->
+                file.parentFile?.takeUnless { isMovieInFolderWithExtras(file) }?.let { folder ->
                     movieExtraPattern.findAll(decodeIfEncoded(folder.name)).any { extraWord(it) !in titleWords }
                 } == true
     }

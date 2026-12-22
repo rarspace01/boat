@@ -4,7 +4,9 @@ import boat.media.MediaProxyService
 import boat.media.MediaRanking
 import boat.rename.EpisodeParser.bracketPattern
 import boat.rename.FileAttributes.decodeIfEncoded
+import boat.rename.FileAttributes.isMovieInFolderWithExtras
 import boat.rename.FileAttributes.movieExtraPattern
+import boat.rename.FileAttributes.withoutIncludedExtras
 import boat.rename.JunkDetector.isJunk
 import boat.rename.LibraryFolders.isInExtrasFolder
 import boat.rename.LibraryFolders.isLibraryGroupFolder
@@ -28,10 +30,11 @@ object MovieNameParser {
         val parsedFileName = parseMovieName(rawBaseName)
         // extras like "Movie (2010)/Featurettes/Interview.mkv" belong to the movie of the folder above
         val isInExtrasFolder = file.parentFile?.let { parent ->
-            movieExtraPattern.containsMatchIn(decodeIfEncoded(parent.name)) && parent.parentFile?.let { !isLibraryGroupFolder(it) } == true
+            movieExtraPattern.containsMatchIn(decodeIfEncoded(parent.name)) && parent.parentFile?.let { !isLibraryGroupFolder(it) } == true &&
+                    !isMovieInFolderWithExtras(file)
         } == true
         // and extras like "Movie (2010)/Movie Trailer.mkv" to the movie of their folder
-        val isExtraInMovieFolder = movieExtraPattern.containsMatchIn(rawBaseName) && file.parentFile?.let { !isLibraryGroupFolder(it) } == true
+        val isExtraInMovieFolder = movieExtraPattern.containsMatchIn(withoutIncludedExtras(rawBaseName)) && file.parentFile?.let { !isLibraryGroupFolder(it) } == true
         if (!isInExtrasFolder && !isExtraInMovieFolder && isMovieTitle(parsedFileName)) {
             return yearPrefixedTitle(file, parsedFileName) ?: parsedFileName
         }
