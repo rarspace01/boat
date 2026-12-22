@@ -31,6 +31,13 @@ jobs:
       - name: Test
         working-directory: clients/transcriber
         run: python3 -m unittest -v test_transcriber test_start_script test_contribute
+      # against the real package: what it raises for a client which still runs decides whether another one is started
+      - name: Test the scaling on Modal
+        working-directory: clients/transcriber
+        run: |
+          python3 -m venv "$RUNNER_TEMP/modal"
+          "$RUNNER_TEMP/modal/bin/pip" install --quiet modal==1.7.1
+          "$RUNNER_TEMP/modal/bin/python" -m unittest -v test_modal_transcriber
 
   # the one-liner as somebody runs it, with the real packages and a model: the tests above only have a fake uv. On macOS
   # (MLX on an Apple chip) only if a file it runs changed: a free runner can take 20 minutes
