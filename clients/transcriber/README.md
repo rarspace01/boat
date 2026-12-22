@@ -102,7 +102,7 @@ A video stopped in the middle goes to the next client after 10 minutes; nothing 
 
 A restart of boat doesn't cost the video: while boat can't be reached (or answers 502, 503 or 504), the client asks
 again every 15 seconds for up to 9 minutes, with the sound it is fetching or the finished subtitle it is uploading;
-boat keeps the video for it that long. Only then does it give up on the video, which goes to a client again.
+boat keeps the video for it that long. The same goes for a library which is mounted after boat started. Only then does it give up on the video, which goes to a client again.
 
 ### When it doesn't work
 
@@ -117,6 +117,7 @@ boat keeps the video for it that long. Only then does it give up on the video, w
 | `the … image is only built for x86-64` | use `--cpu` on ARM |
 | `systemd-inhibit was refused` | over ssh logind may want a login on the machine itself; it runs, but the machine may sleep |
 | log: `boat is busy with the sound of other videos` | boat extracts three at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`), the client asks again every 10 s |
+| log or page: `the library is empty, it may not be mounted yet` | boat's side: the folder of `RCLONEDIR` is there, but its mount isn't; the client asks again |
 | page: `RCLONEDIR is not a local folder` / `ffmpeg is not installed` | boat's side: it needs the library as a folder and ffmpeg to send the sound |
 
 ## Docker

@@ -31,6 +31,9 @@ import org.springframework.web.bind.annotation.RestController
  *   (no `language`: no speech, or the client isn't sure which, the `reason`), it isn't transcribed
  * - `POST /boat/api/transcription/{id}/result?client=&language=en` with the SRT as body → 200 `{"fileName"}`, 409, 422
  * - `POST /boat/api/transcription/{id}/fail?client=&error=` → 204, 409
+ *
+ * `claim`, `audio` and `result` answer 503 with the reason while the library isn't there (not mounted yet): the video
+ * stays the client's, it asks again.
  */
 @RestController
 @RequestMapping("/boat/api/transcription")
@@ -54,6 +57,9 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         private fun badClient(): ResponseEntity<Any> =
             ResponseEntity.badRequest().contentType(MediaType.TEXT_PLAIN).body("client: 1-64 letters, digits or . _ @ -")
 
+        private fun unavailable(reason: String): ResponseEntity<Any> =
+            ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.TEXT_PLAIN).body(reason)
+
         private fun notYours(): ResponseEntity<Any> =
             ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.TEXT_PLAIN).body("the video is no longer this client's")
     }
@@ -61,9 +67,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
     @PostMapping("/claim")
     fun claim(@RequestParam(value = "client", required = false) client: String?, authentication: Authentication): ResponseEntity<Any> {
         val name = clientName(authentication, client) ?: return badClient()
-        if (!transcriptions.isConfigured) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.TEXT_PLAIN).body(transcriptions.notConfiguredReason)
-        }
+        transcriptions.notConfiguredReason?.let { return unavailable(it) }
         val claim = transcriptions.claim(name) ?: return ResponseEntity.noContent().build()
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("id" to claim.id, "relativePath" to claim.relativePath, "languages" to claim.languages))
     }
@@ -85,8 +89,12 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
             response.writer.write(text)
         }
         val name = clientName(authentication, client) ?: return answer(HttpStatus.BAD_REQUEST, "client: 1-64 letters, digits or . _ @ -")
-        val video = transcriptions.video(id, name) ?: return answer(HttpStatus.CONFLICT, "the video is no longer this client's")
-        if (!video.isFile) return answer(HttpStatus.UNPROCESSABLE_CONTENT, "the video is gone")
+        val video = when (val found = transcriptions.video(id, name)) {
+            is TranscriptionService.Video.Found -> found.file
+            TranscriptionService.Video.NotYours -> return answer(HttpStatus.CONFLICT, "the video is no longer this client's")
+            TranscriptionService.Video.Gone -> return answer(HttpStatus.UNPROCESSABLE_CONTENT, "the video is gone")
+            is TranscriptionService.Video.Unavailable -> return answer(HttpStatus.SERVICE_UNAVAILABLE, found.reason)
+        }
         val result = audio.stream(video) {
             response.status = HttpStatus.OK.value()
             response.contentType = AUDIO_FLAC
@@ -153,6 +161,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         return when (val result = transcriptions.complete(id, name, srt, language)) {
             is TranscriptionService.Result.Written -> ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("fileName" to result.fileName))
             TranscriptionService.Result.NotYours -> notYours()
+            is TranscriptionService.Result.Unavailable -> unavailable(result.reason)
             is TranscriptionService.Result.Rejected ->
                 ResponseEntity.unprocessableContent().contentType(MediaType.TEXT_PLAIN).body(result.reason)
             is TranscriptionService.Result.Skipped ->

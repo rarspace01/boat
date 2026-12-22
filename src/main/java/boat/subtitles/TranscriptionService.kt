@@ -57,6 +57,21 @@ class TranscriptionService internal constructor(
 
         /** Not written: the video speaks another language than it was queued for. */
         data class Skipped(val reason: String) : Result
+
+        /** Not written yet: the library isn't there, e.g. not mounted yet. The video stays the client's, it asks again. */
+        data class Unavailable(val reason: String) : Result
+    }
+
+    /** The answer to a client which asks for its video, see [video]. */
+    sealed interface Video {
+        data class Found(val file: File) : Video
+
+        /** The video is not (any more) the client's. */
+        data object NotYours : Video
+        data object Gone : Video
+
+        /** The library isn't there, e.g. not mounted yet: worth asking again. */
+        data class Unavailable(val reason: String) : Video
     }
 
     /** What a client did last, to see which clients are working. */
@@ -85,22 +100,38 @@ class TranscriptionService internal constructor(
     }
 
     /** Whether videos can be handed out: the library is a local folder (the subtitles are written there) and ffmpeg is there. */
-    val isConfigured: Boolean get() = library() != null && canExtractAudio()
+    val isConfigured: Boolean get() = notConfiguredReason == null
 
     /** Why [isConfigured] is false, null if it isn't. */
     val notConfiguredReason: String?
         get() = when {
-            library() == null -> "RCLONEDIR is not a local folder"
+            library() == null -> NO_LIBRARY
+            // the folder a mount goes to is empty until it is mounted
+            library()?.list().isNullOrEmpty() -> EMPTY_LIBRARY
             !canExtractAudio() -> "ffmpeg is not installed"
             else -> null
         }
 
-    /** The video [id] if [client] works on it, for its sound. Null if it isn't the client's. */
-    fun video(id: String, client: String): File? = synchronized(lock) {
+    /** The video [id] if [client] works on it, for its sound. */
+    fun video(id: String, client: String): Video = synchronized(lock) {
         clients[client] = clock()
-        val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return null
+        val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return Video.NotYours
         heartbeats[id] = clock()
-        File(library() ?: return null, record.relativePath)
+        find(record)
+    }
+
+    /**
+     * The video of [record] in the library. If it isn't there, neither may be the library: the mount can come up after
+     * boat. Then the folder of the movies or series, the first one of the path, is missing or empty.
+     */
+    private fun find(record: TranscriptionRecord): Video {
+        val root = library() ?: return Video.Unavailable(NO_LIBRARY)
+        val video = File(root, record.relativePath)
+        return when {
+            video.isFile -> Video.Found(video)
+            File(root, record.relativePath.substringBefore('/')).list().isNullOrEmpty() -> Video.Unavailable(EMPTY_LIBRARY)
+            else -> Video.Gone
+        }
     }
 
     fun count(state: TranscriptionState): Int = synchronized(lock) { records.values.count { it.state == state } }
@@ -307,29 +338,35 @@ class TranscriptionService internal constructor(
             finish(skippedRecord(record, spoken, reason))
             return Result.Skipped(reason)
         }
-        val reason = rejection(record, srt, language)
-        if (reason != null) {
+        fun rejected(reason: String): Result {
             finish(failedRecord(record, reason))
             return Result.Rejected(reason)
         }
+        rejection(srt, language)?.let { return rejected(it) }
         val code = MissingSubtitles.language(language)!!
-        val video = File(library()!!, record.relativePath)
+        val video = when (val found = find(record)) {
+            is Video.Found -> found.file
+            is Video.Unavailable -> {
+                // the client keeps the transcript and the video, it isn't lost while the library is being mounted
+                logger.warn("the transcription of {} by {} has to wait: {}", record.relativePath, client, found.reason)
+                heartbeats[id] = clock()
+                return Result.Unavailable(found.reason)
+            }
+            Video.Gone, Video.NotYours -> return rejected("the video is gone")
+        }
+        SubtitleDownloadService.existing(video, code)?.let { return rejected("${it.name} is there already") }
         val written = SubtitleDownloadService.write(srt, File(video.parentFile, "${video.nameWithoutExtension}.$code.srt"))
-            ?: return Result.Rejected("the subtitle can't be written next to the video").also { finish(failedRecord(record, it.reason)) }
+            ?: return rejected("the subtitle can't be written next to the video")
         finish(record.copy(state = TranscriptionState.DONE, fileName = written.name, language = code, error = null, finishedAt = clock().toEpochMilli()))
         logger.info("transcription of {} written as {} by {}", record.relativePath, written.name, client)
         Result.Written(written.name)
     }
 
-    /** Why [srt] can't be written for [record], null if it can. */
-    private fun rejection(record: TranscriptionRecord, srt: ByteArray, language: String?): String? {
-        val code = MissingSubtitles.language(language) ?: return "unknown language [${language?.take(10)}]"
+    /** Why [srt] is no subtitle to be written, null if it is one. */
+    private fun rejection(srt: ByteArray, language: String?): String? {
+        MissingSubtitles.language(language) ?: return "unknown language [${language?.take(10)}]"
         val text = utf8(srt) ?: return "the subtitle is not UTF-8"
         if (!text.contains("-->")) return "no speech in the transcript"
-        val root = library() ?: return "RCLONEDIR is not a local folder"
-        val video = File(root, record.relativePath)
-        if (!video.isFile) return "the video is gone"
-        SubtitleDownloadService.existing(video, code)?.let { return "${it.name} is there already" }
         return null
     }
 
@@ -381,6 +418,8 @@ class TranscriptionService internal constructor(
         /** An hour of speech is about 100 KiB of subtitle, 5 MiB is far more than any video. */
         const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
         private const val MAX_ERROR_LENGTH = 300
+        private const val NO_LIBRARY = "RCLONEDIR is not a local folder"
+        private const val EMPTY_LIBRARY = "the library is empty, it may not be mounted yet"
 
         private fun utf8(bytes: ByteArray): String? = try {
             Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
