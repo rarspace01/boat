@@ -11,7 +11,8 @@ The audio is not scaled down, but the Opus bitrate depends on the channels and n
 stream it comes from (Opus needs less than AC3/DTS/MP3 for the same quality, so these defaults are generous).
 
 The .srt files next to the video ("Movie.en.srt", "Movie.en.sdh.srt", "Movie.de.forced.srt") become subtitle tracks of the
-result, with their language and flags. The files themselves stay, --no-external-subtitles leaves them out of the result.
+result, with their language and flags. With --replace those which are in the result are deleted with the original, else
+they stay. --no-external-subtitles leaves them out of the result (and never deletes them).
 
 Without files it converts the list of find-av1-candidates.py (av1-candidates.txt next to the scripts).
 
@@ -149,6 +150,10 @@ def build_command(path: Path, output: Path, info: dict, args, subtitles=()) -> l
     return command + [str(output)]
 
 
+def count_subtitles(info: dict) -> int:
+    return sum(s["codec_type"] == "subtitle" for s in info["streams"])
+
+
 def convert(path: Path, args) -> bool:
     try:
         info = probe(path)
@@ -178,9 +183,15 @@ def convert(path: Path, args) -> bool:
             return True
         # the result has to be as long as the original and smaller, else something went wrong
         old_duration = float(info["format"].get("duration") or 0)
-        new_duration = float(probe(work)["format"].get("duration") or 0)
+        result = probe(work)
+        new_duration = float(result["format"].get("duration") or 0)
         if old_duration and abs(new_duration - old_duration) > max(2.0, old_duration * 0.01):
             print(f"FAILED: length {new_duration:.0f}s instead of {old_duration:.0f}s: {path}", file=sys.stderr)
+            return False
+        # the subtitle files may be deleted below, so each has to have its track
+        expected = count_subtitles(info) + len(subtitles)
+        if count_subtitles(result) != expected:
+            print(f"FAILED: {count_subtitles(result)} subtitle tracks instead of {expected}: {path}", file=sys.stderr)
             return False
         if work.stat().st_size >= path.stat().st_size:
             print(f"not smaller, kept the original: {path}")
@@ -192,6 +203,12 @@ def convert(path: Path, args) -> bool:
             target = path.with_suffix(".mkv")
             path.unlink()
             output.rename(target)
+            for file, _, _ in subtitles:
+                try:
+                    file.unlink()
+                    print(f"deleted, it is in the result: {file}")
+                except OSError as e:
+                    print(f"could not delete {file}: {e}", file=sys.stderr)
             print(f"replaced, saved {saved:.0f} MB: {target}")
         else:
             print(f"saved {saved:.0f} MB: {output}")
@@ -220,7 +237,7 @@ def main():
     parser.add_argument("--from-list", type=Path, help="file with one path per line (default without files: av1-candidates.txt next to the scripts)")
     parser.add_argument("--crf", type=int, default=30, help="quality, lower is better and bigger (default 30)")
     parser.add_argument("--preset", type=int, help="0 slowest/best .. 13 fastest (default by height: 5 up to 576p, 6 up to 1080p, 7 above)")
-    parser.add_argument("--replace", action="store_true", help="delete the original after the checks, name the result <name>.mkv")
+    parser.add_argument("--replace", action="store_true", help="delete the original and the .srt files which are in the result after the checks, name the result <name>.mkv")
     parser.add_argument("--no-external-subtitles", action="store_true", help="don't add the .srt files next to the video to the result")
     parser.add_argument("--sample", type=int, metavar="SECONDS", help="only convert that much from the middle, to try the settings")
     parser.add_argument("--sample-start", type=int, default=600, help="where the sample starts, seconds (default 600)")
