@@ -177,8 +177,9 @@ class Torbox(
         }
     }
 
+    /** Before [Alldebrid], see there. */
     override fun getPrio(): Int {
-        return 3
+        return 2
     }
 
     /**

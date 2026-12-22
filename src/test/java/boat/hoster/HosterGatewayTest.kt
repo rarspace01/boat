@@ -56,6 +56,20 @@ internal class HosterGatewayTest {
     }
 
     @Test
+    fun shouldPreferTorboxToAlldebridIfBothAreEqual() {
+        val alldebridPrio = TestHosters.alldebrid(mockk()).getPrio()
+        val torboxPrio = Torbox(mockk(), { "key" }).getPrio()
+        val alldebrid = hoster("Alldebrid", alldebridPrio, 1000.0)
+        val torbox = hoster("Torbox", torboxPrio, 1000.0)
+        val gateway = HosterGateway(listOf(alldebrid, torbox))
+
+        assertThat(gateway.selectHoster(small.copy(seeder = 5), emptyList())).isSameAs(torbox)
+        assertThat(gateway.selectHoster(small.copy(seeder = 0, cached = listOf("Alldebrid", "Torbox")), emptyList())).isSameAs(torbox)
+        // not equal: only Alldebrid has it cached
+        assertThat(gateway.selectHoster(small.copy(seeder = 5, cached = listOf("Alldebrid")), emptyList())).isSameAs(alldebrid)
+    }
+
+    @Test
     fun shouldSelectTheHosterWithTheMostTrafficIfNoneHasEnough() {
         val first = hoster("First", 1, 0.0)
         val second = hoster("Second", 2, 50.0)

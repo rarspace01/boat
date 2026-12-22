@@ -155,8 +155,9 @@ class Alldebrid(
         }
     }
 
+    /** After [Torbox]: both have unlimited traffic, the same torrent goes to TorBox if both can take it. */
     override fun getPrio(): Int {
-        return 2
+        return 3
     }
 
     /**
