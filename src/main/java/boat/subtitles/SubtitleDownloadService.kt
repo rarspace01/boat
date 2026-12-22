@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * Downloads the subtitles the lookup ([SubtitleLookupService]) found by the hash of their video, so they were timed on
  * that very file, and writes them next to it ("Video.en.srt"), where Plex and VLC find them. An existing file is never
  * replaced. A subtitle found by id instead (timed on another release) is synced to the video with ffsubsync
- * ([SubtitleSync]) first and only kept when it then lies on the speech of the video (`SUBTITLE_SYNC_MIN_FIT_PERCENT`).
+ * ([SubtitleSync]) first and only kept when it then lies on the speech of the video (`SUBTITLE_SYNC_MIN_FIT_PERCENT`),
+ * else the video is queued to be transcribed in that language ([TranscriptionService]).
  *
  * The account of OpenSubtitles may only download so many a day (VIP: 1000), so the [SubtitleDownloadQueue] is worked
  * through over days: when the downloads of today are used up it waits until OpenSubtitles renews them and then goes on
@@ -38,11 +39,13 @@ class SubtitleDownloadService internal constructor(
     private val sync: SubtitleSync = SubtitleSync(),
     private val minFit: () -> Double = { BoatSettings.DEFAULT_SUBTITLE_SYNC_MIN_FIT_PERCENT / 100.0 },
     private val providers: OtherSubtitleProviders = OtherSubtitleProviders(emptyList()),
+    /** Called with the video and the language of a subtitle which didn't fit. */
+    private val onRejected: (String, String) -> Unit = { _, _ -> },
 ) {
     @Autowired
     constructor(
         openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings, sync: SubtitleSync, store: SubtitleDownloadStore,
-        providers: OtherSubtitleProviders,
+        providers: OtherSubtitleProviders, transcriptions: TranscriptionService,
     ) : this(
         openSubtitles,
         lookups,
@@ -53,6 +56,7 @@ class SubtitleDownloadService internal constructor(
         sync,
         { settings.subtitleSyncMinFitPercent / 100.0 },
         providers,
+        { relativePath, language -> transcriptions.enqueueRejected(mapOf(relativePath to listOf(language))) },
     )
 
     private val running = AtomicBoolean()
@@ -95,6 +99,9 @@ class SubtitleDownloadService internal constructor(
     val isPaused: Boolean get() = queue.paused
     val resumeAt: Instant? get() = queue.resumeAt
     val downloadedSinceStart: Int get() = downloadedThisRun.get()
+
+    /** The videos with a subtitle which didn't fit after syncing, with the languages of those. */
+    fun rejectedLanguages(): Map<String, List<String>> = queue.rejectedLanguages()
 
     fun downloaded(relativePath: String): List<SubtitleDownloadQueue.Downloaded> = queue.downloaded(relativePath)
 
@@ -303,11 +310,11 @@ class SubtitleDownloadService internal constructor(
             when (val result = sync.sync(video, input, output)) {
                 is SyncResult.Failed -> {
                     logger.warn("the subtitle of {} couldn't be synced: {}", item.relativePath, result.reason)
-                    queue.rejected(item, result.reason, null, clock())
+                    reject(item, result.reason, null)
                 }
                 is SyncResult.Synced -> if (result.fit < minFit()) {
                     logger.info("the subtitle of {} fits only {} % after syncing, it isn't kept", item.relativePath, percent(result.fit))
-                    queue.rejected(item, "fits only ${percent(result.fit)} % after syncing", result.fit, clock())
+                    reject(item, "fits only ${percent(result.fit)} % after syncing", result.fit)
                 } else {
                     val written = write(output.readBytes(), target(video, item, "synced.srt"))
                         ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
@@ -320,6 +327,11 @@ class SubtitleDownloadService internal constructor(
         } finally {
             work.deleteRecursively()
         }
+    }
+
+    private fun reject(item: SubtitleDownloadQueue.Item, reason: String, fit: Double?) {
+        queue.rejected(item, reason, fit, clock())
+        onRejected(item.relativePath, item.language)
     }
 
     private fun logIn(): LoginResult {

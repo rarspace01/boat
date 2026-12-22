@@ -50,6 +50,25 @@ internal class SubtitleQueuesControllerTest {
     }
 
     @Test
+    fun `should queue the videos whose subtitles didn't fit for transcription`() {
+        fun file(path: String) = File(library, path).apply { parentFile.mkdirs(); writeText("x") }
+        listOf("Movies/K/Kebi.mkv", "Movies/K/Kolu.mkv", "Movies/K/Kolu.en.srt", "Movies/D/Dobi.mkv").forEach(::file)
+        transcriptions.enqueue(listOf("Movies/D/Dobi.mkv"), listOf("en"))
+        every { downloads.rejectedLanguages() } returns mapOf(
+            "Movies/K/Kebi.mkv" to listOf("en", "de"), "Movies/K/Kolu.mkv" to listOf("en"),
+            "Movies/G/Gone.mkv" to listOf("en"), "Movies/D/Dobi.mkv" to listOf("en"),
+        )
+        assertThat(controller.subtitleQueuesPage()).contains("Transcribe the 3 videos whose downloaded subtitle didn&#39;t fit".replace("&#39;", "'"))
+
+        val location = java.net.URLDecoder.decode(controller.transcribeRejected().headers.location.toString(), "UTF-8")
+
+        assertThat(location).contains("1 video(s) queued for transcription, 2 not")
+        assertThat(transcriptions.status("Movies/K/Kebi.mkv")!!.languages).containsExactly("en", "de")
+        assertThat(transcriptions.status("Movies/K/Kolu.mkv")).isNull()
+        assertThat(transcriptions.status("Movies/G/Gone.mkv")).isNull()
+    }
+
+    @Test
     fun `should come back to the queues from their buttons`() {
         assertThat(SubtitleCheckController.back(null, SubtitleCheckController.FROM_QUEUES)).isEqualTo("./subtitleQueues")
         assertThat(SubtitleCheckController.back("ger", null)).isEqualTo("./subtitles?language=de")
