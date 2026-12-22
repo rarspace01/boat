@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController
  * - `POST /boat/api/transcription/claim?client=` → 200 `{"id", "relativePath", "languages"}` (the spoken languages it is
  *   transcribed in, two letter codes), 204 when there is nothing to do
  * - `GET /boat/api/transcription/{id}/audio?client=` → 200 the first audio track as 16 kHz mono FLAC, 409 (also
- *   when the video has no audio track, it failed then), 422 when ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again after `Retry-After` (10 s)
+ *   when the video has no audio track, it failed then, the text tells which), 422 when the video is gone (it failed then too) or ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again after `Retry-After` (10 s)
  * - `POST /boat/api/transcription/{id}/heartbeat?client=` → 204, 409 when the video is no longer the client's: stop
  * - `POST /boat/api/transcription/{id}/skip?client=&language=ja&reason=` → 204, 409: the video speaks another language
  *   (no `language`: no speech, or the client isn't sure which, the `reason`), it isn't transcribed
@@ -92,7 +92,11 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         val video = when (val found = transcriptions.video(id, name)) {
             is TranscriptionService.Video.Found -> found.file
             TranscriptionService.Video.NotYours -> return answer(HttpStatus.CONFLICT, "the video is no longer this client's")
-            TranscriptionService.Video.Gone -> return answer(HttpStatus.UNPROCESSABLE_CONTENT, "the video is gone")
+            TranscriptionService.Video.Gone -> {
+                // renamed or deleted since it was queued: it failed for good, the client would only get it again
+                transcriptions.failForGood(id, name, TranscriptionService.GONE)
+                return answer(HttpStatus.UNPROCESSABLE_CONTENT, TranscriptionService.GONE)
+            }
             is TranscriptionService.Video.Unavailable -> return answer(HttpStatus.SERVICE_UNAVAILABLE, found.reason)
         }
         val result = audio.stream(video) {
@@ -108,7 +112,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
             }
             TranscriptionAudio.Result.NoAudio -> {
                 // nothing the client could do about it: it failed for good, and with 409 it goes on with the next video
-                transcriptions.failWithoutAudio(id, name)
+                transcriptions.failForGood(id, name, TranscriptionService.NO_AUDIO)
                 answer(HttpStatus.CONFLICT, TranscriptionService.NO_AUDIO)
             }
             is TranscriptionAudio.Result.Failed ->

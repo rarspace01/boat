@@ -305,8 +305,8 @@ internal class TranscriptionServiceTest {
         service.enqueue(listOf(path))
         val claim = service.claim("anna/pc")!!
 
-        assertThat(service.failWithoutAudio(claim.id, "bert/gpu")).isFalse()
-        assertThat(service.failWithoutAudio(claim.id, "anna/pc")).isTrue()
+        assertThat(service.failForGood(claim.id, "bert/gpu", TranscriptionService.NO_AUDIO)).isFalse()
+        assertThat(service.failForGood(claim.id, "anna/pc", TranscriptionService.NO_AUDIO)).isTrue()
 
         assertThat(service.failed().map { it.relativePath to it.error }).containsExactly(path to "the video has no audio track")
         assertThat(service.claim("anna/pc")).isNull()

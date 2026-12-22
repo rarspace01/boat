@@ -327,7 +327,7 @@ checked again when it or its video changed, or the check failed.
 ### Transcribing with faster-whisper
 
 A video without any subtitle to download can be transcribed with [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
-One without an audio track is not queued; if it is found out only when its sound is read, it fails at once.
+One without an audio track is not queued; if it is found out only when its sound is read, it fails at once, as does one which is gone (renamed or deleted) by then.
 boat doesn't transcribe itself: clients on other machines (a faster cpu, a gpu) do, as many as there are, each on
 another video. The page queues the videos, all of those without a downloadable subtitle or one by one; the queue is kept in
 MongoDB over restarts. A client takes the next video from boat and gets its sound from boat: `ffmpeg` (in the Docker

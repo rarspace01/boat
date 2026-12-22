@@ -419,6 +419,17 @@ class TranscriberTest(unittest.TestCase):
         with self.assertRaises(transcriber.NotOurs):
             self.boat.audio("j1")
 
+    def test_logs_why_boat_took_a_video_back(self):
+        for answer, reason in [(b"the video has no audio track", "the video has no audio track"), (b"", "it is no longer this client's")]:
+            FakeBoat.calls = []
+            FakeBoat.audio = [(409, answer)]
+
+            with self.assertLogs(transcriber.log, "WARNING") as logs:
+                self.assertIsNone(transcriber.work_on(self.boat, {"id": "j1", "relativePath": "a.mkv"}, FakeWhisper()))
+
+            self.assertEqual(logs.output, [f"WARNING:{transcriber.log.name}:a.mkv dropped: {reason}"])
+            self.assertEqual([c for c in FakeBoat.calls if c[0].endswith("/fail")], [])
+
     def test_reports_a_video_boat_cant_read(self):
         FakeBoat.audio = [(422, b"Stream map 0:a:0 matches no streams.")]
 
