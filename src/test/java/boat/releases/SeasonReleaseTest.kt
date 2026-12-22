@@ -79,6 +79,15 @@ internal class SeasonReleaseTest {
         assertThat(SeasonRelease.namesTitle("Dobi.Fana.2026.1080p", "DobiFana")).isTrue()
         // the release leaves out the article of the title
         assertThat(SeasonRelease.namesTitle("Fana.2026.1080p", "The Fana")).isTrue()
+        // only behind the year and the quality, that is another title
+        assertThat(SeasonRelease.namesTitle("Kevu Pabi #3 (Studio) 2017 WEB-DL 2160p Dobi Scenes", "Dobi")).isFalse()
+        assertThat(SeasonRelease.namesTitle("Kevu.Pabi.1080p.Dobi.Scenes", "Dobi")).isFalse()
+        // tags in front, a year of the title itself or a year in front don't end the title
+        assertThat(SeasonRelease.namesTitle("[Group] [1080p] Dobi Fana 2026", "Dobi Fana")).isTrue()
+        assertThat(SeasonRelease.namesTitle("[Dobi Fana] 2026 1080p", "Dobi Fana")).isTrue()
+        assertThat(SeasonRelease.namesTitle("Dobi.1999.II.2003.1080p", "Dobi 1999 II")).isTrue()
+        assertThat(SeasonRelease.namesTitle("2026 Dobi Fana 1080p", "Dobi Fana")).isTrue()
+        assertThat(SeasonRelease.namesTitle("Кеву Паби / Dobi Fana (2026) BDRip", "Dobi Fana")).isTrue()
         // a title of tags and years only says nothing
         assertThat(SeasonRelease.namesTitle("Anything 2026", "2026")).isTrue()
     }
