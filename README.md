@@ -314,6 +314,13 @@ shows the fit of each synced subtitle, so the setting can be tuned. One which do
 against the daily limit all the same. ffsubsync decodes the sound of the whole video, which on the mount means reading
 the whole file, a minute or more per video.
 
+The admin page *Subtitle fit* checks the `.srt` files which are in the library already the same way, for a folder of the
+library (a show, a letter): nothing is changed, it lists those with a poor fit (another cut or video, or more than a minute off), those which only
+have the wrong timing, with how far they are off, and the good ones. Only the timing is compared, not the text, and a
+video with little speech or much music can make a good subtitle look poor. Forced subtitles and those inside the videos are left out. The
+checks run one after the other in the background, the queue and the results are kept in MongoDB; a subtitle is only
+checked again when it or its video changed, or the check failed.
+
 ### Transcribing with faster-whisper
 
 A video without any subtitle to download can be transcribed with [faster-whisper](https://github.com/SYSTRAN/faster-whisper).

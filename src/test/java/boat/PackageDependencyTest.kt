@@ -182,6 +182,7 @@ class PackageDependencyTest {
             "boat.subtitles -> boat.core",
             "boat.subtitles -> boat.media",
             "boat.subtitles -> boat.releases",
+            "boat.subtitles -> boat.rename",
             "boat.subtitles -> boat.reencode",
             "boat.rename -> boat.core",
             "boat.rename -> boat.library",

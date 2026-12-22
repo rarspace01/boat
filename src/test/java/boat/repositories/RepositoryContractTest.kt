@@ -28,7 +28,9 @@ import boat.transfer.TransferRepository
 import boat.search.FakeReleaseRepository
 import boat.search.StoredFakeReleases
 import boat.subtitles.MongoSubtitleDownloadStore
+import boat.subtitles.MongoSubtitleFitStore
 import boat.subtitles.MongoTranscriptionStore
+import boat.subtitles.SubtitleFitRecord
 import boat.subtitles.TranscriptionService
 import boat.subtitles.TranscriptionState
 import boat.subtitles.SubtitleDownloadQueue
@@ -109,6 +111,22 @@ internal abstract class RepositoryContractTest {
         val other = SubtitleDownloadQueue.Item("Series-Shows/D/Dobi/Dobi.S01E05.mkv", "de", null, false, provider = "subvault", url = "https://api.subvault.tv/subtitles/download/a")
         SubtitleDownloadQueue(store).add(listOf(other))
         assertThat(SubtitleDownloadQueue(store).next()).isEqualTo(other)
+    }
+
+    @Test
+    fun shouldKeepTheCheckedSubtitles() {
+        val store = MongoSubtitleFitStore(template)
+        val waiting = SubtitleFitRecord("Movies/K/Kebi.en.srt", "Movies/K/Kebi.mkv", queuedAt = 1)
+        val other = SubtitleFitRecord("Movies/K/Kebi.de.srt", "Movies/K/Kebi.mkv", queuedAt = 2)
+        store.save(listOf(waiting, other))
+        val checked = waiting.copy(queuedAt = null, at = 5, fit = 0.8, offsetSeconds = -2.4, scale = 1.001, subtitleSize = 10, videoSize = 20)
+
+        store.save(listOf(checked))
+        store.delete(listOf(other.id))
+        store.save(emptyList())
+        store.delete(emptyList())
+
+        assertThat(store.records()).containsExactly(checked)
     }
 
     @Test

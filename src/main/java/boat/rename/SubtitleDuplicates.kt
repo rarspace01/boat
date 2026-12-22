@@ -66,26 +66,34 @@ object SubtitleDuplicates {
     /** The two files of a VobSub subtitle (idx and sub) are one. */
     private fun subtitleOf(path: String) = if (extensionOf(path) in setOf("idx", "sub")) path.substringBeforeLast('.') else path
 
+    /** The subtitles of [files] which are named like a video next to them, with that video. */
+    fun videosOf(files: List<String>): Map<String, String> = matches(files).mapValues { (_, match) -> match.first }
+
+    /** The subtitles named like a video next to them, with the video and what follows its name (".en.srt"). */
+    private fun matches(files: List<String>): Map<String, Pair<String, String>> {
+        val videosByFolder = files.filter { extensionOf(it) in videoExtensions }.groupBy { folderOf(it) }
+        return files.filter { extensionOf(it) in subtitleExtensions }.mapNotNull { path ->
+            val folder = folderOf(path)
+            // the subtitles of a "Subs" folder belong to the videos next to it
+            val candidates = videosByFolder[folder].orEmpty() +
+                    (if (nameOf(folder).lowercase() in subtitleFolderNames) videosByFolder[folderOf(folder)].orEmpty() else emptyList())
+            candidates
+                .mapNotNull { video -> restBehind(nameOf(video).substringBeforeLast('.'), nameOf(path))?.let { video to it } }
+                .minByOrNull { (_, rest) -> rest.length }
+                ?.let { path to it }
+        }.toMap()
+    }
+
     fun find(files: List<String>): Result {
         val videos = files.filter { extensionOf(it) in videoExtensions }
-        val videosByFolder = videos.groupBy { folderOf(it) }
         val keyOfVideo = videos.associateWith { DuplicateCleaner.mediaKey(File(it)) }
         val knownKeys = keyOfVideo.values.filterNotNull().toSet()
 
         class Named(val path: String, val video: String, val variant: Variant?)
 
-        val named = mutableListOf<Named>()
-        val others = mutableListOf<String>()
-        files.filter { extensionOf(it) in subtitleExtensions }.forEach { path ->
-            val folder = folderOf(path)
-            // the subtitles of a "Subs" folder belong to the videos next to it
-            val candidates = videosByFolder[folder].orEmpty() +
-                    (if (nameOf(folder).lowercase() in subtitleFolderNames) videosByFolder[folderOf(folder)].orEmpty() else emptyList())
-            val match = candidates
-                .mapNotNull { video -> restBehind(nameOf(video).substringBeforeLast('.'), nameOf(path))?.let { video to it } }
-                .minByOrNull { (_, rest) -> rest.length }
-            if (match != null) named += Named(path, match.first, variantOf(match.second)) else others += path
-        }
+        val matches = matches(files)
+        val named = matches.map { (path, match) -> Named(path, match.first, variantOf(match.second)) }
+        val others = files.filter { extensionOf(it) in subtitleExtensions && it !in matches }
 
         val duplicates = named.filter { it.variant != null }.groupBy { it.video to it.variant!! }
             .filterValues { group -> group.distinctBy { subtitleOf(it.path) }.size > 1 }

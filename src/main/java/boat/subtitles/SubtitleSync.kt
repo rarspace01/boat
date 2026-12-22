@@ -27,6 +27,9 @@ sealed interface SyncResult {
  * frame rate) the subtitle so its lines lie on it. For a subtitle of another release, found by id rather than by the
  * hash of the very file. It decodes the whole sound of the video, which on the rclone mount means reading the whole file.
  *
+ * Always against the sound (`--vad webrtc`): by default ffsubsync takes the subtitles inside the video if there are any,
+ * then it doesn't tell how much speech it found, which the fit needs, and those may only be the forced ones.
+ *
  * ffsubsync takes the best timing it finds also for a subtitle of another video, so the result is checked: [fit]
  * compares how often subtitle and speech agree with how often they would by chance.
  */
@@ -53,7 +56,7 @@ class SubtitleSync internal constructor(
         val seconds = duration(video) ?: return SyncResult.Failed("the length of the video can't be read")
         val text = try {
             // no shell: a file name can't break out of the arguments
-            val process = ProcessBuilder(command, video.absolutePath, "-i", input.absolutePath, "-o", output.absolutePath)
+            val process = ProcessBuilder(command, video.absolutePath, "-i", input.absolutePath, "-o", output.absolutePath, "--vad", "webrtc")
                 .redirectErrorStream(true)
                 .apply { environment()["COLUMNS"] = "250" }
                 .start()

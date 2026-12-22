@@ -78,6 +78,7 @@ class AdminController(
             "./admin/reencode" to "Re-encode estimate",
             "./admin/subtitles" to "Missing subtitles",
             "./admin/subtitleQueues" to "Subtitle queues",
+            "./admin/subtitleFit" to "Subtitle fit",
             "./admin/hosterLimit" to "Hoster transfer limit",
             "./admin/fakeReleases" to "Blocked releases",
         )
