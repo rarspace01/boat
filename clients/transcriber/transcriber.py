@@ -477,8 +477,10 @@ class Prepared:
 
     def __init__(self, boat, job, keep_going=lambda: True):
         self.boat, self.job = boat, job
-        self.heart = Heartbeat(boat, job["id"])
-        self.keep_going = lambda: self.heart.ours() and keep_going()
+        heart = self.heart = Heartbeat(boat, job["id"])
+        # without self: in a reference cycle the sound (hundreds of MB) would wait for the garbage collector, which
+        # doesn't see its size and rarely runs, so that the sounds of many videos pile up
+        self.keep_going = lambda: heart.ours() and keep_going()
         self._audio = None
         self._error = None
 
@@ -496,6 +498,12 @@ class Prepared:
         if self._error is not None:
             raise self._error
         return self._audio
+
+    def close(self):
+        """Stops the heartbeat and lets go of the sound, and of the error: its traceback leads back to this video."""
+        self.heart.close()
+        self._audio = None
+        self._error = None
 
 
 def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=time.monotonic, prepared=None,
@@ -541,7 +549,7 @@ def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=tim
         report_failure(boat, job, f"{type(error).__name__}: {error}")
         return None
     finally:
-        heart.close()
+        prepared.close()
 
 
 def report_failure(boat, job, error):
@@ -614,7 +622,7 @@ def run(boat, whisper, poll_seconds, running, decode=decode_audio, prefetch=Fals
         left = upcoming.take()
         if left is not None:
             # boat gives it to the next client after the lease
-            left.heart.close()
+            left.close()
             log.info("stopped, %s is left to another client", left.job["relativePath"])
 
 
