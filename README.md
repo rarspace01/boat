@@ -204,7 +204,9 @@ different. The subtitles of a deleted version move to the version which stays, u
 and kind (`en` and `eng` are the same, forced and SDH subtitles are others), then they are deleted with it.
 
 The analysis also shows videos with more than one subtitle of the same language, and subtitles of another
-release than the ones which are there. They are never deleted automatically, each one has its own delete button.
+release than the ones which are there. If two srt files of the same language have the same text and timing (the byte
+order mark, line ends and blanks at them don't count), *Delete the identical subtitles* deletes one of them after a
+confirmation. The others are never deleted automatically, each one has its own delete button.
 
 Start with a test run: the manual tests in `DuplicateCleanerIntegrationTest` (remove the `@Disabled`) write
 `duplicates.log` and delete nothing. The first line of the log tells how fast `ffprobe` was (files per second, average,

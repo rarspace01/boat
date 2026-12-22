@@ -48,6 +48,7 @@ object AdminPages {
     const val CONFIRM_DELETE_AND_QUEUE_SCRIPT = "return confirm('Delete this file from the library and queue the title again?')"
     const val CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT = "return confirm('Delete these subtitles? They have no video of the same name, so Plex and VLC don\\'t use them.')"
     const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
+    const val CONFIRM_DELETE_IDENTICAL_SUBTITLES_SCRIPT = "return confirm('Delete the subtitles which are the same as another one?')"
     const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
     const val CONFIRM_RENAME_ALL_SCRIPT = "return confirm('Rename all files of the preview?')"
 

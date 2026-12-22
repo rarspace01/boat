@@ -1,6 +1,7 @@
 package boat.web.admin
 
 import boat.web.admin.AdminPages.CONFIRM_CLEAN_DUPLICATES_SCRIPT
+import boat.web.admin.AdminPages.CONFIRM_DELETE_IDENTICAL_SUBTITLES_SCRIPT
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.deleteFileForm
@@ -13,6 +14,7 @@ import boat.core.BoatSettings
 import boat.library.LibraryIndex
 import boat.rename.DuplicateCleaner
 import boat.rename.DuplicateCleanupService
+import boat.rename.IdenticalSubtitles
 import boat.rename.SubtitleDuplicates
 import boat.core.LoggerDelegate
 import org.springframework.http.ResponseEntity
@@ -183,7 +185,30 @@ class DuplicateController(
             }
         }
         // the ones deleted by their buttons since are left out
-        subtitleDuplicates(analysis.subtitles.stillThere { File(root, it).isFile })
+        val isThere = { path: String -> File(root, path).isFile }
+        val identical = analysis.identicalSubtitles.filter { isThere(it.subtitle) && isThere(it.sameAs) }
+        identicalSubtitles(analysis.id, identical)
+        val identicalPaths = identical.map { it.subtitle }.toSet()
+        subtitleDuplicates(analysis.subtitles.stillThere { it !in identicalPaths && isThere(it) })
+    }
+
+    /** The subtitles with the same content as another one, with the button which deletes all of them. */
+    private fun FlowContent.identicalSubtitles(id: String, copies: List<IdenticalSubtitles.Copy>) {
+        if (copies.isEmpty()) return
+        h3 { +"Identical subtitles [${copies.size}]" }
+        +"The text and the timing are the same as in the subtitle which is kept."
+        form(action = "./deleteIdenticalSubtitles", method = FormMethod.post) {
+            onSubmit = CONFIRM_DELETE_IDENTICAL_SUBTITLES_SCRIPT
+            hiddenInput(name = "id") { value = id }
+            button(type = ButtonType.submit) { +"Delete the identical subtitles" }
+        }
+        copies.forEach { copy ->
+            p {
+                +"KEEP ${copy.sameAs}"
+                br()
+                +"DELETE ${copy.subtitle}"
+            }
+        }
     }
 
     /** Deletes the worse versions of the groups ticked in the preview. */
@@ -199,6 +224,17 @@ class DuplicateController(
             duplicateCleanup.clean(id, selected.toSet()) { groups ->
                 groups.flatMap { it.remove }.forEach { libraryIndex.forgetListingOf(root, it.file.path.removePrefix(File(root).path + "/")) }
             }
+        }
+        return redirectToDuplicates()
+    }
+
+    /** Deletes the subtitles which the analysis [id] found to be the same as another one. */
+    @PostMapping("/deleteIdenticalSubtitles")
+    fun deleteIdenticalSubtitles(@RequestParam("id") id: String, authentication: Authentication?): ResponseEntity<Void> {
+        val root = settings.rcloneDir?.takeIf { localLibrary(it) != null } ?: return redirectToDuplicates()
+        logger.info("cleanup of the identical subtitles (admin {})", authentication?.name)
+        duplicateCleanup.deleteIdenticalSubtitles(id) { copies ->
+            copies.forEach { libraryIndex.forgetListingOf(root, it.subtitle) }
         }
         return redirectToDuplicates()
     }

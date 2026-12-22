@@ -40,6 +40,12 @@ internal class SecurityConfigurationTest {
     }
 
     @Test
+    fun shouldAllowTheConfirmationOfDeletingTheIdenticalSubtitles() {
+        // the sha256 of AdminPages.CONFIRM_DELETE_IDENTICAL_SUBTITLES_SCRIPT, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-9Jq38oVh11QAGxqyVA4ezbIWDaNJNRGbYZ7h6sEdOvw='")
+    }
+
+    @Test
     fun shouldAllowTheConfirmationOfDeletingAndQueueingAFile() {
         // the sha256 of AdminPages.CONFIRM_DELETE_AND_QUEUE_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-vsDPdPL7vAtuZEH9NoxPbKnSf4q5AdB6GGukHvPukj0='")

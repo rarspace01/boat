@@ -14,8 +14,9 @@ import java.util.concurrent.Executor
 
 /**
  * The cleanup of duplicates of the admin panel, in two steps: [analyse] reads the videos with the [DuplicateCleaner]
- * and looks for the subtitles which are there more than once ([SubtitleDuplicates], they are only listed), [clean]
- * deletes the worse versions of the groups picked from that analysis. It needs the library as a local folder (e.g. an
+ * and looks for the subtitles which are there more than once ([SubtitleDuplicates]), [clean]
+ * deletes the worse versions of the groups picked from that analysis and [deleteIdenticalSubtitles] the subtitles with
+ * the same content as another one, the other subtitles are only listed. It needs the library as a local folder (e.g. an
  * rclone mount). Both take long, so they run on their own thread, one at a time. The [state] is only kept in
  * memory. What ffprobe read is kept ([LibraryVideoProbes], the probe cache of the re-encode analysis), so a video either
  * of them read is only read again once it changed.
@@ -53,7 +54,7 @@ class DuplicateCleanupService internal constructor(
 
         /**
          * [id] tells which analysis was shown, so nothing else is deleted than what was seen. [libraryFolder] is the
-         * library which was analysed, the paths of the [subtitles] are relative to it.
+         * library which was analysed, the paths of the [subtitles] and [identicalSubtitles] are relative to it.
          */
         class Analysed(
             val id: String,
@@ -61,6 +62,7 @@ class DuplicateCleanupService internal constructor(
             val unsureGroups: List<DuplicateCleaner.UnsureGroup>,
             val libraryFolder: File,
             val subtitles: SubtitleDuplicates.Result = SubtitleDuplicates.Result(emptyList(), emptyList()),
+            val identicalSubtitles: List<IdenticalSubtitles.Copy> = emptyList(),
             val finishedAt: Instant = Instant.now(),
         ) : State
 
@@ -90,6 +92,7 @@ class DuplicateCleanupService internal constructor(
             }
             State.Analysed(
                 UUID.randomUUID().toString(), results.flatMap { it.groups }, results.flatMap { it.unsureGroups }, libraryFolder, subtitles,
+                IdenticalSubtitles.find(libraryFolder, subtitles),
             )
         }
         return true
@@ -109,6 +112,21 @@ class DuplicateCleanupService internal constructor(
             logger.info("cleaned up duplicates:\n{}", report)
             afterwards(groups)
             State.Cleaned(report)
+        }
+        return true
+    }
+
+    /**
+     * Deletes the subtitles of the analysis [id] which have the same content as another one, [afterwards] gets the
+     * deleted ones. The analysis stays for the rest of it. False if that analysis is not the current one.
+     */
+    @Synchronized
+    fun deleteIdenticalSubtitles(id: String, afterwards: (List<IdenticalSubtitles.Copy>) -> Unit = {}): Boolean {
+        val analysis = state as? State.Analysed ?: return false
+        if (analysis.id != id) return false
+        run("deleting the identical subtitles") {
+            afterwards(IdenticalSubtitles.delete(analysis.libraryFolder, analysis.identicalSubtitles))
+            analysis
         }
         return true
     }
