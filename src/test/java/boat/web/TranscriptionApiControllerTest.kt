@@ -40,16 +40,20 @@ internal class TranscriptionApiControllerTest {
     @Test
     fun `should give up on a video without an audio track and send its client on`() {
         every { audio.stream(any(), any()) } returns TranscriptionAudio.Result.NoAudio
-        every { transcriptions.failWithoutAudio("1", "anna/pc") } returns true
+        every { transcriptions.failForGood("1", "anna/pc", "the video has no audio track") } returns true
 
         assertThat(audioStatus(TranscriptionService.Video.Found(File("Kebi.mkv")))).isEqualTo(409)
 
-        verify(exactly = 1) { transcriptions.failWithoutAudio("1", "anna/pc") }
+        verify(exactly = 1) { transcriptions.failForGood("1", "anna/pc", "the video has no audio track") }
     }
 
     @Test
-    fun `should tell a video which is gone from one of another client`() {
+    fun `should give up on a video which is gone and tell it from one of another client`() {
+        every { transcriptions.failForGood(any(), any(), any()) } returns true
+
         assertThat(audioStatus(TranscriptionService.Video.Gone)).isEqualTo(422)
         assertThat(audioStatus(TranscriptionService.Video.NotYours)).isEqualTo(409)
+
+        verify(exactly = 1) { transcriptions.failForGood("1", "anna/pc", "the video is gone") }
     }
 }

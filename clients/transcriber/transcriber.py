@@ -55,7 +55,11 @@ log = logging.getLogger("transcriber")
 
 
 class NotOurs(Exception):
-    """boat gave the video to another client (this one was silent too long) or it was cleared."""
+    """boat took the video back: it is another client's (this one was silent too long), was cleared or has no audio track.
+    The reason boat gave is the message."""
+
+    def __init__(self, reason=""):
+        super().__init__(reason.strip() or "it is no longer this client's")
 
 
 class BoatUnavailable(Exception):
@@ -136,7 +140,7 @@ class Boat:
             except urllib.error.HTTPError as error:
                 body = error.read()[:300].decode("utf-8", "replace")
                 if error.code == 409:
-                    raise NotOurs()
+                    raise NotOurs(body)
                 if error.code in UNAVAILABLE_STATUSES:
                     raise BoatUnavailable(f"audio: boat answers HTTP {error.code}")
                 if error.code != 429:
@@ -153,7 +157,7 @@ class Boat:
     def heartbeat(self, job_id):
         status, body = self._post(f"/{job_id}/heartbeat")
         if status == 409:
-            raise NotOurs()
+            raise NotOurs(body[:300].decode("utf-8", "replace"))
         if status != 204:
             raise RuntimeError(f"heartbeat: HTTP {status} {body[:200]!r}")
 
@@ -163,7 +167,7 @@ class Boat:
         if status == 200:
             return json.loads(body)["fileName"]
         if status == 409:
-            raise NotOurs()
+            raise NotOurs(body[:300].decode("utf-8", "replace"))
         log.warning("boat didn't take the subtitle: HTTP %s %s", status, body[:300].decode("utf-8", "replace"))
         return None
 
@@ -174,7 +178,7 @@ class Boat:
             params["reason"] = reason[:300]
         status, body = self._post(f"/{job_id}/skip", params)
         if status == 409:
-            raise NotOurs()
+            raise NotOurs(body[:300].decode("utf-8", "replace"))
         if status != 204:
             raise RuntimeError(f"skip: HTTP {status} {body[:200]!r}")
 
@@ -537,8 +541,8 @@ def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=tim
         file_name = retried(lambda: boat.result(job["id"], srt, language))
         log.info("%s written in %.0f minutes", file_name, (time.monotonic() - started) / 60)
         return file_name
-    except NotOurs:
-        log.warning("%s was given to another client, dropped", job["relativePath"])
+    except NotOurs as error:
+        log.warning("%s dropped: %s", job["relativePath"], error)
         return None
     except BoatUnavailable as error:
         log.warning("gave up on %s: %s", job["relativePath"], error)

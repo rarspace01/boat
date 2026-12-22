@@ -327,7 +327,7 @@ checked again when it or its video changed, or the check failed.
 ### Transcribing with faster-whisper
 
 A video without any subtitle to download can be transcribed with [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
-One without an audio track is not queued; if it is found out only when its sound is read, it fails at once.
+One without an audio track is not queued; if it is found out only when its sound is read, it fails at once, as does one which is gone (renamed or deleted) by then.
 boat doesn't transcribe itself: clients on other machines (a faster cpu, a gpu) do, as many as there are, each on
 another video. The page queues the videos, all of those without a downloadable subtitle or one by one; the queue is kept in
 MongoDB over restarts. A client takes the next video from boat and gets its sound from boat: `ffmpeg` (in the Docker
@@ -340,8 +340,8 @@ once (`TRANSCRIPTION_MAX_EXTRACTIONS`), further clients ask again every 10 s unt
 when it speaks another language, nothing, or it isn't sure which (below 50 %). A skipped video isn't offered again,
 unless the page is filtered by the language it speaks. The client sends a heartbeat every minute and uploads the subtitle when
 done, which boat writes next to the video as `Video.en.srt` (an existing subtitle is never
-replaced). A transcription may take as long as it needs while the heartbeats come; a client silent for 10 minutes loses
-its video to the next client, after 3 tries the video counts as failed. It needs a local library (RCLONEDIR a folder,
+replaced). A transcription may take as long as it needs while the heartbeats come; the video of a client silent
+for 10 minutes is queued again (checked every minute), after 3 tries the video counts as failed. It needs a local library (RCLONEDIR a folder,
 e.g. a mount), where the subtitles are written.
 
 The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Add transcription client*): it may

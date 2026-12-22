@@ -203,6 +203,28 @@ internal class TranscriptionServiceTest {
     }
 
     @Test
+    fun `should queue the video of a silent client again without another client asking`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+        val claim = service.claim("anna/pc")!!
+
+        now = now.plus(Duration.ofMinutes(9))
+        service.requeueAbandoned()
+        assertThat(service.working().map { it.id }).containsExactly(claim.id)
+
+        now = now.plus(Duration.ofMinutes(2))
+        service.requeueAbandoned()
+
+        val record = service.status("Movies/Kebi/Kebi.mkv")!!
+        assertThat(record.state).isEqualTo(TranscriptionState.QUEUED)
+        assertThat(record.client).isNull()
+        assertThat(record.error).isEqualTo("anna/pc stopped answering")
+        assertThat(service.working()).isEmpty()
+        assertThat(service.clientsWork()).isEmpty()
+        assertThat(service.heartbeat(claim.id, "anna/pc")).isFalse()
+    }
+
+    @Test
     fun `should keep the queue over a restart, a client working gets its time to answer`() {
         val service = service()
         service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv"))
@@ -283,8 +305,8 @@ internal class TranscriptionServiceTest {
         service.enqueue(listOf(path))
         val claim = service.claim("anna/pc")!!
 
-        assertThat(service.failWithoutAudio(claim.id, "bert/gpu")).isFalse()
-        assertThat(service.failWithoutAudio(claim.id, "anna/pc")).isTrue()
+        assertThat(service.failForGood(claim.id, "bert/gpu", TranscriptionService.NO_AUDIO)).isFalse()
+        assertThat(service.failForGood(claim.id, "anna/pc", TranscriptionService.NO_AUDIO)).isTrue()
 
         assertThat(service.failed().map { it.relativePath to it.error }).containsExactly(path to "the video has no audio track")
         assertThat(service.claim("anna/pc")).isNull()
