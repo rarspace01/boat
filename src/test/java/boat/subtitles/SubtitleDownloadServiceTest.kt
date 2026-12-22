@@ -36,6 +36,7 @@ internal class SubtitleDownloadServiceTest {
     private val lookups = SubtitleLookupService(openSubtitles, lookupCache, { it.run() }, { now }, { null })
     private val queueStore = InMemorySubtitleDownloadStore()
     private val rejected = mutableListOf<Pair<String, String>>()
+    private val transcribed = mutableSetOf<Pair<String, String>>()
 
     /** ffsubsync is a stand-in which logs this score, null: it isn't installed. */
     private var syncScore: Double? = null
@@ -49,7 +50,8 @@ internal class SubtitleDownloadServiceTest {
     private val providers = OtherSubtitleProviders(listOf(bsPlayer, subDl))
 
     private fun service(executor: Executor = Executor { it.run() }, client: OpenSubtitles = openSubtitles) =
-        SubtitleDownloadService(client, lookups, SubtitleDownloadQueue(queueStore), { library }, executor, { now }, sync, { 0.3 }, providers, { path, language -> rejected += path to language })
+        SubtitleDownloadService(client, lookups, SubtitleDownloadQueue(queueStore), { library }, executor, { now }, sync, { 0.3 }, providers, { path, language -> rejected += path to language },
+            { path, language -> path to language in transcribed })
 
     private val srt = "1\n00:00:01,000 --> 00:00:04,000\nHello\n\n2\n00:01:36,500 --> 00:01:40,000\nWorld\n"
 
@@ -87,6 +89,20 @@ internal class SubtitleDownloadServiceTest {
         assertThat(service.queued).isZero()
         assertThat(service.remainingToday).isEqualTo(997)
         assertThat(transport.sent.count { it.url.endsWith("/login") }).isEqualTo(1)
+    }
+
+    @Test
+    fun `should not queue the language in which a video is being transcribed`() {
+        val path = video("Series-Shows/D/Dobi/Dobi.S01E01.mkv", match("en", 1), match("de", 2))
+        transcribed += path to "en"
+        val service = service()
+
+        assertThat(service.enqueue(listOf(path), listOf("en", "de"))).isEqualTo(1)
+        assertThat(service.downloaded(path).map { it.language }).containsExactly("de")
+
+        // once the transcription is over without a subtitle it can be downloaded
+        transcribed.clear()
+        assertThat(service.enqueue(listOf(path), listOf("en", "de"))).isEqualTo(1)
     }
 
     @Test

@@ -367,7 +367,8 @@ class SubtitleCheckController(
             +("Only the subtitles of the other providers are downloaded, they need no account of OpenSubtitles. Set " +
                     "OPENSUBTITLES_USER and OPENSUBTITLES_PASSWORD to download those of OpenSubtitles as well.")
         }
-        fun open(path: String, lang: String) = downloads.downloaded(path).none { it.language == lang } && !downloads.isQueued(path, lang)
+        fun open(path: String, lang: String) = downloads.downloaded(path).none { it.language == lang } &&
+                !downloads.isQueued(path, lang) && !transcriptions.isUnderway(path, lang)
         val toDownload = missing.count { path ->
             val matches = matchesOf(path) ?: return@count false
             languages.any { lang -> open(path, lang) && matches.any { it.hashMatch && it.language == lang && downloads.canFetch(it) } }

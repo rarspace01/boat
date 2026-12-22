@@ -220,6 +220,21 @@ internal class SubtitleCheckControllerTest {
     }
 
     @Test
+    fun `should not count a video being transcribed as one to download`(@TempDir base: File) {
+        libraryRoot = base.path
+        every { analysis.state } returns analysed(twoEpisodes)
+        every { lookups.isConfigured } returns true
+        every { lookups.state } returns SubtitleLookupService.State.Idle
+        every { downloads.canDownload } returns true
+        every { lookups.result(any(), 1000) } returns lookup(match("en"))
+        assertThat(controller.subtitlesPage()).contains("Download the hash matches of 2 videos")
+
+        transcriptions.enqueue(listOf("Series-Shows/D/Dobi/Dobi.S01E01.mkv"), listOf("en"))
+
+        assertThat(controller.subtitlesPage()).contains("Download the hash matches of 1 videos")
+    }
+
+    @Test
     fun `should queue the videos without subtitles in the languages looked up`(@TempDir base: File) {
         libraryRoot = base.path
         languages = "en,de"
