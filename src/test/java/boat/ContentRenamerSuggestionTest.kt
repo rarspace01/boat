@@ -70,6 +70,26 @@ class ContentRenamerSuggestionTest {
     }
 
     @Test
+    fun shouldRenameAMovieReleasedTogetherWithItsExtras() {
+        givenSearchResult(MediaItem("Mock Title", year = 1960, type = MediaType.Movie, id = "{tmdb-1}"))
+
+        for (extras in listOf(".+.Extras.", ".with.Extras.", " + Bonus ")) {
+            val suggestion = contentRenamer.suggestRename("Movies/M/Mock.Title.(1960)$extras(1080p.BluRay.x265.HEVC.10bit).mkv")
+
+            assertThat(suggestion.targetPath).describedAs(extras).isEqualTo("Movies/M/Mock Title (1960) {tmdb-1}.1080p.x265.mkv")
+        }
+    }
+
+    @Test
+    fun shouldKeepTheNameOfAnExtraOfAMovie() {
+        givenSearchResult(MediaItem("Mock Title", year = 1960, type = MediaType.Movie, id = "{tmdb-1}"))
+
+        for (name in listOf("Mock.Title.(1960).Extras.1080p.mkv", "Mock+Title+1960+Extras.mkv", "Mock Title (1960) Trailer + Extras.mkv")) {
+            assertThat(contentRenamer.suggestRename("Movies/M/$name").targetPath).isEqualTo("Movies/M/$name")
+        }
+    }
+
+    @Test
     fun shouldFindAMovieWrittenWithoutThePossessiveApostropheAndWithADigit() {
         val item = MediaItem("Ocean's Eight", year = 2018, type = MediaType.Movie, id = "{tmdb-1}")
         every { mediaProxyService.search(any(), any<MediaType>()) } returns emptyList()
