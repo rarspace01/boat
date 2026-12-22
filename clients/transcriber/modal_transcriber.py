@@ -32,7 +32,7 @@ image = (
 )
 
 
-@app.function(image=image, secrets=[secret], gpu="L4", volumes={"/models": models},
+@app.function(image=image, secrets=[secret], gpu="T4", volumes={"/models": models},
               timeout=24 * 60 * 60, max_containers=10)
 def transcribe(index: int = 0):
     """One client: runs until modal stops it, its video then goes to another client after 10 minutes."""
