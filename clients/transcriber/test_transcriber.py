@@ -1,6 +1,8 @@
+import gc
 import json
 import threading
 import unittest
+import weakref
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -295,6 +297,48 @@ class TranscriberTest(unittest.TestCase):
 
         paths = self.paths()
         self.assertLess(paths.index("j1/result"), paths.index("j2/audio"))
+
+    def sounds_alive_at_each_video(self, prefetch, broken=False):
+        """How many sounds are in memory as each of 5 videos is transcribed, without the help of the garbage collector."""
+        class Sound:
+            pass
+
+        FakeBoat.jobs = [{"id": f"j{i}", "relativePath": f"{i}.mkv", "languages": ["en"]} for i in range(5)]
+        sounds, alive = [], []
+
+        def decode(flac):
+            sound = Sound()
+            sounds.append(weakref.ref(sound))
+            alive.append(sum(ref() is not None for ref in sounds))
+            if broken:
+                raise RuntimeError("no audio")
+            return sound
+
+        class Whisper(FakeWhisper):
+            def transcribe(self, audio, language, keep_going):
+                return self.segments
+
+        gc.collect()
+        gc.disable()
+        try:
+            transcriber.run(self.boat, Whisper(), 0, lambda: len(sounds) < 5, decode, prefetch=prefetch)
+        finally:
+            gc.enable()
+        self.assertEqual(len(sounds), 5)
+        return alive
+
+    def test_lets_go_of_the_sound_of_a_video_once_done(self):
+        self.assertEqual(self.sounds_alive_at_each_video(prefetch=False), [1] * 5)
+        # the one being transcribed and the next one
+        self.assertLessEqual(max(self.sounds_alive_at_each_video(prefetch=True)), 2)
+
+    def test_lets_go_of_the_sound_of_a_video_which_failed(self):
+        # not assertLogs: it keeps the tracebacks, which hold the sound
+        transcriber.log.disabled = True
+        try:
+            self.assertEqual(self.sounds_alive_at_each_video(prefetch=False, broken=True), [1] * 5)
+        finally:
+            transcriber.log.disabled = False
 
     def test_leaves_the_next_video_to_boat_when_stopped(self):
         FakeBoat.jobs = [{"id": "j1", "relativePath": "a.mkv", "languages": ["en"]},
