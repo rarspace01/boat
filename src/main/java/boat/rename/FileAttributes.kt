@@ -95,15 +95,21 @@ object FileAttributes {
 
     private fun extraWord(match: MatchResult) = match.value.lowercase().filter { it.isLetter() }
 
+    // "Movie (1960) + Extras" is the movie released together with its extras, "Movie+Title+Extras" has plus signs for spaces
+    private val withExtrasPattern = "(?i)(?:\\+|(?<![a-z0-9])(?:with|and))[\\s._-]+(?:extras?|bonus)(?![a-z0-9])".toRegex()
+
     /**
      * A leading "Interview" or "Trailer" followed by a year is the title of a movie ("Interview.with.the.Vampire.1994"), no
-     * extra. Neither is a word of [titleWords], the extra words in the title of the movie the file was identified as.
+     * extra, and neither are the extras a movie comes with ("Movie + Extras"). Neither is a word of [titleWords], the
+     * extra words in the title of the movie the file was identified as.
      */
-    private fun isExtraName(name: String, titleWords: Set<String> = emptySet()): Boolean =
-        movieExtraPattern.findAll(name).any { match ->
+    private fun isExtraName(name: String, titleWords: Set<String> = emptySet()): Boolean {
+        val ownName = name.replace(withExtrasPattern, " ")
+        return movieExtraPattern.findAll(ownName).any { match ->
             extraWord(match) !in titleWords &&
-                    (match.range.first != 0 || !titleYearPattern.containsMatchIn(name.substring(match.range.last + 1)))
+                    (match.range.first != 0 || !titleYearPattern.containsMatchIn(ownName.substring(match.range.last + 1)))
         }
+    }
 
     /**
      * True for a trailer, sample, interview or other extra of a movie. With the [movieTitle] the file was identified as,
