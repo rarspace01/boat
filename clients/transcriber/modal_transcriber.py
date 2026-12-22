@@ -1,21 +1,31 @@
 """Runs the boat transcriber on a gpu of modal.com.
 
-    modal run modal_transcriber.py            # one client, until it ends or the timeout (24 h) is reached
-    modal run modal_transcriber.py --clients 3
-    modal deploy modal_transcriber.py         # + a client started every day, see `keep_running`
+    python modal_transcriber.py                # one client
+    python modal_transcriber.py --clients 3    # scales up or down to 3 clients
+    python modal_transcriber.py --clients 0    # stops all clients
+
+The script deploys the app and returns: the clients are detached from the terminal and run until scaled down.
+A client ends after 24 h, `keep_running` replaces it within an hour. Running clients keep the code they were
+started with: scale to 0 and up again after a change. `modal app stop boat-transcriber` removes the app.
 
 The secret `custom-secret` (https://modal.com/secrets) has to hold BOAT_URL, BOAT_USER and BOAT_PASSWORD of a
 transcription client; WHISPER_MODEL, CLIENT_NAME and the other settings of the README work there too.
 The models are kept in the volume `boat-whisper-models`.
 """
+import argparse
+
 import modal
 
+APP = "boat-transcriber"
+MAX_CLIENTS = 10
 PYTHON = "3.12"
 SITE = f"/usr/local/lib/python{PYTHON}/site-packages"
 
-app = modal.App("boat-transcriber")
+app = modal.App(APP)
 secret = modal.Secret.from_name("custom-secret")
 models = modal.Volume.from_name("boat-whisper-models", create_if_missing=True)
+# the number of clients wanted and the call of each running one
+state = modal.Dict.from_name(APP, create_if_missing=True)
 
 image = (
     modal.Image.debian_slim(python_version=PYTHON)
@@ -33,9 +43,9 @@ image = (
 
 
 @app.function(image=image, secrets=[secret], gpu="T4", volumes={"/models": models},
-              timeout=24 * 60 * 60, max_containers=10)
+              timeout=24 * 60 * 60, max_containers=MAX_CLIENTS)
 def transcribe(index: int = 0):
-    """One client: runs until modal stops it, its video then goes to another client after 10 minutes."""
+    """One client: runs until it is cancelled or times out, its video then goes to another client after 10 minutes."""
     import os
     import sys
 
@@ -48,14 +58,52 @@ def transcribe(index: int = 0):
     models.commit()
 
 
-@app.function(image=image, schedule=modal.Period(days=1))
+def is_running(call) -> bool:
+    try:
+        call.get(timeout=0)
+    except modal.exception.ConnectionError:
+        raise
+    except Exception as error:
+        # the other timeouts are subclasses: the call itself timed out or expired
+        return type(error) is modal.exception.TimeoutError
+    return False
+
+
+# one container, so that two runs don't start the same client twice
+@app.function(image=image, max_containers=1)
+def scale(clients: int | None = None) -> list[int]:
+    """Starts or cancels clients until `clients` run, None keeps the number of the last time."""
+    if clients is None:
+        clients = state.get("clients", 0)
+    calls = {index: call_id for index, call_id in state.get("calls", {}).items()
+             if is_running(modal.FunctionCall.from_id(call_id))}
+    for index in [index for index in calls if index >= clients]:
+        # without terminating the container the threads of the client would go on
+        modal.FunctionCall.from_id(calls.pop(index)).cancel(terminate_containers=True)
+    for index in range(clients):
+        if index not in calls:
+            calls[index] = transcribe.spawn(index).object_id
+    state["clients"] = clients
+    state["calls"] = calls
+    return sorted(calls)
+
+
+@app.function(image=image, schedule=modal.Period(hours=1))
 def keep_running():
-    """Only with `modal deploy`: a client a day, as one ends after 24 h."""
-    transcribe.spawn(0)
+    """Replaces the clients that ended."""
+    scale.remote()
 
 
-@app.local_entrypoint()
-def main(clients: int = 1):
-    calls = [transcribe.spawn(index) for index in range(clients)]
-    for call in calls:
-        call.get()
+def main():
+    parser = argparse.ArgumentParser(description="Runs the boat transcriber on modal.com, detached.")
+    parser.add_argument("--clients", type=int, default=1, choices=range(MAX_CLIENTS + 1),
+                        help="number of clients to scale to, 0 stops all (default: %(default)s)")
+    clients = parser.parse_args().clients
+    with modal.enable_output():
+        app.deploy()
+    running = modal.Function.from_name(APP, "scale").remote(clients)
+    print(f"{len(running)} client(s) running")
+
+
+if __name__ == "__main__":
+    main()
