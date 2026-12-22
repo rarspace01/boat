@@ -72,6 +72,25 @@ internal class DuplicateCleanupServiceTest {
     }
 
     @Test
+    fun shouldDeleteTheIdenticalSubtitlesAndKeepTheAnalysis() {
+        movie("Opave (2010) {tmdb-2}.mkv")
+        val kept = movie("Opave (2010) {tmdb-2}.en.srt").apply { writeText("same") }
+        val copy = movie("Opave (2010) {tmdb-2}.eng.srt").apply { writeText("same") }
+        val analysis = analysis()
+        assertThat(copy).exists()
+
+        assertThat(service.deleteIdenticalSubtitles("other")).isFalse
+        assertThat(copy).exists()
+        var deleted = emptyList<IdenticalSubtitles.Copy>()
+        assertThat(service.deleteIdenticalSubtitles(analysis.id) { deleted = it }).isTrue
+
+        assertThat(copy).doesNotExist()
+        assertThat(kept).exists()
+        assertThat(deleted.map { it.subtitle }).containsExactly("Movies/A/${copy.name}")
+        assertThat(service.state).isSameAs(analysis)
+    }
+
+    @Test
     fun shouldKeepTheWorseVersionIfTheBetterOneIsGoneSinceTheAnalysis() {
         val better = movie("Arapef (2009) {tmdb-1}.1080p.mkv")
         val worse = movie("Arapef (2009) {tmdb-1}.720p.mkv")

@@ -5,6 +5,7 @@ import boat.library.CloudFileService
 import boat.library.LibraryIndex
 import boat.rename.DuplicateCleaner
 import boat.rename.DuplicateCleanupService
+import boat.rename.IdenticalSubtitles
 import boat.rename.SubtitleDuplicates
 import boat.rename.VideoInfo
 import io.mockk.every
@@ -75,6 +76,30 @@ internal class DuplicateControllerTest {
         File(library, "Movies/A/Arapef.ger.srt").delete()
 
         assertThat(page()).contains("Duplicate subtitles [1]", "name=\"path\" value=\"Movies/A/Opave.eng.srt\"").doesNotContain("Arapef")
+    }
+
+    @Test
+    fun shouldOfferToDeleteTheIdenticalSubtitles(@TempDir library: File) {
+        isRedirectToTheDuplicates(controller.deleteIdenticalSubtitles("id", null))
+        verify(exactly = 0) { duplicateCleanup.deleteIdenticalSubtitles(any(), any()) }
+        libraryRoot = library.path
+        File(library, "Movies/A").mkdirs()
+        val paths = listOf("Opave.mkv", "Opave.en.srt", "Opave.eng.srt").map { "Movies/A/$it" }.onEach { File(library, it).writeText("x") }
+        val copy = IdenticalSubtitles.Copy(paths[2], paths[1])
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed(
+            "analysis-1", emptyList(), emptyList(), library, SubtitleDuplicates.find(paths), listOf(copy),
+        )
+        // not listed a second time among those which have to be checked
+        assertThat(page()).contains("Identical subtitles [1]", "KEEP ${paths[1]}", "DELETE ${paths[2]}", "Duplicate subtitles [0]")
+
+        val afterwards = slot<(List<IdenticalSubtitles.Copy>) -> Unit>()
+        every { duplicateCleanup.deleteIdenticalSubtitles("analysis-1", capture(afterwards)) } returns true
+        isRedirectToTheDuplicates(controller.deleteIdenticalSubtitles("analysis-1", null))
+        afterwards.captured(listOf(copy))
+        verify { libraryIndex.forget(match { it.trimEnd('/').endsWith("Movies/A") }) }
+
+        File(library, paths[2]).delete()
+        assertThat(page()).doesNotContain("Identical subtitles")
     }
 
     @Test
