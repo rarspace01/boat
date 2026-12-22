@@ -392,7 +392,7 @@ class SubtitleCheckController(
                 button(type = ButtonType.submit) { disabled = toSync == 0; +"Download and sync the subtitles found by id of $toSync videos" }
                 +(" (the hash matches too): the release most like the video is synced to its speech with ffsubsync, which reads " +
                         "the whole video, and only kept when it then fits at least ${SubtitleDownloadService.percent(downloads.minimumFit)} % " +
-                        "(SUBTITLE_SYNC_MIN_FIT_PERCENT). One that doesn't fit is not downloaded again, one of OpenSubtitles counts for the daily limit all the same.")
+                        "(SUBTITLE_SYNC_MIN_FIT_PERCENT). One that doesn't fit is not downloaded again, its video is queued for transcription; one of OpenSubtitles counts for the daily limit all the same.")
             } else p { +"$toSync videos have subtitles found by id. Install ffsubsync to sync and download them." }
         }
         p {
@@ -461,13 +461,16 @@ class SubtitleCheckController(
 
     /**
      * The [missing] videos to transcribe: nothing found on OpenSubtitles that can be downloaded (if they were looked up),
-     * nothing downloaded or queued and not transcribed yet.
+     * nothing downloaded or queued and not transcribed yet. In a language whose subtitle didn't fit nothing is
+     * downloaded anymore, what else was found in it doesn't count.
      */
     private fun transcribable(missing: List<String>, languages: List<String>, matchesOf: (String) -> List<SubtitleMatch>?): List<String> =
         missing.filter { path ->
             transcriptions.canQueue(transcriptions.status(path), languages) &&
                     downloads.downloaded(path).none { it.rejected == null } && languages.none { downloads.isQueued(path, it) } &&
-                    matchesOf(path)?.none { downloads.canFetch(it) } != false
+                    matchesOf(path)?.none { match ->
+                        downloads.canFetch(match) && downloads.downloaded(path).none { it.language == match.language && it.rejected != null }
+                    } != false
         }
 
     /** Queues the videos without subtitles (in [language]) for the transcription clients, only [path] if given. */

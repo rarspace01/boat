@@ -35,6 +35,7 @@ internal class SubtitleDownloadServiceTest {
     private val openSubtitles = FakeOpenSubtitlesTransport.client(transport, clock = { now })
     private val lookups = SubtitleLookupService(openSubtitles, lookupCache, { it.run() }, { now }, { null })
     private val queueStore = InMemorySubtitleDownloadStore()
+    private val rejected = mutableListOf<Pair<String, String>>()
 
     /** ffsubsync is a stand-in which logs this score, null: it isn't installed. */
     private var syncScore: Double? = null
@@ -48,7 +49,7 @@ internal class SubtitleDownloadServiceTest {
     private val providers = OtherSubtitleProviders(listOf(bsPlayer, subDl))
 
     private fun service(executor: Executor = Executor { it.run() }, client: OpenSubtitles = openSubtitles) =
-        SubtitleDownloadService(client, lookups, SubtitleDownloadQueue(queueStore), { library }, executor, { now }, sync, { 0.3 }, providers)
+        SubtitleDownloadService(client, lookups, SubtitleDownloadQueue(queueStore), { library }, executor, { now }, sync, { 0.3 }, providers, { path, language -> rejected += path to language })
 
     private val srt = "1\n00:00:01,000 --> 00:00:04,000\nHello\n\n2\n00:01:36,500 --> 00:01:40,000\nWorld\n"
 
@@ -230,6 +231,8 @@ internal class SubtitleDownloadServiceTest {
         assertThat(File(library, "Series-Shows/D/Dobi").list()).containsExactly("Dobi.S01E01.mkv")
         assertThat(service.downloaded(path).single().rejected).isEqualTo("fits only 0 % after syncing")
         assertThat(service.rejectedCount).isEqualTo(1)
+        assertThat(rejected).containsExactly(path to "en")
+        assertThat(service.rejectedLanguages()).isEqualTo(mapOf(path to listOf("en")))
         assertThat(service.downloadedCount).isZero()
     }
 

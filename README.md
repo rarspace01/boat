@@ -311,7 +311,8 @@ the speech of the video by ffsubsync (moved, and stretched for another frame rat
 `SUBTITLE_SYNC_MIN_FIT_PERCENT`. The fit compares how often subtitle and speech agree with how often they would by chance:
 a subtitle of the same cut fits far better than one of another cut or video (the default is a first guess); the page
 shows the fit of each synced subtitle, so the setting can be tuned. One which doesn't fit is not written and not downloaded again, one of OpenSubtitles counts
-against the daily limit all the same. ffsubsync decodes the sound of the whole video, which on the mount means reading
+against the daily limit all the same. Its video is queued to be transcribed in that language (see below); those rejected
+before boat did that are queued with a button on *Subtitle queues*. ffsubsync decodes the sound of the whole video, which on the mount means reading
 the whole file, a minute or more per video.
 
 The admin page *Subtitle fit* checks the `.srt` files which are in the library already the same way, for a folder of the

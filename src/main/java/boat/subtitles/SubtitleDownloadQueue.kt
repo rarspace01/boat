@@ -201,6 +201,11 @@ class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile
     /** The subtitles written, the rejected ones left out. */
     val downloadedCount: Int get() = synchronized(lock) { downloaded.values.sumOf { list -> list.count { it.rejected == null } } }
 
+    /** The videos with a subtitle which was rejected after syncing, with the languages of those. */
+    fun rejectedLanguages(): Map<String, List<String>> = synchronized(lock) {
+        downloaded.mapValues { (_, list) -> list.filter { it.rejected != null }.map { it.language } }.filterValues { it.isNotEmpty() }
+    }
+
     /** The synced subtitles which didn't fit their video. */
     val rejectedCount: Int get() = synchronized(lock) { downloaded.values.sumOf { list -> list.count { it.rejected != null } } }
 

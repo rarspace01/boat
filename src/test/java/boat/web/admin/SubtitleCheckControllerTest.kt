@@ -295,6 +295,21 @@ internal class SubtitleCheckControllerTest {
     }
 
     @Test
+    fun `should transcribe a video whose downloaded subtitle didn't fit, whatever else was found in that language`(@TempDir base: File) {
+        libraryRoot = base.path
+        val path = "Series-Shows/D/Dobi/Dobi.S01E01.mkv"
+        every { analysis.state } returns analysed(twoEpisodes)
+        every { lookups.result(any(), any()) } returns lookup(match("en"))
+        assertThat(controller.subtitlesPage()).contains("Transcribe the 0 videos")
+
+        every { downloads.downloaded(path) } returns listOf(SubtitleDownloadQueue.Downloaded("en", "", 0, fit = 0.1, rejected = "fits only 10 %"))
+
+        assertThat(controller.subtitlesPage()).contains("Transcribe the 1 videos")
+        controller.transcribeSubtitles()
+        assertThat(transcriptions.status(path)!!.state).isEqualTo(TranscriptionState.QUEUED)
+    }
+
+    @Test
     fun `should only queue a video for transcription which has no subtitles`(@TempDir base: File) {
         libraryRoot = base.path
         every { analysis.state } returns analysed(twoEpisodes)

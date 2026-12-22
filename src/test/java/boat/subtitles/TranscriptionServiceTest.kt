@@ -39,6 +39,22 @@ internal class TranscriptionServiceTest {
     }
 
     @Test
+    fun `should add the language of another rejected subtitle to a video which waits`() {
+        video("Movies/Kebi/Kebi.mkv")
+        val service = service()
+
+        assertThat(service.enqueueRejected(mapOf("Movies/Kebi/Kebi.mkv" to listOf("en")))).isEqualTo(1)
+        assertThat(service.enqueueRejected(mapOf("Movies/Kebi/Kebi.mkv" to listOf("de")))).isEqualTo(0)
+
+        val claim = service.claim("anna/pc")!!
+        assertThat(claim.languages).containsExactly("en", "de")
+        assertThat(service.untried(mapOf("Movies/Kebi/Kebi.mkv" to listOf("en")))).isEmpty()
+        service.skip(claim.id, "anna/pc", "fr")
+        assertThat(service.untried(mapOf("Movies/Kebi/Kebi.mkv" to listOf("en")))).isEmpty()
+        assertThat(service.untried(mapOf("Movies/Kebi/Kebi.mkv" to listOf("fr")))).hasSize(1)
+    }
+
+    @Test
     fun `should hand nothing out without ffmpeg`() {
         canExtractAudio = false
         val service = service()

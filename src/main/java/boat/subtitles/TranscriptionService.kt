@@ -170,7 +170,7 @@ class TranscriptionService internal constructor(
     /**
      * Queues the [videos] (paths below the library) to be transcribed if they speak one of [languages] (two letter codes,
      * default `SUBTITLE_LANGUAGES`), those which aren't queued, worked on or done; failed ones again, skipped ones if they
-     * speak one of [languages]. How many.
+     * speak one of [languages]. One which waits already is transcribed in the new [languages] too. How many were added.
      */
     fun enqueue(videos: List<String>, languages: List<String> = defaultLanguages()): Int = synchronized(lock) {
         val now = clock().toEpochMilli()
@@ -185,6 +185,8 @@ class TranscriptionService internal constructor(
                     state = TranscriptionState.QUEUED, queuedAt = now + index, attempts = 0, error = null, client = null,
                     language = null, finishedAt = null, languages = wanted,
                 )
+                existing.state == TranscriptionState.QUEUED && !wanted(existing).containsAll(wanted) ->
+                    update(existing.copy(languages = (wanted(existing) + wanted).distinct()))
             }
         }
         write { store.insert(added) }
@@ -195,6 +197,27 @@ class TranscriptionService internal constructor(
             byPath[record.relativePath] = record.id
         }
         added.size + retried.size
+    }
+
+    /**
+     * Those of [rejected] (videos with the languages of the subtitles which didn't fit them) which weren't given to the
+     * transcription in these languages yet. The failed ones are left to [retryFailed].
+     */
+    fun untried(rejected: Map<String, List<String>>): Map<String, List<String>> = synchronized(lock) {
+        rejected.filter { (path, languages) -> status(path).let { it?.state != TranscriptionState.FAILED && canQueue(it, languages) } }
+    }
+
+    /**
+     * Queues the [rejected] videos (see [untried]) in the languages of the subtitles which didn't fit, unless they have
+     * a subtitle in that language by now or are gone. How many were added.
+     */
+    fun enqueueRejected(rejected: Map<String, List<String>>): Int {
+        val root = library() ?: return 0
+        return rejected.mapValues { (path, languages) ->
+            val video = File(root, path)
+            if (video.isFile) languages.filter { SubtitleDownloadService.existing(video, it) == null } else emptyList()
+        }.filterValues { it.isNotEmpty() }.entries.groupBy({ it.value }, { it.key })
+            .entries.sumOf { (languages, videos) -> enqueue(videos, languages) }
     }
 
     /** Queues the failed videos again, in the languages they were queued for. */

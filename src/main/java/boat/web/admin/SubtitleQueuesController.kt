@@ -1,11 +1,14 @@
 package boat.web.admin
 
+import boat.core.LoggerDelegate
 import boat.subtitles.SubtitleDownloadService
 import boat.subtitles.TranscriptionRecord
 import boat.subtitles.TranscriptionService
 import boat.subtitles.TranscriptionState
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.adminPage
+import boat.web.admin.AdminPages.seeOther
+import boat.web.admin.AdminPages.urlEncode
 import boat.web.admin.TranscriptionSummary.transcriptionSummary
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
@@ -24,8 +27,12 @@ import kotlinx.html.table
 import kotlinx.html.td
 import kotlinx.html.th
 import kotlinx.html.tr
+import org.springframework.http.ResponseEntity
+import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
 
@@ -42,6 +49,8 @@ class SubtitleQueuesController(
 ) {
 
     companion object {
+        private val logger by LoggerDelegate()
+
         /** How many entries each list shows. */
         internal const val ROWS = 20
 
@@ -51,7 +60,7 @@ class SubtitleQueuesController(
     }
 
     @GetMapping("/subtitleQueues")
-    fun subtitleQueuesPage(): String = adminPage(title = "Subtitle queues") {
+    fun subtitleQueuesPage(@RequestParam(value = "message", required = false) message: String? = null): String = adminPage(title = "Subtitle queues", message = message) {
         h3 { +"Subtitle queues" }
         if (downloads.isRunning || transcriptions.working().isNotEmpty()) meta { httpEquiv = "refresh"; content = "30" }
         p {
@@ -62,6 +71,17 @@ class SubtitleQueuesController(
         }
         downloadQueue()
         transcriptionQueue()
+    }
+
+    /** Queues the videos whose subtitles didn't fit after syncing, those rejected before that was done right away. */
+    @PostMapping("/transcribeRejected")
+    fun transcribeRejected(authentication: Authentication? = null): ResponseEntity<Void> {
+        val untried = transcriptions.untried(downloads.rejectedLanguages())
+        val added = transcriptions.enqueueRejected(untried)
+        logger.info("{} videos whose subtitles didn't fit queued for transcription (admin {})", added, authentication?.name)
+        val left = untried.size - added
+        val message = "$added video(s) queued for transcription" + if (left > 0) ", $left not: they have a subtitle by now or are gone" else ""
+        return seeOther("./subtitleQueues?message=" + urlEncode(message))
     }
 
     private fun FlowContent.action(action: String, text: String) {
@@ -134,6 +154,8 @@ class SubtitleQueuesController(
         transcriptionSummary(transcriptions)
         if (failed > 0) action("retryTranscriptions", "Try the failed again")
         if (transcriptions.count(TranscriptionState.QUEUED) + failed > 0) action("clearTranscriptions", "Clear the queue")
+        val untried = transcriptions.untried(downloads.rejectedLanguages()).size
+        if (untried > 0) action("transcribeRejected", "Transcribe the $untried videos whose downloaded subtitle didn't fit")
         records("Next:", transcriptions.firstQueued(ROWS), "Languages") { record ->
             record.languages.joinToString(", ").ifEmpty { "as set" } + (record.error?.let { ", again after: $it" } ?: "")
         }
