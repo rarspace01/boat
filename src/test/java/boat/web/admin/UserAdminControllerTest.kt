@@ -104,6 +104,18 @@ internal class UserAdminControllerTest {
     }
 
     @Test
+    fun shouldOfferToResetThePasswordOfEveryUserInTheList() {
+        assertThat(controller.users()).doesNotContain("./resetPassword")
+        every { userRepository.findAll() } returns listOf(User(username = "bob", password = "p"), User(username = "anna", password = "p"))
+
+        val forms = controller.users().split("action=\"./resetPassword\"").drop(1).map { it.substringBefore("</form>") }
+
+        assertThat(forms).hasSize(2)
+        assertThat(forms[0]).contains("value=\"anna\"", "type=\"password\"")
+        assertThat(forms[1]).contains("value=\"bob\"", "type=\"password\"")
+    }
+
+    @Test
     fun shouldNotResetThePasswordOfAnUnknownUser() {
         every { userRepository.findByUsername("nobody") } returns null
 

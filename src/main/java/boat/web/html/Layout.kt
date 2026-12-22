@@ -68,7 +68,7 @@ h2{font-size:1.1rem;margin:1.4rem 0 .3rem}
 input,button,textarea,select{font:inherit;color:inherit}
 select{min-height:44px;max-width:100%;padding:.5rem;border:1px solid var(--line);border-radius:.5rem;background:var(--bg)}
 input[type=search],input[type=text],input[type=password],textarea{width:100%;padding:.6rem;border:1px solid var(--line);border-radius:.5rem;background:var(--bg)}
-button,input[type=submit],a.button{display:inline-block;min-height:44px;padding:.55rem 1rem;border:1px solid var(--line);border-radius:.5rem;background:var(--chip);text-decoration:none;color:var(--fg);cursor:pointer;line-height:1.4}
+button,input[type=submit],a.button,summary.button{display:inline-block;min-height:44px;padding:.55rem 1rem;border:1px solid var(--line);border-radius:.5rem;background:var(--chip);text-decoration:none;color:var(--fg);cursor:pointer;line-height:1.4}
 .primary,button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .icon{min-width:44px;padding:.55rem .6rem}
 .bar{display:flex;gap:.5rem}
@@ -79,6 +79,8 @@ button,input[type=submit],a.button{display:inline-block;min-height:44px;padding:
 .item{display:flex;flex-wrap:wrap;gap:.4rem .75rem;align-items:center;padding:.65rem 0;border-bottom:1px solid var(--line)}
 .item>.main{flex:1 1 14rem;min-width:0}
 .item>.actions{display:flex;gap:.4rem}
+.item>details[open]:has(>.button){flex-basis:100%}
+summary.button+form{margin-top:.5rem}
 .chip{display:inline-block;margin:.1rem .2rem .1rem 0;padding:0 .45rem;border-radius:.35rem;background:var(--chip);font-size:.85rem;color:var(--fg)}
 a.chip{min-height:2.2rem;padding:.35rem .7rem;font-size:1rem;text-decoration:none}
 .chip.ok{color:var(--ok);font-weight:600}
@@ -92,7 +94,7 @@ progress{width:100%;max-width:24rem;height:.6rem;display:block;margin-top:.25rem
 .card ul{margin:0;padding:0;list-style:none}
 .card li>a{display:block;padding:.45rem 0}
 .card form{margin:.5rem 0}
-details>summary{cursor:pointer;color:var(--accent);padding:.25rem 0}
+details>summary:not(.button){cursor:pointer;color:var(--accent);padding:.25rem 0}
 img.poster{display:block;height:5.5rem;width:auto;border-radius:.3rem}
 .searching:has(~.results){display:none}
 table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:.5rem 0}
