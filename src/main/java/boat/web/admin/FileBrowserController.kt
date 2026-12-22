@@ -284,6 +284,7 @@ class FileBrowserController(
             br()
         }
         val target = suggestion.targetPath ?: return run { +(suggestion.problem ?: "no suggestion"); br() }
+        if (target == relativePath && suggestion.isExtra) return run { +"taken for an extra of the movie (a sample, trailer, ...), it keeps its name"; br() }
         if (target == relativePath) return run { +"the file already has the suggested name"; br() }
         if (suggestion.isUnsure) { b { +"unsure, the title differs" }; br() }
         +"suggested: "

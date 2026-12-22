@@ -218,6 +218,9 @@ internal class AdminControllerTest {
         every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv")
         assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("already has the suggested name").doesNotContain("renameFile")
 
+        every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv", isExtra = true)
+        assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("taken for an extra").doesNotContain("already has", "renameFile")
+
         assertThat(fileBrowser.reidentify("Movies/A/gone.mkv")).contains("the file doesn't exist")
         assertThat(fileBrowser.reidentify("../a.mkv")).contains("invalid path")
     }

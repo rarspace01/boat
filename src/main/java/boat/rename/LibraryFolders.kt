@@ -8,6 +8,7 @@ import boat.rename.EpisodeParser.nonAlphanumericPattern
 import boat.rename.EpisodeParser.versionPattern
 import boat.rename.FileAttributes.decodeIfEncoded
 import boat.rename.FileAttributes.isMovieExtra
+import boat.rename.FileAttributes.isMovieInFolderWithExtras
 import boat.rename.FileAttributes.movieExtraPattern
 import boat.rename.FileAttributes.videoExtensions
 import boat.rename.MediaNameParser.extractName
@@ -86,7 +87,7 @@ object LibraryFolders {
         val folders = generateSequence(file.parentFile) { it.parentFile }.take(6).takeWhile { !isLibraryGroupFolder(it) }.toList()
         return folders.dropLast(1).any { folder ->
             val name = decodeIfEncoded(folder.name)
-            movieExtraPattern.containsMatchIn(name) || creditlessFolderPattern.matches(name.trim())
+            (movieExtraPattern.containsMatchIn(name) && !(folder == file.parentFile && isMovieInFolderWithExtras(file))) || creditlessFolderPattern.matches(name.trim())
         }
     }
 

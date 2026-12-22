@@ -73,7 +73,9 @@ class ContentRenamerSuggestionTest {
     fun shouldRenameAMovieReleasedTogetherWithItsExtras() {
         givenSearchResult(MediaItem("Mock Title", year = 1960, type = MediaType.Movie, id = "{tmdb-1}"))
 
-        for (extras in listOf(".+.Extras.", ".with.Extras.", " + Bonus ")) {
+        for (extras in listOf(
+            ".+.Extras.", ".with.Extras.", " + Bonus ", " with Sample ", ".and.Trailer.", " +Extras ", " & Extras ", ".incl.Extras.", " with Sample and Featurettes ",
+        )) {
             val suggestion = contentRenamer.suggestRename("Movies/M/Mock.Title.(1960)$extras(1080p.BluRay.x265.HEVC.10bit).mkv")
 
             assertThat(suggestion.targetPath).describedAs(extras).isEqualTo("Movies/M/Mock Title (1960) {tmdb-1}.1080p.x265.mkv")
@@ -84,8 +86,36 @@ class ContentRenamerSuggestionTest {
     fun shouldKeepTheNameOfAnExtraOfAMovie() {
         givenSearchResult(MediaItem("Mock Title", year = 1960, type = MediaType.Movie, id = "{tmdb-1}"))
 
-        for (name in listOf("Mock.Title.(1960).Extras.1080p.mkv", "Mock+Title+1960+Extras.mkv", "Mock Title (1960) Trailer + Extras.mkv")) {
-            assertThat(contentRenamer.suggestRename("Movies/M/$name").targetPath).isEqualTo("Movies/M/$name")
+        for (name in listOf("Mock.Title.(1960).Extras.1080p.mkv", "Mock+Title+1960+Extras.mkv", "Mock Title (1960) Trailer + Extras.mkv",
+            "Mock.Title.1960.Sample.mkv", "Mock Title (1960) Sample & Trailer.mkv")) {
+            val suggestion = contentRenamer.suggestRename("Movies/M/$name")
+
+            assertThat(suggestion.targetPath).isEqualTo("Movies/M/$name")
+            assertThat(suggestion.isExtra).describedAs(name).isTrue
+        }
+    }
+
+    @Test
+    fun shouldRenameTheMovieOfAFolderWithItsExtras() {
+        givenSearchResult(MediaItem("Mock Title", year = 1960, type = MediaType.Movie, id = "{tmdb-1}"))
+
+        for (folder in listOf("Mock Title (1960) + Extras", "Mock.Title.1960.1080p.with.Sample", "Mock Collection/Mock Title (1960) & Extras")) {
+            val suggestion = contentRenamer.suggestRename("Movies/M/$folder/Mock.Title.1960.1080p.mkv")
+
+            assertThat(suggestion.targetPath).describedAs(folder).isEqualTo("Movies/M/Mock Title (1960) {tmdb-1}.1080p.mkv")
+            assertThat(suggestion.isExtra).isFalse
+        }
+    }
+
+    @Test
+    fun shouldNotTakeTheExtrasNextToTheMovieForTheMovie() {
+        givenSearchResult(MediaItem("Mock Title", year = 1960, type = MediaType.Movie, id = "{tmdb-1}"))
+
+        for (folder in listOf("Mock Title (1960) + Extras", "Mock Title (1960) with Sample")) {
+            for (name in listOf("Making of.mkv", "Mock Title 1960 Making of.mkv", "Mock Title Trailer.mkv", "The Costumes.mkv", "Mock.Title.1960.Deleted.mkv")) {
+                assertThat(contentRenamer.suggestRename("Movies/M/$folder/$name").targetPath).describedAs("$folder/$name")
+                    .satisfiesAnyOf({ assertThat(it).isNull() }, { assertThat(it).endsWith("/$name") })
+            }
         }
     }
 
