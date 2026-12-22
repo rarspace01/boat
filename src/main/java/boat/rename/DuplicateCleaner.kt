@@ -595,6 +595,9 @@ class DuplicateCleaner(
         val loserBaseName = loser.file.nameWithoutExtension
         // versions with the same name and another extension (X.mkv, X.avi) share their subtitles, they stay
         val sidecars = if (loserBaseName == keepBaseName && loser.file.parentFile == keep.file.parentFile) emptyList() else sidecarsOf(loser.file)
+        // looked up before anything is deleted: without its video a subtitle may look like one of the version which stays
+        val keptVariants = sidecarsOf(keep.file).filter { it.extension.lowercase() in subtitleExtensions }
+            .mapNotNull { SubtitleDuplicates.variantOf(it.name.removePrefix(keepBaseName)) }.toSet()
         // the file which is still there keeps its subtitles
         if (!isTestRun && !loser.file.delete()) {
             logger.warn("could not delete {}", loser.file)
@@ -606,7 +609,9 @@ class DuplicateCleaner(
             val rest = sidecar.name.removePrefix(loserBaseName)
             val target = File(keep.file.parentFile, keepBaseName + rest)
             val isSubtitle = sidecar.extension.lowercase() in subtitleExtensions
-            if (isSubtitle && group.moveSubtitles && !target.exists()) {
+            // "en" and "eng" are the same language, the version which stays needs only one of them
+            val isThereAlready = target.exists() || SubtitleDuplicates.variantOf(rest)?.let { it in keptVariants } == true
+            if (isSubtitle && group.moveSubtitles && !isThereAlready) {
                 writer?.write("MOVE '${sidecar.path}' -> '${target.path}'${if (isTestRun) " [test run]" else ""}\n")
                 if (!isTestRun && !sidecar.renameTo(target)) {
                     logger.warn("could not move {} to {}", sidecar, target)
@@ -778,7 +783,11 @@ class DuplicateCleaner(
          * remote media id, extras, files outside of the movies and shows of the library.
          */
         internal fun duplicateKey(file: File): String? {
-            if (file.extension.lowercase() !in videoExtensions) return null
+            return if (file.extension.lowercase() in videoExtensions) mediaKey(file) else null
+        }
+
+        /** The movie or episode a file of the library belongs to, also for a subtitle, null if its name doesn't tell. */
+        internal fun mediaKey(file: File): String? {
             val folders = generateSequence(file.parentFile) { it.parentFile }.map { it.name }.toList()
             return when {
                 "Movies" in folders -> movieKey(file)

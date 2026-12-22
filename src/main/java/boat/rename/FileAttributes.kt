@@ -32,6 +32,26 @@ object FileAttributes {
     internal val languageCodes = java.util.Locale.getISOLanguages().flatMap { listOfNotNull(it, runCatching { java.util.Locale.of(it).isO3Language }.getOrNull()) }.toSet() +
             setOf("alb", "arm", "baq", "bur", "chi", "cze", "dut", "fre", "geo", "ger", "gre", "ice", "mac", "mao", "may", "per", "rum", "slo", "tib", "wel")
 
+    // the bibliographic codes ("ger") which the files use as well as the terminology codes ("deu") of Locale
+    private val bibliographicCodes = mapOf(
+        "alb" to "sq", "arm" to "hy", "baq" to "eu", "bur" to "my", "chi" to "zh", "cze" to "cs", "dut" to "nl",
+        "fre" to "fr", "geo" to "ka", "ger" to "de", "gre" to "el", "ice" to "is", "mac" to "mk", "mao" to "mi",
+        "may" to "ms", "per" to "fa", "rum" to "ro", "slo" to "sk", "tib" to "bo", "wel" to "cy",
+    )
+    private val twoLetterCodes: Map<String, String> = java.util.Locale.getISOLanguages()
+        .mapNotNull { code -> runCatching { java.util.Locale.of(code).isO3Language }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { it to code } }
+        .toMap() + bibliographicCodes
+
+    /** "en" for "eng", "en" and "EN", null for anything which isn't a language code. */
+    fun languageCode(code: String?): String? {
+        val lower = code?.lowercase()?.trim() ?: return null
+        return when {
+            lower.length == 2 && lower in java.util.Locale.getISOLanguages() -> lower
+            lower.length == 3 -> twoLetterCodes[lower]
+            else -> null
+        }
+    }
+
     /**
      * Files worth renaming for a movie, everything else (nfo, txt, images, ...) is left untouched.
      */

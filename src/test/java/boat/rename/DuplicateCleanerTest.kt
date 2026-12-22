@@ -910,6 +910,35 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
+    fun `should not move a subtitle whose language the version which stays has under another code`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val movie = "Movies/I/Ivakisaka (2010) {tmdb-27205}"
+        file(base, "$movie.1080p.mkv", video(height = 1080))
+        val english = file(base, "$movie.1080p.en.srt")
+        file(base, "$movie.720p.mkv", video(height = 720))
+        val worse = listOf("eng.srt", "en.ass", "eng.forced.srt", "ger.idx", "ger.sub").map { file(base, "$movie.720p.$it") }
+
+        run(base)
+
+        assertThat(english).exists()
+        assertThat(worse).noneMatch { it.exists() }
+        assertThat(File(base, "Movies/I").list()!!.filter { !it.endsWith(".mkv") }.map { it.substringAfter("1080p.") })
+            .containsExactlyInAnyOrder("en.srt", "eng.forced.srt", "ger.idx", "ger.sub")
+    }
+
+    @Test
+    fun `should move the only subtitle of a marked version to the plain one`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        file(base, "Movies/O/Opave (2010) {tmdb-2}.mkv", video(height = 1080))
+        file(base, "Movies/O/Opave (2010) {tmdb-2}.dup1.mkv", video(height = 480))
+        file(base, "Movies/O/Opave (2010) {tmdb-2}.dup1.en.srt")
+
+        run(base)
+
+        assertThat(File(base, "Movies/O").list()).containsExactlyInAnyOrder("Opave (2010) {tmdb-2}.mkv", "Opave (2010) {tmdb-2}.en.srt")
+    }
+
+    @Test
     fun `should leave the subtitles alone and log it if a version can't be deleted`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
         file(base, "Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.mkv", video(height = 1080))
