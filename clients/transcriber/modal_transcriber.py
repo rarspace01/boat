@@ -59,13 +59,16 @@ def transcribe(index: int = 0):
 
 
 def is_running(call) -> bool:
+    """False once the call ended. Raises if Modal can't tell: a client taken for ended would be started a second time."""
     try:
         call.get(timeout=0)
-    except modal.exception.ConnectionError:
+    except (modal.exception.ConnectionError, modal.exception.ServiceError, modal.exception.InternalError,
+            modal.exception.ResourceExhaustedError, modal.exception.AuthError, modal.exception.PermissionDeniedError):
         raise
     except Exception as error:
-        # the other timeouts are subclasses: the call itself timed out or expired
-        return type(error) is modal.exception.TimeoutError
+        # "no result yet" is the TimeoutError of Python without a message, not the one of modal.exception. Modal's own
+        # say that the call timed out or expired, and one with a message is an error the client ended with.
+        return type(error) in (TimeoutError, modal.exception.TimeoutError) and not error.args
     return False
 
 
@@ -75,15 +78,19 @@ def scale(clients: int | None = None) -> list[int]:
     """Starts or cancels clients until `clients` run, None keeps the number of the last time."""
     if clients is None:
         clients = state.get("clients", 0)
+    state["clients"] = clients
     calls = {index: call_id for index, call_id in state.get("calls", {}).items()
              if is_running(modal.FunctionCall.from_id(call_id))}
     for index in [index for index in calls if index >= clients]:
         # without terminating the container the threads of the client would go on
-        modal.FunctionCall.from_id(calls.pop(index)).cancel(terminate_containers=True)
+        modal.FunctionCall.from_id(calls[index]).cancel(terminate_containers=True)
+        del calls[index]
+        state["calls"] = calls
     for index in range(clients):
         if index not in calls:
             calls[index] = transcribe.spawn(index).object_id
-    state["clients"] = clients
+            # kept at once: a client whose call isn't known can't be stopped anymore
+            state["calls"] = calls
     state["calls"] = calls
     return sorted(calls)
 
