@@ -146,9 +146,9 @@ on a slow mobile connection, and it follows the light or dark mode of the device
   to the progress page.
 - *List* (`/boat/searchList`): many titles at once, see below.
 - *Progress* (`/boat/progress`): the transfers of all users (downloading, waiting, failed) with a button to restart or
-  delete each, the queue and the subscriptions. While something is downloading the downloads update themselves every
-  10 seconds and the page every 30 seconds. Admins also see the hoster of a transfer and, under "debug", its ids and
-  the last message of the hoster.
+  delete each, the queue and the subscriptions. While something is downloading or waiting the transfers and the queue
+  update themselves every 10 seconds (only loaded if they changed) and the page every 30 seconds. Admins also see the
+  hoster of a transfer and, under "debug", its ids and the last message of the hoster.
 - *Status* (`/boat/status`): the version, the library, the search cache, the search engines, the traffic left at the
   hosters and the caches, for every user. Admins also see the hosters by name and the torrents at them.
   `/boat/admin/status` redirects there.
