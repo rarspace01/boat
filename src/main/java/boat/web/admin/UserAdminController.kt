@@ -22,6 +22,7 @@ import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
 import kotlinx.html.br
 import kotlinx.html.button
+import kotlinx.html.details
 import kotlinx.html.div
 import kotlinx.html.form
 import kotlinx.html.h1
@@ -31,6 +32,7 @@ import kotlinx.html.option
 import kotlinx.html.p
 import kotlinx.html.passwordInput
 import kotlinx.html.select
+import kotlinx.html.summary
 import kotlinx.html.textInput
 import kotlinx.html.title
 import java.time.Duration
@@ -80,37 +82,47 @@ class UserAdminController(
                         hiddenInput(name = "username") { value = user.username }
                         button(type = ButtonType.submit, classes = "icon") { title = "delete"; +"🗑" }
                     }
+                    resetPasswordForm(user.username)
                 }
             }
             h2 { +"Add user" }
-            userForm("./addUser", "password", "add") {
+            form(action = "./addUser", method = FormMethod.post) {
+                textInput(name = "username") { placeholder = "username"; required = true; maxLength = "64" }
+                +" "
+                newPasswordInput("password")
+                +" "
                 select {
                     name = "role"
                     title = "group"
                     ADDABLE_ROLES.forEach { (role, label) -> option { value = role; +label } }
                 }
                 +" "
+                button(type = ButtonType.submit) { +"add" }
             }
             p(classes = "meta") {
                 +("A transcription client is a user for the faster-whisper clients (see the missing subtitles): it may only take videos to " +
                         "transcribe, get their sound and send the subtitles back, none of the pages and not the webdav of the library.")
             }
-            h2 { +"Reset password" }
-            userForm("./resetPassword", "new password", "reset")
         }
     }
 
-    private fun FlowContent.userForm(action: String, passwordPlaceholder: String, buttonText: String, moreFields: FlowContent.() -> Unit = {}) {
-        form(action = action, method = FormMethod.post) {
-            textInput(name = "username") { placeholder = "username"; required = true; maxLength = "64" }
-            +" "
-            passwordInput(name = "password") {
-                placeholder = passwordPlaceholder; required = true
-                minLength = "$MIN_PASSWORD_LENGTH"; autoComplete = "new-password"
+    /** The button of a user in the list, which opens the field for the new password below it (without a script). */
+    private fun FlowContent.resetPasswordForm(username: String) {
+        details {
+            summary(classes = "button") { +"Reset password" }
+            form(action = "./resetPassword", method = FormMethod.post, classes = "bar") {
+                hiddenInput(name = "username") { value = username }
+                newPasswordInput("new password for $username")
+                button(type = ButtonType.submit) { +"Save" }
             }
-            +" "
-            moreFields()
-            button(type = ButtonType.submit) { +buttonText }
+        }
+    }
+
+    private fun FlowContent.newPasswordInput(label: String) {
+        passwordInput(name = "password") {
+            placeholder = label; required = true
+            minLength = "$MIN_PASSWORD_LENGTH"; autoComplete = "new-password"
+            attributes["aria-label"] = label
         }
     }
 
