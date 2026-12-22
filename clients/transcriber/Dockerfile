@@ -11,11 +11,12 @@ RUN if [ "$GPU" = "true" ]; then pip install --no-cache-dir $(grep '^nvidia-cubl
 RUN if [ "$GPU" = "true" ]; then pip install --no-cache-dir -r requirements-gpu.txt; fi
 # where pip puts the CUDA libraries, unused without them
 ENV LD_LIBRARY_PATH=/usr/local/lib/python3.13/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.13/site-packages/nvidia/cudnn/lib
-COPY transcriber.py ./
 
 RUN useradd --create-home transcriber && mkdir /models && chown transcriber /models
 USER transcriber
 # the models are downloaded once, keep them in a volume
 ENV HF_HOME=/models PYTHONUNBUFFERED=1
 VOLUME /models
+# last and a layer of its own (--link): a change of it alone builds and uploads nothing but this layer
+COPY --link transcriber.py /app/
 CMD ["python", "transcriber.py"]

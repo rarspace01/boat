@@ -28,9 +28,23 @@ jobs:
         with:
           fetch-depth: 1
       # the tests need nothing but the standard library, faster-whisper is only loaded to transcribe
+      # side by side: most of their time they wait for the scripts and clients they start
       - name: Test
         working-directory: clients/transcriber
-        run: python3 -m unittest -v test_transcriber test_start_script test_contribute
+        run: |
+          declare -A running
+          for module in test_transcriber test_start_script test_contribute; do
+            python3 -m unittest -v "$module" > "$RUNNER_TEMP/$module.log" 2>&1 &
+            running[$module]=$!
+          done
+          failed=0
+          for module in "${!running[@]}"; do
+            wait "${running[$module]}" || { failed=1; echo "::error::$module failed"; }
+            echo "::group::$module"
+            cat "$RUNNER_TEMP/$module.log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
       # against the real package: what it raises for a client which still runs decides whether another one is started
       - name: Test the scaling on Modal
         working-directory: clients/transcriber
@@ -56,15 +70,16 @@ jobs:
         working-directory: clients/transcriber
         run: ./test_contribute_real.sh
 
-  # the images hold transcriber.py and the requirements only: a change of the start script or the tests
-  # needs none of them built (ROCm takes long)
+  # The images hold transcriber.py and the requirements only: a change of the start script or the tests needs none of
+  # them. main publishes all of them, a pull request builds those whose packages changed (GPU and ROCm take long); for
+  # transcriber.py the cpu one is enough, the others only copy it too.
   changes:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      image: ${{ steps.files.outputs.image }}
+      images: ${{ steps.files.outputs.images }}
       contribute_on: ${{ steps.files.outputs.contribute_on }}
     steps:
       - id: files
@@ -74,6 +89,17 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
+          # The cpu one for ARM too (a Mac with Apple silicon, a Raspberry Pi), the gpu ones are x86-64 only. The layers
+          # of ROCm (3 GB) are cached in its published image, the cache of the repository has 10 GB for everything.
+          IMAGES: |
+            [
+              {"tag": "latest", "gpu": "false", "file": "Dockerfile", "platforms": "linux/amd64,linux/arm64",
+               "cache-from": "type=gha,scope=transcriber-latest", "cache-to": "type=gha,mode=max,scope=transcriber-latest"},
+              {"tag": "gpu", "gpu": "true", "file": "Dockerfile", "platforms": "linux/amd64",
+               "cache-from": "type=gha,scope=transcriber-gpu", "cache-to": "type=gha,mode=max,scope=transcriber-gpu"},
+              {"tag": "rocm", "gpu": "false", "file": "Dockerfile.rocm", "platforms": "linux/amd64",
+               "cache-from": "type=registry,ref=ghcr.io/${{ github.repository_owner }}/boat-transcriber:rocm", "cache-to": "type=inline"}
+            ]
         run: |
           # by hand, a new branch or a file list that can't be had: build
           files=everything
@@ -83,99 +109,135 @@ jobs:
             files=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename') || files=everything
           fi
           echo "$files"
-          if [ "$files" = everything ] || grep -qE '^(clients/transcriber/(Dockerfile[^/]*|requirements[^/]*\.txt|transcriber\.py)|\.github/workflows/transcriber\.yml)$' <<<"$files"; then
-            echo "image=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "image=false" >> "$GITHUB_OUTPUT"
+          changed() { [ "$files" = everything ] || grep -qE "^($1)$" <<<"$files"; }
+          here=clients/transcriber
+          workflow='\.github/workflows/transcriber\.yml'
+          tags=()
+          if [ -n "$PR" ]; then
+            if changed "$here/(Dockerfile|requirements\.txt|transcriber\.py)|$workflow"; then tags+=(latest); fi
+            if changed "$here/(Dockerfile|requirements(-gpu)?\.txt)|$workflow"; then tags+=(gpu); fi
+            if changed "$here/(Dockerfile\.rocm|requirements\.txt)|$workflow"; then tags+=(rocm); fi
+          elif changed "$here/(Dockerfile(\.rocm)?|requirements(-gpu)?\.txt|transcriber\.py)|$workflow"; then
+            tags=(latest gpu rocm)
           fi
-          if [ "$files" = everything ] || grep -qE '^clients/transcriber/(contribute\.sh|test_contribute_real\.sh|transcriber\.py|requirements(-mlx)?\.txt)$' <<<"$files"; then
+          images=$(jq -c 'map(select(.tag | IN($ARGS.positional[])))' --args "${tags[@]}" <<<"$IMAGES")
+          echo "images=$images" | tee -a "$GITHUB_OUTPUT"
+          if changed "$here/(contribute\.sh|test_contribute_real\.sh|transcriber\.py|requirements(-mlx)?\.txt)"; then
             echo 'contribute_on=["ubuntu-latest", "macos-latest"]' >> "$GITHUB_OUTPUT"
           else
             echo 'contribute_on=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
           fi
 
+  # a pull request builds and checks the images, next to the tests
   image:
+    name: image (${{ matrix.image.tag }})
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.images != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.changes.outputs.images) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      # ROCm needs about 40 GB while it is built, clearing the runner takes two minutes
+      - name: Free disk space
+        if: matrix.image.tag == 'rocm'
+        run: |
+          df -h /
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 60 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
+      - name: Set up QEMU (ARM on the x86-64 runner)
+        if: contains(matrix.image.platforms, 'arm64')
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # docker can only load an image of one platform, ARM is checked in the steps below
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: clients/transcriber
+          file: clients/transcriber/${{ matrix.image.file }}
+          build-args: GPU=${{ matrix.image.gpu }}
+          platforms: linux/amd64
+          load: true
+          tags: boat-transcriber:${{ matrix.image.tag }}
+          cache-from: ${{ matrix.image.cache-from }}
+          cache-to: ${{ matrix.image.cache-to }}
+          provenance: false
+          sbom: false
+      - name: Import faster-whisper in the image
+        run: |
+          docker run --rm boat-transcriber:${{ matrix.image.tag }} python -c "import faster_whisper, av, ctranslate2, transcriber; print(faster_whisper.__version__, ctranslate2.__version__, ctranslate2.get_cuda_device_count())"
+          df -h /
+      - name: Build for ARM
+        if: contains(matrix.image.platforms, 'arm64')
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: clients/transcriber
+          file: clients/transcriber/${{ matrix.image.file }}
+          build-args: GPU=${{ matrix.image.gpu }}
+          platforms: linux/arm64
+          load: true
+          tags: boat-transcriber:arm64
+          cache-from: ${{ matrix.image.cache-from }}
+          provenance: false
+          sbom: false
+      - name: Import faster-whisper in the ARM image
+        if: contains(matrix.image.platforms, 'arm64')
+        run: docker run --rm --platform linux/arm64 boat-transcriber:arm64 python -c "import faster_whisper, av, ctranslate2, transcriber, platform; print(platform.machine(), faster_whisper.__version__, ctranslate2.__version__)"
+
+  # main publishes them, once the tests passed
+  publish:
+    name: publish (${{ matrix.image.tag }})
     needs: [ test, changes ]
-    if: needs.changes.outputs.image == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.images != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     strategy:
       matrix:
-        include:
-          # the cpu one for ARM too (a Mac with Apple silicon, a Raspberry Pi), the gpu ones are x86-64 only
-          - gpu: 'false'
-            tag: latest
-            file: Dockerfile
-            cache: true
-            platforms: linux/amd64,linux/arm64
-          - gpu: 'true'
-            tag: gpu
-            file: Dockerfile
-            cache: true
-            platforms: linux/amd64
-          # ROCm is several GB: no layer cache (the cache of the repository has 10 GB), the runner needs the space
-          - gpu: 'false'
-            tag: rocm
-            file: Dockerfile.rocm
-            cache: false
-            platforms: linux/amd64
+        image: ${{ fromJSON(needs.changes.outputs.images) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      # ROCm needs about 40 GB while it is built, clearing the runner takes two minutes
       - name: Free disk space
-        if: matrix.tag == 'rocm'
+        if: matrix.image.tag == 'rocm'
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 60 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
       - name: Set up QEMU (ARM on the x86-64 runner)
-        if: contains(matrix.platforms, 'arm64')
+        if: contains(matrix.image.platforms, 'arm64')
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # a pull request builds and checks the image, main publishes it
-      - name: Build (and push on main)
+      - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: clients/transcriber
-          file: clients/transcriber/${{ matrix.file }}
-          build-args: GPU=${{ matrix.gpu }}
-          # docker can only load an image of one platform, a pull request checks ARM in the steps below
-          platforms: ${{ github.event_name != 'pull_request' && matrix.platforms || 'linux/amd64' }}
-          push: ${{ github.event_name != 'pull_request' }}
-          load: ${{ github.event_name == 'pull_request' }}
-          tags: ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.tag }}
-          cache-from: ${{ matrix.cache && format('type=gha,scope=transcriber-{0}', matrix.tag) || '' }}
-          cache-to: ${{ matrix.cache && format('type=gha,mode=max,scope=transcriber-{0}', matrix.tag) || '' }}
+          file: clients/transcriber/${{ matrix.image.file }}
+          build-args: GPU=${{ matrix.image.gpu }}
+          platforms: ${{ matrix.image.platforms }}
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.image.tag }}
+          cache-from: ${{ matrix.image.cache-from }}
+          cache-to: ${{ matrix.image.cache-to }}
           provenance: false
           sbom: false
           labels: |
             org.opencontainers.image.description=faster-whisper transcription client of boat
-      - name: Import faster-whisper in the image
-        if: github.event_name == 'pull_request'
-        run: docker run --rm ghcr.io/${{ github.repository_owner }}/boat-transcriber:${{ matrix.tag }} python -c "import faster_whisper, av, ctranslate2, transcriber; print(faster_whisper.__version__, ctranslate2.__version__, ctranslate2.get_cuda_device_count())"
-      - name: Build for ARM
-        if: github.event_name == 'pull_request' && contains(matrix.platforms, 'arm64')
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: clients/transcriber
-          file: clients/transcriber/${{ matrix.file }}
-          build-args: GPU=${{ matrix.gpu }}
-          platforms: linux/arm64
-          load: true
-          tags: boat-transcriber:arm64
-          cache-from: type=gha,scope=transcriber-${{ matrix.tag }}
-          provenance: false
-          sbom: false
-      - name: Import faster-whisper in the ARM image
-        if: github.event_name == 'pull_request' && contains(matrix.platforms, 'arm64')
-        run: docker run --rm --platform linux/arm64 boat-transcriber:arm64 python -c "import faster_whisper, av, ctranslate2, transcriber, platform; print(platform.machine(), faster_whisper.__version__, ctranslate2.__version__)"
