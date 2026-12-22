@@ -341,7 +341,7 @@ when it speaks another language, nothing, or it isn't sure which (below 50 %). A
 unless the page is filtered by the language it speaks. The client sends a heartbeat every minute and uploads the subtitle when
 done, which boat writes next to the video as `Video.en.srt` (an existing subtitle is never
 replaced). A transcription may take as long as it needs while the heartbeats come; the video of a client silent
-for 10 minutes is queued again (checked every minute), after 3 tries the video counts as failed. It needs a local library (RCLONEDIR a folder,
+for 10 minutes is queued again (checked every minute; after 3 minutes if the client is back but doesn't work on it any more), after 3 tries the video counts as failed. It needs a local library (RCLONEDIR a folder,
 e.g. a mount), where the subtitles are written.
 
 The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Add transcription client*): it may

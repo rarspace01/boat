@@ -24,7 +24,7 @@ import java.util.UUID
  *
  * The queue is kept in MongoDB ([TranscriptionStore]), so a restart loses nothing. A client which stops answering
  * (no heartbeat for [LEASE]) loses its video, which is queued again ([requeueAbandoned]), after [MAX_ATTEMPTS] the video
- * counts as failed.
+ * counts as failed. One which asks again but not for its video (it was started again) loses it after [FORGOTTEN].
  */
 @Service
 class TranscriptionService internal constructor(
@@ -85,6 +85,8 @@ class TranscriptionService internal constructor(
     // in memory only, a write per minute and client isn't worth it; after a restart the clients have [LEASE] to answer
     private val heartbeats = HashMap<String, Instant>()
     private val clients = HashMap<String, Instant>()
+    /** Since when a client asks without a pause of [CLIENT_PAUSE], to tell one which came back. */
+    private val onlineSince = HashMap<String, Instant>()
 
     init {
         val loaded = try {
@@ -116,7 +118,7 @@ class TranscriptionService internal constructor(
 
     /** The video [id] if [client] works on it, for its sound. */
     fun video(id: String, client: String): Video = synchronized(lock) {
-        clients[client] = clock()
+        seen(client, clock())
         val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return Video.NotYours
         heartbeats[id] = clock()
         find(record)
@@ -279,7 +281,7 @@ class TranscriptionService internal constructor(
      */
     fun claim(client: String): Claim? = synchronized(lock) {
         val now = clock()
-        clients[client] = now
+        seen(client, now)
         if (!isConfigured) return null
         expireLeases(now)
         val next = records.values.firstOrNull { it.state == TranscriptionState.QUEUED } ?: return null
@@ -293,7 +295,7 @@ class TranscriptionService internal constructor(
     /** The video [id] is still worked on by [client]. False if it isn't its any more: it should stop. */
     fun heartbeat(id: String, client: String): Boolean = synchronized(lock) {
         val now = clock()
-        clients[client] = now
+        seen(client, now)
         if (!isWorkingOn(id, client)) return false
         heartbeats[id] = now
         true
@@ -301,7 +303,7 @@ class TranscriptionService internal constructor(
 
     /** [client] gives up on [id], it is queued again unless it was tried [MAX_ATTEMPTS] times. */
     fun fail(id: String, client: String, error: String): Boolean = synchronized(lock) {
-        clients[client] = clock()
+        seen(client, clock())
         val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return false
         val reason = error.take(MAX_ERROR_LENGTH)
         logger.info("transcription of {} failed at {}: {}", record.relativePath, client, reason)
@@ -315,7 +317,7 @@ class TranscriptionService internal constructor(
      * isn't offered again at all.
      */
     fun skip(id: String, client: String, language: String?, reason: String? = null): Boolean = synchronized(lock) {
-        clients[client] = clock()
+        seen(client, clock())
         val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return false
         val spoken = MissingSubtitles.language(language)
         val why = reason?.trim()?.ifEmpty { null }?.take(MAX_ERROR_LENGTH) ?: skipReason(record, spoken)
@@ -346,7 +348,7 @@ class TranscriptionService internal constructor(
      * existing subtitle in that language is never replaced.
      */
     fun complete(id: String, client: String, srt: ByteArray, language: String?): Result = synchronized(lock) {
-        clients[client] = clock()
+        seen(client, clock())
         val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return Result.NotYours
         // a client which doesn't know the languages (an older one) transcribes whatever it hears
         MissingSubtitles.language(language)?.takeIf { it !in wanted(record) }?.let { spoken ->
@@ -398,13 +400,29 @@ class TranscriptionService internal constructor(
     /** The videos whose client didn't answer within [LEASE] go back to the queue, or fail after [MAX_ATTEMPTS]. */
     private fun expireLeases(now: Instant) {
         val expired = records.values.filter { record ->
-            record.state == TranscriptionState.WORKING && (heartbeats[record.id] ?: Instant.EPOCH) < now.minus(LEASE)
+            record.state == TranscriptionState.WORKING &&
+                    ((heartbeats[record.id] ?: Instant.EPOCH) < now.minus(LEASE) || isForgotten(record))
         }
         expired.forEach { record ->
             logger.info("transcription of {} given up: {} stopped answering", record.relativePath, record.client)
             val reason = "${record.client} stopped answering"
             finish(if (record.attempts >= MAX_ATTEMPTS) failedRecord(record, reason) else record.copy(state = TranscriptionState.QUEUED, client = null, error = reason))
         }
+    }
+
+    /**
+     * Whether the client of [record] is there but sent no heartbeat for it in [FORGOTTEN]: it crashed or was stopped and
+     * started again under its name, and knows nothing of the video. One which was only cut off gets that time to send it.
+     */
+    private fun isForgotten(record: TranscriptionRecord): Boolean {
+        val lastSeen = clients[record.client] ?: return false
+        val expectedSince = listOfNotNull(heartbeats[record.id], onlineSince[record.client]).maxOrNull() ?: return false
+        return Duration.between(expectedSince, lastSeen) > FORGOTTEN
+    }
+
+    private fun seen(client: String, now: Instant) {
+        val before = clients.put(client, now)
+        if (before == null || Duration.between(before, now) > CLIENT_PAUSE) onlineSince[client] = now
     }
 
     private fun failedRecord(record: TranscriptionRecord, reason: String) =
@@ -434,6 +452,10 @@ class TranscriptionService internal constructor(
 
         /** How long a client may be silent before its video goes to the next one, the clients send a heartbeat every minute. */
         val LEASE: Duration = Duration.ofMinutes(10)
+        /** How long a client may ask for other videos without a heartbeat for this one: three of them are missing then. */
+        private val FORGOTTEN: Duration = Duration.ofMinutes(3)
+        /** A client asks at least every minute (a heartbeat, or for a video), after this pause it was gone. */
+        private val CLIENT_PAUSE: Duration = Duration.ofMinutes(2)
         const val MAX_ATTEMPTS = 3
         /** An hour of speech is about 100 KiB of subtitle, 5 MiB is far more than any video. */
         const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024

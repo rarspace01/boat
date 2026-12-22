@@ -224,6 +224,54 @@ internal class TranscriptionServiceTest {
         assertThat(service.heartbeat(claim.id, "anna/pc")).isFalse()
     }
 
+    /** The next [minutes], in each of which the client does [work]. */
+    private fun TranscriptionService.eachMinute(minutes: Int, work: () -> Unit) = repeat(minutes) {
+        now = now.plus(Duration.ofMinutes(1))
+        work()
+        requeueAbandoned()
+    }
+
+    @Test
+    fun `should queue the video of a client again which came back without it`() {
+        for (isBoatRestarted in listOf(false, true)) {
+            val path = "Movies/Kebi/Kebi$isBoatRestarted.mkv"
+            var service = service()
+            service.enqueue(listOf(path, "Movies/Arapef/Arapef$isBoatRestarted.mkv"))
+            val crashed = service.claim("anna/pc")!!
+            if (isBoatRestarted) service = service()
+            now = now.plusSeconds(20)
+            // it was started again and works on the next one
+            val next = service.claim("anna/pc")!!
+
+            service.eachMinute(2) { assertThat(service.heartbeat(next.id, "anna/pc")).isTrue() }
+            assertThat(service.working().map { it.id }).containsExactly(crashed.id, next.id)
+            service.eachMinute(2) { assertThat(service.heartbeat(next.id, "anna/pc")).isTrue() }
+
+            assertThat(service.working().map { it.id }).containsExactly(next.id)
+            assertThat(service.status(path)!!.state).isEqualTo(TranscriptionState.QUEUED)
+            service.complete(next.id, "anna/pc", srt, "en")
+            service.skip(service.claim("anna/pc")!!.id, "anna/pc", null)
+        }
+    }
+
+    @Test
+    fun `should leave both videos to a client which fetches the next one ahead, also after it was cut off`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv"))
+        val current = service.claim("anna/pc")!!
+        val next = service.claim("anna/pc")!!
+        val both = { listOf(current, next).forEach { assertThat(service.heartbeat(it.id, "anna/pc")).isTrue() } }
+        service.eachMinute(15, both)
+
+        // back after 8 minutes, the heartbeat of the other one comes a little later
+        now = now.plus(Duration.ofMinutes(8))
+        service.heartbeat(next.id, "anna/pc")
+        service.requeueAbandoned()
+
+        service.eachMinute(5, both)
+        assertThat(service.working()).hasSize(2)
+    }
+
     @Test
     fun `should keep the queue over a restart, a client working gets its time to answer`() {
         val service = service()

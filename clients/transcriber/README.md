@@ -180,7 +180,8 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 boat reads the whole video to extract its sound, three at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`); a client which has to wait for its turn keeps its
 video by its heartbeat. A gpu client takes its next video when it has the sound of the current one and fetches its
 sound meanwhile (`PREFETCH`); stopped, it leaves that video to boat, which gives it to the next client after the lease. A client stopped in the middle of a video (`docker stop` waits 10 seconds, then kills it) or a
-crashed one loses the video to the next client after 10 minutes without a heartbeat.
+crashed one loses the video to the next client after 10 minutes without a heartbeat, or 3 minutes after it was started again under
+the same name.
 
 ## Tests
 
