@@ -24,7 +24,13 @@ object SubtitleDuplicates {
     /** A subtitle not named like a video next to it, [sameAs] is one of the same variant which is named like a video. */
     data class Leftover(val subtitle: String, val sameAs: String?)
 
-    data class Result(val duplicates: List<Duplicate>, val leftovers: List<Leftover>)
+    data class Result(val duplicates: List<Duplicate>, val leftovers: List<Leftover>) {
+        /** Without the subtitles which are gone since, a subtitle which is the only one left is no duplicate anymore. */
+        fun stillThere(exists: (String) -> Boolean): Result = Result(
+            duplicates.map { it.copy(subtitles = it.subtitles.filter(exists)) }.filter { isMoreThanOne(it.subtitles) },
+            leftovers.filter { exists(it.subtitle) }.map { leftover -> leftover.copy(sameAs = leftover.sameAs?.takeIf(exists)) },
+        )
+    }
 
     private val pictureExtensions = setOf("sub", "idx", "sup")
     private val subtitleFolderNames = setOf("subs", "sub", "subtitles", "subtitle")
@@ -66,6 +72,8 @@ object SubtitleDuplicates {
     /** The two files of a VobSub subtitle (idx and sub) are one. */
     private fun subtitleOf(path: String) = if (extensionOf(path) in setOf("idx", "sub")) path.substringBeforeLast('.') else path
 
+    private fun isMoreThanOne(paths: List<String>) = paths.distinctBy(::subtitleOf).size > 1
+
     /** The subtitles of [files] which are named like a video next to them, with that video. */
     fun videosOf(files: List<String>): Map<String, String> = matches(files).mapValues { (_, match) -> match.first }
 
@@ -96,7 +104,7 @@ object SubtitleDuplicates {
         val others = files.filter { extensionOf(it) in subtitleExtensions && it !in matches }
 
         val duplicates = named.filter { it.variant != null }.groupBy { it.video to it.variant!! }
-            .filterValues { group -> group.distinctBy { subtitleOf(it.path) }.size > 1 }
+            .filterValues { group -> isMoreThanOne(group.map { it.path }) }
             .map { (key, group) -> Duplicate(key.first, key.second, group.map { it.path }.sorted()) }
             .sortedBy { it.video.lowercase() }
 

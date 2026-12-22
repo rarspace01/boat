@@ -7,6 +7,7 @@ import boat.subtitles.TranscriptionService
 import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -20,6 +21,12 @@ internal class SubtitleQueuesControllerTest {
     private val downloads: SubtitleDownloadService = mockk(relaxed = true)
     private val transcriptions by lazy { TranscriptionService(InMemoryTranscriptionStore(), { library }, { true }, Instant::now) }
     private val controller by lazy { SubtitleQueuesController(downloads, transcriptions) }
+
+    /** A library without any file counts as not mounted. */
+    @BeforeEach
+    fun mountLibrary() {
+        File(library, "Movies/Opave/Opave.mkv").apply { parentFile.mkdirs(); writeText("x") }
+    }
 
     @Test
     fun `should show both queues without the videos being read`() {

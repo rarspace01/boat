@@ -61,6 +61,17 @@ internal class DuplicateCleanupServiceTest {
     }
 
     @Test
+    fun shouldFindTheSubtitlesWhichAreThereMoreThanOnce() {
+        val names = listOf("Opave (2010) {tmdb-2}.en.srt", "Opave (2010) {tmdb-2}.eng.srt")
+        (names + "Opave (2010) {tmdb-2}.mkv").forEach { movie(it) }
+
+        val analysis = analysis()
+
+        assertThat(analysis.groups).isEmpty()
+        assertThat(analysis.subtitles.duplicates.single().subtitles).isEqualTo(names.map { "Movies/A/$it" })
+    }
+
+    @Test
     fun shouldKeepTheWorseVersionIfTheBetterOneIsGoneSinceTheAnalysis() {
         val better = movie("Arapef (2009) {tmdb-1}.1080p.mkv")
         val worse = movie("Arapef (2009) {tmdb-1}.720p.mkv")

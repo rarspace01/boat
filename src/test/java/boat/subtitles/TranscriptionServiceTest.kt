@@ -1,6 +1,7 @@
 package boat.subtitles
 
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -15,14 +16,23 @@ internal class TranscriptionServiceTest {
     private val store = InMemoryTranscriptionStore()
     private var now = Instant.parse("2026-12-21T10:00:00Z")
     private var canExtractAudio = true
+    private var currentLibrary: () -> File? = { library }
     private val srt = "1\n00:00:01,000 --> 00:00:02,500\nHello there.\n".toByteArray()
 
-    private fun service() = TranscriptionService(store, { library }, { canExtractAudio }, { now })
+    /** The library is mounted: it has videos besides those of the test. */
+    @BeforeEach
+    fun mountLibrary() {
+        video("Movies/Opave/Opave.mkv")
+        video("Series-Shows/O/Opave/Opave S01E01.mkv")
+    }
+
+    private fun service() = TranscriptionService(store, { currentLibrary() }, { canExtractAudio }, { now })
 
     private fun video(path: String) = File(library, path).also { it.parentFile.mkdirs(); it.writeText("video") }
 
     @Test
     fun `should hand out each video once, the oldest first, and its file only to its client`() {
+        val dobi = video("Series-Shows/D/Dobi/Dobi S01E01.mkv")
         val service = service()
         assertThat(service.enqueue(listOf("Series-Shows/D/Dobi/Dobi S01E01.mkv", "Movies/Kebi (2001)/Kebi.mkv"))).isEqualTo(2)
         assertThat(service.enqueue(listOf("Movies/Kebi (2001)/Kebi.mkv"))).isEqualTo(0)
@@ -32,8 +42,9 @@ internal class TranscriptionServiceTest {
 
         assertThat(first.relativePath).isEqualTo("Series-Shows/D/Dobi/Dobi S01E01.mkv")
         assertThat(second.relativePath).isEqualTo("Movies/Kebi (2001)/Kebi.mkv")
-        assertThat(service.video(first.id, "anna/pc")).isEqualTo(File(library, "Series-Shows/D/Dobi/Dobi S01E01.mkv"))
-        assertThat(service.video(first.id, "bert/gpu")).isNull()
+        assertThat(service.video(first.id, "anna/pc")).isEqualTo(TranscriptionService.Video.Found(dobi))
+        assertThat(service.video(first.id, "bert/gpu")).isEqualTo(TranscriptionService.Video.NotYours)
+        assertThat(service.video(second.id, "bert/gpu")).isEqualTo(TranscriptionService.Video.Gone)
         assertThat(service.claim("anna/pc")).isNull()
         assertThat(service.clientsSeen().map { it.client }).containsExactlyInAnyOrder("anna/pc", "bert/gpu")
     }
@@ -97,6 +108,45 @@ internal class TranscriptionServiceTest {
         val arapef = service.claim("anna/pc")!!
         assertThat(service.complete(arapef.id, "anna/pc", "".toByteArray(), "en")).isEqualTo(TranscriptionService.Result.Rejected("no speech in the transcript"))
         assertThat(service.failed().map { it.relativePath }).containsExactly("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv")
+    }
+
+    @Test
+    fun `should keep the video for its client while the library isn't mounted`() {
+        val kebi = video("Movies/Kebi/Kebi.mkv")
+        val mounted = library
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv"))
+        val claim = service.claim("anna/pc")!!
+
+        // the folder isn't there, the mount point is empty, the mounts are the folders in it
+        val missing: File? = null
+        val empty = File(mounted, "empty").also { it.mkdirs() }
+        val emptyMovies = File(mounted, "emptyMovies").also { File(it, "Movies").mkdirs() }
+        for (notMounted in listOf(missing, empty, emptyMovies)) {
+            currentLibrary = { notMounted }
+            now = now.plus(Duration.ofMinutes(8))
+
+            assertThat(service.video(claim.id, "anna/pc")).isInstanceOf(TranscriptionService.Video.Unavailable::class.java)
+            assertThat(service.complete(claim.id, "anna/pc", srt, "en")).isInstanceOf(TranscriptionService.Result.Unavailable::class.java)
+            assertThat(service.status("Movies/Kebi/Kebi.mkv")!!.state).isEqualTo(TranscriptionState.WORKING)
+        }
+        currentLibrary = { empty }
+        assertThat(service.claim("bert/gpu")).isNull()
+        assertThat(service.notConfiguredReason).contains("may not be mounted yet")
+
+        currentLibrary = { mounted }
+        assertThat(service.complete(claim.id, "anna/pc", srt, "en")).isEqualTo(TranscriptionService.Result.Written("Kebi.en.srt"))
+        assertThat(File(kebi.parentFile, "Kebi.en.srt")).exists()
+    }
+
+    @Test
+    fun `should fail a video which is gone from the library`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"))
+        val claim = service.claim("anna/pc")!!
+
+        assertThat(service.complete(claim.id, "anna/pc", srt, "en")).isEqualTo(TranscriptionService.Result.Rejected("the video is gone"))
+        assertThat(service.failed()).hasSize(1)
     }
 
     @Test

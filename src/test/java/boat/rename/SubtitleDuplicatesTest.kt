@@ -23,6 +23,21 @@ internal class SubtitleDuplicatesTest {
     }
 
     @Test
+    fun shouldLeaveOutTheSubtitlesWhichAreGone() {
+        val result = SubtitleDuplicates.find(
+            listOf("$movie.mkv", "$movie.en.idx", "$movie.en.sub", "$movie.eng.sup", "$movie.720p.en.sup")
+        )
+        assertThat(result.duplicates).hasSize(1)
+
+        // the two files of the VobSub subtitle which is left are one
+        val left = result.stillThere { it != "$movie.eng.sup" }
+
+        assertThat(left.duplicates).isEmpty()
+        assertThat(left.leftovers.map { it.subtitle }).containsExactly("$movie.720p.en.sup")
+        assertThat(result.stillThere { false }).isEqualTo(SubtitleDuplicates.Result(emptyList(), emptyList()))
+    }
+
+    @Test
     fun shouldNotTakeOtherKindsOfSubtitlesForDuplicates() {
         val result = SubtitleDuplicates.find(
             listOf("$movie.mkv", "$movie.en.srt", "$movie.en.forced.srt", "$movie.en.sdh.srt", "$movie.en.commentary.srt",

@@ -5,7 +5,6 @@ import boat.web.html.html
 import boat.media.MediaCache
 
 import boat.library.CloudFileService
-import boat.releases.TorrentType
 import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.media.MediaType
@@ -53,7 +52,7 @@ internal class AdminControllerTest {
     private val controller = AdminController(userRepository, passwordEncoder, provider, mediaProxyService)
     private val fileBrowser = FileBrowserController(cloudFileService, libraryIndex, contentRenamer, settings)
     private val libraryCleanup = LibraryCleanupController(cloudFileService, libraryIndex, mediaProxyService, queueService, settings)
-    private val duplicateController = DuplicateController(cloudFileService, libraryIndex, duplicateCleanup, settings)
+    private val duplicateController = DuplicateController(libraryIndex, duplicateCleanup, settings)
     private val renameRunController = RenameRunController(libraryIndex, renameRun, settings)
 
     init {
@@ -445,42 +444,6 @@ internal class AdminControllerTest {
     }
 
     @Test
-    fun shouldListMoviesAndEpisodesWhichAreThereMoreThanOnce() {
-        val movies = "remote:Library/Movies/A/"
-        val series = "remote:Library/Series-Shows/I/"
-        val broken = "remote:Library/Movies/B/"
-        every { libraryIndex.letterFolders(listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS)) } returns listOf(movies, series, broken)
-        every { cloudFileService.getFilesInPath(movies) } returns listOf(
-            "${movies}Arapef (2009) {tmdb-1}.1080p.mkv", "${movies}Arapef (2009) {tmdb-1}.720p.mp4",
-            "${movies}Arapef (2009) {tmdb-1}.en.srt", "${movies}Opave (2010) {tmdb-2}.mkv",
-            "${movies}Opave (2010) {tmdb-2}.en.srt", "${movies}Opave (2010) {tmdb-2}.eng.srt", "${movies}Opave (2010) {tmdb-2}.de.srt"
-        )
-        val show = "${series}Ivakisaka {tvdb-3}/Season 1/"
-        every { cloudFileService.getFilesInPath(series) } returns listOf(
-            "${show}Ivakisaka.S01E01.mkv", "${show}Etifan.S01E01.mp4", "${show}Ivakisaka.S01E02.mkv"
-        )
-        every { cloudFileService.getFilesInPath(broken) } returns null
-        val response = org.springframework.mock.web.MockHttpServletResponse()
-
-        duplicateController.duplicates(response)
-
-        // the library is a remote here, so it can't be cleaned up
-        assertThat(response.contentAsString).contains("<button type=\"submit\" disabled=\"disabled\">Analyse for cleanup</button>")
-        duplicateController.analyseDuplicates()
-        verify(exactly = 0) { duplicateCleanup.analyse(any()) }
-
-        assertThat(response.contentAsString).contains(
-            "movie {tmdb-1} pt0", "Movies/A/Arapef (2009) {tmdb-1}.720p.mp4", "series {tvdb-3} S01E01",
-            "different titles", "Movies/B/ can't be listed", "<b>2 duplicate(s), 4 files</b>"
-        )
-        assertThat(response.contentAsString).contains(
-            "Duplicate subtitles [1]", "Movies/A/Opave (2010) {tmdb-2}.mkv (en)", "name=\"path\" value=\"Movies/A/Opave (2010) {tmdb-2}.eng.srt\"",
-            "Subtitles of another release [1]", "value=\"Movies/A/Arapef (2009) {tmdb-1}.en.srt\""
-        )
-        assertThat(response.contentAsString).doesNotContain(".de.srt", "S01E02")
-    }
-
-    @Test
     fun shouldOfferToDeleteEachFileOfAnUndecidedGroupWithItsRuntime(@org.junit.jupiter.api.io.TempDir library: java.io.File) {
         libraryRoot = library.path
         val season = java.io.File(library, "Series-Shows/S/Show {tvdb-1}/Season 4").also { it.mkdirs() }
@@ -489,9 +452,9 @@ internal class AdminControllerTest {
             DuplicateCleaner.Version(file, boat.rename.VideoInfo("h264", 1920, 1080, 1_000_000, if (index == 0) 2520.0 else 2515.0))
         }
         val group = DuplicateCleaner.UnsureGroup("series {tvdb-1} S04E14", files, "the episode numbering is probably shifted", versions, officialSeconds = 2520.0)
-        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group), java.io.File("library"))
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), listOf(group), library)
 
-        val page = duplicateController.duplicateCleanupPage()
+        val page = duplicateController.duplicates()
 
         assertThat(page).contains("Series-Shows/S/Show {tvdb-1}/Season 4/Show.S04E14.mp4 (1080p, h264, 1.0 Mbit/s, 0:41:55")
         assertThat(page).contains("official runtime: 0:42:00")

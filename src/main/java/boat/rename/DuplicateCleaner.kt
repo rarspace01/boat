@@ -231,10 +231,11 @@ class DuplicateCleaner(
     }
 
     /** The files which are there more than once below [path], with the version to keep, and the groups which can't be decided. */
-    fun findDuplicates(path: String): Result {
-        val root = File(path)
-        val keyed = if (!root.isDirectory) emptyList() else root.walkTopDown().filter { it.isFile }
-            .mapNotNull { file -> duplicateKey(file)?.let { key -> key to file } }.toList()
+    fun findDuplicates(path: String): Result = findDuplicates(File(path).walkTopDown().filter { it.isFile }.toList())
+
+    /** Like [findDuplicates] of a folder, for [files] which are listed already. */
+    fun findDuplicates(files: List<File>): Result {
+        val keyed = files.mapNotNull { file -> duplicateKey(file)?.let { key -> key to file } }
         val tvdbIdsOfTmdb = tvdbIdsOfTmdbSeries(keyed.map { it.first })
         val sameByName = keyed.groupBy({ withTvdbId(it.first, tvdbIdsOfTmdb) }, { it.second })
             .filter { it.value.size > 1 }

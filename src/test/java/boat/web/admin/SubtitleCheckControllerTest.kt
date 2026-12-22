@@ -269,6 +269,8 @@ internal class SubtitleCheckControllerTest {
 
     @Test
     fun `should queue the videos for transcription and show who works on them`(@TempDir base: File) {
+        // a library without any file counts as not mounted
+        File(base, "Movies/Opave/Opave.mkv").apply { parentFile.mkdirs(); writeText("x") }
         libraryRoot = base.path
         every { analysis.state } returns analysed(twoEpisodes)
 
