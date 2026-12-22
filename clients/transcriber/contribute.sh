@@ -98,7 +98,7 @@ login() {
                 echo "boat doesn't take this user and password, once more:" >&2
                 BOAT_USER=""
                 BOAT_PASSWORD="" ;;
-            403) die "$BOAT_USER isn't a transcription client: add one on boat's admin page (Add transcription client)" ;;
+            403) die "$BOAT_USER isn't a transcription client: add one on boat's admin page (Manage users, Add user, group Transcription client)" ;;
             404) die "no transcription api at $BOAT_URL/boat/api/transcription: is boat up to date?" ;;
             *) die "boat answered HTTP $status at $BOAT_URL" ;;
         esac
