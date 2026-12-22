@@ -18,7 +18,6 @@ import org.junit.jupiter.api.io.TempDir
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
-import org.springframework.mock.web.MockHttpServletResponse
 import java.io.File
 import java.time.Instant
 
@@ -26,18 +25,16 @@ import java.time.Instant
 internal class DuplicateControllerTest {
 
     private val cloudFileService: CloudFileService = mockk()
-    private val libraryIndex: LibraryIndex = spyk(LibraryIndex(cloudFileService, BoatSettings { null })) {
-        every { letterFolders(any()) } returns emptyList()
-    }
+    private val libraryIndex: LibraryIndex = spyk(LibraryIndex(cloudFileService, BoatSettings { null }))
     private val duplicateCleanup: DuplicateCleanupService = mockk(relaxed = true) {
         every { state } returns DuplicateCleanupService.State.Idle
     }
     private var libraryRoot: String? = "remote:Library"
     private val controller = DuplicateController(
-        cloudFileService, libraryIndex, duplicateCleanup, BoatSettings { key -> libraryRoot.takeIf { key == BoatSettings.RCLONE_DIR } },
+        libraryIndex, duplicateCleanup, BoatSettings { key -> libraryRoot.takeIf { key == BoatSettings.RCLONE_DIR } },
     )
 
-    private fun page(): String = MockHttpServletResponse().also { controller.duplicates(it) }.contentAsString
+    private fun page(): String = controller.duplicates()
 
     private fun isRedirectToTheDuplicates(response: ResponseEntity<Void>) {
         assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
@@ -49,22 +46,20 @@ internal class DuplicateControllerTest {
     @Test
     fun shouldShowEachStateOfTheCleanupOnTheOnePage(@TempDir library: File) {
         libraryRoot = library.path
-        val listedByName = "0 duplicate(s), 0 files"
-        assertThat(page()).contains("Analyse for cleanup", listedByName)
+        assertThat(page()).contains("Analyse for cleanup", "Nothing analysed yet.")
 
         every { duplicateCleanup.state } returns DuplicateCleanupService.State.Running("analysing the videos", Instant.parse("2026-02-01T12:00:00Z"))
         assertThat(page()).contains("analysing the videos since", "this page reloads itself", "http-equiv=\"refresh\"")
-            .doesNotContain(listedByName, "Analyse for cleanup")
+            .doesNotContain("Analyse for cleanup")
 
         every { duplicateCleanup.state } returns DuplicateCleanupService.State.Failed("the library is gone")
-        assertThat(page()).contains("the library is gone", listedByName)
+        assertThat(page()).contains("the library is gone")
 
         every { duplicateCleanup.state } returns DuplicateCleanupService.State.Cleaned("deleted 2 files")
-        assertThat(page()).contains("<pre style=\"white-space:pre-wrap\">deleted 2 files</pre>", listedByName)
+        assertThat(page()).contains("<pre style=\"white-space:pre-wrap\">deleted 2 files</pre>")
 
-        // the analysis replaces the list by name, a duplicate isn't shown twice
         every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), emptyList(), library)
-        assertThat(page()).contains("No clear cases.", "Analyse for cleanup").doesNotContain("Delete the worse versions", listedByName)
+        assertThat(page()).contains("No clear cases.", "Analyse for cleanup").doesNotContain("Delete the worse versions")
     }
 
     @Test
@@ -109,7 +104,7 @@ internal class DuplicateControllerTest {
 
         for (root in listOf("remote:Library", library.path)) {
             libraryRoot = root
-            assertThat(page()).contains("0 duplicate(s), 0 files").doesNotContain("different runtimes")
+            assertThat(page()).contains("Nothing analysed yet.").doesNotContain("different runtimes")
         }
     }
 
@@ -147,7 +142,7 @@ internal class DuplicateControllerTest {
         assertThat(page()).contains("disabled=\"disabled\">Analyse for cleanup", "needs RCLONEDIR to be a local folder")
 
         libraryRoot = library.path
-        assertThat(page()).contains("Reads the videos to find the better versions", "0 duplicate(s), 0 files")
+        assertThat(page()).contains("Reads the videos to find the better versions")
 
         libraryRoot = " "
         assertThat(page()).contains("RCLONEDIR is not set")
