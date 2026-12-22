@@ -4,7 +4,7 @@ Transcribes the videos boat queues (admin panel, *Missing subtitles*, *Transcrip
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and sends the subtitles back, which boat writes next to the
 videos. Run as many as you have machines for, each works on another video.
 
-It needs a user with the role `TRANSCRIBER` (admin panel, *Add transcription client*) and to reach boat, nothing
+It needs a user with the role `TRANSCRIBER` (admin panel, *Manage users*, *Add user* with the group *Transcription client*) and to reach boat, nothing
 else: boat sends it the sound of the video (16 kHz mono FLAC, about 150–200 MB for a two hour film).
 
 ## Contribute a computer with one command
@@ -40,7 +40,7 @@ The values have to reach `bash`: in `BOAT_URL=... curl ... | bash` only `curl` w
 
 ## Set up a client with Docker
 
-1. **In boat:** open the admin page and fill in *Add transcription client* (a user name such as `whisper` and a
+1. **In boat:** open *Manage users* on the admin page and fill in *Add user* with the group *Transcription client* (a user name such as `whisper` and a
    password). That user can only fetch videos to transcribe, their sound, and send the subtitles back: it can't open
    boat's pages or the WebDAV of the library, so the password may be stored on a machine you trust less.
 2. **On the client machine:** install Docker (Linux or macOS; on Windows in WSL 2, not tried) and, for a gpu:
@@ -108,8 +108,8 @@ boat keeps the video for it that long. The same goes for a library which is moun
 
 | Message | |
 |---|---|
-| `boat doesn't take this user and password` | wrong password, reset it on the admin page |
-| `… isn't a transcription client` | the user is a normal one: add it with *Add transcription client* |
+| `boat doesn't take this user and password` | wrong password, reset it under *Manage users* on the admin page |
+| `… isn't a transcription client` | the user is a normal one: add another under *Manage users* with *Add user* and the group *Transcription client* |
 | `no transcription api at …` | boat is older than the client, or the address points somewhere else |
 | `boat can't be reached at …` | the address, or a firewall between the machine and boat |
 | `an NVIDIA gpu is there, but not the NVIDIA Container Toolkit` | install the toolkit (step 2), it runs on the cpu meanwhile |

@@ -344,7 +344,7 @@ replaced). A transcription may take as long as it needs while the heartbeats com
 for 10 minutes is queued again (checked every minute; after 3 minutes if the client is back but doesn't work on it any more), after 3 tries the video counts as failed. It needs a local library (RCLONEDIR a folder,
 e.g. a mount), where the subtitles are written.
 
-The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Add transcription client*): it may
+The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Manage users*, *Add user* with the group *Transcription client*): it may
 only use the transcription api (`/boat/api/transcription`), none of the pages, and it is not written to the htpasswd
 file, so it can't read the webdav of the library either. The client is in
 [`clients/transcriber`](clients/transcriber/README.md), with Docker images for the cpu, NVIDIA gpus and AMD gpus (ROCm);

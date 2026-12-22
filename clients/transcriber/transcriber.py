@@ -6,7 +6,7 @@ default): the client listens to a few stretches of speech first and skips a vide
 
 Settings (environment):
   BOAT_URL          boat as the client reaches it, e.g. https://boat.example.org (the api is below /boat/api/transcription)
-  BOAT_USER         a user with the role TRANSCRIBER (admin page: "Add transcription client")
+  BOAT_USER         a user with the role TRANSCRIBER (admin page: "Manage users", "Add user", group "Transcription client")
   BOAT_PASSWORD     its password; the client gets the sound of the videos from boat as well
   CLIENT_NAME       tells several clients of one user apart, default: the host name
   WHISPER_MODEL     default large-v3-turbo; small or medium are faster on a cpu

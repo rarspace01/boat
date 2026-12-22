@@ -168,7 +168,9 @@ internal class WebSecurityTest : BoatSpringTest() {
 
         val admin = get("/boat/admin", asAdmin)
         assertThat(admin.statusCode()).isEqualTo(200)
-        assertThat(admin.body()).contains("Users [3]", "admin (USER, ADMIN)")
+        assertThat(admin.body()).contains("<a href=\"./admin/users\">")
+        assertThat(get("/boat/admin/users", asUser).statusCode()).isEqualTo(403)
+        assertThat(get("/boat/admin/users", asAdmin).body()).contains("Users [3]", "admin (USER, ADMIN)")
         assertThat(get("/boat/progress", asAdmin).body()).contains("<a href=\"./admin\">Admin</a>")
         assertThat(get("/boat/admin/status", asUser).statusCode()).isEqualTo(403)
         // only an admin restarts boat

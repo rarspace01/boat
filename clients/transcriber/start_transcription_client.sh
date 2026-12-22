@@ -100,7 +100,7 @@ ask BOAT_URL "boat's address, as you open it in the browser (e.g. https://boat.e
 BOAT_URL="${BOAT_URL%/}"
 BOAT_URL="${BOAT_URL%/boat}"
 case "$BOAT_URL" in http://*|https://*) ;; *) die "BOAT_URL starts with https:// (or http://)" ;; esac
-ask BOAT_USER "the user of the transcription client (admin page: Add transcription client)"
+ask BOAT_USER "the user of the transcription client (admin page: Manage users, Add user, group Transcription client)"
 ask BOAT_PASSWORD "its password" secret
 export BOAT_URL BOAT_USER BOAT_PASSWORD
 
@@ -121,7 +121,7 @@ check_login() {
     case "$status" in
         409) echo "login ok" ;;
         401) die "boat doesn't take this user and password" ;;
-        403) die "$BOAT_USER isn't a transcription client: add one on the admin page (Add transcription client)" ;;
+        403) die "$BOAT_USER isn't a transcription client: add one on the admin page (Manage users, Add user, group Transcription client)" ;;
         404) die "no transcription api at $BOAT_URL/boat/api/transcription: is boat up to date?" ;;
         *) die "boat answered HTTP $status at $BOAT_URL" ;;
     esac

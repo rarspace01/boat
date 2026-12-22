@@ -449,7 +449,7 @@ class SubtitleCheckController(
         form(action = "./transcribeSubtitles", method = FormMethod.post) {
             language?.let { hiddenInput(name = "language") { value = it } }
             button(type = ButtonType.submit) { disabled = toTranscribe.isEmpty(); +"Transcribe the ${toTranscribe.size} videos" }
-            +(" without a subtitle to download: the clients (a user added as transcription client on the admin page) take one " +
+            +(" without a subtitle to download: the clients (a user added with the group Transcription client on the admin page) take one " +
                     "video each, get its sound from boat and send the subtitle back, written next to the video as \"Video.en.srt\". Only videos speaking " +
                     "${languages.joinToString(" or ") { languageText(it) }} are transcribed, the client skips the others when it has heard the language. The queue is kept " +
                     "over restarts, a client which stops answering for ${TranscriptionService.LEASE.toMinutes()} minutes loses its video to the next one.")
