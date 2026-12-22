@@ -44,11 +44,12 @@ RUN python3 -m venv /opt/venv \
     && missing=$(ldd /opt/venv/lib/python3*/site-packages/ctranslate2.libs/libctranslate2*.so* | grep "not found" || true) \
     && if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
 ENV PATH=/opt/venv/bin:$PATH
-COPY transcriber.py ./
 
 RUN useradd --create-home transcriber && mkdir /models && chown transcriber /models
 USER transcriber
 # the models are downloaded once, keep them in a volume
 ENV HF_HOME=/models PYTHONUNBUFFERED=1
 VOLUME /models
+# last and a layer of its own (--link): a change of it alone builds and uploads nothing but this layer
+COPY --link transcriber.py /app/
 CMD ["python", "transcriber.py"]
