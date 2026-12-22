@@ -21,6 +21,8 @@ import org.springframework.http.HttpStatus
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import java.time.Duration
 
 /** The progress page `/boat/progress`: the transfers of all users, the queue and the subscriptions. */
@@ -86,45 +88,58 @@ internal class ProgressControllerTest {
     }
 
     @Test
-    fun shouldUpdateTheRunningDownloadsMoreOftenThanThePage() {
-        every { transferService.getAll() } returns listOf(
-            Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.44),
-            Transfer(hosterName = "Kolu.Pabi.S01E02", source = "Torbox", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED),
-        )
+    fun shouldUpdateTheTransfersMoreOftenThanThePageWhileOneIsDownloadingOrWaiting() {
+        listOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.ADDED).forEach { status ->
+            every { transferService.getAll() } returns listOf(Transfer(hosterName = "Daca.2021.1080p", transferStatus = status))
 
-        val page = controller.progress(null)
+            assertThat(controller.progress(null)).contains(
+                "<meta http-equiv=\"refresh\" content=\"30; url=./progress\">",
+                "<script>${ProgressController.TRANSFERS_REFRESH_SCRIPT}</script>",
+                "The transfers and the queue update themselves every 10 s, the page every 30 s.",
+            )
+        }
+        assertThat(ProgressController.TRANSFERS_REFRESH_SCRIPT).contains("fetch('./progress/transfers'", ",10000)")
 
-        assertThat(page).contains(
-            "<meta http-equiv=\"refresh\" content=\"30; url=./progress\">",
-            "<div id=\"downloading\"><h2>Downloading (1)</h2>",
-            "<script>${ProgressController.DOWNLOADING_REFRESH_SCRIPT}</script>",
-            "The downloads update themselves every 10 s, the page every 30 s.",
-        )
-        assertThat(ProgressController.DOWNLOADING_REFRESH_SCRIPT).contains("fetch('./progress/downloading'", ",10000)")
-        // the waiting transfers are outside of the section the script replaces
-        assertThat(page.indexOf("Waiting (1)")).isGreaterThan(page.indexOf("</div><script>"))
+        every { transferService.getAll() } returns listOf(Transfer(hosterName = "Daca.2021.1080p", transferStatus = TransferStatus.ERROR))
+        assertThat(controller.progress(null)).contains("id=\"transfers\"").doesNotContain("<script>", "update themselves")
     }
 
     @Test
-    fun shouldGiveTheSectionOfTheRunningDownloadsForItsUpdate() {
+    fun shouldGiveTheTransfersAndTheQueueForTheirUpdate() {
         every { transferService.getAll() } returns listOf(
-            Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.UPLOADING_TO_DRIVE, progressInPercentage = 0.44),
+            Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER, progressInPercentage = 0.44),
             Transfer(hosterName = "Kolu.Pabi.S01E02", source = "Torbox", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED),
         )
+        every { queueService.getQueue() } returns listOf(MediaItem("The Osugol", year = 2020))
         val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
 
-        val section = controller.downloading()
+        val section = controller.transfers().body!!
 
-        assertThat(section).startsWith("<div id=\"downloading\"><h2>Downloading (1)</h2>").endsWith("</div>")
-            .contains("Daca.2021.1080p", "44%").doesNotContain("Kolu.Pabi.S01E02", "Torbox", "<html")
-        every { transferService.getAll() } returns listOf(Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER))
-        assertThat(controller.downloading(admin)).contains("(Torbox)")
-        assertThat(controller.downloading()).doesNotContain("Torbox")
+        assertThat(section).startsWith("<div id=\"transfers\" data-etag=\"W/&quot;").endsWith("</div>")
+            .contains("1 downloading · 1 waiting · 1 in the queue", "Downloading (1)", "44%", "Waiting (1)", "Kolu.Pabi.S01E02", "Queue (1)", "The Osugol [2020]")
+            .doesNotContain("Torbox", "<html", "Subscriptions")
+        // the page has the same section, so its first update is answered with 304 already
+        assertThat(controller.progress(null)).contains(section)
+        assertThat(controller.transfers(admin).body).contains("(Torbox)")
+    }
 
-        // nothing downloads any more: the script removes the section and stops
-        every { transferService.getAll() } returns listOf(Transfer(hosterName = "Kolu.Pabi.S01E02", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED))
-        assertThat(controller.downloading()).isEmpty()
-        assertThat(controller.progress(null)).doesNotContain("<script>", "id=\"downloading\"").contains("This page updates itself every 30 s.")
+    @Test
+    fun shouldGiveTheTransfersOnlyIfTheyChanged() {
+        val mockMvc = MockMvcBuilders.standaloneSetup(controller).build()
+        val first = Transfer(hosterName = "Daca.2021.1080p", transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER, progressInPercentage = 0.44)
+        val second = Transfer(hosterName = "Kolu.Pabi.S01E02", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED)
+        every { transferService.getAll() } returns listOf(first, second)
+        val etag = mockMvc.perform(get("/boat/progress/transfers")).andReturn().response.getHeader(HttpHeaders.ETAG)!!
+        fun update() = mockMvc.perform(get("/boat/progress/transfers").header(HttpHeaders.IF_NONE_MATCH, etag)).andReturn().response
+
+        assertThat(update().status).isEqualTo(304)
+        assertThat(update().contentAsString).isEmpty()
+
+        // a deleted transfer is a change too
+        every { transferService.getAll() } returns listOf(first)
+        assertThat(update().status).isEqualTo(200)
+        every { transferService.getAll() } returns listOf(first.copy(progressInPercentage = 0.45), second)
+        assertThat(update().contentAsString).contains("45%")
     }
 
     @Test

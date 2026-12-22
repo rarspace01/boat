@@ -42,6 +42,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
+import org.springframework.util.DigestUtils
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -69,29 +70,55 @@ class ProgressController(
         /** How often the page reloads itself while a transfer still changes. */
         const val REFRESH_SECONDS = 30
 
-        /** How often the section of the running downloads updates itself while there is one, the rest of the page waits. */
-        const val DOWNLOADING_REFRESH_SECONDS = 10
+        /** How often the section of the transfers updates itself while one still changes, the rest of the page waits. */
+        const val TRANSFERS_REFRESH_SECONDS = 10
 
         /**
-         * Replaces the section of the running downloads (`#downloading`) every [DOWNLOADING_REFRESH_SECONDS] with what
-         * `./progress/downloading` gives, and stops when that is empty: nothing is downloading any more, the reload of
-         * the page every [REFRESH_SECONDS] shows where it went. The "debug" details of the admins that are open stay
+         * Replaces the section of the transfers and the queue (`#transfers`) every [TRANSFERS_REFRESH_SECONDS] with what
+         * `./progress/transfers` gives. It sends the ETag of the section it shows, boat answers 304 without a body while
+         * nothing changed, then the section stays as it is. The page only has the script while a transfer changes, so the
+         * reload of the page every [REFRESH_SECONDS] stops it. The "debug" details of the admins that are open stay
          * open. The script is always the same, so the Content Security
          * Policy allows it by its hash ([boat.SecurityConfiguration]).
          */
-        const val DOWNLOADING_REFRESH_SCRIPT = "(function(){var t=setInterval(function(){" +
-            "fetch('./progress/downloading',{cache:'no-store'}).then(function(r){if(!r.ok)throw r.status;return r.text()})" +
-            ".then(function(h){var s=document.getElementById('downloading');if(!s)return;if(!h){s.remove();clearInterval(t);return}" +
+        const val TRANSFERS_REFRESH_SCRIPT = "(function(){setInterval(function(){" +
+            "var e=document.getElementById('transfers').dataset.etag;" +
+            "fetch('./progress/transfers',{cache:'no-store',headers:{'If-None-Match':e}})" +
+            ".then(function(r){if(r.status==304)return '';if(!r.ok)throw r.status;return r.text()})" +
+            ".then(function(h){if(!h)return;var s=document.getElementById('transfers');" +
             "var o=[].map.call(s.querySelectorAll('details[open]'),function(d){return d.dataset.debug});s.outerHTML=h;" +
-            "var n=document.getElementById('downloading');o.forEach(function(i){var d=n.querySelector('details[data-debug=\"'+i+'\"]');if(d)d.open=true})})" +
-            ".catch(function(){})},${DOWNLOADING_REFRESH_SECONDS * 1000})})()"
+            "var n=document.getElementById('transfers');o.forEach(function(i){var d=n.querySelector('details[data-debug=\"'+i+'\"]');if(d)d.open=true})})" +
+            ".catch(function(){})},${TRANSFERS_REFRESH_SECONDS * 1000})})()"
 
-        /** The running downloads with their progress, in the element the [DOWNLOADING_REFRESH_SCRIPT] replaces. */
-        internal fun FlowContent.downloading(downloading: List<Transfer>, forAdmin: Boolean) {
-            div {
-                id = "downloading"
-                h2 { +"${TransferHtml.Group.ACTIVE.heading} (${downloading.size})" }
-                downloading.forEach { transferEntry(it, forAdmin = forAdmin) }
+        /**
+         * What changes together when a transfer goes on, in the element the [TRANSFERS_REFRESH_SCRIPT] replaces: the
+         * summary, the transfers by group and the queue. All of it at once, otherwise a transfer which goes from one group
+         * to the next is in none or in both until the page reloads.
+         */
+        internal class TransfersSection(transfers: List<Transfer>, queue: List<MediaItem>, forAdmin: Boolean) {
+            private val content: String = createHTML(prettyPrint = false).div {
+                summaryText(transfers, queue.size).takeIf { it.isNotEmpty() }?.let { p(classes = "muted") { +it } }
+                if (transfers.isEmpty()) p(classes = "muted") { +"Nothing is downloading." }
+                val byGroup = transfers.groupBy { TransferHtml.Group.of(it.transferStatus) }
+                TransferHtml.Group.entries.forEach { group ->
+                    val ofGroup = byGroup[group].orEmpty()
+                    if (ofGroup.isEmpty()) return@forEach
+                    h2 { +"${group.heading} (${ofGroup.size})" }
+                    ofGroup.forEach { transferEntry(it, forAdmin = forAdmin) }
+                }
+                queue(queue)
+            }.removePrefix("<div>").removeSuffix("</div>")
+
+            /**
+             * Of the content, not the time of the last change: a deleted transfer leaves no time behind and an HTTP date
+             * only has seconds. Weak, so the answer can still be compressed.
+             */
+            val etag: String = "W/\"" + DigestUtils.md5DigestAsHex(content.toByteArray()) + "\""
+
+            val html: String = createHTML(prettyPrint = false).div {
+                id = "transfers"
+                attributes["data-etag"] = etag
+                unsafe { raw(content) }
             }
         }
 
@@ -182,41 +209,23 @@ class ProgressController(
             refreshSeconds = REFRESH_SECONDS.takeIf { changing }, refreshUrl = "./progress".takeIf { changing }, isAdmin = isAdmin,
         ) {
             h1 { +"Progress" }
-            summaryText(transfers, queue.size).takeIf { it.isNotEmpty() }?.let { p(classes = "muted") { +it } }
-            if (transfers.isEmpty()) p(classes = "muted") { +"Nothing is downloading." }
-            val byGroup = transfers.groupBy { TransferHtml.Group.of(it.transferStatus) }
-            val downloading = byGroup[TransferHtml.Group.ACTIVE].orEmpty()
-            TransferHtml.Group.entries.forEach { group ->
-                val ofGroup = byGroup[group].orEmpty()
-                if (ofGroup.isEmpty()) return@forEach
-                if (group == TransferHtml.Group.ACTIVE) {
-                    downloading(ofGroup, forAdmin = isAdmin)
-                    script { unsafe { raw(DOWNLOADING_REFRESH_SCRIPT) } }
-                    return@forEach
-                }
-                h2 { +"${group.heading} (${ofGroup.size})" }
-                ofGroup.forEach { transferEntry(it, forAdmin = isAdmin) }
-            }
-            queue(queue)
+            unsafe { raw(TransfersSection(transfers, queue, forAdmin = isAdmin).html) }
+            if (changing) script { unsafe { raw(TRANSFERS_REFRESH_SCRIPT) } }
             subscriptions(subscriptionService.getAll())
-            if (downloading.isNotEmpty()) {
-                p(classes = "meta") { +"The downloads update themselves every $DOWNLOADING_REFRESH_SECONDS s, the page every $REFRESH_SECONDS s." }
-            } else if (changing) {
-                p(classes = "meta") { +"This page updates itself every $REFRESH_SECONDS s." }
+            if (changing) {
+                p(classes = "meta") { +"The transfers and the queue update themselves every $TRANSFERS_REFRESH_SECONDS s, the page every $REFRESH_SECONDS s." }
             }
         }
     }
 
     /**
-     * The section of the running downloads of the progress page, for its [DOWNLOADING_REFRESH_SCRIPT]. Empty if
-     * nothing is downloading.
+     * The section of the transfers and the queue of the progress page, for its [TRANSFERS_REFRESH_SCRIPT]. Spring answers
+     * 304 without the section if the request has its ETag.
      */
-    @GetMapping("/boat/progress/downloading")
-    fun downloading(authentication: Authentication? = null): String {
-        val downloading = transferService.getAll().filter { TransferHtml.Group.of(it.transferStatus) == TransferHtml.Group.ACTIVE }
-        if (downloading.isEmpty()) return ""
-        return createHTML(prettyPrint = false).div { downloading(downloading, forAdmin = AdminController.isAdmin(authentication)) }
-            .removePrefix("<div>").removeSuffix("</div>")
+    @GetMapping("/boat/progress/transfers")
+    fun transfers(authentication: Authentication? = null): ResponseEntity<String> {
+        val section = TransfersSection(transferService.getAll(), queueService.getQueue(), forAdmin = AdminController.isAdmin(authentication))
+        return ResponseEntity.ok().eTag(section.etag).body(section.html)
     }
 
     /** The former page of the status and the transfers, for bookmarks and links. Its status is on the admin pages now. */
