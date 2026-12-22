@@ -4,6 +4,7 @@ import boat.core.BoatSettings
 import boat.core.LoggerDelegate
 import boat.reencode.MissingSubtitles
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import java.io.File
 import java.nio.charset.CharacterCodingException
@@ -22,7 +23,8 @@ import java.util.UUID
  * for: the client finds the spoken language first and [skip]s a video speaking another one (or nothing).
  *
  * The queue is kept in MongoDB ([TranscriptionStore]), so a restart loses nothing. A client which stops answering
- * (no heartbeat for [LEASE]) loses its video to the next client, after [MAX_ATTEMPTS] the video counts as failed.
+ * (no heartbeat for [LEASE]) loses its video, which is queued again ([requeueAbandoned]), after [MAX_ATTEMPTS] the video
+ * counts as failed.
  */
 @Service
 class TranscriptionService internal constructor(
@@ -388,6 +390,10 @@ class TranscriptionService internal constructor(
         val record = records[id] ?: return false
         return record.state == TranscriptionState.WORKING && record.client == client
     }
+
+    /** Queues the videos of silent clients again on its own, not only once another client asks for one. */
+    @Scheduled(fixedDelay = 60 * 1000, initialDelay = 60 * 1000)
+    fun requeueAbandoned() = synchronized(lock) { expireLeases(clock()) }
 
     /** The videos whose client didn't answer within [LEASE] go back to the queue, or fail after [MAX_ATTEMPTS]. */
     private fun expireLeases(now: Instant) {
