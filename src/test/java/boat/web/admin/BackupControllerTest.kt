@@ -2,18 +2,44 @@ package boat.web.admin
 
 import boat.core.BoatSettings
 import boat.library.CloudFileService
+import boat.library.LibraryIndex
+import boat.media.MediaItem
+import boat.media.MediaType
+import boat.queue.QueueService
+import boat.transfer.Transfer
+import boat.transfer.TransferService
+import boat.transfer.TransferStatus
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.mockk.verifyOrder
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
+import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.mock.web.MockMultipartFile
 
 internal class BackupControllerTest {
 
     private val cloudFileService: CloudFileService = mockk()
     private var libraryRoot: String? = "remote:Library"
-    private val controller = BackupController(cloudFileService, BoatSettings { key -> libraryRoot.takeIf { key == BoatSettings.RCLONE_DIR } })
+    private val settings = BoatSettings { key -> libraryRoot.takeIf { key == BoatSettings.RCLONE_DIR } }
+    private val queueService: QueueService = mockk(relaxed = true)
+    private val transferService: TransferService = mockk(relaxed = true)
+    private val libraryIndex = LibraryIndex(cloudFileService, settings)
+    private val controller = BackupController(cloudFileService, libraryIndex, queueService, transferService, settings)
+
+    private fun import(vararg lines: String): String {
+        val response = MockHttpServletResponse()
+        controller.importLibrary(MockMultipartFile("file", lines.joinToString("\n").toByteArray()), response)
+        return response.contentAsString
+    }
+
+    private fun library(vararg files: String) {
+        every { cloudFileService.listDirectory("remote:Library") } returns emptyList()
+        every { cloudFileService.getFilesInPath(any()) } answers { files.map { "remote:Library/$it" }.filter { it.startsWith(firstArg<String>()) } }
+    }
 
     private fun assertFails(message: String) {
         val response = controller.exportLibrary()
@@ -46,5 +72,65 @@ internal class BackupControllerTest {
         assertFails("no+titles")
         libraryRoot = " "
         assertFails("RCLONEDIR")
+    }
+
+    @Test
+    fun shouldShowWhatIsMissingAndQueueNothingYet() {
+        library("Movies/A/Arapef (2009) {tmdb-1}.mkv", "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv")
+        every { queueService.getQueue() } returns listOf(MediaItem("Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2, episode = 4))
+        every { transferService.getAll() } returns listOf(
+            Transfer(remoteMediaId = "{tmdb-2}", mediaType = MediaType.Movie, transferStatus = TransferStatus.ADDED),
+            Transfer(remoteMediaId = "{tmdb-3}", mediaType = MediaType.Movie, transferStatus = TransferStatus.ERROR),
+        )
+
+        val page = import(
+            "Movie | {tmdb-1} | Arapef (2009)", "Movie | {tmdb-2} | Opave", "Movie | {tmdb-3} | Kevu", "<b>",
+            "Series | {tvdb-1} | S01 | Dobi", "Series | {tvdb-1} | S02 | Dobi", "Series | {tvdb-1} | S03 | Dobi", "Series | {tmdb-1} | S01 | Lecu",
+        )
+
+        assertThat(page).contains(
+            "in the file: 3 movie(s), 4 season(s)", "in the library already: 1 movie(s), 1 season(s)",
+            "queued or downloading already: 1 movie(s), 1 season(s)", "missing: 1 movie(s), 2 season(s)", "queue all 3", "1 line(s) are no titles", "&lt;b&gt;",
+            "Movie | {tmdb-3} | Kevu", "Series | {tvdb-1} | S03 | Dobi", "Series | {tmdb-1} | S01 | Lecu",
+        ).doesNotContain("Opave")
+        verify(exactly = 0) { queueService.addAll(any()) }
+    }
+
+    @Test
+    fun shouldNotTakeTheOldListingAfterALoss() {
+        library("Movies/A/Arapef (2009) {tmdb-1}.mkv")
+        assertThat(import("Movie | {tmdb-1} | Arapef (2009)")).contains("Nothing to queue.")
+
+        library()
+        assertThat(import("Movie | {tmdb-1} | Arapef (2009)")).contains("missing: 1 movie(s)")
+        assertThat(libraryIndex.findExistingFiles(listOf("{tmdb-1}"))).describedAs("the queue sees it too").isEmpty()
+    }
+
+    @Test
+    fun shouldCompareNothingWithALibraryItCannotRead() {
+        library()
+        every { cloudFileService.getFilesInPath("remote:Library/Movies/B/") } returns null
+        assertThat(import("Movie | {tmdb-1} | Arapef")).contains("1 folder(s) of the library can't be listed").doesNotContain("queueBackup")
+        every { cloudFileService.listDirectory("remote:Library") } returns null
+        assertThat(import("Movie | {tmdb-1} | Arapef")).contains("the library can't be listed").doesNotContain("queueBackup")
+        assertThat(import("a list of something")).contains("no titles")
+    }
+
+    @Test
+    fun shouldQueueOnlyTheChosenType() {
+        val titles = "Movie | {tmdb-1} | Arapef (2009)\nSeries | {tvdb-1} | S02 | Dobi"
+        val movie = MediaItem("Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-1}")
+        val season = MediaItem("Dobi", type = MediaType.Series, id = "{tvdb-1}", season = 2)
+
+        controller.queueBackup(titles, "Movie")
+        controller.queueBackup(titles, "Series")
+        controller.queueBackup(titles, "")
+        verifyOrder {
+            queueService.addAll(listOf(movie))
+            queueService.addAll(listOf(season))
+            queueService.addAll(listOf(movie, season))
+        }
+        every { queueService.getQueue() } returns listOf(movie)
+        assertThat(controller.queueBackup(titles, "").headers.getFirst(HttpHeaders.LOCATION)).contains("queued+0+movie%28s%29%2C+1+season")
     }
 }

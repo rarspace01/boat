@@ -218,6 +218,31 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(queueService.getQueue()).isEmpty()
     }
 
+    private fun postMultipart(path: String, name: String, value: String, login: String, isFile: Boolean): HttpResponse<String> {
+        val body = "--b\r\nContent-Disposition: form-data; name=\"$name\"${if (isFile) "; filename=\"a.txt\"" else ""}\r\n\r\n$value\r\n--b--\r\n"
+        val request = request(path, login).header("Content-Type", "multipart/form-data; boundary=b").POST(HttpRequest.BodyPublishers.ofString(body)).build()
+        return client.send(request, HttpResponse.BodyHandlers.ofString())
+    }
+
+    @Test
+    fun shouldQueueTheLibraryAgainFromItsBackup() {
+        val movie = rclone.drive.resolve("Movies/E/École (2009) {tmdb-1}.mkv").apply { parentFile.mkdirs(); writeText("x") }
+        rclone.drive.resolve("Series-Shows/D/Dobi {tvdb-1}/Season 2/Dobi.S02E01.mkv").apply { parentFile.mkdirs(); writeText("x") }
+        val backup = get("/boat/admin/exportLibrary", asAdmin)
+        assertThat(backup.headers().firstValue("Content-Disposition").orElse("")).startsWith("attachment")
+        assertThat(postMultipart("/boat/admin/importLibrary", "file", backup.body(), asAdmin, isFile = true).body()).contains("Nothing to queue.")
+
+        movie.delete()
+        assertThat(postMultipart("/boat/admin/importLibrary", "file", backup.body(), asUser, isFile = true).statusCode()).isEqualTo(403)
+        val preview = postMultipart("/boat/admin/importLibrary", "file", backup.body(), asAdmin, isFile = true).body()
+        assertThat(preview).contains("missing: 1 movie(s), 0 season(s)")
+        val titles = preview.substringAfter("name=\"titles\" value=\"").substringBefore('"')
+        val queued = postMultipart("/boat/admin/queueBackup", "titles", titles, asAdmin, isFile = false)
+
+        assertThat(queued.location()).startsWith("./backup?message=queued+1+movie")
+        assertThat(queueService.getQueue()).containsExactly(MediaItem("École", year = 2009, type = MediaType.Movie, id = "{tmdb-1}"))
+    }
+
     @Test
     fun shouldSubscribeAndStopOverTheForms() {
         // the page which asks only shows, the database isn't asked here (FakeWeb answers nothing)

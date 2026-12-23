@@ -246,7 +246,15 @@ Series | {tvdb-3} | all | Title
 
 `all` is a series none of whose files tells a season. Movies and series without a TMDB/TVDB id in their path are left out,
 and so are specials next to regular seasons and extras, which the queue can't search. If the library can't be listed
-completely there is an error instead of a file with gaps. The file can't be imported yet.
+completely there is an error instead of a file with gaps. Keep
+the file somewhere else than in the library.
+
+*Import a backup* on the same page takes the file (at most 1 MB, about 15000 lines). It lists the library again first, so
+titles deleted a moment ago count as missing, and then shows how many movies and seasons are missing, are there already or
+are queued or downloading. Nothing is queued before one of the buttons is pressed: everything missing, only the movies or only
+the series. To leave out single titles delete their lines from the file. A season comes back as a whole, also if the library only had
+some of its episodes. The queue drops a title it finds no torrent for: import the same file again later, only what is still
+missing is queued. A season with at least one episode in the library counts as there, *Missing episodes* finds the rest.
 
 ## Renaming the library again
 

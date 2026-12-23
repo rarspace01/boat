@@ -87,6 +87,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - The backup of the titles (`LibraryBackup`) has a line per season, not per episode: the queue takes a season pack for it
   and falls back to the episodes. It lists the library itself instead of using `LibraryIndex`, whose listing may lack a
   folder which couldn't be listed, and writes no file for an empty library, so a backup is never silently incomplete.
+- The import of a backup lists the letter folders again before anything is queued and stops if one can't be listed: the
+  queue drops what `LibraryIndex` still has, after a loss that would be every title until the next refresh. The missing
+  entries are kept in the form of the preview, not on the server.
 
 ## Search
 

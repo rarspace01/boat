@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.media.MediaItem
 import boat.media.MediaType
 import boat.rename.FileAttributes.videoExtensions
 import boat.releases.SeasonRelease
@@ -21,7 +22,25 @@ import java.time.LocalDate
  */
 object LibraryBackup {
     /** One line of the backup. A series without a [season] is wanted as a whole, no file of it tells its season. */
-    data class Entry(val type: MediaType, val mediaId: String, val name: String, val season: Int? = null)
+    data class Entry(val type: MediaType, val mediaId: String, val name: String, val season: Int? = null) {
+        /** As the queue takes it. */
+        fun toMediaItem(): MediaItem {
+            // the year of a series is part of its name in the library, like for the missing episodes
+            val (title, year) = if (type == MediaType.Movie) LibraryTitles.splitYear(name) else name to null
+            return MediaItem(title, year = year, type = type, id = mediaId, season = season)
+        }
+
+        /** Whether [other] is the same title, and the same season unless one of them is the whole series. */
+        fun overlaps(other: Entry): Boolean =
+            type == other.type && mediaId == other.mediaId && (season == null || other.season == null || season == other.season)
+    }
+
+    /** What a backup file has, [unreadable] are the lines which are no entry. */
+    data class Parsed(val entries: List<Entry>, val unreadable: List<String>)
+
+    private val movieLinePattern = "Movie\\s*\\|\\s*(\\{(?:tmdb|tvdb)-[0-9]+})\\s*\\|\\s*(.+)".toRegex(RegexOption.IGNORE_CASE)
+    private val seriesLinePattern =
+        "Series\\s*\\|\\s*(\\{(?:tmdb|tvdb)-[0-9]+})\\s*\\|\\s*(?:S([0-9]{1,2})|all)\\s*\\|\\s*(.+)".toRegex(RegexOption.IGNORE_CASE)
 
     private val seasonFolderPattern = "Season ([0-9]{1,2})".toRegex(RegexOption.IGNORE_CASE)
     private val lineBreakPattern = "[\\s\\p{Cntrl}]+".toRegex()
@@ -46,6 +65,21 @@ object LibraryBackup {
             append("# ${movies.size} movies, ${series.map { it.mediaId }.distinct().size} series with ${series.size} entries\n")
             entries.forEach { append(lineOf(it)).append('\n') }
         }
+    }
+
+    /** Reads the file [textOf] wrote, which may have been edited meanwhile. Each entry only once. */
+    fun parse(text: String): Parsed {
+        // some editors write a byte order mark in front
+        val lines = text.removePrefix("\uFEFF").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        val parsed = lines.map { it to entryOf(it) }
+        return Parsed(parsed.mapNotNull { it.second }.distinctBy { Triple(it.type, it.mediaId, it.season) }, parsed.filter { it.second == null }.map { it.first })
+    }
+
+    /** Null for anything else, also for an entry which has only its id as name ([nameOf]): the queue searches by the title. */
+    private fun entryOf(line: String): Entry? {
+        val entry = movieLinePattern.matchEntire(line)?.destructured?.let { (id, name) -> Entry(MediaType.Movie, id.lowercase(), name) }
+            ?: seriesLinePattern.matchEntire(line)?.destructured?.let { (id, season, name) -> Entry(MediaType.Series, id.lowercase(), name, season.toIntOrNull()) }
+        return entry?.takeIf { it.season != 0 && !it.name.equals(it.mediaId, ignoreCase = true) }
     }
 
     private fun lineOf(entry: Entry): String = listOfNotNull(

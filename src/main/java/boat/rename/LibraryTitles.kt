@@ -18,8 +18,10 @@ object LibraryTitles {
     }
 
     /** The title and the year in front of the id, "Title (2020) {tmdb-1}.720p.mkv". */
-    fun titleOf(relativePath: String): Pair<String, Int?> {
-        val name = nameOf(relativePath)
+    fun titleOf(relativePath: String): Pair<String, Int?> = splitYear(nameOf(relativePath))
+
+    /** "Title (2020)" as the title and the year, null if it has none. */
+    fun splitYear(name: String): Pair<String, Int?> {
         val match = yearPattern.matchEntire(name) ?: return name to null
         return match.groupValues[1] to match.groupValues[2].toInt()
     }

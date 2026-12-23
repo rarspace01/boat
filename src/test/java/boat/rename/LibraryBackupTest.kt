@@ -1,5 +1,7 @@
 package boat.rename
 
+import boat.media.MediaItem
+import boat.media.MediaType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -60,5 +62,31 @@ internal class LibraryBackupTest {
 
         assertThat(LibraryBackup.textOf(entries, LocalDate.of(2026, 1, 2)))
             .startsWith("# boat library backup, 2026-01-02\n# 1 movies, 1 series with 2 entries\nMovie | ")
+    }
+
+    @Test
+    fun `should read what it wrote`() {
+        val entries = LibraryBackup.entriesOf(listOf(
+            "Movies/E/École | 2 (2009) {tmdb-1}.mkv", "Series-Shows/D/Dobi (2017) {tvdb-1}/Season 2/a.mkv", "Series-Shows/K/Kevu {tvdb-2}/a.mkv",
+        ))
+
+        val parsed = LibraryBackup.parse("\uFEFF" + LibraryBackup.textOf(entries, LocalDate.of(2026, 1, 2)).replace("\n", "\r\n"))
+
+        assertThat(parsed).isEqualTo(LibraryBackup.Parsed(entries, emptyList()))
+        assertThat(parsed.entries.map { it.toMediaItem() }).containsExactly(
+            MediaItem("École | 2", year = 2009, type = MediaType.Movie, id = "{tmdb-1}"),
+            MediaItem("Dobi (2017)", type = MediaType.Series, id = "{tvdb-1}", season = 2),
+            MediaItem("Kevu", type = MediaType.Series, id = "{tvdb-2}"),
+        )
+    }
+
+    @Test
+    fun `should tell the lines which are no entry and read each entry once`() {
+        val bad = listOf("Arapef (2009)", "Movie | tmdb-1 | Arapef", "Series | {tvdb-1} | Dobi", "Series | {tvdb-1} | S00 | Dobi", "Movie | {tmdb-1} | {tmdb-1}")
+
+        val parsed = LibraryBackup.parse((bad + listOf("Movie | {tmdb-2} | Opave", "movie|{TMDB-2}|Opave", "")).joinToString("\n"))
+
+        assertThat(parsed.unreadable).isEqualTo(bad)
+        assertThat(parsed.entries).containsExactly(LibraryBackup.Entry(MediaType.Movie, "{tmdb-2}", "Opave"))
     }
 }
