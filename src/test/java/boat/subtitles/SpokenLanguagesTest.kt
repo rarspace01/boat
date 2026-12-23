@@ -133,4 +133,17 @@ internal class SpokenLanguagesTest {
         }
         assertThat(library.list()).noneMatch { it.endsWith(VideoReplacement.PART) }
     }
+
+    @Test
+    fun `should keep a language for the video as it is now if only boat changed it since it was heard`() {
+        val source = SpokenLanguages.Original(OpenSubtitlesHash.of(video)!!, video.length())
+        val languages = SpokenLanguages(store, { it.run() })
+        languages.replace(video) { video.apply { writeBytes("subtitle".toByteArray() + readBytes()) } }
+
+        languages.heard(video, "ja", source = source)
+
+        assertThat(languages.of(video)).isEqualTo("ja")
+        assertThat(languages.original(video, OpenSubtitlesHash.of(video)!!)).isEqualTo(source)
+        assertThat(store.records[source.hash]?.language).isEqualTo("ja")
+    }
 }

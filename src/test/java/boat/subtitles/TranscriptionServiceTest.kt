@@ -603,4 +603,27 @@ internal class TranscriptionServiceTest {
         service.writeLanguages()
         assertThat(written.last()).isEqualTo("Kebi.mkv")
     }
+
+    @Test
+    fun `should keep a language for the file it was heard in, not for one which replaced it`() {
+        val video = video("Movies/Dobi/Dobi.mkv")
+        val heard = OpenSubtitlesHash.of(video)!!
+        val size = video.length()
+        val spokenStore = InMemorySpokenLanguageStore()
+        fun service(languages: SpokenLanguages) = TranscriptionService(store, { library }, { true }, { now }, spokenLanguages = languages)
+        val before = service(SpokenLanguages(spokenStore, { it.run() }))
+        before.enqueue(listOf("Movies/Dobi/Dobi.mkv"), listOf("ja"))
+        val id = before.claim("anna/pc")!!.id
+        before.video(id, "anna/pc")
+
+        // a better version came while the client worked on it, and boat was restarted
+        video.writeText("better".padEnd(150_000, 'b'))
+        val languages = SpokenLanguages(spokenStore, { it.run() })
+        service(languages).skip(id, "anna/pc", "de", probability = 0.95, model = "small")
+
+        assertThat(spokenStore.records.values).containsExactly(SpokenLanguageRecord(heard, "de", heard, size, "small"))
+        assertThat(languages.of(video)).isNull()
+        val old = File(library, "Movies/Dobi/Old.mkv").apply { writeText("Movies/Dobi/Dobi.mkv".padEnd(140_000, 'v')) }
+        assertThat(languages.of(old)).isEqualTo("de")
+    }
 }

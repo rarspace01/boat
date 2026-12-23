@@ -77,8 +77,8 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
     /** How many videos boat extracts the sound of at once for the transcription clients, each reads its whole video. */
     val transcriptionMaxExtractions: Int get() = int(TRANSCRIPTION_MAX_EXTRACTIONS, 1..16, DEFAULT_TRANSCRIPTION_MAX_EXTRACTIONS)
 
-    /** Whether the language a transcription client heard is written into the audio track of the video, unless `false`. */
-    val transcriptionTagAudio: Boolean get() = value(TRANSCRIPTION_TAG_AUDIO) != "false"
+    /** Whether the language a transcription client heard is written into the audio track of the video, only if `true`. */
+    val transcriptionTagAudio: Boolean get() = value(TRANSCRIPTION_TAG_AUDIO) == "true"
 
     /** Whether the subtitles boat writes are put into their videos, only if `true`. */
     val subtitleEmbed: Boolean get() = value(SUBTITLE_EMBED) == "true"

@@ -39,7 +39,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
 | `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
 | `TRANSCRIPTION_MAX_EXTRACTIONS` | `3` | how many videos (1 to 16) boat extracts the sound of at once for the transcription clients, each reads its whole video from the library |
-| `TRANSCRIPTION_TAG_AUDIO` | `true` | write the language a transcription client heard into the first audio track of a mkv or mp4 which has none, `false` leaves the videos as they are (e.g. on an rclone mount, which may upload the whole file again); see [Transcribing with faster-whisper](#transcribing-with-faster-whisper) |
+| `TRANSCRIPTION_TAG_AUDIO` | `false` | `true` writes the language a transcription client heard into the first audio track of a mkv or mp4 which has none (a copy of the video takes its place), else it is only kept in MongoDB; see [Transcribing with faster-whisper](#transcribing-with-faster-whisper) |
 | `SUBTITLE_EMBED` | `false` | `true` puts the subtitles boat downloads or transcribes into their videos (an avi becomes a mkv) and deletes the file next to them, else they stay files; see [Adding the missing subtitles](#adding-the-missing-subtitles) |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
 | `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
@@ -338,7 +338,7 @@ place of the old one after it was read back with all its tracks and chapters and
 anything is wrong, the video and the srt stay as they were and the page tells why. A hard link to the video keeps the old file.
 A restart of boat waits for the video being written, the others follow after it.
 
-boat also writes into the video which language whisper heard, the model, and the hash and size the file had before, as the tag
+Whenever boat writes a video (`SUBTITLE_EMBED` or `TRANSCRIPTION_TAG_AUDIO`), it also writes into it which language whisper heard, the model, and the hash and size the file had before, as the tag
 `BOAT` of a mkv and (only along with a subtitle) into the comment of a mp4: `boat: spoken=ja; by=whisper large-v3-turbo; osdb=…; size=…`. So OpenSubtitles can
 still be asked by the hash, even without boat's database.
 
@@ -440,9 +440,10 @@ replaced). A transcription may take as long as it needs while the heartbeats com
 for 10 minutes is queued again (checked every minute; after 3 minutes if the client is back but doesn't work on it any more), after 3 tries the video counts as failed. It needs a local library (RCLONEDIR a folder,
 e.g. a mount), where the subtitles are written.
 
-When the client is at least 80 % sure which language it heard, transcribed or skipped, boat keeps it with the video, also when
-the video is renamed later: it isn't listened to again for another language. boat also writes the language into the first
-audio track of the video, if that has none, so Plex and VLC show it (`TRANSCRIPTION_TAG_AUDIO=false` turns that off).
+When the client is at least 80 % sure which language it heard, transcribed or skipped, boat keeps it in MongoDB with the hash of
+the file it was heard in, so it is still known when the video is renamed and isn't taken for another file which replaced it: the video isn't
+listened to again for another language. With `TRANSCRIPTION_TAG_AUDIO=true` boat also writes the language into the first
+audio track of the video, if that has none, so Plex and VLC show it.
 The video itself is never edited, so a kill or a power cut can't damage it: the language goes into the new file written with the
 [next subtitle](#adding-the-missing-subtitles), or, if the video gets none, into a copy which takes its place (it needs the space of the video
 meanwhile; a file system which can clone blocks, e.g. a recent ZFS, Btrfs or XFS, may make the copy almost for free). A mkv needs `mkvpropedit` (of

@@ -131,7 +131,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   language already, it keeps its own name. A download can't read the text: the subtitle of a movie without a language in
   its path is named like the movie without one.
 - Of a transfer which is nearly one file (more than 90%) only that file is downloaded, and the subtitles which belong to it.
-- The language a transcription client heard is written into the video (`AudioLanguageTag`) only if the client is 80 %
+- The language a transcription client heard is kept by the hash the file had when its sound was handed out, not the one when the answer
+  comes: the video may have been replaced meanwhile. The videos stay as they are, writing it into them is off by default (`TRANSCRIPTION_TAG_AUDIO`).
+- If it is on, the language is written into the video (`AudioLanguageTag`) only if the client is 80 %
   sure and the track has none: a language the file has is never replaced, even if another one was heard. A mkv track
   without the language element counts as English (the default of Matroska), so it is left alone too. Other tags don't keep a video
   from being transcribed, they are wrong too often; only what a client heard does (`SpokenLanguages`).

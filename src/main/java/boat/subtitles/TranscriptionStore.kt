@@ -38,6 +38,9 @@ data class TranscriptionRecord(
     val isToFollow: Boolean = false,
     /** What was heard, until it is in the video: written with its next subtitle, or by itself if it gets none. */
     val toWrite: HeardLanguage? = null,
+    /** The hash ([OpenSubtitlesHash]) and size of the file the client got the sound of: what it hears is kept for that one. */
+    val heardHash: String? = null,
+    val heardSize: Long? = null,
 )
 
 /** The [language] a client was sure of, with its whisper [model]. */

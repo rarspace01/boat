@@ -13,7 +13,7 @@ import java.util.concurrent.Executor
 /**
  * The languages the transcription clients heard in the videos ([heard]). They are kept by the hash of the file, so a
  * video renamed since isn't listened to again ([of]), and written into the video itself (with its
- * subtitle or by [write]) unless `TRANSCRIPTION_TAG_AUDIO` is false. Whatever boat changes in a video ([replace]) changes the hash
+ * subtitle or by [write]) if `TRANSCRIPTION_TAG_AUDIO` is true. Whatever boat changes in a video ([replace]) changes the hash
  * the subtitle services know it by, the one of before is kept for them ([original]). What isn't in the database is read
  * from the note in the video.
  */
@@ -63,11 +63,12 @@ class SpokenLanguages internal constructor(
     /**
      * [video] speaks [language] (a two letter code): kept, in the background, the video itself stays as it is until
      * [write]. Only for the first audio track: another one was listened to because it is tagged as one of the languages
-     * [wanted]. [then] is told whether it is kept.
+     * [wanted]. It is kept for the file it was heard in ([source], null: as it is now), [video] may be another one by now.
+     * [then] is told whether it is kept.
      */
-    fun heard(video: File, language: String, model: String? = null, wanted: List<String> = emptyList(), then: (Boolean) -> Unit = {}) = executor.execute {
+    fun heard(video: File, language: String, model: String? = null, wanted: List<String> = emptyList(), source: Original? = null, then: (Boolean) -> Unit = {}) = executor.execute {
         val isKept = try {
-            (track(video, wanted) == 0).also { if (it) keep(video, language, model) }
+            (track(video, wanted) == 0).also { if (it) keep(video, language, model, source) }
         } catch (e: Exception) {
             logger.warn("the language {} of {} can't be kept: {}", language, video, e.message)
             false
@@ -118,10 +119,15 @@ class SpokenLanguages internal constructor(
         if (!guard.terminate()) logger.warn("a video is still being written while boat ends")
     }
 
-    private fun keep(video: File, language: String, model: String?): Unit = synchronized(writing) {
-        val current = hash(video) ?: return
-        val original = original(video, current) ?: Original(current, video.length())
-        save(SpokenLanguageRecord(current, language, original.hash, original.size, model))
+    private fun keep(video: File, language: String, model: String?, source: Original?): Unit = synchronized(writing) {
+        val current = hash(video)
+        val now = current?.let { original(video, it) ?: Original(it, video.length()) }
+        val heard = source?.let { file -> records[file.hash]?.let { Original(it.originalHash, it.originalSize) } ?: file }
+        if (source != null && heard != null) save(SpokenLanguageRecord(source.hash, language, heard.hash, heard.size, model))
+        // also as it is now, if only boat changed it meanwhile; another file may speak another language
+        if (current != null && now != null && current != source?.hash && (heard == null || heard.hash == now.hash)) {
+            save(SpokenLanguageRecord(current, language, now.hash, now.size, model))
+        }
     }
 
     /** What the note in [video] tells is known from now on: boat was stopped after it wrote the video. */

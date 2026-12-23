@@ -159,7 +159,11 @@ class TranscriptionService internal constructor(
         seen(client, clock())
         val record = records[id]?.takeIf { isWorkingOn(id, client) } ?: return Video.NotYours
         heartbeats[id] = clock()
-        find(record)
+        find(record).also { found ->
+            if (found !is Video.Found) return@also
+            val hash = runCatching { OpenSubtitlesHash.of(found.file) }.getOrNull()
+            if (hash != record.heardHash) update(record.copy(heardHash = hash, heardSize = hash?.let { found.file.length() }))
+        }
     }
 
     /**
@@ -263,7 +267,7 @@ class TranscriptionService internal constructor(
                 existing == null -> added += TranscriptionRecord(UUID.randomUUID().toString(), path, now + index, languages = wanted, followSpoken = followSpoken)
                 canQueue(existing, wanted) -> retried += existing.copy(
                     state = TranscriptionState.QUEUED, queuedAt = now + index, attempts = 0, error = null, client = null,
-                    language = null, finishedAt = null, languages = wanted, followSpoken = followSpoken, isToFollow = false,
+                    language = null, finishedAt = null, languages = wanted, followSpoken = followSpoken, isToFollow = false, heardHash = null, heardSize = null,
                 )
                 existing.state == TranscriptionState.QUEUED && (!wanted(existing).containsAll(wanted) || followSpoken && !existing.followSpoken) ->
                     update(existing.copy(languages = (wanted(existing) + wanted).distinct(), followSpoken = followSpoken || existing.followSpoken))
@@ -373,7 +377,8 @@ class TranscriptionService internal constructor(
         val heard = record.toWrite ?: return next()
         val video = (find(record) as? Video.Found)?.file
         if (video == null || spokenLanguages == null) return next()
-        spokenLanguages.heard(video, heard.language, heard.model, wanted(record)) { isKept ->
+        val source = record.heardHash?.let { hash -> record.heardSize?.let { SpokenLanguages.Original(hash, it) } }
+        spokenLanguages.heard(video, heard.language, heard.model, wanted(record), source) { isKept ->
             if (!isKept) forget(record.id, heard)
             next()
         }
