@@ -194,7 +194,7 @@ internal class AdminControllerTest {
     @Test
     fun shouldOfferToRenameAFileToTheSuggestedName() {
         givenFileInLetterFolder()
-        every { contentRenamer.suggestRename("Movies/A/a.mkv", listOf("a.mkv")) } returns ContentRenamer.RenameSuggestion(
+        every { contentRenamer.suggestRename("Movies/A/a.mkv", listOf("a.mkv"), any()) } returns ContentRenamer.RenameSuggestion(
             "Movies/S/Some \"Title\" (2001) {tmdb-1}.mkv", MediaItem("Some \"Title\"", year = 2001, type = MediaType.Movie, id = "{tmdb-1}"), isUnsure = true
         )
 
@@ -212,14 +212,17 @@ internal class AdminControllerTest {
     @Test
     fun shouldOfferNoRenameWithoutASuggestionOrForTheSameName() {
         givenFileInLetterFolder()
-        every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion(null, problem = "nothing found for [a]")
+        every { contentRenamer.suggestRename(any(), any(), any()) } returns ContentRenamer.RenameSuggestion(null, problem = "nothing found for [a]")
         assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("nothing found for [a]").doesNotContain("renameFile")
 
-        every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv")
+        every { contentRenamer.suggestRename(any(), any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv")
         assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("already has the suggested name").doesNotContain("renameFile")
 
-        every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv", isExtra = true)
+        every { contentRenamer.suggestRename(any(), any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv", isExtra = true)
         assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("taken for an extra").doesNotContain("already has", "renameFile")
+
+        every { contentRenamer.suggestRename(any(), any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/a.mkv", isSubtitleWithoutLanguage = true)
+        assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("tells its language").doesNotContain("already has", "renameFile")
 
         assertThat(fileBrowser.reidentify("Movies/A/gone.mkv")).contains("the file doesn't exist")
         assertThat(fileBrowser.reidentify("../a.mkv")).contains("invalid path")

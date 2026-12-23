@@ -145,11 +145,19 @@ object FileAttributes {
                 } == true
     }
 
+    /** The language of a movie subtitle by its name, else by its text, with the flags of the name: "en" or "en.forced". */
+    fun findSubtitleLanguage(file: File): String? = extractSubtitleLanguage(file)
+        ?: SubtitleLanguageDetector.detect(file)?.let { language ->
+            val flags = file.nameWithoutExtension.lowercase().split('.').drop(1).takeLastWhile { it in languageFlags }
+            (listOf(language) + flags).joinToString(".")
+        }
+
+    private val languageFlags = setOf("forced", "sdh", "cc")
+
     fun extractSubtitleLanguage(file: File): String? {
         val parts = file.nameWithoutExtension.lowercase().split('.')
         // e.g. movie.en.srt, movie.eng.forced.srt
-        val flags = setOf("forced", "sdh", "cc")
-        val languageIndex = parts.indexOfLast { it !in flags }
+        val languageIndex = parts.indexOfLast { it !in languageFlags }
         if (languageIndex <= 0) return null
         val language = parts[languageIndex]
         if (language.length !in 2..3 || language !in languageCodes) return null

@@ -213,6 +213,20 @@ internal class ContentRenamerPathsTest {
     }
 
     @Test
+    fun shouldNameAMovieSubtitleByTheLanguageOfItsText(@TempDir tempDir: File) {
+        found(movie)
+        val incoming = File(tempDir, "incoming/Movies").apply { mkdirs() }
+        File(incoming, "Tabopi.Dedu.2004.1080p.mkv").writeText("movie")
+        File(incoming, "Tabopi.Dedu.2004.1080p.srt").writeText(SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.ENGLISH))
+        val library = File(tempDir, "Library").apply { mkdirs() }
+
+        val result = contentRenamer.processFilesFromDirectory(incoming.path, null, isTestRun = false, basePath = library.path)
+
+        val video = result.moves.single { it.target.extension == "mkv" }.target
+        assertThat(File(video.parentFile, video.nameWithoutExtension + ".en.srt")).exists()
+    }
+
+    @Test
     fun shouldLogTheSkippedFilesAndRemoveTheFoldersItEmptied(@TempDir tempDir: File) {
         found(movie)
         val incoming = File(tempDir, "incoming/Movies").apply { mkdirs() }
