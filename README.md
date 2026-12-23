@@ -30,7 +30,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 |---|---|---|
 | `MONGO_URI` | | **required**, boat doesn't start without it |
 | `RCLONEDIR` | | **required**, the rclone path of the library, e.g. `remote:Library`, or an absolute local folder (e.g. `/mnt/library`), which boat then lists itself without rclone |
-| `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY`, `TORBOX_APIKEY` | | at least one multifilehoster, a warning is logged if none is set. AllDebrid and TorBox are only used with a key; TorBox (key from torbox.app/settings) gets those it has cached. A torrent no hoster has cached goes to Premiumize while it has more than 100 GB of traffic left, then to TorBox, then to AllDebrid (each if it has a free active slot). The free plan of TorBox counts as without traffic |
+| `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY`, `TORBOX_APIKEY` | | at least one multifilehoster, a warning is logged if none is set. AllDebrid and TorBox are only used with a key; TorBox (key from torbox.app/settings) gets those it has cached. A torrent no hoster has cached goes to Premiumize while it has more than 100 GB of traffic left, then to TorBox, then to AllDebrid (each if it has a free active slot, one of TorBox stays free for cached ones). Without progress for 24 h it moves on to the next hoster. The free plan of TorBox counts as without traffic |
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
 | `OPENSUBTITLES_APIKEY` | | an api key of [opensubtitles.com](https://www.opensubtitles.com/consumers), to look the videos without subtitles up by their hash (admin panel, *Missing subtitles*) |
 | `OPENSUBTITLES_USER`, `OPENSUBTITLES_PASSWORD` | | the account of opensubtitles.com whose daily download limit the downloads of subtitles use (VIP: 1000 a day) |
@@ -150,7 +150,8 @@ on a slow mobile connection, and it follows the light or dark mode of the device
   update themselves every 10 seconds (only loaded if they changed) and the page every 30 seconds. Admins also see the
   hoster of a transfer and, under "debug", its ids and the last message of the hoster.
 - *Status* (`/boat/status`): the version, the library, the search cache, the search engines, the traffic left at the
-  hosters and the caches, for every user. Admins also see the hosters by name and the torrents at them.
+  hosters and the caches, for every user. Admins also see the hosters by name, the torrents at them and how
+  many of the torrents a hoster didn't have cached it finished, stalled on or gave up on.
   `/boat/admin/status` redirects there.
 - *Admin* (`/boat/admin`, admins only): the users, clearing the media cache, a restart (after a running upload, or
   forced) and the tools for the library, the hosters and blocked releases.

@@ -47,14 +47,23 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   The torrent is only deleted at the hoster after all files are uploaded. A transfer the hoster
   rejects (`SERVER_ERROR`) is sent again after 5, 10, 20, 40 and 80 minutes, then it is `ERROR` and the cleanup removes it.
   A transfer is only saved when the hoster reports a change, so `updated` is its last change: waiting uploads go by it (a
-  failed one after the others), a download at the hoster which didn't change for 3 days is stalled and removed with its
+  failed one after the others), a download at the hoster without progress for 3 days (which no other hoster could take) is stalled and removed with its
   torrent, a finished one waits for traffic or space as long as it takes. A transfer waiting to be sent to a hoster
   (`ADDED`) is removed after 7 days, one whose torrent is gone from the hoster after a day; while a hoster lists no torrents at all (maybe a failure) its transfers are left alone.
   Torrents at the hoster without any transfer (e.g. added by hand) are never touched.
+- A torrent goes to a hoster which has it cached. At TorBox it goes there even if all active slots are taken: cached
+  torrents don't count as active there (its changelog). Whether Premiumize takes them beyond its limit isn't known, so
+  there they need a slot like the others.
 - A torrent no hoster has cached goes to Premiumize while it has more than 100 GB of traffic left, then to TorBox, then
-  to AllDebrid (`HosterGateway.selectHoster`), not to the one with the most traffic: TorBox has only 3 active slots
-  (Essential plan), a few slow torrents would block them for those only TorBox has cached, which then go to a hoster
-  without them. Below 100 GB, or with all slots of Premiumize taken, uncached torrents can still fill TorBox.
+  to AllDebrid (`HosterGateway.selectHoster`), not to the one with the most traffic: a few slow torrents would block
+  the 3 active slots of TorBox (Essential plan). One slot of TorBox always stays free of them, in case a cached one needs it.
+- A torrent without progress for 24 h, or which its hoster gave up on (AllDebrid does so soon without peers), is moved to
+  the next hoster by the hourly cleanup, each hoster tries it once (`StalledTransfers`). 24 h because a single seeder
+  may be offline for a part of the day. It is only moved if the other hoster can start it now, and starts there from
+  zero. Which hoster gets a torrent can't be known before, so this is preferred to guessing better.
+- The collection `hoster_statistics` only has sums per hoster (status page, admins), on purpose no history of transfers.
+  Torrents known to be cached aren't counted. AllDebrid doesn't tell if it had one cached, so its numbers look better
+  than they are; those it takes over from another hoster are the harder ones and are also counted apart.
 - Transfers are versioned (`@Version`, optimistic locking): the status updates, the uploads and the progress page change them
   from different threads, a save based on an outdated read fails instead of overwriting the other change or bringing a
   deleted transfer back. Changes which must not get lost (the answer of the hoster to an add, a failed upload, the upload

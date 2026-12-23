@@ -1,7 +1,10 @@
 package boat.download
 
 import boat.hoster.AddTransferResult
+import boat.hoster.HosterCounts
+import boat.hoster.HosterEvent
 import boat.hoster.HosterGateway
+import boat.hoster.HosterStatistics
 import boat.hoster.HosterTransfer
 import boat.hoster.MultifileHoster
 import boat.transfer.Transfer
@@ -12,6 +15,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Duration
 
 /** The queue sends a hoster only as many transfers as it has active slots free. */
 internal class TransferSyncActiveLimitTest {
@@ -46,6 +50,57 @@ internal class TransferSyncActiveLimitTest {
         )
         // the waiting ones are not counted as rejected
         assertThat(transfers.drop(2).map { it.failedAddsToHoster }).containsOnly(0)
+    }
+
+    @Test
+    fun shouldSendCachedTransfersToAFullHosterWhichNeedsNoSlotForThem() {
+        val transfers = waiting(3).onEach { it.cachedAtHoster = it.id != "w1" }
+        every { transferService.getAll() } returns transfers
+        listed += atHoster(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 3)
+
+        sync.addTransfersToDownloadQueue()
+        verify(exactly = 0) { hoster.addToDownloadQueue(any()) }
+
+        every { hoster.startsCachedWithoutSlot() } returns true
+        sync.addTransfersToDownloadQueue()
+        assertThat(transfers.map { it.transferStatus }).containsExactly(
+            TransferStatus.ADDED, TransferStatus.ADDED_TO_MULTIHOSTER, TransferStatus.ADDED_TO_MULTIHOSTER,
+        )
+    }
+
+    @Test
+    fun shouldLeaveTheSlotsFreeWhichAreKeptForCachedTorrents() {
+        every { transferService.getAll() } returns waiting(3)
+        every { hoster.getSlotsKeptForCached() } returns 1
+
+        sync.addTransfersToDownloadQueue()
+
+        verify(exactly = 2) { hoster.addToDownloadQueue(any()) }
+    }
+
+    @Test
+    fun shouldCountWhatBecomesOfTheTorrentsWhichWereNotCached() {
+        val counted = mutableListOf<Triple<String, HosterEvent, Boolean>>()
+        val statistics = object : HosterStatistics {
+            override fun count(hoster: String, event: HosterEvent, takenOver: Boolean) { counted += Triple(hoster, event, takenOver) }
+            override fun all() = emptyList<HosterCounts>()
+        }
+        val gateway = HosterGateway(listOf(hoster)).apply { transfersTtl = Duration.ZERO }
+        val counting = TransferSync(gateway, transferService, statistics)
+        val transfers = waiting(3)
+        transfers[1].triedHosters = listOf("Other")
+        transfers[2].cachedAtHoster = true
+        every { transferService.getAll() } returns transfers
+
+        counting.addTransfersToDownloadQueue()
+        assertThat(counted).containsExactly(Triple("Hoster", HosterEvent.ADDED, false), Triple("Hoster", HosterEvent.ADDED, true))
+
+        counted.clear()
+        listed += listOf("r1" to TransferStatus.ERROR, "r2" to TransferStatus.READY_TO_BE_DOWNLOADED, "r3" to TransferStatus.READY_TO_BE_DOWNLOADED)
+            .map { (id, status) -> HosterTransfer("Hoster", remoteId = id, remoteTransferStatus = status) }
+        // only once, however often the hoster tells it
+        repeat(2) { counting.updateTransferStatus() }
+        assertThat(counted).containsExactly(Triple("Hoster", HosterEvent.FAILED, false), Triple("Hoster", HosterEvent.FINISHED, true))
     }
 
     @Test

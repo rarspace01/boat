@@ -57,7 +57,7 @@ internal class DownloadMonitorScheduleTest {
         downloadMonitor = DownloadMonitor(
             torrentSearchEngineService, cloudService, libraryIndex, configurationService, httpHelper, shutdownService,
             QueueProcessor(torrentSearchEngineService, libraryIndex, queueService, transferService, mediaProxyService, hosters, commands),
-            TransferCleanup(transferService, hosters), transferSync, driveUploader, subscriptionProcessor,
+            TransferCleanup(transferService, hosters, mockk(relaxed = true)), transferSync, driveUploader, subscriptionProcessor,
         )
     }
 

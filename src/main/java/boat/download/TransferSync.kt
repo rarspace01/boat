@@ -17,7 +17,9 @@ import java.util.regex.Pattern
 import org.apache.logging.log4j.util.Strings
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Component
+import boat.hoster.HosterEvent
 import boat.hoster.HosterGateway
+import boat.hoster.HosterStatistics
 import boat.hoster.HosterTransfer
 import boat.hoster.MultifileHoster
 
@@ -29,6 +31,7 @@ import boat.hoster.MultifileHoster
 class TransferSync(
     private val hosters: HosterGateway,
     private val transferService: TransferService,
+    private val statistics: HosterStatistics = HosterStatistics.NONE,
 ) {
 
     /** Called when [updateTransferStatus] finds a transfer which just became ready, so its upload can start right away. */
@@ -43,18 +46,22 @@ class TransferSync(
         hosters.multifileHosterListForDownloads.forEach { multifileHoster ->
             val transfersForHoster = transfersToBeDownloaded.filter { transfer -> transfer.source == multifileHoster.getName() }
             if (transfersForHoster.isEmpty()) return@forEach
-            val freeSlots = freeSlotsAt(multifileHoster, allTransfers)
-            if (freeSlots < transfersForHoster.size) {
+            // those cached there don't wait for a slot, the others leave the slots free which are kept for cached ones
+            val (withoutSlot, needingSlot) = transfersForHoster.partition { hosters.needsNoSlot(it, multifileHoster) }
+            val freeSlots = if (needingSlot.isEmpty()) 0
+            else (freeSlotsAt(multifileHoster, allTransfers) - multifileHoster.getSlotsKeptForCached()).coerceAtLeast(0)
+            if (freeSlots < needingSlot.size) {
                 log.info("{} has {} of {} active slots free, {} transfers wait", multifileHoster.getName(), freeSlots,
-                    multifileHoster.getMaximumActiveTransfers(), transfersForHoster.size - freeSlots)
+                    multifileHoster.getMaximumActiveTransfers(), needingSlot.size - freeSlots)
             }
-            transfersForHoster.take(freeSlots).forEach { transfer ->
+            (withoutSlot + needingSlot.take(freeSlots)).forEach { transfer ->
                 val addTransferResult = multifileHoster.addToDownloadQueue(transfer.uri)
                 hosters.forgetTransfers()
                 val addTorrentToQueueMessage = addTransferResult.message
                 if (addTorrentToQueueMessage.contains("error")) {
                     log.error("addTorrentToQueueMessage error: {} for transfer {}", addTorrentToQueueMessage, transfer)
                 }
+                if (!addTorrentToQueueMessage.contains("error")) count(transfer, HosterEvent.ADDED)
                 // the hoster has it now, this must not get lost if the transfer changed meanwhile
                 transferService.saveWith(transfer) { current ->
                     current.feedbackMessage = addTorrentToQueueMessage
@@ -144,10 +151,19 @@ class TransferSync(
         if (transfer == before) return
         try {
             transferService.save(transfer)
+            if (before.transferStatus in HosterTransfer.ACTIVE_STATUSES) {
+                if (transfer.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED) count(transfer, HosterEvent.FINISHED)
+                if (transfer.transferStatus == TransferStatus.ERROR) count(transfer, HosterEvent.FAILED)
+            }
         } catch (e: OptimisticLockingFailureException) {
             // e.g. its upload started or ended meanwhile, the next status update looks at it again
             log.debug("transfer {} changed meanwhile, its status is updated the next time", transfer.id)
         }
+    }
+
+    /** Only torrents the hoster has to download itself tell how good it is at that. */
+    private fun count(transfer: Transfer, event: HosterEvent) {
+        if (!transfer.cachedAtHoster) statistics.count(transfer.source, event, transfer.triedHosters.isNotEmpty())
     }
 
     private fun matchTransfersAndTorrentsByIdAndUpdateStatus(

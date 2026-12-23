@@ -93,6 +93,7 @@ object TransferLifecycle {
     fun Transfer.acceptedByHoster(remoteId: String?) {
         failedAddsToHoster = 0
         this.remoteId = remoteId
+        progressedAt = Instant.now()
         moveTo(ADDED_TO_MULTIHOSTER)
     }
 
@@ -105,6 +106,8 @@ object TransferLifecycle {
      */
     fun Transfer.rejectedByHoster(): Boolean {
         failedAddsToHoster++
+        // maybe not cached there after all, then it needs an active slot like the others
+        cachedAtHoster = false
         if (failedAddsToHoster > MAX_ADD_TO_HOSTER_RETRIES) {
             moveTo(ERROR)
             feedbackMessage = "$feedbackMessage, rejected by the hoster $failedAddsToHoster times, gave up"
@@ -114,8 +117,14 @@ object TransferLifecycle {
         return false
     }
 
+    /** The hoster is done with the download itself, going there or back is a change which counts as progress. */
+    private val DOWNLOADED = setOf(UPLOADING_TO_MULTIHOSTER, READY_TO_BE_DOWNLOADED)
+
     /** What the hoster says about the torrent of the transfer. */
     fun Transfer.syncedWithHoster(status: TransferStatus, progressInPercentage: Double, eta: Duration, speedBytesPerSecond: Long, remoteId: String?) {
+        val gotFurther = progressInPercentage > this.progressInPercentage ||
+            status != transferStatus && (status in DOWNLOADED || transferStatus in DOWNLOADED)
+        progressedAt = if (gotFurther) Instant.now() else lastProgress
         moveTo(status)
         this.progressInPercentage = progressInPercentage
         this.eta = eta
@@ -172,6 +181,8 @@ object TransferLifecycle {
     fun Transfer.restart(filesAtHoster: Boolean) {
         failedUploadsToDrive = 0
         failedAddsToHoster = 0
+        triedHosters = emptyList()
+        progressedAt = null
         resetProgress()
         if (filesAtHoster) {
             moveTo(READY_TO_BE_DOWNLOADED)
@@ -179,5 +190,18 @@ object TransferLifecycle {
             remoteId = null
             moveTo(ADDED)
         }
+    }
+
+    /** The [Transfer.source] got nowhere with the torrent, it is added to the hoster [next], which has it [cached] or not. */
+    fun Transfer.changeHoster(next: String, cached: Boolean, reason: String) {
+        triedHosters = triedHosters + source
+        source = next
+        cachedAtHoster = cached
+        failedAddsToHoster = 0
+        remoteId = null
+        progressedAt = null
+        resetProgress()
+        moveTo(ADDED)
+        feedbackMessage = reason
     }
 }

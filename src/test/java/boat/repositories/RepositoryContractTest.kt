@@ -1,5 +1,8 @@
 package boat.repositories
 
+import boat.hoster.HosterCounts
+import boat.hoster.HosterEvent
+import boat.hoster.MongoHosterStatistics
 import boat.media.MediaItem
 import boat.media.MediaType
 import boat.queue.QueueService
@@ -63,6 +66,37 @@ internal abstract class RepositoryContractTest {
 
     // MongoDB keeps milliseconds
     private fun now() = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+
+    @Test
+    fun shouldCountPerHoster() {
+        val statistics = MongoHosterStatistics(template)
+        assertThat(statistics.all()).isEmpty()
+
+        repeat(2) { statistics.count("Torbox", HosterEvent.ADDED, takenOver = false) }
+        statistics.count("Torbox", HosterEvent.STALLED, takenOver = false)
+        statistics.count("Alldebrid", HosterEvent.ADDED, takenOver = true)
+        statistics.count("Alldebrid", HosterEvent.FINISHED, takenOver = true)
+        statistics.count("Alldebrid", HosterEvent.FAILED, takenOver = true)
+
+        assertThat(statistics.all()).containsExactly(
+            HosterCounts("Alldebrid", added = 1, finished = 1, failed = 1, takenOver = 1, takenOverFinished = 1),
+            HosterCounts("Torbox", added = 2, stalled = 1),
+        )
+    }
+
+    @Test
+    fun shouldReadATransferSavedBeforeItsHosterCouldChange() {
+        val transfer = Transfer(id = "t-1", source = "Torbox", triedHosters = listOf("Premiumize"), cachedAtHoster = true, progressedAt = now(), updated = now())
+        transferRepository.save(transfer)
+        assertThat(transferRepository.findById("t-1").get()).isEqualTo(transfer.copy(version = 0))
+
+        val collection = template.getCollection(template.getCollectionName(Transfer::class.java))
+        collection.updateOne(Document("_id", "t-1"), Document("\$unset", Document(mapOf("triedHosters" to "", "cachedAtHoster" to "", "progressedAt" to ""))))
+        val older = transferRepository.findById("t-1").get()
+        assertThat(older.triedHosters).isEmpty()
+        assertThat(older.cachedAtHoster).isFalse()
+        assertThat(older.progressedAt).isNull()
+    }
 
     @Test
     fun shouldKeepTheFakesByTheirInfoHash() {
