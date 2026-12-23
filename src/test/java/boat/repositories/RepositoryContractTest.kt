@@ -30,9 +30,11 @@ import boat.security.UserRepository
 import boat.transfer.TransferRepository
 import boat.search.FakeReleaseRepository
 import boat.search.StoredFakeReleases
+import boat.subtitles.MongoSpokenLanguageStore
 import boat.subtitles.MongoSubtitleDownloadStore
 import boat.subtitles.MongoSubtitleFitStore
 import boat.subtitles.MongoTranscriptionStore
+import boat.subtitles.SpokenLanguageRecord
 import boat.subtitles.SubtitleFitRecord
 import boat.subtitles.TranscriptionService
 import boat.subtitles.TranscriptionState
@@ -181,6 +183,15 @@ internal abstract class RepositoryContractTest {
         assertThat(restarted.count(TranscriptionState.QUEUED)).isEqualTo(2)
         restarted.clear()
         assertThat(template.getCollection("transcriptions").countDocuments()).isEqualTo(1)
+    }
+
+    @Test
+    fun shouldKeepTheLanguagesHeardInTheVideos() {
+        val record = SpokenLanguageRecord("de5b6c81061e89f8", "ja", "0000000000020000", 131_072)
+        MongoSpokenLanguageStore(template).save(record)
+        MongoSpokenLanguageStore(template).save(record)
+
+        assertThat(MongoSpokenLanguageStore(template).records()).containsExactly(record)
     }
 
     @Test

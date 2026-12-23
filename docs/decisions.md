@@ -120,6 +120,12 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - The language of a movie's srt file is read from its text (`SubtitleLanguageDetector`) only if the name has none, and only
   by the renaming in the library: an upload is named before its file is there. In doubt it stays unknown and the file keeps
   its name, a wrong language would be worse. Episodes don't need it, their subtitles get the name of the episode anyway.
+- The language a transcription client heard is written into the video (`AudioLanguageTag`) only if the client is 80 %
+  sure and the track has none: a language the file has is never replaced, even if another one was heard. A mkv track
+  without the language element counts as English (the default of Matroska), so it is left alone too. Other tags don't keep a video
+  from being transcribed, they are wrong too often; only what a client heard does (`SpokenLanguages`).
+- Writing it changes the hash of the video. The one of before is kept (`SpokenLanguageRecord`), the subtitle services are
+  asked with it. Another program which hashes the file itself (a player, Bazarr) finds no hash match for it any more.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

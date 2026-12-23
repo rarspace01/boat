@@ -39,6 +39,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `SUBTITLE_LANGUAGES` | `en` | the languages subtitles are looked up in, two or three letter codes separated by commas, e.g. `en,de` |
 | `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
 | `TRANSCRIPTION_MAX_EXTRACTIONS` | `3` | how many videos (1 to 16) boat extracts the sound of at once for the transcription clients, each reads its whole video from the library |
+| `TRANSCRIPTION_TAG_AUDIO` | `true` | write the language a transcription client heard into the first audio track of a mkv or mp4 which has none, `false` leaves the videos as they are (e.g. on an rclone mount, which may upload the whole file again); see [Transcribing with faster-whisper](#transcribing-with-faster-whisper) |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
 | `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
@@ -391,6 +392,13 @@ done, which boat writes next to the video as `Video.en.srt` (an existing subtitl
 replaced). A transcription may take as long as it needs while the heartbeats come; the video of a client silent
 for 10 minutes is queued again (checked every minute; after 3 minutes if the client is back but doesn't work on it any more), after 3 tries the video counts as failed. It needs a local library (RCLONEDIR a folder,
 e.g. a mount), where the subtitles are written.
+
+When the client is at least 80 % sure which language it heard, transcribed or skipped, boat keeps it with the video, also when
+the video is renamed later: it isn't listened to again for another language. boat also writes the language into the first
+audio track of the video, if that has none, so Plex and VLC show it (`TRANSCRIPTION_TAG_AUDIO=false` turns that off).
+The file is changed in place: a mkv with `mkvpropedit` (of [MKVToolNix](https://mkvtoolnix.download), in the Docker image; without it mkv
+files are left alone), a mp4 by boat itself. An avi is left alone. This changes the hash OpenSubtitles knows the video by, so boat keeps the
+one of before and looks the video up with that. Clients from before this feature don't tell how sure they are, update them.
 
 The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Manage users*, *Add user* with the group *Transcription client*): it may
 only use the transcription api (`/boat/api/transcription`), none of the pages, and it is not written to the htpasswd

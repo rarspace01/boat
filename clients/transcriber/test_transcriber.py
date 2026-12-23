@@ -150,7 +150,7 @@ class TranscriberTest(unittest.TestCase):
         self.assertTrue(audio[3].startswith("Basic "))
         result = [c for c in FakeBoat.calls if c[0].endswith("/result")][0]
         self.assertEqual(result[0], "/boat/api/transcription/j1/result")
-        self.assertEqual(result[1], {"client": "pc", "language": "en"})
+        self.assertEqual(result[1], {"client": "pc", "language": "en", "probability": "0.970"})
         self.assertIn(b"00:00:01,000 --> 00:00:02,000", result[2])
         self.assertTrue(result[3].startswith("Basic "))
 
@@ -170,7 +170,7 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual(whisper.transcribed, [])
         skip = [c for c in FakeBoat.calls if c[0].endswith("/skip")][0]
         self.assertEqual(skip[0], "/boat/api/transcription/j3/skip")
-        self.assertEqual(skip[1], {"client": "pc", "language": "ja"})
+        self.assertEqual(skip[1], {"client": "pc", "language": "ja", "probability": "0.950"})
         self.assertEqual([c for c in FakeBoat.calls if c[0].endswith("/result")], [])
 
     def test_skips_a_video_without_speech_or_of_an_unsure_language(self):

@@ -151,6 +151,11 @@ To build it yourself: `docker build -t boat-transcriber .`, for NVIDIA `docker b
 for AMD `docker build -f Dockerfile.rocm -t boat-transcriber:rocm .`.
 The model is downloaded on the first start and kept in the volume.
 
+## The language of the video
+
+The client tells boat which language it heard and how sure it is. From 80 % on boat keeps it and writes it into the
+audio track of the video (see boat's README). An older client doesn't tell how sure it is: its videos are transcribed, but not tagged.
+
 ## Without Docker
 
 ```shell

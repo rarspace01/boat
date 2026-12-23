@@ -154,9 +154,10 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         @RequestParam(value = "language", required = false) language: String?,
         @RequestParam(value = "reason", required = false) reason: String?,
         authentication: Authentication,
+        @RequestParam(value = "probability", required = false) probability: Double? = null,
     ): ResponseEntity<Any> {
         val name = clientName(authentication, client) ?: return badClient()
-        return if (transcriptions.skip(id, name, language?.ifBlank { null }, reason)) ResponseEntity.noContent().build() else notYours()
+        return if (transcriptions.skip(id, name, language?.ifBlank { null }, reason, probability)) ResponseEntity.noContent().build() else notYours()
     }
 
     @PostMapping("/{id}/result")
@@ -166,6 +167,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         @RequestParam("language") language: String,
         request: HttpServletRequest,
         authentication: Authentication,
+        @RequestParam(value = "probability", required = false) probability: Double? = null,
     ): ResponseEntity<Any> {
         val name = clientName(authentication, client) ?: return badClient()
         // read at most one byte more than allowed, a longer body isn't read to its end
@@ -174,7 +176,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
             return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).contentType(MediaType.TEXT_PLAIN)
                 .body("at most ${TranscriptionService.MAX_SUBTITLE_BYTES} bytes")
         }
-        return when (val result = transcriptions.complete(id, name, srt, language)) {
+        return when (val result = transcriptions.complete(id, name, srt, language, probability)) {
             is TranscriptionService.Result.Written -> ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("fileName" to result.fileName))
             TranscriptionService.Result.NotYours -> notYours()
             is TranscriptionService.Result.Unavailable -> unavailable(result.reason)

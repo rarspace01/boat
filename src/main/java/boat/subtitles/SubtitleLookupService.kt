@@ -45,6 +45,8 @@ class SubtitleLookupService internal constructor(
     private val query: (String) -> SubtitleQuery? = { null },
     private val workers: Int = 1,
     private val providers: List<SubtitleProvider> = emptyList(),
+    /** What a video boat wrote its language into was before ([SpokenLanguages.original]), by its hash now. */
+    private val original: (String) -> SpokenLanguages.Original? = { null },
 ) {
     /** One for each of the [providers], kept from one lookup to the next, until the day ends ([breakersOfToday]). */
     private val breakers: Map<String, CircuitBreaker> = providers.associate { provider ->
@@ -80,7 +82,7 @@ class SubtitleLookupService internal constructor(
     }
 
     @Autowired
-    constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders) : this(
+    constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders, spokenLanguages: SpokenLanguages) : this(
         openSubtitles,
         SubtitleLookupCache(SubtitleLookupCache.file(settings.cacheDir)),
         Executor { Thread.ofVirtual().start(it) },
@@ -89,6 +91,7 @@ class SubtitleLookupService internal constructor(
         { relativePath -> SubtitleQueries.of(relativePath) { mediaProxyService.seriesImdbIdOf(it, MediaType.Series) } },
         WORKERS,
         providers.all,
+        spokenLanguages::original,
     )
 
     private val providerNames = providers.map { it.name }
@@ -263,7 +266,9 @@ class SubtitleLookupService internal constructor(
             return null
         }
         val searchStart = System.nanoTime()
-        val (search, answered) = search(relativePath, hash, size, running)
+        // the services know the video as it was released, not with the language boat wrote into it
+        val released = original(hash) ?: SpokenLanguages.Original(hash, size)
+        val (search, answered) = search(relativePath, released.hash, released.size, running)
         running.searched(System.nanoTime() - searchStart)
         return when (search) {
             is SubtitleSearch.Found -> {

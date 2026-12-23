@@ -170,9 +170,10 @@ class Boat:
         if status != 204:
             raise RuntimeError(f"heartbeat: HTTP {status} {body[:200]!r}")
 
-    def result(self, job_id, srt, language):
+    def result(self, job_id, srt, language, probability):
         """The file name boat wrote, None if boat didn't take it (the reason is logged)."""
-        status, body = self._send(f"/{job_id}/result", {"language": language}, srt.encode("utf-8"), "application/x-subrip")
+        params = {"language": language, "probability": f"{probability:.3f}"}
+        status, body = self._send(f"/{job_id}/result", params, srt.encode("utf-8"), "application/x-subrip")
         if status == 200:
             return json.loads(body)["fileName"]
         if status == 409:
@@ -180,9 +181,11 @@ class Boat:
         log.warning("boat didn't take the subtitle: HTTP %s %s", status, body[:300].decode("utf-8", "replace"))
         return None
 
-    def skip(self, job_id, language, reason=None):
+    def skip(self, job_id, language, reason=None, probability=0.0):
         """The video speaks [language], not one boat wants (None: no speech, or not sure which), it isn't transcribed."""
         params = {"language": language or ""}
+        if language:
+            params["probability"] = f"{probability:.3f}"  # boat only writes a sure language into the video
         if reason:
             params["reason"] = reason[:300]
         status, body = self._send(f"/{job_id}/skip", params)
@@ -540,14 +543,14 @@ def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=tim
         if skip is not None:
             reported, reason = skip
             log.info("%s skipped: %s", job["relativePath"], reason or f"speaks {language}, wanted {', '.join(job['languages'])}")
-            retried(lambda: boat.skip(job["id"], reported, reason))
+            retried(lambda: boat.skip(job["id"], reported, reason, probability))
             return None
         segments = whisper.transcribe(audio, language, heart.ours)
         if not heart.ours():
             raise NotOurs()
         srt = to_srt(segments)
         # the transcript is kept while boat restarts
-        file_name = retried(lambda: boat.result(job["id"], srt, language))
+        file_name = retried(lambda: boat.result(job["id"], srt, language, probability))
         log.info("%s written in %.0f minutes", file_name, (time.monotonic() - started) / 60)
         return file_name
     except NotOurs as error:

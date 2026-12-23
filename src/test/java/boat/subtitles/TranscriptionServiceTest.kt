@@ -450,4 +450,33 @@ internal class TranscriptionServiceTest {
         assertThat(work[1].working.map { it.relativePath }).containsExactly("Movies/Dobi/Dobi.mkv")
         assertThat(work[1].averagePerVideo).isNull()
     }
+
+    @Test
+    fun `should keep a language only if the client is sure and skip the video by it after it was renamed`() {
+        val tagged = mutableListOf<String>()
+        val languages = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() }, { file, language -> tagged += "${file.name} $language"; false })
+        val service = TranscriptionService(store, { currentLibrary() }, { canExtractAudio }, { now }, spokenLanguages = languages)
+        val videos = listOf("Dobi", "Kebi", "Arapef", "Osugol").map { "Movies/$it/$it.mkv" }
+        videos.forEachIndexed { index, path -> video(path).writeBytes(ByteArray(200_000) { (it % (index + 2)).toByte() }) }
+        service.enqueue(videos)
+
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", "ja", probability = 0.95)
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", "ja", probability = 0.6)
+        // an older client doesn't tell
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", "ja")
+        service.complete(service.claim("anna/pc")!!.id, "anna/pc", srt, "en", 0.9)
+        assertThat(tagged).containsExactly("Dobi.mkv ja", "Osugol.mkv en")
+
+        File(library, videos[0]).renameTo(File(library, "Movies/Dobi/Dobi (2001).mkv"))
+        File(library, videos[1]).renameTo(File(library, "Movies/Kebi/Kebi (2001).mkv"))
+        service.enqueue(listOf("Movies/Dobi/Dobi (2001).mkv", "Movies/Kebi/Kebi (2001).mkv"), listOf("de"))
+
+        assertThat(service.claim("anna/pc")!!.relativePath).isEqualTo("Movies/Kebi/Kebi (2001).mkv")
+        val known = service.status("Movies/Dobi/Dobi (2001).mkv")!!
+        assertThat(known.state).isEqualTo(TranscriptionState.SKIPPED)
+        assertThat(known.error).isEqualTo("speaks Japanese, not German")
+        // in the language it speaks it is handed out
+        assertThat(service.enqueue(listOf("Movies/Dobi/Dobi (2001).mkv"), listOf("ja"))).isEqualTo(1)
+        assertThat(service.claim("bert/gpu")!!.relativePath).isEqualTo("Movies/Dobi/Dobi (2001).mkv")
+    }
 }

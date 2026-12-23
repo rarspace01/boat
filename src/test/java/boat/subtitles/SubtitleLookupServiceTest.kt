@@ -66,6 +66,28 @@ internal class SubtitleLookupServiceTest {
     }
 
     @Test
+    fun `should look a video boat wrote its language into up by the hash and size it was released with`() {
+        val path = video("Series-Shows/D/Dobi/tagged.mkv")
+        val provider = object : SubtitleProvider {
+            var searched: Pair<String, Long>? = null
+            override val name = "test"
+            override fun fetch(url: String): Fetched = Fetched.Failed("not asked")
+            override fun searchByHash(hash: String, size: Long, languages: Collection<String>): SubtitleSearch {
+                searched = hash to size
+                return SubtitleSearch.Found(emptyList())
+            }
+        }
+        val service = SubtitleLookupService(openSubtitles, cache, { it.run() }, { now }, { it.nameWithoutExtension }, providers = listOf(provider),
+            original = { if (it == "tagged") SpokenLanguages.Original("released", 4711) else null })
+
+        service.lookup(base, listOf(path), listOf("de"))
+
+        assertThat(asked.single()).contains("moviehash=released")
+        assertThat(provider.searched).isEqualTo("released" to 4711L)
+        assertThat(service.result(path, 1)).isNotNull()
+    }
+
+    @Test
     fun `should look several videos up at a time and tell how long hashing and asking took`() {
         val sent = java.util.Collections.synchronizedList(mutableListOf<String>())
         val client = FakeOpenSubtitlesTransport.client(FakeOpenSubtitlesTransport({ request -> sent += request.url; HttpHelper.PageResponse(200, match) }))

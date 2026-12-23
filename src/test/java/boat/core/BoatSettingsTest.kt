@@ -58,6 +58,12 @@ internal class BoatSettingsTest {
     }
 
     @Test
+    fun shouldTagTheAudioUnlessItIsTurnedOff() {
+        assertThat(BoatSettings.of().transcriptionTagAudio).isTrue
+        assertThat(with(BoatSettings.TRANSCRIPTION_TAG_AUDIO, "false").transcriptionTagAudio).isFalse
+    }
+
+    @Test
     fun shouldCacheMediaLookupsForTheSetDays() {
         assertThat(BoatSettings.of().mediaCacheTtlDays).isEqualTo(90)
         assertThat(BoatSettings.of().mediaCacheNotFoundTtlDays).isEqualTo(7)

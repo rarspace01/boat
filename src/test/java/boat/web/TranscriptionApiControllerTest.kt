@@ -27,10 +27,10 @@ internal class TranscriptionApiControllerTest {
     @Test
     fun `should answer 503 while the library isn't there, which the clients ask again on`() {
         every { transcriptions.notConfiguredReason } returns "not mounted"
-        every { transcriptions.complete("1", "anna/pc", any(), "en") } returns TranscriptionService.Result.Unavailable("not mounted")
+        every { transcriptions.complete("1", "anna/pc", any(), "en", 0.9) } returns TranscriptionService.Result.Unavailable("not mounted")
 
         val claim = controller.claim("pc", anna)
-        val result = controller.result("1", "pc", "en", MockHttpServletRequest(), anna)
+        val result = controller.result("1", "pc", "en", MockHttpServletRequest(), anna, 0.9)
 
         assertThat(listOf(claim, result).map { it.statusCode.value() to it.body }).containsOnly(503 to "not mounted")
         assertThat(audioStatus(TranscriptionService.Video.Unavailable("not mounted"))).isEqualTo(503)
