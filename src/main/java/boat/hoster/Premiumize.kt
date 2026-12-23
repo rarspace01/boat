@@ -4,7 +4,6 @@ import boat.core.BoatSettings
 import boat.core.HttpUser
 import boat.releases.MagnetUris
 import boat.search.SearchHit
-import boat.transfer.TransferStatus
 import boat.core.TorrentFile
 import boat.core.Formatting
 import boat.core.HttpHelper
@@ -17,7 +16,6 @@ import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Pattern
 
 /**
@@ -34,9 +32,6 @@ class Premiumize(
     private val apiKey: String get() = settings.premiumizeApiKey.orEmpty()
 
     private val jsonMapper = JsonMapper.builder().build()
-
-    /** The bytes of the finished transfers by their remote id, see [withSizes]. */
-    private val sizesOfFinished = ConcurrentHashMap<String, Long>()
 
     /**
      * For already cached torrents the id returned by transfer/create differs from the id in transfer/list,
@@ -104,39 +99,6 @@ class Premiumize(
         hosterTransfers = parseRemoteTorrents(responseTorrents)
         return hosterTransfers
     }
-
-    /**
-     * The transfer list has no size. A running transfer may tell it in its message ([extractSizeFromString]), for a
-     * finished one its files are asked for, once: their size doesn't change any more.
-     */
-    override fun withSizes(transfers: List<HosterTransfer>): List<HosterTransfer> {
-        sizesOfFinished.keys.retainAll(transfers.map { it.remoteId }.toSet())
-        return transfers.chunked(PARALLEL_SIZE_REQUESTS).flatMap { chunk ->
-            Parallel.all(chunk.map { transfer -> { if (transfer.size.isEmpty()) transfer.copy(size = sizeText(sizeOfFinished(transfer))) else transfer } })
-        }
-    }
-
-    /** The bytes of the files of a finished transfer, 0 if it isn't finished or they can't be read. */
-    private fun sizeOfFinished(transfer: HosterTransfer): Long {
-        if (transfer.remoteTransferStatus != TransferStatus.READY_TO_BE_DOWNLOADED) return 0
-        sizesOfFinished[transfer.remoteId]?.let { return it }
-        val size = try {
-            when {
-                isSingleFileTorrent(transfer) ->
-                    jsonMapper.readTree(get("item/details?id=" + Formatting.urlEncode(transfer.fileId))).path("size").asLong(0)
-                // without a folder of its own (e.g. in an external cloud) the root would be listed
-                transfer.folderId.isNullOrBlank() || transfer.folderId == "null" -> 0
-                else -> getFiles(transfer).sumOf { it.filesize }
-            }
-        } catch (e: Exception) {
-            log.warn("could not read the size of [{}] at Premiumize: {}", transfer.name, e.message)
-            0
-        }
-        if (size > 0) sizesOfFinished[transfer.remoteId] = size
-        return size
-    }
-
-    private fun sizeText(bytes: Long): String = if (bytes > 0) Formatting.humanReadableByteCountBinary(bytes) else ""
 
     override fun getPrio(): Int {
         return 1
@@ -313,7 +275,6 @@ class Premiumize(
                         HosterTransfer(
                             source = getName(),
                             name = localNode["name"].asString(),
-                            size = sizeText(extractSizeFromString(localNode["message"].asString())),
                             magnetUri = if (src.contains("btih")) src else "",
                             remoteId = localNode["id"].asString(),
                             remoteStatusText = status,
@@ -340,12 +301,6 @@ class Premiumize(
     /** The speed in a transfer message like "3.5 MB/s from 12 peers", 0 without one. */
     private fun extractSpeedFromString(message: String): Long {
         val match = SPEED_PATTERN.find(message) ?: return 0
-        return Formatting.parseByteSize(match.groupValues[1], match.groupValues[2]) ?: 0
-    }
-
-    /** The size in a transfer message like "12% of 3.4 GB", 0 without one: the message is free text, its form isn't documented. */
-    private fun extractSizeFromString(message: String): Long {
-        val match = SIZE_PATTERN.find(message) ?: return 0
         return Formatting.parseByteSize(match.groupValues[1], match.groupValues[2]) ?: 0
     }
 
@@ -415,10 +370,6 @@ class Premiumize(
     companion object {
         private const val API_URL = "https://www.premiumize.me/api/"
         private val SPEED_PATTERN = Regex("(\\d+(?:\\.\\d+)?)\\s*((?:[KMGT]i?)?B)/s", RegexOption.IGNORE_CASE)
-        private val SIZE_PATTERN = Regex("\\bof\\s+(\\d+(?:\\.\\d+)?)\\s*((?:[KMGT]i?)?B)\\b(?!/s)", RegexOption.IGNORE_CASE)
-
-        /** How many finished transfers are asked for their size at the same time. */
-        private const val PARALLEL_SIZE_REQUESTS = 5
         private const val MAXIMUM_QUERY_CACHE_SIZE = 100
 
         /** An added transfer which isn't listed yet is looked for again after this. */

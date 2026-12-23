@@ -188,17 +188,6 @@ class HosterGateway(
             Parallel.all(multifileHosterListForDownloads.map { multifileHoster -> { multifileHoster.getTransfers() } }).flatten()
         }
 
-    /**
-     * The [hosterTransfers] with the sizes their hoster doesn't list ([MultifileHoster.withSizes]). It costs more requests,
-     * so only the status page asks for it, not the jobs.
-     */
-    fun hosterTransfersWithSizes(): List<HosterTransfer> {
-        val transfers = hosterTransfers
-        return Parallel.all(multifileHosterListForDownloads.map { hoster ->
-            { hoster.withSizes(transfers.filter { it.source == hoster.getName() }) }
-        }).flatten()
-    }
-
     /** The torrents at the hosters changed, the next [hosterTransfers] asks them again. */
     fun forgetTransfers() {
         cachedTransfers.forget()

@@ -68,7 +68,6 @@ internal class StatusControllerTest {
         every { configurationService.getServiceMode() } returns Mode.SEARCH
         every { hosterGateway.getRemainingTrafficInMBByHoster() } returns mapOf("HosterA" to 2048.0, "HosterB" to 1024.0)
         every { hosterGateway.hosterTransfers } returns emptyList()
-        every { hosterGateway.hosterTransfersWithSizes() } returns emptyList()
         every { cloudService.isTargetFolderReady } returns true
         every { libraryIndex.isFilled } returns false
         every { cloudService.freeSpaceInBytes } returns 3L * 1024 * 1024 * 1024
@@ -96,8 +95,7 @@ internal class StatusControllerTest {
         assertThat(controller.status(admin)).contains("traffic left: 3.00 GiB (HosterA: 2.00 GiB, HosterB: 1.00 GiB)", "hosters for downloads")
 
         every { hosterGateway.hosterTransfers } returns listOf(HosterTransfer("HosterA", "Dobi.Fana.2020", remoteId = "r-7"))
-        every { hosterGateway.hosterTransfersWithSizes() } returns listOf(HosterTransfer("HosterA", "Dobi.Fana.2020", size = "1.40 GiB", remoteId = "r-7"))
-        assertThat(controller.status(admin)).contains("<li>HosterTransfer[Dobi.Fana.2020, HosterA, 1.40 GiB, remote r-7]</li>").doesNotContain("<!--")
+        assertThat(controller.status(admin)).contains("<li>HosterTransfer[Dobi.Fana.2020, HosterA, remote r-7]</li>").doesNotContain("<!--")
         assertThat(controller.status(user)).contains("torrents at the hosters: 1").doesNotContain("Dobi.Fana")
     }
 
