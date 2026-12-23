@@ -24,6 +24,9 @@ import java.util.concurrent.Executor
  * 3. queues what was found to be downloaded, found by id to be synced ([SubtitleDownloadService]), and
  * 4. queues the others to be transcribed ([TranscriptionService]), as is later a video whose subtitle didn't fit.
  *
+ * What is queued to be downloaded already stays and comes first, the new ones are put behind it. Everything asked for
+ * comes from the caches if they have it: the streams of the videos, the languages of the titles and the lookups.
+ *
  * A file may speak another language than its title was made in (a dub), which only a transcription client finds out.
  * Then that language counts: it is looked up in it and downloaded or transcribed ([follow]). A video whose lookup got no
  * answer is left to the next run, it isn't transcribed for nothing.
@@ -92,6 +95,9 @@ class SubtitleFlow internal constructor(
 
     val state: State get() = currentState
 
+    /** The subtitles queued to be downloaded, by a run or by the admin. */
+    val queuedDownloads: Int get() = downloads.queued
+
     private class Ended(reason: String) : Exception(reason, null, false, false)
 
     /** Starts a run, false if one is running or the library is no local folder. */
@@ -147,7 +153,8 @@ class SubtitleFlow internal constructor(
             if (lacks(path, language)) path to language else null
         }.toMap()
 
-        val underway = missing.filter { (path, language) -> downloads.isQueued(path, language) || isTranscribing(path) }
+        val queuedDownloads = downloads.queuedLanguages()
+        val underway = missing.filter { (path, language) -> names(path).any { language in queuedDownloads[it].orEmpty() || isTranscribing(it) } }
         val without = missing.filter { (path, language) -> path !in underway && isHopeless(path, language) }
         val open = missing - underway.keys - without.keys
         running.step = Step.LOOKING_UP
@@ -197,7 +204,10 @@ class SubtitleFlow internal constructor(
 
     /** The language a client heard in the video, if one listened to it. */
     private fun heardIn(root: File, path: String): String? =
-        transcriptions.status(path)?.takeIf { it.state == TranscriptionState.SKIPPED }?.language ?: spokenLanguages.of(File(root, path))
+        transcriptions.status(path)?.takeIf { it.state == TranscriptionState.SKIPPED }?.language ?: File(root, path).let { spokenLanguages.of(it, lookups.knownHash(path, it)) }
+
+    /** The names the video at [path] may be queued by: a mkv may have been an avi. */
+    private fun names(path: String): List<String> = if (path.endsWith(".mkv")) listOf(path, path.removeSuffix("mkv") + "avi") else listOf(path)
 
     private fun isTranscribing(path: String) =
         transcriptions.status(path)?.state.let { it == TranscriptionState.QUEUED || it == TranscriptionState.WORKING }

@@ -507,4 +507,16 @@ internal class TranscriptionServiceTest {
 
         assertThat(written).containsExactly("Movies/Opave/Opave.mkv Opave.en.srt en")
     }
+
+    @Test
+    fun `should find the mkv a queued avi became`() {
+        val avi = File(library, "Movies/Kebi/Old.avi").apply { parentFile.mkdirs(); writeText("video") }
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Old.avi"))
+        val mkv = File(library, "Movies/Kebi/Old.mkv")
+        avi.renameTo(mkv)
+
+        val job = service.claim("anna/pc")!!
+        assertThat(service.complete(job.id, "anna/pc", srt, "en")).isEqualTo(TranscriptionService.Result.Written("Old.en.srt"))
+    }
 }

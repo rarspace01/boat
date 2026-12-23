@@ -92,7 +92,13 @@ class SubtitleLookupService internal constructor(
         WORKERS,
         providers.all,
         spokenLanguages::original,
-    )
+    ) {
+        spokenLanguages.onChanged = { before, sizeBefore, after, hash ->
+            settings.rcloneDir?.let(::File)?.takeIf { before.startsWith(it) && after.startsWith(it) }?.let { root ->
+                cache.follow(before.relativeTo(root).path, sizeBefore, after.relativeTo(root).path, after.length(), after.lastModified(), hash)
+            }
+        }
+    }
 
     private val providerNames = providers.map { it.name }
 
@@ -180,6 +186,10 @@ class SubtitleLookupService internal constructor(
     /** What is known of the video at [relativePath] of [sizeBytes], null if it wasn't looked up (as it is now). */
     fun result(relativePath: String, sizeBytes: Long): SubtitleLookupCache.Lookup? = cache.get(relativePath)?.takeIf { it.size == sizeBytes }
 
+    /** The hash of the [video] at [relativePath] if it was read before and the video is still the same, else null. */
+    fun knownHash(relativePath: String, video: File): String? =
+        cache.get(relativePath)?.takeIf { it.size == video.length() && it.modified == video.lastModified() }?.hash
+
     /**
      * Looks the [videos] (paths below [libraryFolder]) up in [languages] (two letter codes). False if a lookup is
      * running, there is nothing to look up or no api key.
@@ -262,13 +272,17 @@ class SubtitleLookupService internal constructor(
         if (!file.isFile) return null
         val size = file.length()
         val modified = file.lastModified()
-        if (cache.get(relativePath)?.isValid(size, modified, languages, clock(), providerNames) == true) {
+        val cached = cache.get(relativePath)
+        if (cached?.isValid(size, modified, languages, clock(), providerNames) == true) {
             running.fromCacheCount.incrementAndGet()
             return null
         }
+        // only the languages the cache doesn't tell, the others stay as they are in it
+        val missing = languages.filterNot { cached?.isValid(size, modified, listOf(it), clock(), providerNames) == true }
+        fun keep(lookup: SubtitleLookupCache.Lookup) = cache.put(relativePath, cached?.let(lookup::with) ?: lookup)
         val hashStart = System.nanoTime()
         // a file which can't be read on the mount often can the second time
-        val hash = runCatching { hash(file) }.recoverCatching { hash(file) }.getOrElse { e ->
+        val hash = knownHash(relativePath, file) ?: runCatching { hash(file) }.recoverCatching { hash(file) }.getOrElse { e ->
             logger.warn("the hash of {} can't be read: {}", relativePath, e.message)
             running.failedCount.incrementAndGet()
             return null
@@ -276,18 +290,18 @@ class SubtitleLookupService internal constructor(
         running.hashed(System.nanoTime() - hashStart)
         if (hash == null) {
             // too small to be hashed, nobody has it
-            cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, null, languages, clock().toEpochMilli(), emptyList(), providers = providerNames))
+            keep(SubtitleLookupCache.Lookup(size, modified, null, missing, clock().toEpochMilli(), emptyList(), providers = providerNames))
             return null
         }
         val searchStart = System.nanoTime()
         // the services know the video as it was released, not with the language boat wrote into it
         val released = original(file, hash) ?: SpokenLanguages.Original(hash, size)
-        val (search, answered) = search(relativePath, released.hash, released.size, languages, running)
+        val (search, answered) = search(relativePath, released.hash, released.size, missing, running)
         running.searched(System.nanoTime() - searchStart)
         return when (search) {
             is SubtitleSearch.Found -> {
                 failedInARow.set(0)
-                cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, hash, languages, clock().toEpochMilli(), search.matches, providers = answered))
+                keep(SubtitleLookupCache.Lookup(size, modified, hash, missing, clock().toEpochMilli(), search.matches, providers = answered))
                 null
             }
             is SubtitleSearch.Refused -> "OpenSubtitles refused the api key (HTTP ${search.status}), check OPENSUBTITLES_APIKEY"

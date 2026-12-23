@@ -70,6 +70,7 @@ class SubtitleFlowController(
             is SubtitleFlow.State.Failed -> p { b { +"Ended early: ${state.reason}" } }
             else -> {}
         }
+        if (flow.queuedDownloads > 0) p { +"${flow.queuedDownloads} subtitles are queued to download. They are kept and come first, new ones are put behind them." }
         p { a(href = "./subtitleQueues") { +"What is downloaded and transcribed" } }
         embedded()
     }
@@ -86,7 +87,7 @@ class SubtitleFlowController(
         ul {
             li { +"${outcome.downloading} queued to download" }
             li { +"${outcome.transcribing} queued to be transcribed" }
-            if (outcome.underway > 0) li { +"${outcome.underway} were queued already" }
+            if (outcome.underway > 0) li { +"${outcome.underway} were queued already and stay as they are" }
             if (outcome.unanswered > 0) li { +"${outcome.unanswered} couldn't be looked up, start it again later for them" }
             if (outcome.without > 0) li { +"${outcome.without} left out: no speech was heard, or their subtitle was written before and is gone" }
             if (outcome.unknownTitles > 0) li { +"${outcome.unknownTitles} of a title whose language isn't known, English was taken" }

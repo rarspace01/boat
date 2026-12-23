@@ -103,6 +103,12 @@ class SubtitleEmbedder(private val mkvmerge: String = "mkvmerge", private val ff
 
     companion object {
         private val logger by LoggerDelegate()
+
+        /** Where [video] is now: the mkv made of it if it was an avi, else itself. */
+        fun current(video: File): File =
+            if (video.extension.equals("avi", ignoreCase = true) && !video.isFile) File(video.parentFile, "${video.nameWithoutExtension}.mkv").takeIf { it.isFile } ?: video
+            else video
+
         private val MP4 = setOf("mp4", "m4v")
         val EXTENSIONS = MP4 + "mkv" + "avi"
         /** No extension of a video, a player or boat doesn't take the unfinished file for one. */

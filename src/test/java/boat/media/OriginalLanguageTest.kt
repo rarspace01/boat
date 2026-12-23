@@ -57,8 +57,14 @@ internal class OriginalLanguageTest {
         every { tvdb.findById(any()) } throws RuntimeException("down")
         every { tmdb.findById(any(), any()) } returns item("{tmdb-5}", MediaType.Series, null)
 
-        assertThat(media().originalLanguageOf("{tvdb-5}", MediaType.Series)).isNull()
-        assertThat(media().originalLanguageOf("{tmdb-5}", MediaType.Series)).isNull()
+        val media = media()
+        repeat(2) {
+            assertThat(media.originalLanguageOf("{tvdb-5}", MediaType.Series)).isNull()
+            assertThat(media.originalLanguageOf("{tmdb-5}", MediaType.Series)).isNull()
+        }
+        // an outage is asked again, a title without a language isn't
+        verify(exactly = 2) { tvdb.findById("5") }
+        verify(exactly = 1) { tmdb.findById("5", MediaType.Series) }
         assertThat(media().originalLanguageOf("no id", MediaType.Series)).isNull()
     }
 }

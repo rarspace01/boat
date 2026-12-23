@@ -313,6 +313,11 @@ which is already in the library, tick *also check the files which already have a
 5. A file which turns out to speak another language (a dub) gets a subtitle in that one: it is looked up again in it, and
    transcribed if there is none.
 
+Downloads which are queued already stay in the queue and come first, a video queued in its own language isn't looked up again. A
+second run is quick, it takes from the caches what they have: what `ffprobe` read, the languages of the titles, the hashes and
+the lookups (asked again after 30 days, after 7 if nothing was found). A lookup in another language only asks for that one, and
+stays valid when boat itself changes the video.
+
 A video whose lookup got no answer isn't transcribed, start it again later for those. It only runs when started. `SUBTITLE_LANGUAGES`
 doesn't matter for it, that is for the subtitles in other languages of the next section.
 

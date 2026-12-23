@@ -117,6 +117,9 @@ class SubtitleDownloadService internal constructor(
     /** The last [limit] subtitles downloaded or rejected after syncing, by the path of their video, the latest first. */
     fun lastDownloaded(limit: Int): List<Pair<String, SubtitleDownloadQueue.Downloaded>> = queue.lastDownloaded(limit)
 
+    /** The languages queued for each video. */
+    fun queuedLanguages(): Map<String, Set<String>> = queue.languages()
+
     fun isQueued(relativePath: String, language: String): Boolean = queue.isQueued(relativePath, language)
 
     /**
@@ -222,7 +225,12 @@ class SubtitleDownloadService internal constructor(
         while (!queue.paused) {
             val item = queue.next(::eligible) ?: break
             val video = File(root, item.relativePath)
-            if (!video.isFile) { queue.drop(item); continue }
+            if (!video.isFile) {
+                // an avi which became a mkv with its first subtitle
+                val current = SubtitleEmbedder.current(video)
+                if (current.isFile) queue.move(item, current.relativeTo(root).path) else queue.drop(item)
+                continue
+            }
             existing(video, item.language)?.let { queue.done(item, it.name, clock()); continue }
             // checked before the download is asked for, which is counted
             if (item.sync && !sync.isAvailable) return pauseWith("ffsubsync is not installed, the subtitles found by id can't be synced")

@@ -147,7 +147,7 @@ class TranscriptionService internal constructor(
      */
     private fun find(record: TranscriptionRecord): Video {
         val root = library() ?: return Video.Unavailable(NO_LIBRARY)
-        val video = File(root, record.relativePath)
+        val video = SubtitleEmbedder.current(File(root, record.relativePath))
         return when {
             video.isFile -> Video.Found(video, wanted(record))
             File(root, record.relativePath.substringBefore('/')).list().isNullOrEmpty() -> Video.Unavailable(EMPTY_LIBRARY)

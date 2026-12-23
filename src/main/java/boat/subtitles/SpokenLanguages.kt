@@ -43,6 +43,10 @@ class SpokenLanguages internal constructor(
     /** The hash and size of a video before boat changed it. */
     data class Original(val hash: String, val size: Long)
 
+    /** Called with a video boat changed: as it was, its size then, as it is now and its hash now. */
+    @Volatile
+    internal var onChanged: (File, Long, File, String?) -> Unit = { _, _, _, _ -> }
+
     private val writing = Any()
     private val records = ConcurrentHashMap<String, SpokenLanguageRecord>()
 
@@ -100,6 +104,7 @@ class SpokenLanguages internal constructor(
         val written = write() ?: return
         val after = hash(written)
         if (known != null && after != null && after != before) save(known.copy(id = after))
+        onChanged(video, size, written, after)
         if (annotate) writeInto(written, known?.language)
     }
 
@@ -122,10 +127,10 @@ class SpokenLanguages internal constructor(
         }
     }
 
-    /** The language heard in [video] before, whatever its name was then. Null if it isn't known. */
-    fun of(video: File): String? {
+    /** The language heard in [video] before, whatever its name was then. Null if it isn't known. [hash] saves reading it. */
+    fun of(video: File, hash: String? = null): String? {
         if (records.isEmpty() || !video.isFile) return null
-        return runCatching { hash(video) }.getOrNull()?.let { records[it]?.language }
+        return (hash ?: runCatching { this.hash(video) }.getOrNull())?.let { records[it]?.language }
     }
 
     /**

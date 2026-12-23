@@ -26,6 +26,7 @@ internal class SubtitleFlowTest {
         every { mock.canFetch(any()) } returns true
         every { mock.canSync } returns true
         every { mock.downloaded(any()) } returns emptyList()
+        every { mock.queuedLanguages() } returns emptyMap()
         every { mock.enqueue(any(), any(), any()) } answers { firstArg<List<String>>().size }
     }
     private val transcriptions by lazy { TranscriptionService(InMemoryTranscriptionStore(), { library }, { true }, Instant::now) }
@@ -63,6 +64,7 @@ internal class SubtitleFlowTest {
         every { analysis.analyse(any(), any(), any()) } returns true
         every { analysis.state } returns ReencodeAnalysisService.State.Analysed(Instant.now(), Instant.now(), analysed, true, false, 0, subtitleFiles)
         every { lookups.isConfigured } returns true
+        every { lookups.knownHash(any(), any()) } returns null
         every { lookups.state } returns SubtitleLookupService.State.Idle
         every { lookups.result(any(), any()) } returns null
         every { lookups.lookup(any(), any<Map<String, List<String>>>()) } answers { secondArg<Map<String, List<String>>>().forEach(::lookup); true }
@@ -104,8 +106,11 @@ internal class SubtitleFlowTest {
             unanswered = 1, without = 0, unknownTitles = 1))
 
         // once more: what is queued stays queued
-        every { downloads.isQueued(any(), any()) } answers { firstArg<String>() in listOf(movie, "${episode}1.mkv") }
+        // the episode was an avi when it was queued
+        every { downloads.queuedLanguages() } returns mapOf(movie to setOf("en", "de"), "${episode}1.avi" to setOf("ja"))
+        lookedUp.clear()
         flow.start()
+        assertThat(lookedUp.keys).containsExactly("${episode}4.mkv")
         assertThat(outcome().underway).isEqualTo(4)
         assertThat(outcome().transcribing).isZero()
     }

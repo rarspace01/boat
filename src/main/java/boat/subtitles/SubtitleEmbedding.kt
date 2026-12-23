@@ -93,9 +93,7 @@ class SubtitleEmbedding internal constructor(
             val record = synchronized(lock) { records.values.firstOrNull { it.problem == null } } ?: return
             // not mounted: later
             val root = library()?.takeIf { !it.list().isNullOrEmpty() } ?: return
-            val named = File(root, record.video)
-            // another subtitle of an avi made a mkv of it
-            val video = named.takeIf { it.isFile } ?: File(named.parentFile, "${named.nameWithoutExtension}.mkv")
+            val video = SubtitleEmbedder.current(File(root, record.video))
             val subtitle = File(root, record.id)
             if (!video.isFile || !subtitle.isFile) { remove(record); continue }
             if (!isUtf8(subtitle)) { save(record.copy(problem = "the subtitle is not UTF-8")); continue }
