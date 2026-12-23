@@ -34,24 +34,39 @@ for _ in $(seq 30); do grep -q '/claim$' "$work/boat.log" && break; sleep 1; don
 grep -q '/claim$' "$work/boat.log" || { echo "the client never asked for a video"; exit 1; }
 "$BOAT_HOME/contribute.sh" stop
 
-# macOS can speak: a sentence between silence, with the engine the script chose (MLX on an Apple chip with a gpu)
-if command -v say >/dev/null; then
-    say -o "$work/speech.aiff" "The weather is nice today, and we are going for a walk in the forest."
-    afconvert -f flac -d flac@16000 -c 1 "$work/speech.aiff" "$work/speech.flac"
-    device=$(sed -n 's/.* loading [^ ]* on \([a-z]*\).*/\1/p' "$BOAT_HOME/transcriber.log" | head -n 1)
-    [ "$device" = mlx ] || echo "::warning::MLX wasn't used on this machine but $device: $(tail -n 1 "$BOAT_HOME/test.log")"
-    (cd "$BOAT_HOME" && WHISPER_DEVICE=$device HF_HOME="$BOAT_HOME/models" venv/bin/python - "$work/speech.flac" <<'PYTHON'
+# a synthesized sentence between silence, with the engine the script chose (MLX on an Apple chip with a gpu)
+speech="$PWD/test_speech.mp3"
+device=$(sed -n 's/.* loading [^ ]* on \([a-z]*\).*/\1/p' "$BOAT_HOME/transcriber.log" | head -n 1)
+if [ "$(uname -s)" = Darwin ] && [ "$device" != mlx ]; then
+    echo "warning: MLX wasn't used on this machine but $device: $(tail -n 1 "$BOAT_HOME/test.log")"
+fi
+(cd "$BOAT_HOME" && WHISPER_DEVICE=$device HF_HOME="$BOAT_HOME/models" venv/bin/python - "$speech" <<'PYTHON'
+import io
 import os
 import sys
 import threading
 import time
 
+import av
 import numpy
 
 import transcriber
 
-with open(sys.argv[1], "rb") as f:
-    speech = transcriber.decode_audio(f.read())
+
+def as_flac(path):
+    """The sound of the file as boat sends it: 16 kHz mono FLAC."""
+    flac = io.BytesIO()
+    with av.open(path) as source, av.open(flac, "w", format="flac") as target:
+        stream = target.add_stream("flac", rate=transcriber.SAMPLING_RATE, layout="mono")
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=transcriber.SAMPLING_RATE)
+        for frame in [*source.decode(audio=0), None]:
+            for resampled in resampler.resample(frame):
+                target.mux(stream.encode(resampled))
+        target.mux(stream.encode(None))
+    return flac.getvalue()
+
+
+speech = transcriber.decode_audio(as_flac(sys.argv[1]))
 silence = numpy.zeros(20 * transcriber.SAMPLING_RATE, dtype="float32")
 whisper = transcriber.load_whisper()
 result = []
@@ -78,8 +93,7 @@ assert 18 < segments[0][0] < 23, "the subtitle doesn't start with the speech"
 sys.stdout.flush()
 os._exit(0)
 PYTHON
-    )
-fi
+)
 "$BOAT_HOME/contribute.sh" uninstall
 [ ! -e "$BOAT_HOME" ] || { echo "$BOAT_HOME is still there"; exit 1; }
 echo "ok"
