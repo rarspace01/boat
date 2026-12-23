@@ -5,8 +5,10 @@ import boat.releases.SeasonRelease
 import boat.releases.TorrentType
 import boat.rename.DuplicateCleaner
 import boat.rename.FileAttributes
-import boat.rename.LibraryFolders
-import boat.rename.LibraryPaths
+import boat.rename.LibraryTitles
+import boat.rename.LibraryTitles.idOf
+import boat.rename.LibraryTitles.segmentWithId
+import boat.rename.LibraryTitles.titleOf
 import boat.rename.remoteMediaIdPattern
 import java.io.File
 
@@ -53,8 +55,6 @@ object LowQuality {
     private class Video(val file: AnalysedFile, val height: Int?) {
         fun isBelow(limit: Int): Boolean = height != null && height < limit
     }
-
-    private val yearPattern = "^(.+?) \\(((?:19|20)[0-9]{2})\\)$".toRegex()
 
     /**
      * What is only there [below] this resolution class. With a lower one than Full HD a season is only one entry if all of
@@ -119,27 +119,10 @@ object LowQuality {
 
     private fun episodesOf(video: Video): List<Pair<Int, Int>> = SeasonRelease.episodesOf(video.file.relativePath.substringAfterLast('/'))
 
-    private fun isExtra(relativePath: String): Boolean {
-        val folders = relativePath.split('/').dropLast(1)
-        // only below the folder of the title, a show can be called like an extras folder
-        if (folders.drop(3).any { it == LibraryPaths.otherExtrasFolder || LibraryFolders.isExtrasContainer(it) }) return true
-        // a sample or trailer next to the movie, the title itself may have such a word
-        return folders.firstOrNull() == TorrentType.MOVIES.type && FileAttributes.isMovieExtra(File(relativePath), titleOf(relativePath).first)
-    }
-
-    private fun idOf(relativePath: String): String? = remoteMediaIdPattern.findAll(relativePath).lastOrNull()?.value?.lowercase()
-
-    /** The folder or file name of [relativePath] which has the id, the file name without its extension if none has. */
-    private fun segmentWithId(relativePath: String): String =
-        relativePath.split('/').lastOrNull { remoteMediaIdPattern.containsMatchIn(it) } ?: relativePath.substringAfterLast('/').substringBeforeLast('.')
-
-    /** The title and the year in front of the id, "Title (2020) {tmdb-1}.720p.mkv". */
-    private fun titleOf(relativePath: String): Pair<String, Int?> {
-        val segment = segmentWithId(relativePath)
-        val name = (remoteMediaIdPattern.find(segment)?.let { segment.substring(0, it.range.first) } ?: segment).trim()
-        val match = yearPattern.matchEntire(name) ?: return name to null
-        return match.groupValues[1] to match.groupValues[2].toInt()
-    }
+    private fun isExtra(relativePath: String): Boolean =
+        LibraryTitles.isInExtrasFolder(relativePath) ||
+            // a sample or trailer next to the movie, the title itself may have such a word
+            relativePath.startsWith("${TorrentType.MOVIES.type}/") && FileAttributes.isMovieExtra(File(relativePath), titleOf(relativePath).first)
 
     private fun nameOf(title: String, year: Int?) = title + (year?.let { " ($it)" } ?: "")
 }

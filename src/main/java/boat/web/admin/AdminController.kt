@@ -52,6 +52,7 @@ class AdminController(private val mediaProxyService: MediaProxyService) {
                 "largeFiles" to "Large files",
                 "reencode" to "Re-encode estimate",
                 "lowQuality" to "Low quality videos",
+                "backup" to "Backup",
             ),
             Topic(
                 "Subtitles",

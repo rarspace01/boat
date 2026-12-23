@@ -84,6 +84,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - Deleting a folder with its files is only possible for the series folders without an id which *Check for missing IDs*
   lists (`/deleteSeriesFolder` checks the path again). The letter folders, the folders of a show, shows with an id and
   the movie folders are refused. It is an `rclone purge`, so what the remote has as trash decides whether it can be undone.
+- The backup of the titles (`LibraryBackup`) has a line per season, not per episode: the queue takes a season pack for it
+  and falls back to the episodes. It lists the library itself instead of using `LibraryIndex`, whose listing may lack a
+  folder which couldn't be listed, and writes no file for an empty library, so a backup is never silently incomplete.
 
 ## Search
 

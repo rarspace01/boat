@@ -232,6 +232,22 @@ the title. If there is none, the entry leaves the queue and the library stays as
 episodes only these (and missing ones) are downloaded. The old files stay next to the new ones: *Check for duplicates*
 deletes the worse versions. Videos without a TMDB/TVDB id in their path and specials are listed, but can't be queued.
 
+## Backup of the titles
+
+*Backup* in the admin panel downloads a text file (`boat-library-<date>.txt`) with the titles of the library, to be able to
+queue them again if the library is lost. Every movie is one line, and every season of a series the library has at least
+one episode of:
+
+```
+Movie | {tmdb-1} | Title (2020)
+Series | {tvdb-2} | S01 | Title
+Series | {tvdb-3} | all | Title
+```
+
+`all` is a series none of whose files tells a season. Movies and series without a TMDB/TVDB id in their path are left out,
+and so are specials next to regular seasons and extras, which the queue can't search. If the library can't be listed
+completely there is an error instead of a file with gaps. The file can't be imported yet.
+
 ## Renaming the library again
 
 *Rename run* in the admin panel identifies the movies and series of the library again, like the renaming of new

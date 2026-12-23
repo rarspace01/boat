@@ -177,6 +177,10 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(get("/boat/admin/status", asUser).statusCode()).isEqualTo(403)
         assertThat(get("/boat/admin/lowQuality", asUser).statusCode()).isEqualTo(403)
         assertThat(get("/boat/admin/lowQuality", asAdmin).body()).contains("Low quality videos")
+        assertThat(get("/boat/admin/backup", asAdmin).body()).contains("./exportLibrary")
+        assertThat(get("/boat/admin/exportLibrary", asUser).statusCode()).isEqualTo(403)
+        // the library of the tests has no titles, the page tells so instead of an empty file
+        assertThat(get("/boat/admin/exportLibrary", asAdmin).location()).startsWith("./backup?message=")
         // only an admin restarts boat
         assertThat(post("/boat/admin/restart", emptyMap(), asUser).statusCode()).isEqualTo(403)
         assertThat(post("/boat/admin/restartNow", emptyMap(), asUser).statusCode()).isEqualTo(403)
