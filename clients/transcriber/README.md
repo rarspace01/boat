@@ -189,4 +189,5 @@ the same name.
 
 `python3 -m unittest -v test_transcriber test_start_script test_contribute` (standard library only, faster-whisper isn't
 needed; the scripts' tests need bash and curl and run them with a fake docker and uv). The workflow also runs
-`contribute.sh` for real on Linux and macOS, with `test_contribute_real.sh`.
+`contribute.sh` for real on Linux, with `test_contribute_real.sh`. macOS isn't officially supported and not tested by the
+workflow; run the script on a Mac to test it there.
