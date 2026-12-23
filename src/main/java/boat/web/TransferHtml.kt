@@ -28,6 +28,7 @@ object TransferHtml {
     enum class Group(val heading: String, val statuses: Set<TransferStatus>) {
         /** The upload that is running and the transfers which wait for theirs, only one is uploaded at a time. */
         UPLOADING("Uploading to the library", setOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.READY_TO_BE_DOWNLOADED)),
+        TRAFFIC("Waiting for traffic at the hoster", setOf(TransferStatus.WAITING_FOR_TRAFFIC)),
         DOWNLOADING(
             "Downloading at the hoster", setOf(
                 TransferStatus.ADDED_TO_MULTIHOSTER, TransferStatus.DOWNLOADING_TO_MULTIHOSTER, TransferStatus.UPLOADING_TO_MULTIHOSTER,
@@ -44,7 +45,7 @@ object TransferHtml {
     }
 
     /** The statuses whose transfers still change by themselves, the progress page reloads itself while there is one. */
-    val CHANGING: Set<TransferStatus> = Group.UPLOADING.statuses + Group.DOWNLOADING.statuses + Group.WAITING.statuses
+    val CHANGING: Set<TransferStatus> = Group.UPLOADING.statuses + Group.TRAFFIC.statuses + Group.DOWNLOADING.statuses + Group.WAITING.statuses
 
     /** The statuses with a progress, a speed and a time left. A transfer which waits for its upload has none. */
     private val IN_PROGRESS: Set<TransferStatus> = Group.DOWNLOADING.statuses + TransferStatus.UPLOADING_TO_DRIVE
@@ -67,6 +68,7 @@ object TransferHtml {
         TransferStatus.DOWNLOADING_TO_MULTIHOSTER -> "Downloading at the hoster"
         TransferStatus.UPLOADING_TO_MULTIHOSTER -> "Finishing at the hoster"
         TransferStatus.READY_TO_BE_DOWNLOADED -> "Ready at the hoster, waits for the upload to the library"
+        TransferStatus.WAITING_FOR_TRAFFIC -> "Ready at the hoster, waits until it has enough traffic again"
         TransferStatus.UPLOADING_TO_DRIVE -> "Uploading to the library"
         TransferStatus.UPLOAD_TO_DRIVE_FAILED -> "The upload to the library failed, the files are kept at the hoster"
         TransferStatus.ERROR -> "Failed"

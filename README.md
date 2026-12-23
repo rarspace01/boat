@@ -149,7 +149,8 @@ on a slow mobile connection, and it follows the light or dark mode of the device
 - *List* (`/boat/searchList`): many titles at once, see below.
 - *Progress* (`/boat/progress`): the transfers of all users with a button to restart or delete each (not while it is
   uploaded), the queue and the subscriptions. The transfers are grouped by their step: uploading to the library (the
-  running upload, then those ready for it, oldest first), downloading at the hoster, waiting for a hoster, and failed or
+  running upload, then those ready for it, oldest first), waiting for traffic at the hoster (they go on by themselves
+  once it has enough again), downloading at the hoster, waiting for a hoster, and failed or
   removed. While something is uploading, downloading or waiting the transfers and the queue
   update themselves every 10 seconds (only loaded if they changed) and the page every 30 seconds. Admins also see the
   hoster of a transfer and, under "debug", its ids and the last message of the hoster.

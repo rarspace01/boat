@@ -66,6 +66,15 @@ internal class ProgressControllerTest {
     }
 
     @Test
+    fun shouldShowTheTransfersWaitingForTrafficApart() {
+        every { transferService.getAll() } returns listOf(Transfer(hosterName = "Daca.2021.1080p", transferStatus = TransferStatus.WAITING_FOR_TRAFFIC))
+
+        assertThat(controller.progress(null)).contains(
+            "1 waiting for traffic", "Waiting for traffic at the hoster (1)", "Ready at the hoster, waits until it has enough traffic again",
+        )
+    }
+
+    @Test
     fun shouldShowTheRunningUploadBeforeThoseWaitingForTheirsOldestFirst() {
         fun transfer(name: String, status: TransferStatus, updated: String) =
             Transfer(hosterName = name, transferStatus = status, progressInPercentage = 0.5, updated = java.time.Instant.parse(updated))

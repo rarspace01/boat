@@ -130,6 +130,7 @@ class ProgressController(
                 // apart, only one is uploaded at a time
                 transfers.count { it.transferStatus == TransferStatus.UPLOADING_TO_DRIVE }.takeIf { it > 0 }?.let { "$it uploading" },
                 transfers.count { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }.takeIf { it > 0 }?.let { "$it ready to upload" },
+                byGroup[TransferHtml.Group.TRAFFIC]?.let { "$it waiting for traffic" },
                 byGroup[TransferHtml.Group.DOWNLOADING]?.let { "$it downloading" },
                 byGroup[TransferHtml.Group.WAITING]?.let { "$it waiting" },
                 byGroup[TransferHtml.Group.FAILED]?.let { "$it failed" },

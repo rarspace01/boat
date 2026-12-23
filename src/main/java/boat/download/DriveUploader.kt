@@ -14,6 +14,8 @@ import boat.library.LibraryIndex
 import boat.transfer.Transfer
 import boat.transfer.TransferLifecycle
 import boat.transfer.TransferLifecycle.fakeRelease
+import boat.transfer.TransferLifecycle.trafficIsBack
+import boat.transfer.TransferLifecycle.waitForTraffic
 import boat.transfer.TransferLifecycle.restart
 import boat.transfer.TransferLifecycle.uploadFailed
 import boat.transfer.TransferLifecycle.uploadInterrupted
@@ -417,15 +419,29 @@ class DriveUploader(
     /**
      * Every download from the multifilehoster costs traffic, so a transfer whose upload to the drive failed is only
      * retried [MAX_UPLOAD_TO_DRIVE_RETRIES] times, after the other waiting transfers (they are picked by their last
-     * update). After that it is marked as failed and its files stay on the multifilehoster.
+     * update). After that it is marked as failed and its files stay on the multifilehoster. If the hoster has no traffic
+     * left (TorBox refuses the download links then) that is why it failed: it waits for traffic and uses up no retry.
      */
     private fun handleFailedUploadToDrive(transfer: Transfer, reason: String = "upload to drive failed") {
+        if (hasNoTrafficLeft(transfer)) {
+            log.warn("no traffic left at {}, waits for it: {}", transfer.source, transfer)
+            transferService.updateTransfer(transfer.id) { it.waitForTraffic() }
+            return
+        }
         // a transfer deleted meanwhile (e.g. on the progress page) stays deleted
         transferService.updateTransfer(transfer.id) { currentTransfer ->
             currentTransfer.uploadFailed(reason)
         }?.takeIf { it.transferStatus == TransferStatus.UPLOAD_TO_DRIVE_FAILED }?.let {
             log.error("giving up on transfer after {} failed uploads to drive: {}", it.failedUploadsToDrive, it)
         }
+    }
+
+    private fun hasNoTrafficLeft(transfer: Transfer): Boolean {
+        // what was known before the upload doesn't tell why it failed
+        hosters.forgetRemainingTraffic()
+        return runCatching { hosters.getRemainingTrafficInMBByHoster()[transfer.source]?.let { it <= 0 } ?: false }
+            .onFailure { log.warn("could not check the traffic left at {}: {}", transfer.source, it.message) }
+            .getOrDefault(false)
     }
 
     private fun fileOf(torrentFile: TorrentFile) =
@@ -497,18 +513,38 @@ class DriveUploader(
         return Pair(targetFilePath, LibraryLayout.letterOf(safeTitle))
     }
 
+    /**
+     * The next transfer to upload. Ready transfers their hoster has no traffic for go to
+     * [TransferStatus.WAITING_FOR_TRAFFIC], those waiting for it are ready again once there is enough.
+     */
     fun getTransferToBeDownloaded(): Transfer? {
-        val readyTransfers = transferService.getAll()
-                .filter { transfer -> TransferStatus.READY_TO_BE_DOWNLOADED == transfer.transferStatus }
+        val candidates = transferService.getAll().filter { it.transferStatus in READY_OR_WAITING }.sortedBy { it.updated }
+        if (candidates.isEmpty()) return null
         // the traffic of the hoster which has the transfer, the others' doesn't help
-        val trafficByHoster = if (readyTransfers.any { it.sizeInBytes != 0L }) hosters.getRemainingTrafficInMBByHoster() else emptyMap()
-        val transfersWithTrafficLeft = readyTransfers
-                .filter { transfer -> transfer.sizeInBytes == 0L || (transfer.sizeInBytes.toDouble() / 1024.0 / 1024.0) < (trafficByHoster[transfer.source] ?: 0.0) }
+        val trafficByHoster = hosters.getRemainingTrafficInMBByHoster()
+        val transfersWithTrafficLeft = candidates.mapNotNull { withStatusForTraffic(it, trafficByHoster[it.source]) }
         // only if the remote tells its free space, otherwise the download is tried like before
         val freeSpaceInBytes = if (transfersWithTrafficLeft.isEmpty()) null else cloudService.freeSpaceInBytes
         return transfersWithTrafficLeft
                 .filter { transfer -> fitsIntoFreeSpace(transfer, freeSpaceInBytes) }
                 .minByOrNull { it.updated }
+    }
+
+    /**
+     * The [transfer] as ready to be uploaded if [trafficInMB] is enough for it, null if it has to wait. One of unknown
+     * size needs any traffic at all. Without a known hoster (null, e.g. its key was removed) the status stays as it is.
+     */
+    private fun withStatusForTraffic(transfer: Transfer, trafficInMB: Double?): Transfer? {
+        if (trafficInMB == null) return transfer.takeIf { it.sizeInBytes == 0L && it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
+        val isEnough = trafficInMB > transfer.sizeInBytes / 1024.0 / 1024.0
+        val isWaiting = transfer.transferStatus == TransferStatus.WAITING_FOR_TRAFFIC
+        if (isEnough != isWaiting) return transfer.takeIf { isEnough }
+        val changed = transferService.updateTransfer(transfer.id) { current ->
+            // the sync or the user may have changed it meanwhile
+            if (current.transferStatus == transfer.transferStatus) if (isEnough) current.trafficIsBack() else current.waitForTraffic()
+        }
+        log.info("{}: {}", if (isEnough) "enough traffic again" else "waits for traffic", transfer)
+        return changed?.takeIf { isEnough && it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
     }
 
     private fun fitsIntoFreeSpace(transfer: Transfer, freeSpaceInBytes: Long?): Boolean {
@@ -620,6 +656,7 @@ class DriveUploader(
     companion object {
         private val log by LoggerDelegate()
         const val MAX_UPLOAD_TO_DRIVE_RETRIES = TransferLifecycle.MAX_UPLOAD_TO_DRIVE_RETRIES
+        private val READY_OR_WAITING = setOf(TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.WAITING_FOR_TRAFFIC)
         private const val RCLONE_CHECK_MINUTES = 5L
         /** How many files of a fake its message names. */
         private const val MAX_LISTED_FAKE_FILES = 5

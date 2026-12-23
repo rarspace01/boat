@@ -92,7 +92,7 @@ class TransferCleanup(
                 TransferStatus.SERVER_ERROR, TransferStatus.UPLOADING_TO_DRIVE -> unchangedFor(Duration.ofDays(1))
                 else -> when (atHoster) {
                     true -> when (transfer.transferStatus) {
-                        TransferStatus.READY_TO_BE_DOWNLOADED -> false
+                        TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.WAITING_FOR_TRAFFIC -> false
                         in HosterTransfer.ACTIVE_STATUSES -> transfer.lastProgress.isBefore(now.minus(STALLED_AT_HOSTER))
                         else -> unchangedFor(STALLED_AT_HOSTER)
                     }

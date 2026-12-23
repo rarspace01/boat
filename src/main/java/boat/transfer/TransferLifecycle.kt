@@ -12,6 +12,7 @@ import boat.transfer.TransferStatus.UNKNOWN
 import boat.transfer.TransferStatus.UPLOADING_TO_DRIVE
 import boat.transfer.TransferStatus.UPLOADING_TO_MULTIHOSTER
 import boat.transfer.TransferStatus.UPLOAD_TO_DRIVE_FAILED
+import boat.transfer.TransferStatus.WAITING_FOR_TRAFFIC
 import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.time.Instant
@@ -28,6 +29,9 @@ import java.time.Instant
  *                                                                                                 ▼      │
  *                       UPLOAD_TO_DRIVE_FAILED ◀── upload failed (no retries left) ── UPLOADING_TO_DRIVE ┘
  * ```
+ *
+ * A ready transfer its hoster has no traffic for goes to [WAITING_FOR_TRAFFIC], also if the hoster refuses its running
+ * upload for that, and back to [READY_TO_BE_DOWNLOADED] once there is enough. It uses up no retries.
  *
  * A ready transfer whose files hold no video is a fake, it goes to [ERROR] instead of being uploaded.
  * The sync with the hoster sets whatever the hoster says (also [ERROR], [DELETED], [UNKNOWN]), a restart starts again
@@ -65,8 +69,9 @@ object TransferLifecycle {
         UPLOADING_TO_MULTIHOSTER to FROM_HOSTER + RESTARTED,
         UNKNOWN to FROM_HOSTER + RESTARTED,
         DELETED to FROM_HOSTER + RESTARTED,
-        READY_TO_BE_DOWNLOADED to FROM_HOSTER + setOf(UPLOADING_TO_DRIVE, UPLOAD_TO_DRIVE_FAILED) + RESTARTED,
-        UPLOADING_TO_DRIVE to setOf(READY_TO_BE_DOWNLOADED, UPLOAD_TO_DRIVE_FAILED),
+        READY_TO_BE_DOWNLOADED to FROM_HOSTER + setOf(UPLOADING_TO_DRIVE, UPLOAD_TO_DRIVE_FAILED, WAITING_FOR_TRAFFIC) + RESTARTED,
+        WAITING_FOR_TRAFFIC to FROM_HOSTER + RESTARTED,
+        UPLOADING_TO_DRIVE to setOf(READY_TO_BE_DOWNLOADED, UPLOAD_TO_DRIVE_FAILED, WAITING_FOR_TRAFFIC),
         UPLOAD_TO_DRIVE_FAILED to RESTARTED,
         ERROR to FROM_HOSTER + RESTARTED,
     )
@@ -118,10 +123,14 @@ object TransferLifecycle {
     }
 
     /** The hoster is done with the download itself, going there or back is a change which counts as progress. */
-    private val DOWNLOADED = setOf(UPLOADING_TO_MULTIHOSTER, READY_TO_BE_DOWNLOADED)
+    private val DOWNLOADED = setOf(UPLOADING_TO_MULTIHOSTER, READY_TO_BE_DOWNLOADED, WAITING_FOR_TRAFFIC)
 
-    /** What the hoster says about the torrent of the transfer. */
-    fun Transfer.syncedWithHoster(status: TransferStatus, progressInPercentage: Double, eta: Duration, speedBytesPerSecond: Long, remoteId: String?) {
+    /**
+     * What the hoster says about the torrent of the transfer. That it is ready doesn't end [WAITING_FOR_TRAFFIC], only
+     * the traffic does ([trafficIsBack]).
+     */
+    fun Transfer.syncedWithHoster(hosterStatus: TransferStatus, progressInPercentage: Double, eta: Duration, speedBytesPerSecond: Long, remoteId: String?) {
+        val status = if (transferStatus == WAITING_FOR_TRAFFIC && hosterStatus == READY_TO_BE_DOWNLOADED) WAITING_FOR_TRAFFIC else hosterStatus
         val gotFurther = progressInPercentage > this.progressInPercentage ||
             status != transferStatus && (status in DOWNLOADED || transferStatus in DOWNLOADED)
         progressedAt = if (gotFurther) Instant.now() else lastProgress
@@ -155,6 +164,19 @@ object TransferLifecycle {
         moveTo(READY_TO_BE_DOWNLOADED)
         feedbackMessage = "$reason, retry $failedUploadsToDrive/$MAX_UPLOAD_TO_DRIVE_RETRIES"
         return false
+    }
+
+    /** Its hoster has not enough traffic left for it. That is no failed upload, so it uses up no retry. */
+    fun Transfer.waitForTraffic() {
+        resetProgress()
+        moveTo(WAITING_FOR_TRAFFIC)
+        feedbackMessage = "not enough traffic left at $source"
+    }
+
+    /** Its hoster has enough traffic for it again. */
+    fun Transfer.trafficIsBack() {
+        moveTo(READY_TO_BE_DOWNLOADED)
+        feedbackMessage = "enough traffic at $source again"
     }
 
     /**
