@@ -221,6 +221,18 @@ internal class HosterGatewayTest {
     }
 
     @Test
+    fun shouldAskEachHosterForTheSizesOfItsOwnTransfers() {
+        val first = HosterTransfer(source = "First", remoteId = "r-1")
+        val second = HosterTransfer(source = "Second", remoteId = "r-2", size = "2.00 GiB")
+        val firstHoster = hoster("First", 1, 0.0, listOf(first))
+        val secondHoster = hoster("Second", 2, 0.0, listOf(second))
+        every { firstHoster.withSizes(listOf(first)) } returns listOf(first.copy(size = "1.00 GiB"))
+        every { secondHoster.withSizes(listOf(second)) } returns listOf(second)
+
+        assertThat(HosterGateway(listOf(firstHoster, secondHoster)).hosterTransfersWithSizes().map { it.size }).containsExactly("1.00 GiB", "2.00 GiB")
+    }
+
+    @Test
     fun shouldFindTheTransferAtItsHosterByItsIdOrItsHash() {
         val byId = HosterTransfer(source = "Known", remoteId = "r-1", magnetUri = "magnet:?xt=urn:btih:" + "1".repeat(40))
         val byHash = HosterTransfer(source = "Known", remoteId = "r-2", magnetUri = "magnet:?xt=urn:btih:$hash")

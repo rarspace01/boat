@@ -57,7 +57,10 @@ class StatusController(
     fun status(authentication: Authentication? = null): String {
         val isAdmin = AdminController.isAdmin(authentication)
         // the hosters and the drive are asked at the same time
-        val hosterTransfers = Parallel.async { hosterGateway.hosterTransfers }
+        val hosterTransfers = Parallel.async {
+            // only the admins see the torrents and their sizes
+            if (isAdmin) hosterGateway.hosterTransfersWithSizes() else hosterGateway.hosterTransfers
+        }
         val traffic = Parallel.async { hosterGateway.getRemainingTrafficInMBByHoster() }
         val targetFolderReady = Parallel.async { cloudService.isTargetFolderReady }
         val freeSpace = Parallel.async { cloudService.freeSpaceInBytes }

@@ -14,7 +14,7 @@ data class HosterTransfer(
     /** The name of the hoster. */
     val source: String,
     val name: String = "",
-    /** For the logs, like "1.4 GiB". */
+    /** For the logs and the status page, like "1.4 GiB", empty if it is unknown. */
     val size: String = "",
     /** The magnet uri, if the hoster tells it. */
     val magnetUri: String = "",

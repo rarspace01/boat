@@ -99,6 +99,11 @@ internal class PremiumizeContractTest {
     }
 
     @Test
+    fun aSingleFileTellsItsSize() {
+        assertUses("/api/item/details", "GET", "id", "size")
+    }
+
+    @Test
     fun theCacheIsCheckedByItems() {
         assertUses("/api/cache/check", "POST", "items[]", "response")
     }

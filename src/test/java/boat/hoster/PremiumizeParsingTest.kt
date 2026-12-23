@@ -215,5 +215,42 @@ internal class PremiumizeParsingTest {
         assertThat(files.map { it.name }).containsExactly("Ivakisaka.mkv")
         assertThat(warnings.single().formattedMessage).contains("broken")
     }
-}
 
+    private fun finishedJson(id: String, folderId: String?, fileId: String?) =
+        """{"id":"$id","name":"Name $id","message":"","status":"finished","progress":1,"folder_id":${folderId?.let { "\"$it\"" }},"file_id":${fileId?.let { "\"$it\"" }}}"""
+
+    @Test
+    fun shouldReadTheSizeOfARunningTransferFromItsMessage() {
+        givenTransferList(
+            transferJson("1", "3.5 MB/s from 12 peers, 12% of 2 GiB, 2 days left"),
+            transferJson("2", "3.5 MB/s from 12 peers, 50% done, 2 days left"),
+        )
+
+        assertThat(premiumize.withSizes(premiumize.getTransfers()).map { it.size }).containsExactly("2.00 GiB", "")
+        verify(exactly = 0) { httpHelper.getPage(match { !it.contains("transfer/list") }, anyNullable(), any(), any()) }
+    }
+
+    @Test
+    fun shouldAskOnceForTheSizeOfAFinishedTransfer() {
+        givenTransferList(finishedJson("1", "folder-1", null), finishedJson("2", "shared", "f2"), finishedJson("3", null, null))
+        every { httpHelper.getPage(match { it.contains("folder/list?id=folder-1&") }, anyNullable(), any(), any()) } returns
+                content(file("a", "a.mkv"), file("b", "b.mkv"), file("c", "c.srt"))
+        every { httpHelper.getPage(match { it.contains("item/details?id=f2") }, anyNullable(), any(), any()) } returns """{"status":"success","size":2048}"""
+
+        repeat(2) {
+            assertThat(premiumize.withSizes(premiumize.getTransfers()).map { it.size }).containsExactly("2.93 KiB", "2.00 KiB", "")
+        }
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("folder/list") }, anyNullable(), any(), any()) }
+        verify(exactly = 1) { httpHelper.getPage(match { it.contains("item/details") }, anyNullable(), any(), any()) }
+    }
+
+    @Test
+    fun shouldAskAgainForASizeWhichCouldNotBeRead() {
+        givenTransferList(finishedJson("1", null, "f1"))
+        every { httpHelper.getPage(match { it.contains("item/details") }, anyNullable(), any(), any()) } returnsMany
+                listOf("<html>maintenance</html>", """{"status":"success","size":2048}""")
+
+        expectedErrors(Premiumize::class.java) { assertThat(premiumize.withSizes(premiumize.getTransfers()).single().size).isEmpty() }
+        assertThat(premiumize.withSizes(premiumize.getTransfers()).single().size).isEqualTo("2.00 KiB")
+    }
+}
