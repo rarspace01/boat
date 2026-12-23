@@ -13,4 +13,7 @@ question that would come up again, add the answer to [decisions.md](decisions.md
 - **Put the subtitles into the videos as the last step** (`SUBTITLE_EMBED`, built and tested, but off by default). To decide: how the
   srt files written while it was off are taken in. Turning it on only takes those written from then on; which ones boat wrote is in
   the download and the transcription queue, by the name they had then.
+  The same step should write the languages heard while `TRANSCRIPTION_TAG_AUDIO` was off into the audio tracks without one, for Plex and
+  Jellyfin: they are in `spoken_languages` by the hash of the file, but turning it on only writes those heard from then on. A video which gets
+  a subtitle as well is written only once, with both.
 - **Show if AllDebrid had a magnet cached**: it tells so right after the upload (`ready`), the progress page could show it.
