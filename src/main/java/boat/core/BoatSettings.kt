@@ -77,6 +77,12 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
     /** How many videos boat extracts the sound of at once for the transcription clients, each reads its whole video. */
     val transcriptionMaxExtractions: Int get() = int(TRANSCRIPTION_MAX_EXTRACTIONS, 1..16, DEFAULT_TRANSCRIPTION_MAX_EXTRACTIONS)
 
+    /** Whether the language a transcription client heard is written into the audio track of the video, only if `true`. */
+    val transcriptionTagAudio: Boolean get() = value(TRANSCRIPTION_TAG_AUDIO) == "true"
+
+    /** Whether the subtitles boat writes are put into their videos, only if `true`. */
+    val subtitleEmbed: Boolean get() = value(SUBTITLE_EMBED) == "true"
+
     /** `SEARCH`, `DOWNLOAD` or `BOTH` (the default, also for an invalid value, which is logged). */
     val mode: Mode
         get() = value(MODE)?.let { text ->
@@ -136,6 +142,8 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val SUBDL_APIKEY = "SUBDL_APIKEY"
         const val SUBTITLE_SYNC_MIN_FIT_PERCENT = "SUBTITLE_SYNC_MIN_FIT_PERCENT"
         const val TRANSCRIPTION_MAX_EXTRACTIONS = "TRANSCRIPTION_MAX_EXTRACTIONS"
+        const val TRANSCRIPTION_TAG_AUDIO = "TRANSCRIPTION_TAG_AUDIO"
+        const val SUBTITLE_EMBED = "SUBTITLE_EMBED"
         const val MODE = "MODE"
         const val CACHE_DIR = "CACHE_DIR"
         const val MEDIA_CACHE_TTL_DAYS = "MEDIA_CACHE_TTL_DAYS"

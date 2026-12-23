@@ -150,6 +150,7 @@ class MediaProxyService(
             val item = fetchByRemoteMediaId(key.remoteMediaId, cachedItem?.title, cachedItem?.type)
             FetchResult(listOfNotNull(item), complete = item != null)
         }
+        is MediaCacheKey.OriginalLanguage -> fetchOriginalLanguage(key.remoteMediaId, key.type)
         is MediaCacheKey.SearchWithYear -> fetch(key.name, key.year)
         is MediaCacheKey.SearchWithType -> fetch(key.name, key.type)
         is MediaCacheKey.Search -> fetch(key.name)
@@ -324,6 +325,38 @@ class MediaProxyService(
                 null
             }
         }
+    }
+
+    /**
+     * The language the title [remoteMediaId] (`{tvdb-123}` in the name of its folder) was made in, a two letter code, for
+     * a series that of all its episodes. From the cache, which keeps what is asked for here, else from its database. Null
+     * if that doesn't know it or can't be asked.
+     */
+    fun originalLanguageOf(remoteMediaId: String, mediaType: MediaType): String? {
+        val (provider, number) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId.trim())?.destructured ?: return null
+        val id = "{${provider.lowercase()}-$number}"
+        // a search may have told it already
+        mediaCache.itemsWithId(id).firstOrNull { it.type == mediaType && it.originalLanguage != null }?.let { return it.originalLanguage }
+        return mediaCache.lookUp(MediaCacheKey.OriginalLanguage(id, mediaType)) { fetchOriginalLanguage(id, mediaType) }.items.firstOrNull()?.originalLanguage
+    }
+
+    /** The language in an item without an id, so nobody takes it for the title. */
+    private fun fetchOriginalLanguage(remoteMediaId: String, mediaType: MediaType): FetchResult {
+        val (provider, id) = REMOTE_MEDIA_ID_PATTERN.find(remoteMediaId)?.destructured ?: return FetchResult(emptyList(), complete = false)
+        // a title without a language is an answer, too: it is only asked for again after a while
+        var isAnswered = false
+        val language = try {
+            when {
+                provider != "tvdb" -> theMovieDataBaseService.findById(id, mediaType)?.also { isAnswered = true }?.originalLanguage
+                mediaType == MediaType.Movie -> theTVDBService.movieOriginalLanguage(id)
+                else -> theTVDBService.findById(id)?.also { isAnswered = true }?.originalLanguage
+            }
+        } catch (e: Exception) {
+            logger.warn("couldn't get the original language of {}: {}", remoteMediaId, e.message)
+            null
+        }
+        val items = listOfNotNull(language?.let { MediaItem(remoteMediaId, type = mediaType).apply { originalLanguage = it } })
+        return FetchResult(items, complete = isAnswered || items.isNotEmpty())
     }
 
     private val theatricalYears = details<List<Int>>()

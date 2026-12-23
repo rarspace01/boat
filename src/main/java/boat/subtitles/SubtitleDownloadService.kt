@@ -43,11 +43,15 @@ class SubtitleDownloadService internal constructor(
     private val onRejected: (String, String) -> Unit = { _, _ -> },
     /** Whether a video waits to be transcribed in a language or is worked on, see [TranscriptionService.isUnderway]. */
     private val isTranscribed: (String, String) -> Boolean = { _, _ -> false },
+    /** Called with the video, the subtitle file written next to it and its language. */
+    private val onWritten: (String, String, String) -> Unit = { _, _, _ -> },
+    /** Writes that file, see [SubtitleEmbedding.writing]. */
+    private val writing: (String, String, String, () -> File?) -> File? = { _, _, _, write -> write() },
 ) {
     @Autowired
     constructor(
         openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings, sync: SubtitleSync, store: SubtitleDownloadStore,
-        providers: OtherSubtitleProviders, transcriptions: TranscriptionService,
+        providers: OtherSubtitleProviders, transcriptions: TranscriptionService, embedding: SubtitleEmbedding,
     ) : this(
         openSubtitles,
         lookups,
@@ -60,7 +64,17 @@ class SubtitleDownloadService internal constructor(
         providers,
         { relativePath, language -> transcriptions.enqueueRejected(mapOf(relativePath to listOf(language))) },
         transcriptions::isUnderway,
-    )
+        embedding::written,
+        embedding::writing,
+    ) {
+        embedding.onRecovered += { recovered(it.video, it.subtitle, it.language) }
+        transcriptions.isToBeDownloaded = { path -> queue.any { it.relativePath == path } }
+    }
+
+    /** The subtitle was written before a restart, but it is still queued. */
+    internal fun recovered(relativePath: String, fileName: String, language: String) {
+        queue.next { it.relativePath == relativePath && it.language == language }?.let { queue.done(it, fileName, clock()) }
+    }
 
     private val running = AtomicBoolean()
     private val downloadedThisRun = AtomicInteger()
@@ -113,6 +127,9 @@ class SubtitleDownloadService internal constructor(
 
     /** The last [limit] subtitles downloaded or rejected after syncing, by the path of their video, the latest first. */
     fun lastDownloaded(limit: Int): List<Pair<String, SubtitleDownloadQueue.Downloaded>> = queue.lastDownloaded(limit)
+
+    /** The languages queued for each video. */
+    fun queuedLanguages(): Map<String, Set<String>> = queue.languages()
 
     fun isQueued(relativePath: String, language: String): Boolean = queue.isQueued(relativePath, language)
 
@@ -219,7 +236,12 @@ class SubtitleDownloadService internal constructor(
         while (!queue.paused) {
             val item = queue.next(::eligible) ?: break
             val video = File(root, item.relativePath)
-            if (!video.isFile) { queue.drop(item); continue }
+            if (!video.isFile) {
+                // an avi which became a mkv with its first subtitle
+                val current = SubtitleEmbedder.current(video)
+                if (current.isFile) queue.move(item, current.relativeTo(root).path) else queue.drop(item)
+                continue
+            }
             existing(video, item.language)?.let { queue.done(item, it.name, clock()); continue }
             // checked before the download is asked for, which is counted
             if (item.sync && !sync.isAvailable) return pauseWith("ffsubsync is not installed, the subtitles found by id can't be synced")
@@ -294,9 +316,11 @@ class SubtitleDownloadService internal constructor(
      */
     private fun keep(video: File, item: SubtitleDownloadQueue.Item, bytes: ByteArray, fileName: String?): String? {
         if (item.sync) return syncAndWrite(video, item, bytes, fileName)
-        val written = write(bytes, target(video, item, fileName))
+        val target = target(video, item, fileName)
+        val written = writing(item.relativePath, target.name, item.language) { write(bytes, target) }
             ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
         queue.done(item, written.name, clock())
+        onWritten(item.relativePath, written.name, item.language)
         downloadedThisRun.incrementAndGet()
         return null
     }
@@ -320,10 +344,12 @@ class SubtitleDownloadService internal constructor(
                     logger.info("the subtitle of {} fits only {} % after syncing, it isn't kept", item.relativePath, percent(result.fit))
                     reject(item, "fits only ${percent(result.fit)} % after syncing", result.fit)
                 } else {
-                    val written = write(output.readBytes(), target(video, item, "synced.srt"))
+                    val target = target(video, item, "synced.srt")
+                    val written = writing(item.relativePath, target.name, item.language) { write(output.readBytes(), target) }
                         ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
                     logger.info("synced the subtitle of {} by {} s, it fits {} %", item.relativePath, result.offsetSeconds, percent(result.fit))
                     queue.done(item, written.name, clock(), result.fit)
+                    onWritten(item.relativePath, written.name, item.language)
                     downloadedThisRun.incrementAndGet()
                 }
             }
@@ -334,8 +360,9 @@ class SubtitleDownloadService internal constructor(
     }
 
     private fun reject(item: SubtitleDownloadQueue.Item, reason: String, fit: Double?) {
-        queue.rejected(item, reason, fit, clock())
+        // first the transcription: if boat is stopped in between the subtitle is tried again instead of forgotten
         onRejected(item.relativePath, item.language)
+        queue.rejected(item, reason, fit, clock())
     }
 
     private fun logIn(): LoginResult {

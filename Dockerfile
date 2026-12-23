@@ -11,7 +11,8 @@ COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/
 HEALTHCHECK --start-period=30s CMD curl --fail http://localhost:8080 || exit 1
 SHELL ["/bin/bash", "-c"]
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl dnsutils tmux python3 python3-venv \
+# mkvtoolnix has mkvpropedit, which writes the language a transcription client heard into a mkv
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl dnsutils mkvtoolnix tmux python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 # ffsubsync syncs the subtitles found by id (of another release) to the speech of the video, in a venv of its own
 RUN python3 -m venv /opt/ffsubsync \

@@ -28,7 +28,7 @@ internal class TranscriptionServiceTest {
 
     private fun service() = TranscriptionService(store, { currentLibrary() }, { canExtractAudio }, { now })
 
-    private fun video(path: String) = File(library, path).also { it.parentFile.mkdirs(); it.writeText("video") }
+    private fun video(path: String) = File(library, path).also { it.parentFile.mkdirs(); it.writeText(path.padEnd(140_000, path.last())) }
 
     @Test
     fun `should hand out each video once, the oldest first, and its file only to its client`() {
@@ -42,7 +42,7 @@ internal class TranscriptionServiceTest {
 
         assertThat(first.relativePath).isEqualTo("Series-Shows/D/Dobi/Dobi S01E01.mkv")
         assertThat(second.relativePath).isEqualTo("Movies/Kebi (2001)/Kebi.mkv")
-        assertThat(service.video(first.id, "anna/pc")).isEqualTo(TranscriptionService.Video.Found(dobi))
+        assertThat(service.video(first.id, "anna/pc")).isEqualTo(TranscriptionService.Video.Found(dobi, listOf("en")))
         assertThat(service.video(first.id, "bert/gpu")).isEqualTo(TranscriptionService.Video.NotYours)
         assertThat(service.video(second.id, "bert/gpu")).isEqualTo(TranscriptionService.Video.Gone)
         assertThat(service.claim("anna/pc")).isNull()
@@ -449,5 +449,181 @@ internal class TranscriptionServiceTest {
         assertThat(work[0].working).isEmpty()
         assertThat(work[1].working.map { it.relativePath }).containsExactly("Movies/Dobi/Dobi.mkv")
         assertThat(work[1].averagePerVideo).isNull()
+    }
+
+    @Test
+    fun `should keep a language only if the client is sure and skip the video by it after it was renamed`() {
+        val tagged = mutableListOf<String>()
+        val languages = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() }, label = { file, language, _, _ -> tagged += "${file.name} $language"; null })
+        val service = TranscriptionService(store, { currentLibrary() }, { canExtractAudio }, { now }, spokenLanguages = languages)
+        val videos = listOf("Dobi", "Kebi", "Arapef", "Osugol").map { "Movies/$it/$it.mkv" }
+        videos.forEachIndexed { index, path -> video(path).writeBytes(ByteArray(200_000) { (it % (index + 2)).toByte() }) }
+        service.enqueue(videos)
+
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", "ja", probability = 0.95)
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", "ja", probability = 0.6)
+        // an older client doesn't tell
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", "ja")
+        service.complete(service.claim("anna/pc")!!.id, "anna/pc", srt, "en", 0.9)
+        service.writeLanguages()
+        assertThat(tagged).containsExactly("Dobi.mkv ja", "Osugol.mkv en")
+
+        File(library, videos[0]).renameTo(File(library, "Movies/Dobi/Dobi (2001).mkv"))
+        File(library, videos[1]).renameTo(File(library, "Movies/Kebi/Kebi (2001).mkv"))
+        service.enqueue(listOf("Movies/Dobi/Dobi (2001).mkv", "Movies/Kebi/Kebi (2001).mkv"), listOf("de"))
+
+        assertThat(service.claim("anna/pc")!!.relativePath).isEqualTo("Movies/Kebi/Kebi (2001).mkv")
+        val known = service.status("Movies/Dobi/Dobi (2001).mkv")!!
+        assertThat(known.state).isEqualTo(TranscriptionState.SKIPPED)
+        assertThat(known.error).isEqualTo("speaks Japanese, not German")
+        // in the language it speaks it is handed out
+        assertThat(service.enqueue(listOf("Movies/Dobi/Dobi (2001).mkv"), listOf("ja"))).isEqualTo(1)
+        assertThat(service.claim("bert/gpu")!!.relativePath).isEqualTo("Movies/Dobi/Dobi (2001).mkv")
+    }
+
+    @Test
+    fun `should tell the other language only of a video queued to follow it`() {
+        val service = service()
+        val other = mutableListOf<String>()
+        service.onOtherLanguage = { path, language, done -> other += "$path $language"; done() }
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("ja"))
+        service.enqueue(listOf("Movies/Dobi/Dobi.mkv"), listOf("ja"), followSpoken = true)
+
+        repeat(2) { service.skip(service.claim("anna/pc")!!.id, "anna/pc", "de", probability = 0.9) }
+        assertThat(other).containsExactly("Movies/Dobi/Dobi.mkv de")
+
+        // no speech: nothing to follow
+        service.enqueue(listOf("Movies/Opave/Opave.mkv"), listOf("ja"), followSpoken = true)
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", null)
+        assertThat(other).hasSize(1)
+    }
+
+    @Test
+    fun `should tell what it wrote`() {
+        val written = mutableListOf<String>()
+        val service = TranscriptionService(store, { currentLibrary() }, { canExtractAudio }, { now }, onWritten = { video, subtitle, language -> written += "$video $subtitle $language" })
+        service.enqueue(listOf("Movies/Opave/Opave.mkv"))
+
+        service.complete(service.claim("anna/pc")!!.id, "anna/pc", srt, "en")
+
+        assertThat(written).containsExactly("Movies/Opave/Opave.mkv Opave.en.srt en")
+    }
+
+    @Test
+    fun `should find the mkv a queued avi became`() {
+        val avi = File(library, "Movies/Kebi/Old.avi").apply { parentFile.mkdirs(); writeText("video") }
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Old.avi"))
+        val mkv = File(library, "Movies/Kebi/Old.mkv")
+        avi.renameTo(mkv)
+
+        val job = service.claim("anna/pc")!!
+        assertThat(service.complete(job.id, "anna/pc", srt, "en")).isEqualTo(TranscriptionService.Result.Written("Old.en.srt"))
+    }
+
+    @Test
+    fun `should work off the language heard after a restart, but not twice`() {
+        val video = video("Movies/Dobi/Dobi.mkv")
+        val lost = mutableListOf<Runnable>()
+        fun languages(executor: java.util.concurrent.Executor, tagged: MutableList<String>) =
+            SpokenLanguages(InMemorySpokenLanguageStore(), executor, label = { file, language, _, _ -> tagged += "${file.name} $language"; null })
+        val before = TranscriptionService(store, { library }, { true }, { now }, spokenLanguages = languages({ lost += it }, mutableListOf()))
+        before.enqueue(listOf("Movies/Dobi/Dobi.mkv"), listOf("ja"), followSpoken = true)
+        before.skip(before.claim("anna/pc")!!.id, "anna/pc", "de", probability = 0.95)
+        assertThat(lost).hasSize(1)
+
+        repeat(2) { restart ->
+            val tagged = mutableListOf<String>()
+            val other = mutableListOf<String>()
+            var mounted: File? = null
+            val service = TranscriptionService(store, { mounted }, { true }, { now }, spokenLanguages = languages({ it.run() }, tagged))
+            service.onOtherLanguage = { path, language, done -> other += "$path $language"; done() }
+            service.workOffUnfinished()
+            service.writeLanguages()
+            assertThat(tagged + other).isEmpty()
+
+            mounted = library
+            repeat(2) { service.workOffUnfinished(); service.writeLanguages() }
+            assertThat(tagged).hasSize(1 - restart)
+            assertThat(other).hasSize(1 - restart)
+        }
+        assertThat(store.records().single().toWrite).isNull()
+        assertThat(store.records().single().isToFollow).isFalse()
+        assertThat(video).exists()
+    }
+
+    @Test
+    fun `should take the same subtitle again if boat was stopped after it wrote it`() {
+        val video = video("Movies/Dobi/Dobi.mkv")
+        val service = service()
+        service.enqueue(listOf("Movies/Dobi/Dobi.mkv"))
+        File(video.parentFile, "Dobi.en.srt").writeBytes(srt)
+
+        assertThat(service.complete(service.claim("anna/pc")!!.id, "anna/pc", srt, "en")).isEqualTo(TranscriptionService.Result.Written("Dobi.en.srt"))
+        assertThat(service.status("Movies/Dobi/Dobi.mkv")!!.state).isEqualTo(TranscriptionState.DONE)
+    }
+
+    @Test
+    fun `should write the language by itself only into a video which gets no subtitle`() {
+        val videos = listOf("First", "Embedding", "Downloading", "Done").map { "Movies/$it/$it.mkv" }.onEach(::video)
+        val written = mutableListOf<String>()
+        val order = mutableListOf<String>()
+        val waiting = mutableSetOf(videos[1])
+        var takes = true
+        val languages = SpokenLanguages(InMemorySpokenLanguageStore().apply { onSave = { order += "language" } }, { it.run() }, label = { file, _, _, _ -> written += file.name; null })
+        val service = TranscriptionService(
+            store, { library }, { true }, { now }, spokenLanguages = languages, onWritten = { _, _, _ -> order += "subtitle" }, isEmbedding = { it in waiting }, takesSubtitles = { takes },
+        )
+        service.isToBeDownloaded = { it == videos[2] }
+        videos.forEach { service.enqueue(listOf(it)); service.complete(service.claim("anna/pc")!!.id, "anna/pc", srt, "en", 0.95) }
+        // known before the subtitle is put into the video, so it is written with it
+        assertThat(order.take(2)).containsExactly("language", "subtitle")
+        service.writeLanguages()
+        assertThat(written).containsExactly("First.mkv", "Done.mkv")
+
+        waiting.clear()
+        repeat(2) { service.writeLanguages() }
+        assertThat(written).containsExactly("First.mkv", "Done.mkv", "Embedding.mkv")
+
+        // no subtitles are put into the videos any more
+        takes = false
+        service.writeLanguages()
+        assertThat(written).hasSize(4)
+        assertThat(store.records().mapNotNull { it.toWrite }).isEmpty()
+
+        // one which waits for a client in the language it speaks waits with it
+        takes = true
+        video("Movies/Kebi/Kebi.mkv")
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("ja"))
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", "de", probability = 0.95)
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("de"))
+        service.writeLanguages()
+        assertThat(written).hasSize(4)
+        service.failForGood(service.claim("anna/pc")!!.id, "anna/pc", "no")
+        service.writeLanguages()
+        assertThat(written.last()).isEqualTo("Kebi.mkv")
+    }
+
+    @Test
+    fun `should keep a language for the file it was heard in, not for one which replaced it`() {
+        val video = video("Movies/Dobi/Dobi.mkv")
+        val heard = OpenSubtitlesHash.of(video)!!
+        val size = video.length()
+        val spokenStore = InMemorySpokenLanguageStore()
+        fun service(languages: SpokenLanguages) = TranscriptionService(store, { library }, { true }, { now }, spokenLanguages = languages)
+        val before = service(SpokenLanguages(spokenStore, { it.run() }))
+        before.enqueue(listOf("Movies/Dobi/Dobi.mkv"), listOf("ja"))
+        val id = before.claim("anna/pc")!!.id
+        before.video(id, "anna/pc")
+
+        // a better version came while the client worked on it, and boat was restarted
+        video.writeText("better".padEnd(150_000, 'b'))
+        val languages = SpokenLanguages(spokenStore, { it.run() })
+        service(languages).skip(id, "anna/pc", "de", probability = 0.95, model = "small")
+
+        assertThat(spokenStore.records.values).containsExactly(SpokenLanguageRecord(heard, "de", heard, size, "small"))
+        assertThat(languages.of(video)).isNull()
+        val old = File(library, "Movies/Dobi/Old.mkv").apply { writeText("Movies/Dobi/Dobi.mkv".padEnd(140_000, 'v')) }
+        assertThat(languages.of(old)).isEqualTo("de")
     }
 }

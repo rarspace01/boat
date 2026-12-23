@@ -52,7 +52,7 @@ example, the `/boat/download` request and the scheduled sync both called `addTra
    CPU-bound work stays on the caller's thread. A service gets its executor in its constructor instead of creating a
    pool of its own. That way tests can run it on the calling thread, and the limits are visible in one place.
 5. **No job blocks the shutdown for long.** `ShutdownService` stops new uploads and waits only for the one that is
-   running (as today).
+   running (as today), and since the subtitles are put into the videos for the video being written (`core.ShutdownGuard`).
 
 ## Consequences
 

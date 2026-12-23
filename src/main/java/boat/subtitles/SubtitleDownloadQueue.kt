@@ -168,6 +168,21 @@ class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile
         }
     }
 
+    /** The video of the [item] is at [relativePath] now, it stays where it is in the queue unless it is queued there already. */
+    fun move(item: Item, relativePath: String) {
+        val moved = item.copy(relativePath = relativePath)
+        var isNew = false
+        change({
+            store.delete(listOf(SubtitleDownloadRecord.id(item.relativePath, item.language)))
+            if (isNew) store.save(record(moved, ++lastQueuedAt))
+        }) {
+            val index = items.indexOf(item)
+            isNew = index >= 0 && items.none { it.relativePath == relativePath && it.language == item.language } &&
+                    downloaded[relativePath].orEmpty().none { it.language == item.language }
+            if (isNew) items[index] = moved else items.remove(item)
+        }
+    }
+
     /** The [item] can't be downloaded (the video or the subtitle is gone), it leaves the queue. */
     fun drop(item: Item) {
         change({ store.delete(listOf(SubtitleDownloadRecord.id(item.relativePath, item.language))) }) { items.remove(item) }
@@ -186,6 +201,9 @@ class SubtitleDownloadQueue(private val store: SubtitleDownloadStore, legacyFile
 
     fun isQueued(relativePath: String, language: String): Boolean =
         synchronized(lock) { items.any { it.relativePath == relativePath && it.language == language } }
+
+    /** The languages queued for each video. */
+    fun languages(): Map<String, Set<String>> = synchronized(lock) { items.groupBy({ it.relativePath }, { it.language }).mapValues { it.value.toSet() } }
 
     /** The first [limit] items of the queue, the next one first. */
     fun firstQueued(limit: Int): List<Item> = synchronized(lock) { items.take(limit) }

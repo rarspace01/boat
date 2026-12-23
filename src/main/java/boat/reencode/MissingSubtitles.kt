@@ -44,13 +44,29 @@ object MissingSubtitles {
     private fun folderOf(path: String) = path.substringBeforeLast('/', "")
     private fun nameOf(path: String) = path.substringAfterLast('/')
 
+    /** The folder of the video a subtitle goes with: its own, or the one above a "Subs" folder. */
+    private fun videoFolderOf(subtitle: String): String {
+        val folder = folderOf(subtitle)
+        return if (nameOf(folder).lowercase() in subtitleFolderNames) folderOf(folder) else folder
+    }
+
+    /**
+     * Those of the [subtitleFiles] which go with one of the [files] but have no language in their name ("Video.srt",
+     * "Video.sdh.srt"), each with a function which gives its path with a language ("Video.en.sdh.srt").
+     */
+    fun withoutLanguage(files: Collection<AnalysedFile>, subtitleFiles: Collection<String>): Map<String, (String) -> String> {
+        val stemsByFolder = files.groupBy({ folderOf(it.relativePath) }, { nameOf(it.relativePath).substringBeforeLast('.').lowercase() })
+        return subtitleFiles.mapNotNull { path ->
+            val name = nameOf(path)
+            val stem = stemsByFolder[videoFolderOf(path)].orEmpty().toSet().let { videos -> OrphanSubtitles.stems(name).firstOrNull { it.lowercase() in videos } }
+            if (stem == null || external(name, stem)?.language != null) return@mapNotNull null
+            path to { language: String -> path.removeSuffix(name) + stem + "." + language + name.drop(stem.length) }
+        }.toMap()
+    }
+
     /** The [files] which were read with the subtitle files of the library ([subtitleFiles]) which go with them. */
     fun videos(files: Collection<AnalysedFile>, subtitleFiles: Collection<String>): List<Video> {
-        // by the folder of the video they go with: their own, or the one above a "Subs" folder
-        val subtitlesByFolder = subtitleFiles.groupBy { path ->
-            val folder = folderOf(path)
-            if (nameOf(folder).lowercase() in subtitleFolderNames) folderOf(folder) else folder
-        }
+        val subtitlesByFolder = subtitleFiles.groupBy(::videoFolderOf)
         return files.map { file ->
             val stem = nameOf(file.relativePath).substringBeforeLast('.')
             val external = subtitlesByFolder[folderOf(file.relativePath)].orEmpty().mapNotNull { external(nameOf(it), stem) }

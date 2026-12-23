@@ -29,20 +29,36 @@ class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 
         val matches: List<SubtitleMatch>,
         val idSearched: Boolean = true,
         val providers: List<String>? = null,
+        /** The languages asked for at another time than [searchedAt], with when and who answered then. */
+        val earlier: Map<String, Answer>? = null,
     ) {
+        private fun answer(language: String): Answer = earlier?.get(language) ?: Answer(searchedAt, providers)
+
+        /** This lookup with what [old], one of the same file, tells of the languages which weren't asked for again. */
+        fun with(old: Lookup): Lookup {
+            if (old.size != size || old.modified != modified) return this
+            val kept = old.languages.filter { language ->
+                language !in languages && (old.idSearched || old.matches.any { it.hashMatch && it.language == language })
+            }
+            if (kept.isEmpty()) return this
+            return copy(languages = languages + kept, matches = matches + old.matches.filter { it.language in kept }, earlier = kept.associateWith(old::answer))
+        }
+
         /**
          * Whether it still tells what OpenSubtitles and the [enabled] providers have for the file in [wanted] at [now].
          * A provider which wasn't asked (it failed, or it came since) only matters for a language without a hash match.
          */
         fun isValid(size: Long, modified: Long, wanted: Collection<String>, now: Instant, enabled: Collection<String> = emptyList()): Boolean {
             if (size != this.size || modified != this.modified || !languages.containsAll(wanted)) return false
-            val withoutHashMatch = wanted.any { language -> matches.none { it.hashMatch && it.language == language } }
-            if (!idSearched && withoutHashMatch) return false
-            if (withoutHashMatch && !providers.orEmpty().containsAll(enabled)) return false
+            val withoutHashMatch = wanted.filter { language -> matches.none { it.hashMatch && it.language == language } }
+            if (!idSearched && withoutHashMatch.isNotEmpty()) return false
+            if (withoutHashMatch.any { !answer(it).providers.orEmpty().containsAll(enabled) }) return false
             val again = if (matches.any { it.language in wanted }) FOUND_AGAIN_AFTER else NONE_AGAIN_AFTER
-            return Instant.ofEpochMilli(searchedAt).plus(again).isAfter(now)
+            return wanted.all { Instant.ofEpochMilli(answer(it).searchedAt).plus(again).isAfter(now) }
         }
     }
+
+    data class Answer(val searchedAt: Long, val providers: List<String>?)
 
     private class Content(val version: Int, val lookups: Map<String, Lookup>)
 
@@ -70,6 +86,16 @@ class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 
             loaded()[relativePath] = lookup
             if (++unsaved >= saveEvery) save()
         }
+    }
+
+    /**
+     * boat changed the video at [from] of [sizeBefore] itself, it is at [to] now with the new [size], [modified] and
+     * [hash]: what was found for it still counts.
+     */
+    fun follow(from: String, sizeBefore: Long, to: String, size: Long, modified: Long, hash: String?): Unit = synchronized(lock) {
+        val lookup = loaded()[from]?.takeIf { it.size == sizeBefore } ?: return
+        if (from != to) loaded().remove(from)
+        put(to, lookup.copy(size = size, modified = modified, hash = hash))
     }
 
     fun save() {

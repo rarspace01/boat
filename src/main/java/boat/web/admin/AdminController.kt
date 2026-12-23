@@ -56,6 +56,7 @@ class AdminController(private val mediaProxyService: MediaProxyService) {
             ),
             Topic(
                 "Subtitles",
+                "addSubtitles" to "Add missing subtitles",
                 "subtitles" to "Missing subtitles",
                 "subtitleQueues" to "Subtitle queues",
                 "subtitleFit" to "Subtitle fit",

@@ -170,9 +170,12 @@ class Boat:
         if status != 204:
             raise RuntimeError(f"heartbeat: HTTP {status} {body[:200]!r}")
 
-    def result(self, job_id, srt, language):
+    def result(self, job_id, srt, language, probability, model=None):
         """The file name boat wrote, None if boat didn't take it (the reason is logged)."""
-        status, body = self._send(f"/{job_id}/result", {"language": language}, srt.encode("utf-8"), "application/x-subrip")
+        params = {"language": language, "probability": f"{probability:.3f}"}
+        if model:
+            params["model"] = model
+        status, body = self._send(f"/{job_id}/result", params, srt.encode("utf-8"), "application/x-subrip")
         if status == 200:
             return json.loads(body)["fileName"]
         if status == 409:
@@ -180,9 +183,13 @@ class Boat:
         log.warning("boat didn't take the subtitle: HTTP %s %s", status, body[:300].decode("utf-8", "replace"))
         return None
 
-    def skip(self, job_id, language, reason=None):
+    def skip(self, job_id, language, reason=None, probability=0.0, model=None):
         """The video speaks [language], not one boat wants (None: no speech, or not sure which), it isn't transcribed."""
         params = {"language": language or ""}
+        if language:
+            params["probability"] = f"{probability:.3f}"  # boat only writes a sure language into the video
+            if model:
+                params["model"] = model
         if reason:
             params["reason"] = reason[:300]
         status, body = self._send(f"/{job_id}/skip", params)
@@ -342,6 +349,7 @@ class Whisper:
         compute = os.environ.get("WHISPER_COMPUTE") or ("float16" if device == "cuda" else "int8")
         model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
         self.device = device
+        self.model_name = model
         where = f"{device} {index}" if device == "cuda" else device
         log.info("loading %s on %s (%s)", model, where, compute)
         self.model = WhisperModel(model, device=device, device_index=index, compute_type=compute,
@@ -390,6 +398,7 @@ class MlxWhisper:
 
         model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
         self.device = "mlx"
+        self.model_name = model
         self.repository = mlx_repository(model)
         # MLX works in the thread it was started in only: the model is loaded and used in this one
         self.thread = ThreadPoolExecutor(1, "mlx")
@@ -536,18 +545,19 @@ def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=tim
         audio_ready()
         language, probability, heard = whisper.detect(audio)
         log.info("spoken: %s", heard)
+        model = getattr(whisper, "model_name", None)
         skip = check_language(language, probability, heard, job.get("languages") or [])
         if skip is not None:
             reported, reason = skip
             log.info("%s skipped: %s", job["relativePath"], reason or f"speaks {language}, wanted {', '.join(job['languages'])}")
-            retried(lambda: boat.skip(job["id"], reported, reason))
+            retried(lambda: boat.skip(job["id"], reported, reason, probability, model))
             return None
         segments = whisper.transcribe(audio, language, heart.ours)
         if not heart.ours():
             raise NotOurs()
         srt = to_srt(segments)
         # the transcript is kept while boat restarts
-        file_name = retried(lambda: boat.result(job["id"], srt, language))
+        file_name = retried(lambda: boat.result(job["id"], srt, language, probability, model))
         log.info("%s written in %.0f minutes", file_name, (time.monotonic() - started) / 60)
         return file_name
     except NotOurs as error:

@@ -49,6 +49,7 @@ class ExternalTools internal constructor(
             Tool("ffprobe", listOf("-version"), "duplicates, the re-encode estimate, missing subtitles"),
             Tool("ffmpeg", listOf("-version"), "syncing subtitles (ffsubsync decodes the sound with it)"),
             Tool("ffsubsync", listOf("--version"), "syncing the subtitles found by id"),
+            Tool("mkvpropedit", listOf("--version"), "writing the spoken language into mkv videos (mkvmerge of the same package: the subtitles)"),
             Tool("rclone", listOf("version"), "the library"),
         )
 
