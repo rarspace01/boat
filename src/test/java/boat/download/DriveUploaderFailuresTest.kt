@@ -157,6 +157,44 @@ internal class DriveUploaderFailuresTest {
         verify { rcloneUploader.copyUrl(any(), "remote:/Series-Shows/K/Kolu Pabi {tvdb-5}/Season 3/Kolu Pabi.S03E03.1080p.mkv", any(), any()) }
     }
 
+    /** The names the [files] (path to size) of a transfer of the [item] are uploaded with, by the name of the file. */
+    private fun uploadedNames(item: MediaItem, files: Map<String, Long>): List<String> {
+        transfer.remoteMediaId = item.id
+        transfer.mediaType = item.type
+        every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns item
+        every { hosters.getFiles(any()) } returns files.map { (name, size) -> TorrentFile(id = name, name = name, filesize = size, url = "https://dl.example/$name") }
+        val uploaded = mutableListOf<String>()
+        every { rcloneUploader.copyUrl(any(), capture(uploaded), any(), any()) } returns true
+
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isEqualTo(transfer.id)
+        return uploaded
+    }
+
+    @Test
+    fun shouldPutTheSubtitlesOfATransferNextToTheirEpisodes() {
+        val folder = "remote:/Series-Shows/K/Kolu Pabi {tvdb-5}/Season 1"
+        val names = uploadedNames(MediaItem("Kolu Pabi", year = 2001, type = MediaType.Series, id = "{tvdb-5}"), mapOf(
+            "Kolu.Pabi.S01E01.1080p.x265.mkv" to 5000L, "Kolu.Pabi.S01E02.1080p.x265.mkv" to 5000L,
+            "Subs/Kolu.Pabi.S01E01.en.srt" to 1L, "Subs/Kolu.Pabi.S01E02/2_German.srt" to 1L, "Subs/Danish/Kolu.Pabi.S01E02.idx" to 1L,
+        ))
+
+        assertThat(names).containsExactlyInAnyOrder(
+            "$folder/Kolu Pabi.S01E01.1080p.x265.mkv", "$folder/Kolu Pabi.S01E02.1080p.x265.mkv", "$folder/Kolu Pabi.S01E01.1080p.x265.en.srt",
+            "$folder/Kolu Pabi.S01E02.1080p.x265.de.srt", "$folder/Kolu Pabi.S01E02.1080p.x265.da.idx",
+        )
+    }
+
+    @Test
+    fun shouldDownloadTheSubtitlesOfASingleMovieAsWell() {
+        val movie = "remote:/Movies/T/Tabopi Dedu (2004) {tmdb-7}.1080p"
+        val names = uploadedNames(MediaItem("Tabopi Dedu", year = 2004, type = MediaType.Movie, id = "{tmdb-7}"), mapOf(
+            "Tabopi.Dedu.2004.1080p.mkv" to 100_000L, "Subs/2_English.srt" to 1L, "Subs/3.srt" to 1L, "Sample/Tabopi.sample.mkv" to 100L,
+            "Sample/Tabopi.sample.en.srt" to 1L, "info.txt" to 1L,
+        ))
+
+        assertThat(names).containsExactlyInAnyOrder("$movie.mkv", "$movie.en.srt", "$movie.srt")
+    }
+
     @Test
     fun shouldNotUploadWithoutRcloneAndNotLookForItAgainRightAway() {
         every { rcloneUploader.isInstalled() } returns false

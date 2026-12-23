@@ -15,7 +15,7 @@ object OrphanSubtitles {
 
     private val episodePattern = "(?i)(?<![a-z0-9])s(\\d{1,3})[ ._-]?e(\\d{1,4})(?![0-9])".toRegex()
     private val movieKeyPattern = "^(.*?\\{(?:tmdb|tvdb)-[0-9]+})".toRegex(RegexOption.IGNORE_CASE)
-    private val subtitleFolderNames = setOf("subs", "sub", "subtitles", "subtitle")
+    internal val subtitleFolderNames = setOf("subs", "sub", "subtitles", "subtitle")
     private val titleEndPattern = "(?i)[\\s._(\\[-]*(?:(?:19|20)[0-9]{2}|s[0-9]{1,3}[ ._-]?e[0-9]{1,4})(?![0-9]).*$".toRegex()
     private val nonAlphanumeric = "[^a-z0-9]".toRegex()
 
