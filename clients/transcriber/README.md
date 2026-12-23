@@ -174,6 +174,8 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `WHISPER_COMPUTE` | `int8` on a cpu, `float16` on a gpu | |
 | `WHISPER_THREADS` | all cores | |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |
+| `IDLE_EXIT_SECONDS` | `0` | the client ends after that long without a video; 0: it runs until stopped. Leave it unset with a Docker restart policy, which starts it again. `modal_transcriber.py` sets 300 |
+| `UNREACHABLE_EXIT_SECONDS` | `IDLE_EXIT_SECONDS` | the same while boat can't be reached, without effect if `IDLE_EXIT_SECONDS` is 0. `modal_transcriber.py` sets 600 |
 | `PREFETCH` | `auto` | `on` or `off`: fetch the sound of the next video while one is transcribed, auto is on with a gpu (it would wait for boat to read the video otherwise) and off on a cpu; it holds a second video's sound, about 0.5 GB more memory for a two hour film |
 | `GPU_CLIENTS` | all | with several gpus the client works on each as a client of its own, `CLIENT_NAME-gpu0`, `-gpu1` …; this many gpus at most |
 

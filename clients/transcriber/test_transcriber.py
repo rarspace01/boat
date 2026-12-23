@@ -2,6 +2,7 @@ import gc
 import json
 import threading
 import unittest
+from unittest import mock
 import weakref
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -326,6 +327,18 @@ class TranscriberTest(unittest.TestCase):
             gc.enable()
         self.assertEqual(len(sounds), 5)
         return alive
+
+    def test_ends_after_that_long_without_a_video(self):
+        boat = mock.Mock(claim=mock.Mock(return_value=None))
+        times = iter([0, 0, 600, 900])
+        transcriber.run(boat, None, 0, lambda: True, idle_seconds=900, clock=lambda: next(times))
+        self.assertEqual(3, boat.claim.call_count)
+
+    def test_waits_longer_while_boat_cant_be_reached(self):
+        boat = mock.Mock(claim=mock.Mock(side_effect=transcriber.BoatUnavailable("down")))
+        times = iter([0, 0, 300, 600])
+        transcriber.run(boat, None, 0, lambda: True, idle_seconds=300, unreachable_seconds=600, clock=lambda: next(times))
+        self.assertEqual(3, boat.claim.call_count)
 
     def test_lets_go_of_the_sound_of_a_video_once_done(self):
         self.assertEqual(self.sounds_alive_at_each_video(prefetch=False), [1] * 5)
