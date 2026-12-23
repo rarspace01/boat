@@ -12,7 +12,8 @@ object SubtitleLanguageDetector {
     /** Enough for some hundred lines, the library may be a mount which loads what is read. */
     const val MAX_BYTES = 64 * 1024
 
-    private const val MIN_WORDS = 60
+    /** Forced subtitles are short, but a few words tell nothing. */
+    private const val MIN_WORDS = 20
 
     /** The common words are a third or more of a dialogue; related languages which aren't known here stay below. */
     private const val MIN_SHARE = 0.2
@@ -21,13 +22,20 @@ object SubtitleLanguageDetector {
     private const val MIN_LEAD = 1.5
 
     private val commonWords: Map<String, Set<String>> = mapOf(
-        "en" to "the you and to i a it is of that what we he she this my your are have was not be for with do they don't",
-        "de" to "ich du sie das die der ist nicht und es wir ein eine was er mir mich zu den mit wie auf ja sind habe dich dir hier war",
-        "fr" to "je tu vous est pas le la les de et que il elle nous un une ce ça des en pour dans qui mais moi suis sont avec",
-        "es" to "que no de la el y es en lo un una por qué me se los te con para mi está pero su eres las muy tengo aquí",
-        "it" to "che non di il la è e un una per mi ti sono ho lo si con ma cosa hai questo come sei gli della io del qui",
-        "pt" to "que não de o a é e um uma eu você para com os isso mas está do da em por meu ele se foi no muito vou",
-        "nl" to "ik je het de is een en niet dat van we wat hij ze zijn op te voor met maar heb deze er naar mijn jij hebben ben",
+        "en" to ("the you and to i a it is of that what we he she this my your are have was not be for with do they don't know all just but oh there " +
+                "like get here right out can up well about if one now yeah me on at so re ll"),
+        "de" to ("ich du sie das die der ist nicht und es wir ein eine was er mir mich zu den mit wie auf ja sind habe dich dir hier war von dass " +
+                "für aber haben hat wenn sich einen als dem bin ihr uns nur kann meine noch nein mein"),
+        "fr" to ("je tu vous est pas le la les de et que il elle nous un une ce ça des en pour dans qui mais moi suis sont avec à c j ai qu mon du " +
+                "plus était au tout y bien fait sur être"),
+        "es" to ("que no de la el y es en lo un una por qué me se los te con para mi está pero su eres las muy tengo aquí sí bien eso más como del " +
+                "yo así todo ya esto cuando ahora hay cómo"),
+        "it" to ("che non di il la è e un una per mi ti sono ho lo si con ma cosa hai questo come sei gli della io del qui più sì mio perché così " +
+                "mai bene essere ora quando"),
+        "pt" to ("que não de o a é e um uma eu você para com os isso mas está do da em por meu ele se foi no muito vou como mais bem ela minha só " +
+                "quando tudo aqui sim fazer tem porque estava estou agora"),
+        "nl" to ("ik je het de is een en niet dat van we wat hij ze zijn op te voor met maar heb deze er naar mijn jij hebben ben dit aan zo geen " +
+                "dan kan hem nog nu moet bij weet hier uit goed nee"),
     ).mapValues { (_, words) -> words.split(' ').toSet() }
 
     private val tagPattern = "<[^>]*>|\\{[^}]*}".toRegex()
