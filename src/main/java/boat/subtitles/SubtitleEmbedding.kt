@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Puts the srt files boat wrote next to the videos (downloaded or transcribed) into them ([SubtitleEmbedder]), one after
  * the other in the background, and deletes the file then: players would list the subtitle twice. Only those written
  * since boat does this, not what was in the library before. If it fails the file stays, which players take as well.
- * `SUBTITLE_EMBED=false` leaves all of them as files. The queue is kept in MongoDB
+ * Only with `SUBTITLE_EMBED=true`, else all of them stay files. The queue is kept in MongoDB
  * and goes on after a restart, whenever boat was stopped: [writing], [SubtitleEmbedRecord.newHash], [ShutdownGuard].
  */
 @Service

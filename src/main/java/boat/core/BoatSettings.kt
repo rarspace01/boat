@@ -80,8 +80,8 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
     /** Whether the language a transcription client heard is written into the audio track of the video, unless `false`. */
     val transcriptionTagAudio: Boolean get() = value(TRANSCRIPTION_TAG_AUDIO) != "false"
 
-    /** Whether the subtitles boat writes are put into their videos, unless `false`. */
-    val subtitleEmbed: Boolean get() = value(SUBTITLE_EMBED) != "false"
+    /** Whether the subtitles boat writes are put into their videos, only if `true`. */
+    val subtitleEmbed: Boolean get() = value(SUBTITLE_EMBED) == "true"
 
     /** `SEARCH`, `DOWNLOAD` or `BOTH` (the default, also for an invalid value, which is logged). */
     val mode: Mode

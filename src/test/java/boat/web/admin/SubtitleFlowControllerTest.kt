@@ -26,7 +26,7 @@ internal class SubtitleFlowControllerTest {
     fun `should show how far it is and what it found`(@TempDir base: File) {
         every { flow.state } returns SubtitleFlow.State.Idle
         assertThat(page("remote:Library").page()).contains("needs RCLONEDIR to be a local folder", "disabled")
-        assertThat(page(base.path).page()).contains("startAddSubtitles").doesNotContain("disabled")
+        assertThat(page(base.path).page()).contains("startAddSubtitles", "written next to the videos").doesNotContain("disabled", "Into the videos")
 
         every { flow.state } returns SubtitleFlow.State.Running(Instant.now())
         every { analysis.state } returns ReencodeAnalysisService.State.Running(Instant.now(), true)

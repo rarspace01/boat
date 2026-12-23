@@ -145,6 +145,7 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - `SubtitleFlow` reads the language of the srt files without one in their name from their text as well, but only the
   renaming renames them, it has the preview. One which isn't clear still counts for every language.
 - If neither TMDB nor TVDB tells the language of any title the run ends: English would be wrong for all others.
+- The subtitles stay srt files for now (`SUBTITLE_EMBED` is off by default), putting them into the videos comes as the last step.
 - A subtitle is put into its video by writing the whole container again (`SubtitleEmbedder`), a mkv or mp4 can't take one
   in place. The srt is written first and only deleted once the new file was checked. An avi becomes a mkv, players read no
   subtitle in an avi. What else is queued for the avi goes on with the mkv.

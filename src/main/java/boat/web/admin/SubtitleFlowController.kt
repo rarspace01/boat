@@ -56,7 +56,7 @@ class SubtitleFlowController(
                     "The text of a srt file without a language in its name tells it (the renaming puts it into the name). " +
                     "A file which turns out to speak another language gets one in that. ")
             +(if (settings.subtitleEmbed) "The subtitles are put into the videos (an avi becomes a mkv), nothing is encoded again."
-            else "The subtitles are written next to the videos (SUBTITLE_EMBED is false).")
+            else "The subtitles are written next to the videos (SUBTITLE_EMBED puts them into the videos).")
         }
         val isLocal = settings.rcloneDir?.let(::localLibrary) != null
         if (!isLocal) p { b { +"It needs RCLONEDIR to be a local folder, e.g. a mounted library." } }
@@ -100,6 +100,7 @@ class SubtitleFlowController(
 
     private fun FlowContent.embedded() {
         val failed = embedding.failed()
+        if (!settings.subtitleEmbed && failed.isEmpty() && embedding.waiting == 0) return
         h4 { +"Into the videos" }
         p { +"${embedding.waiting} subtitles waiting, ${embedding.embeddedSinceStart} put into their video since boat started, ${failed.size} failed (they are still next to it)." }
         if (failed.isEmpty()) return

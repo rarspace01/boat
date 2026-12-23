@@ -40,7 +40,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
 | `TRANSCRIPTION_MAX_EXTRACTIONS` | `3` | how many videos (1 to 16) boat extracts the sound of at once for the transcription clients, each reads its whole video from the library |
 | `TRANSCRIPTION_TAG_AUDIO` | `true` | write the language a transcription client heard into the first audio track of a mkv or mp4 which has none, `false` leaves the videos as they are (e.g. on an rclone mount, which may upload the whole file again); see [Transcribing with faster-whisper](#transcribing-with-faster-whisper) |
-| `SUBTITLE_EMBED` | `true` | put the subtitles boat downloads or transcribes into their videos (an avi becomes a mkv) and delete the file next to them, `false` leaves them as files; see [Adding the missing subtitles](#adding-the-missing-subtitles) |
+| `SUBTITLE_EMBED` | `false` | `true` puts the subtitles boat downloads or transcribes into their videos (an avi becomes a mkv) and deletes the file next to them, else they stay files; see [Adding the missing subtitles](#adding-the-missing-subtitles) |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
 | `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
@@ -331,15 +331,15 @@ A video whose lookup got no answer isn't transcribed, start it again later for t
 when boat was restarted goes on by itself a few minutes later. `SUBTITLE_LANGUAGES`
 doesn't matter for it, that is for the subtitles in other languages of the next section.
 
-The srt files boat writes from then on, also those of the next sections, are put into the videos afterwards, one at a time (`SUBTITLE_EMBED=false` leaves
-them as files): a mkv with `mkvmerge` (of [MKVToolNix](https://mkvtoolnix.download)), a mp4 with `ffmpeg`, an avi becomes a mkv. Nothing is encoded again,
+The subtitles are written as srt files next to the videos. With `SUBTITLE_EMBED=true` those boat writes from then on, also those of the next sections, are put into
+the videos afterwards, one at a time: a mkv with `mkvmerge` (of [MKVToolNix](https://mkvtoolnix.download)), a mp4 with `ffmpeg`, an avi becomes a mkv. Nothing is encoded again,
 but the whole video is written once more next to the old one, so there has to be space for it. It only takes the
 place of the old one after it was read back with all its tracks and chapters and its length; then the srt is deleted. If
 anything is wrong, the video and the srt stay as they were and the page tells why. A hard link to the video keeps the old file.
 A restart of boat waits for the video being written, the others follow after it.
 
 boat also writes into the video which language whisper heard, the model, and the hash and size the file had before, as the tag
-`BOAT` of a mkv and into the comment of a mp4: `boat: spoken=ja; by=whisper large-v3-turbo; osdb=…; size=…`. So OpenSubtitles can
+`BOAT` of a mkv and (only along with a subtitle) into the comment of a mp4: `boat: spoken=ja; by=whisper large-v3-turbo; osdb=…; size=…`. So OpenSubtitles can
 still be asked by the hash, even without boat's database.
 
 ## Videos without subtitles

@@ -61,8 +61,8 @@ internal class BoatSettingsTest {
     fun shouldTagTheAudioUnlessItIsTurnedOff() {
         assertThat(BoatSettings.of().transcriptionTagAudio).isTrue
         assertThat(with(BoatSettings.TRANSCRIPTION_TAG_AUDIO, "false").transcriptionTagAudio).isFalse
-        assertThat(BoatSettings.of().subtitleEmbed).isTrue
-        assertThat(with(BoatSettings.SUBTITLE_EMBED, "false").subtitleEmbed).isFalse
+        assertThat(BoatSettings.of().subtitleEmbed).isFalse
+        assertThat(with(BoatSettings.SUBTITLE_EMBED, "true").subtitleEmbed).isTrue
     }
 
     @Test
