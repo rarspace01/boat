@@ -99,9 +99,9 @@ class Boat:
         self.timeout = timeout
         self.authorization = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
 
-    def _post(self, path, params=None, body=b"", content_type="application/x-www-form-urlencoded"):
+    def _send(self, path, params=None, body=b"", content_type="application/x-www-form-urlencoded", method="POST"):
         query = urllib.parse.urlencode({"client": self.client, **(params or {})})
-        request = urllib.request.Request(f"{self.url}{API}{path}?{query}", data=body, method="POST")
+        request = urllib.request.Request(f"{self.url}{API}{path}?{query}", data=body, method=method)
         request.add_header("Authorization", self.authorization)
         request.add_header("Content-Type", content_type)
         try:
@@ -119,12 +119,19 @@ class Boat:
 
     def claim(self):
         """The next video {"id", "relativePath", "languages"}, None if there is nothing to do."""
-        status, body = self._post("/claim")
+        status, body = self._send("/claim")
         if status == 204:
             return None
         if status != 200:
             raise RuntimeError(f"claim: HTTP {status} {body[:200]!r}")
         return json.loads(body)
+
+    def waiting(self):
+        """How many videos wait to be transcribed, none is taken."""
+        status, body = self._send("/queue", body=None, method="GET")
+        if status != 200:
+            raise RuntimeError(f"queue: HTTP {status} {body[:200]!r}")
+        return json.loads(body)["waiting"]
 
     def audio(self, job_id, keep_going=lambda: True, sleep=time.sleep):
         """The sound of the video as 16 kHz mono FLAC, boat extracts it with ffmpeg as it sends it (minutes for a film).
@@ -157,7 +164,7 @@ class Boat:
                 raise unavailable("audio: the sound was cut off or boat can't be reached", error)
 
     def heartbeat(self, job_id):
-        status, body = self._post(f"/{job_id}/heartbeat")
+        status, body = self._send(f"/{job_id}/heartbeat")
         if status == 409:
             raise NotOurs(body[:300].decode("utf-8", "replace"))
         if status != 204:
@@ -165,7 +172,7 @@ class Boat:
 
     def result(self, job_id, srt, language):
         """The file name boat wrote, None if boat didn't take it (the reason is logged)."""
-        status, body = self._post(f"/{job_id}/result", {"language": language}, srt.encode("utf-8"), "application/x-subrip")
+        status, body = self._send(f"/{job_id}/result", {"language": language}, srt.encode("utf-8"), "application/x-subrip")
         if status == 200:
             return json.loads(body)["fileName"]
         if status == 409:
@@ -178,14 +185,14 @@ class Boat:
         params = {"language": language or ""}
         if reason:
             params["reason"] = reason[:300]
-        status, body = self._post(f"/{job_id}/skip", params)
+        status, body = self._send(f"/{job_id}/skip", params)
         if status == 409:
             raise NotOurs(body[:300].decode("utf-8", "replace"))
         if status != 204:
             raise RuntimeError(f"skip: HTTP {status} {body[:200]!r}")
 
     def fail(self, job_id, error):
-        self._post(f"/{job_id}/fail", {"error": str(error)[:300]})
+        self._send(f"/{job_id}/fail", {"error": str(error)[:300]})
 
 
 def client_name(name):

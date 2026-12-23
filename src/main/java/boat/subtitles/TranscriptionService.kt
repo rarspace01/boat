@@ -292,6 +292,16 @@ class TranscriptionService internal constructor(
         Claim(claimed.id, claimed.relativePath, wanted(claimed))
     }
 
+    /**
+     * How many videos wait for a client, those of silent clients included, none if they can't be handed out
+     * ([isConfigured]). Takes none, for a client which starts its gpu only when there is something to do.
+     */
+    fun waiting(): Int = synchronized(lock) {
+        if (!isConfigured) return 0
+        expireLeases(clock())
+        count(TranscriptionState.QUEUED)
+    }
+
     /** The video [id] is still worked on by [client]. False if it isn't its any more: it should stop. */
     fun heartbeat(id: String, client: String): Boolean = synchronized(lock) {
         val now = clock()

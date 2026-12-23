@@ -51,7 +51,9 @@ class ScaleTest(unittest.TestCase):
     def setUp(self):
         self.server = FakeServer()
         self.state = {}
-        for patch in (mock.patch.object(modal_transcriber, "state", self.state),
+        self.has_work = mock.Mock(return_value=True)
+        for patch in (mock.patch.object(modal_transcriber, "has_work", self.has_work),
+                      mock.patch.object(modal_transcriber, "state", self.state),
                       mock.patch.object(modal_transcriber, "transcribe", mock.Mock(spawn=self.server.spawn)),
                       mock.patch.object(modal.FunctionCall, "from_id", self.server.call)):
             patch.start()
@@ -74,6 +76,17 @@ class ScaleTest(unittest.TestCase):
                               "fc-2": api_pb2.GenericResult.GENERIC_STATUS_FAILURE}
         self.scale()
         self.assertEqual({"fc-4", "fc-5", "fc-6", "fc-7"}, self.server.running)
+
+    def test_starts_no_client_while_no_video_waits(self):
+        self.has_work.return_value = False
+        self.assertEqual([], self.scale(2))
+        self.assertEqual(0, self.server.started)
+        self.has_work.return_value = True
+        self.assertEqual([0, 1], self.scale())
+        self.has_work.reset_mock()
+        self.scale()
+        self.scale(0)
+        self.has_work.assert_not_called()
 
     def test_scales_down_to_none(self):
         self.scale(3)

@@ -19,6 +19,9 @@ class FakeBoat(BaseHTTPRequestHandler):
     posts = []
 
     def do_GET(self):
+        if urlparse(self.path).path.endswith("/queue"):
+            FakeBoat.calls.append((urlparse(self.path).path, {}, b"", self.headers.get("Authorization")))
+            return self.do_queue()
         url = urlparse(self.path)
         params = {k: v[0] for k, v in parse_qs(url.query).items()}
         FakeBoat.calls.append((url.path, params, b"", self.headers.get("Authorization")))
@@ -39,6 +42,13 @@ class FakeBoat(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+    def do_queue(self):
+        answer = json.dumps({"waiting": 2}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
 
     def do_POST(self):
         url = urlparse(self.path)
@@ -110,6 +120,10 @@ class TranscriberTest(unittest.TestCase):
     def test_srt(self):
         srt = transcriber.to_srt([(0.0, 1.5, " Hello."), (2.0, 2.0, "  "), (3661.2345, 3662.0, "There.")])
         self.assertEqual(srt, "1\n00:00:00,000 --> 00:00:01,500\nHello.\n\n2\n01:01:01,234 --> 01:01:02,000\nThere.\n")
+
+    def test_asks_how_many_videos_wait_without_taking_one(self):
+        self.assertEqual(2, self.boat.waiting())
+        self.assertEqual(["/boat/api/transcription/queue"], [call[0] for call in FakeBoat.calls])
 
     def test_client_name(self):
         self.assertEqual(transcriber.client_name("my pc (gpu)"), "my-pc--gpu-")
