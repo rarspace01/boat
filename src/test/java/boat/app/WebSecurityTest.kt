@@ -177,6 +177,10 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(get("/boat/admin/status", asUser).statusCode()).isEqualTo(403)
         assertThat(get("/boat/admin/lowQuality", asUser).statusCode()).isEqualTo(403)
         assertThat(get("/boat/admin/lowQuality", asAdmin).body()).contains("Low quality videos")
+        assertThat(get("/boat/admin/backup", asAdmin).body()).contains("./exportLibrary")
+        assertThat(get("/boat/admin/exportLibrary", asUser).statusCode()).isEqualTo(403)
+        // the library of the tests has no titles, the page tells so instead of an empty file
+        assertThat(get("/boat/admin/exportLibrary", asAdmin).body()).contains("no backup written")
         // only an admin restarts boat
         assertThat(post("/boat/admin/restart", emptyMap(), asUser).statusCode()).isEqualTo(403)
         assertThat(post("/boat/admin/restartNow", emptyMap(), asUser).statusCode()).isEqualTo(403)
@@ -212,6 +216,47 @@ internal class WebSecurityTest : BoatSpringTest() {
         queueService.add(MediaItem("Another Osugol"))
         assertThat(post("/boat/queueClear", emptyMap()).statusCode()).isEqualTo(303)
         assertThat(queueService.getQueue()).isEmpty()
+    }
+
+    private fun postMultipart(path: String, name: String, value: String, login: String, isFile: Boolean): HttpResponse<String> {
+        val body = "--b\r\nContent-Disposition: form-data; name=\"$name\"${if (isFile) "; filename=\"a.txt\"" else ""}\r\n\r\n$value\r\n--b--\r\n"
+        val request = request(path, login).header("Content-Type", "multipart/form-data; boundary=b").POST(HttpRequest.BodyPublishers.ofString(body)).build()
+        return client.send(request, HttpResponse.BodyHandlers.ofString())
+    }
+
+    @Test
+    fun shouldQueueTheLibraryAgainFromItsBackup() {
+        val movie = rclone.drive.resolve("Movies/E/École (2009) {tmdb-1}.mkv").apply { parentFile.mkdirs(); writeText("x") }
+        rclone.drive.resolve("Series-Shows/D/Dobi {tvdb-1}/Season 2/Dobi.S02E01.mkv").apply { parentFile.mkdirs(); writeText("x") }
+        assertThat(get("/boat/admin/exportLibrary", asAdmin).body()).contains("1 movie(s), 1 season(s) of 1 series")
+        assertThat(get("/boat/admin/downloadBackup", asUser).statusCode()).isEqualTo(403)
+        val backup = get("/boat/admin/downloadBackup", asAdmin)
+        assertThat(backup.headers().firstValue("Content-Disposition").orElse("")).startsWith("attachment")
+        assertThat(postMultipart("/boat/admin/importLibrary", "file", backup.body(), asAdmin, isFile = true).body()).contains("Nothing to queue.")
+
+        movie.delete()
+        assertThat(postMultipart("/boat/admin/importLibrary", "file", backup.body(), asUser, isFile = true).statusCode()).isEqualTo(403)
+        val preview = postMultipart("/boat/admin/importLibrary", "file", backup.body(), asAdmin, isFile = true).body()
+        assertThat(preview).contains("missing: 1 movie(s), 0 season(s)")
+        val titles = preview.substringAfter("name=\"titles\" value=\"").substringBefore('"')
+        val queued = postMultipart("/boat/admin/queueBackup", "titles", titles, asAdmin, isFile = false)
+
+        assertThat(queued.location()).startsWith("./backup?message=queued+1+movie")
+        assertThat(queueService.getQueue()).containsExactly(MediaItem("École", year = 2009, type = MediaType.Movie, id = "{tmdb-1}"))
+    }
+
+    @Test
+    fun shouldTakeTheBackupOfABigLibrary() {
+        // above the 1 MB of a file and the 2 MB of a form field which are the defaults
+        val backup = (1..60_000).joinToString("\n") { "Movie | {tmdb-$it} | The Osugol of the Long Name $it (2020)" }
+        assertThat(backup.length).isGreaterThan(3 * 1024 * 1024)
+
+        val preview = postMultipart("/boat/admin/importLibrary", "file", backup, asAdmin, isFile = true).body()
+        assertThat(preview).contains("missing: 60000 movie(s), 0 season(s)")
+        // read completely, but all of them are of the type which wasn't chosen
+        val titles = preview.substringAfter("name=\"titles\" value=\"").substringBefore('"')
+        val queued = postMultipart("/boat/admin/queueBackup?type=Series", "titles", titles, asAdmin, isFile = false)
+        assertThat(queued.location()).startsWith("./backup?message=queued+0+movie")
     }
 
     @Test

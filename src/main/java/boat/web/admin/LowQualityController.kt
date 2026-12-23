@@ -89,7 +89,7 @@ class LowQualityController(
         private fun limitOf(below: Int?): Int = below?.takeIf { it in LIMITS } ?: LIMITS.first()
 
         /** Transfers which don't bring their files any more unless they are restarted by hand. */
-        private val FAILED = setOf(TransferStatus.ERROR, TransferStatus.UPLOAD_TO_DRIVE_FAILED, TransferStatus.DELETED)
+        internal val FAILED = setOf(TransferStatus.ERROR, TransferStatus.UPLOAD_TO_DRIVE_FAILED, TransferStatus.DELETED)
 
         internal fun mediaItemOf(wanted: LowQuality.Wanted) = MediaItem(
             title = wanted.title, year = wanted.year, type = if (wanted.isSeries) MediaType.Series else MediaType.Movie, id = wanted.mediaId,

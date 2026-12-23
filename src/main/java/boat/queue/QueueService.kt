@@ -28,17 +28,25 @@ class QueueService(private val queueRepository: QueueRepository) {
         }
     }
 
+    /** Like [add] for each of them, but written at once: the import of a backup adds thousands. */
     @Synchronized
     fun addAll(listOfMediaItems: List<MediaItem>) {
-        listOfMediaItems.forEach { add(it) }
+        if (listOfMediaItems.isEmpty()) return
+        val queued = queueRepository.findAllByOrderBySequenceAsc().mapTo(HashSet()) { it.id }
+        val added = listOfMediaItems.filter { queued.add(QueueEntry.idOf(it)) }.map { QueueEntry.of(it, nextSequence()) }
+        if (added.isNotEmpty()) queueRepository.insert(added)
     }
 
     /** An item that is already queued keeps its place. */
     @Synchronized
     fun add(mediaItem: MediaItem) {
         if (queueRepository.existsById(QueueEntry.idOf(mediaItem))) return
+        queueRepository.save(QueueEntry.of(mediaItem, nextSequence()))
+    }
+
+    private fun nextSequence(): Long {
         lastSequence = maxOf(lastSequence + 1, System.currentTimeMillis())
-        queueRepository.save(QueueEntry.of(mediaItem, lastSequence))
+        return lastSequence
     }
 
     @Synchronized

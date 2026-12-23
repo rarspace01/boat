@@ -15,6 +15,7 @@ internal class QueueServiceTest {
     private val repository: QueueRepository = mockk<QueueRepository>().also { repo ->
         every { repo.existsById(any()) } answers { stored.containsKey(firstArg()) }
         every { repo.save(any<QueueEntry>()) } answers { firstArg<QueueEntry>().also { stored[it.id] = it } }
+        every { repo.insert(any<Iterable<QueueEntry>>()) } answers { firstArg<Iterable<QueueEntry>>().toList().onEach { stored[it.id] = it } }
         every { repo.deleteById(any()) } answers { stored.remove(firstArg<String>()) }
         every { repo.findAllByOrderBySequenceAsc() } answers { stored.values.sortedBy { it.sequence } }
     }
@@ -37,6 +38,16 @@ internal class QueueServiceTest {
         queueService.add(MediaItem("A"))
 
         assertThat(queueService.getQueue()).containsExactly(MediaItem("A"), MediaItem("B"))
+    }
+
+    @Test
+    fun addingAListKeepsWhatIsQueuedAndTakesEachOnce() {
+        val queueService = queueService()
+        queueService.add(MediaItem("B"))
+        queueService.addAll(listOf(MediaItem("A"), MediaItem("B"), MediaItem("A"), MediaItem("C")))
+        queueService.add(MediaItem("D"))
+
+        assertThat(queueService.getQueue().map { it.title }).containsExactly("B", "A", "C", "D")
     }
 
     @Test
