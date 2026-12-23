@@ -26,16 +26,15 @@ object TransferHtml {
 
     /** The groups of the progress page, in their order. */
     enum class Group(val heading: String, val statuses: Set<TransferStatus>) {
-        ACTIVE(
-            "Downloading", setOf(
+        /** The upload that is running and the transfers which wait for theirs, only one is uploaded at a time. */
+        UPLOADING("Uploading to the library", setOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.READY_TO_BE_DOWNLOADED)),
+        DOWNLOADING(
+            "Downloading at the hoster", setOf(
                 TransferStatus.ADDED_TO_MULTIHOSTER, TransferStatus.DOWNLOADING_TO_MULTIHOSTER, TransferStatus.UPLOADING_TO_MULTIHOSTER,
-                TransferStatus.UPLOADING_TO_DRIVE,
             )
         ),
         WAITING(
-            "Waiting", setOf(
-                TransferStatus.NONE, TransferStatus.ADDED, TransferStatus.SERVER_ERROR, TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.UNKNOWN,
-            )
+            "Waiting for a hoster", setOf(TransferStatus.NONE, TransferStatus.ADDED, TransferStatus.SERVER_ERROR, TransferStatus.UNKNOWN)
         ),
         FAILED("Failed or removed", setOf(TransferStatus.ERROR, TransferStatus.UPLOAD_TO_DRIVE_FAILED, TransferStatus.DELETED));
 
@@ -45,7 +44,15 @@ object TransferHtml {
     }
 
     /** The statuses whose transfers still change by themselves, the progress page reloads itself while there is one. */
-    val CHANGING: Set<TransferStatus> = Group.ACTIVE.statuses + Group.WAITING.statuses
+    val CHANGING: Set<TransferStatus> = Group.UPLOADING.statuses + Group.DOWNLOADING.statuses + Group.WAITING.statuses
+
+    /** The statuses with a progress, a speed and a time left. A transfer which waits for its upload has none. */
+    private val IN_PROGRESS: Set<TransferStatus> = Group.DOWNLOADING.statuses + TransferStatus.UPLOADING_TO_DRIVE
+
+    /** The transfers of a [group] in the order they are shown: the running upload first, then the next ones, which are uploaded oldest first. */
+    fun inOrder(group: Group, transfers: List<Transfer>): List<Transfer> =
+        if (group != Group.UPLOADING) transfers
+        else transfers.sortedWith(compareBy({ it.transferStatus != TransferStatus.UPLOADING_TO_DRIVE }, { it.updated }))
 
     /** The longest message of a failed transfer which is shown, the rest is cut off. */
     private const val MAX_MESSAGE_LENGTH = 300
@@ -85,12 +92,12 @@ object TransferHtml {
 
     /** "45% · 1.12 GiB · about 12 min · 3.20 MiB/s", what is known of it. */
     fun detailsText(transfer: Transfer): String = with(transfer) {
-        val showsProgress = transferStatus in Group.ACTIVE.statuses && progressInPercentage > 0
+        val showsProgress = transferStatus in IN_PROGRESS && progressInPercentage > 0
         listOfNotNull(
             "%.0f%%".format(progressInPercentage * 100).takeIf { showsProgress },
             sizeInBytes.takeIf { it > 0 }?.let { humanReadableByteCountBinary(it) },
-            timeLeftText(eta).takeIf { transferStatus in Group.ACTIVE.statuses },
-            speedBytesPerSecond.takeIf { it > 0 && transferStatus in Group.ACTIVE.statuses }?.let { humanReadableByteCountBinary(it) + "/s" },
+            timeLeftText(eta).takeIf { transferStatus in IN_PROGRESS },
+            speedBytesPerSecond.takeIf { it > 0 && transferStatus in IN_PROGRESS }?.let { humanReadableByteCountBinary(it) + "/s" },
         ).joinToString(" · ")
     }
 
@@ -133,7 +140,7 @@ object TransferHtml {
                     hosterOf(transfer)?.takeIf { forAdmin && transferStatus != TransferStatus.UPLOADING_TO_DRIVE }?.let { +" ($it)" }
                     detailsText(transfer).takeIf { it.isNotEmpty() }?.let { span -> +" · $span" }
                 }
-                if (group == Group.ACTIVE && progressInPercentage > 0) {
+                if (transferStatus in IN_PROGRESS && progressInPercentage > 0) {
                     progress {
                         max = "100"; value = "%.1f".format(java.util.Locale.ROOT, progressInPercentage * 100)
                         +"%.0f%%".format(progressInPercentage * 100)

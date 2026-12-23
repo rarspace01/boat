@@ -82,7 +82,7 @@ internal class WebPageSizeTest {
     fun shouldKeepTheProgressPageSmall() {
         val page = progressController.progress(null)
 
-        assertThat(page).contains("Downloading (10)", "Queue (10)")
+        assertThat(page).contains("Downloading at the hoster (10)", "Queue (10)")
         assertLight(page, 4_000)
     }
 
