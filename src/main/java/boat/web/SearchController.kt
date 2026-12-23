@@ -452,6 +452,7 @@ class SearchController(
         @RequestParam(value = "dd", required = false) directDownloadUri: String?,
         @RequestParam(value = "mid", required = false) remoteMediaId: String?,
         @RequestParam(value = "mt", required = false) mediaTypeString: String?,
+        @RequestParam(value = "size", required = false) sizeInBytes: Long? = null,
     ): ResponseEntity<String> {
         val uris = if (Strings.isNotEmpty(downloadUri)) {
             val decoded = runCatching { String(Base64.getUrlDecoder().decode(downloadUri!!.trim()), StandardCharsets.UTF_8) }.getOrNull()
@@ -461,8 +462,10 @@ class SearchController(
             // a comma separated list of urls
             directDownloadUri.orEmpty().split(",").map { it.trim() }
         }
-        // the link only has the magnet: a cached torrent without seeders can only come from the hoster which has it
-        val torrentsToBeDownloaded = torrentSearchEngineService.refreshCacheStateAndStats(uris.filter { it.isNotBlank() }.map { SearchHit.of(it) })
+        // the size is the one of the picked search result, there is none for direct links
+        val size = sizeInBytes?.takeIf { Strings.isNotEmpty(downloadUri) } ?: 0
+        // the form only has the magnet and the size: a cached torrent without seeders can only come from the hoster which has it
+        val torrentsToBeDownloaded = torrentSearchEngineService.refreshCacheStateAndStats(uris.filter { it.isNotBlank() }.map { SearchHit.of(it, size) })
         val mediaId = remoteMediaId?.ifBlank { null }
         val mediaType = parseMediaType(mediaTypeString)
         val (added, notAdded) = torrentsToBeDownloaded.partition { transferCommands.addTorrentToTransfer(it, mediaId, mediaType) }

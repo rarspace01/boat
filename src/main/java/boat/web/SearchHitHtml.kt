@@ -124,6 +124,8 @@ fun FlowContent.searchHitEntry(
                 form(action = "./download", method = FormMethod.post) {
                     if (otherYear) onSubmit = WebPages.CONFIRM_OTHER_YEAR_SCRIPT
                     hiddenInput(name = "d") { value = Base64.getUrlEncoder().encodeToString(magnetUri.toByteArray(StandardCharsets.UTF_8)) }
+                    // the magnet doesn't tell it, the transfer shows it
+                    if (sizeInBytes > 0) hiddenInput(name = "size") { value = sizeInBytes.toString() }
                     if (!remoteMediaId.isNullOrEmpty()) hiddenInput(name = "mid") { value = remoteMediaId }
                     mediaType?.let { hiddenInput(name = "mt") { value = it.name } }
                     button(type = ButtonType.submit, classes = if (recommended) "primary" else null) { +"Download" }
