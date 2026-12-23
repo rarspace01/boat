@@ -180,7 +180,7 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(get("/boat/admin/backup", asAdmin).body()).contains("./exportLibrary")
         assertThat(get("/boat/admin/exportLibrary", asUser).statusCode()).isEqualTo(403)
         // the library of the tests has no titles, the page tells so instead of an empty file
-        assertThat(get("/boat/admin/exportLibrary", asAdmin).location()).startsWith("./backup?message=")
+        assertThat(get("/boat/admin/exportLibrary", asAdmin).body()).contains("no backup written")
         // only an admin restarts boat
         assertThat(post("/boat/admin/restart", emptyMap(), asUser).statusCode()).isEqualTo(403)
         assertThat(post("/boat/admin/restartNow", emptyMap(), asUser).statusCode()).isEqualTo(403)
@@ -228,7 +228,9 @@ internal class WebSecurityTest : BoatSpringTest() {
     fun shouldQueueTheLibraryAgainFromItsBackup() {
         val movie = rclone.drive.resolve("Movies/E/École (2009) {tmdb-1}.mkv").apply { parentFile.mkdirs(); writeText("x") }
         rclone.drive.resolve("Series-Shows/D/Dobi {tvdb-1}/Season 2/Dobi.S02E01.mkv").apply { parentFile.mkdirs(); writeText("x") }
-        val backup = get("/boat/admin/exportLibrary", asAdmin)
+        assertThat(get("/boat/admin/exportLibrary", asAdmin).body()).contains("1 movie(s), 1 season(s) of 1 series")
+        assertThat(get("/boat/admin/downloadBackup", asUser).statusCode()).isEqualTo(403)
+        val backup = get("/boat/admin/downloadBackup", asAdmin)
         assertThat(backup.headers().firstValue("Content-Disposition").orElse("")).startsWith("attachment")
         assertThat(postMultipart("/boat/admin/importLibrary", "file", backup.body(), asAdmin, isFile = true).body()).contains("Nothing to queue.")
 

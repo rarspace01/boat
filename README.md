@@ -234,7 +234,7 @@ deletes the worse versions. Videos without a TMDB/TVDB id in their path and spec
 
 ## Backup of the titles
 
-*Backup* in the admin panel downloads a text file (`boat-library-<date>.txt`) with the titles of the library, to be able to
+*Backup* in the admin panel reads the library and then offers a text file (`boat-library-<date>.txt`) as download, with the titles of the library, to be able to
 queue them again if the library is lost. Every movie is one line, and every series with the seasons the library has at
 least one episode of:
 

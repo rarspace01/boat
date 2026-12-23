@@ -41,11 +41,9 @@ internal class BackupControllerTest {
         every { cloudFileService.getFilesInPath(any()) } answers { files.map { "remote:Library/$it" }.filter { it.startsWith(firstArg<String>()) } }
     }
 
-    private fun assertFails(message: String) {
-        val response = controller.exportLibrary()
-        assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
-        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).startsWith("./backup?message=").contains(message)
-    }
+    private fun export(): String = MockHttpServletResponse().also(controller::exportLibrary).contentAsString
+
+    private fun folder(name: String) = CloudFileService.RemoteEntry(name, true, -1, null)
 
     @Test
     fun shouldOfferTheDownloadAndShowAnError() {
@@ -53,25 +51,39 @@ internal class BackupControllerTest {
     }
 
     @Test
-    fun shouldDownloadTheTitlesAsText() {
-        every { cloudFileService.listFilesRecursively("remote:Library") } returns listOf("Movies/E/École (2009) {tmdb-1}.mkv")
+    fun shouldReadTheWholeLibraryAndDownloadItsTitles() {
+        every { cloudFileService.listDirectory("remote:Library") } returns listOf(folder("Movies"), folder("Series-Shows"), folder("transfer"))
+        every { cloudFileService.listDirectory("remote:Library/Movies") } returns
+            listOf(folder("É"), CloudFileService.RemoteEntry("Opave (2010) {tmdb-2}.mkv", false, 1, null))
+        every { cloudFileService.listDirectory("remote:Library/Series-Shows") } returns listOf(folder("D"))
+        every { cloudFileService.listFilesRecursively("remote:Library/Movies/É") } returns listOf("École (2009) {tmdb-1}.mkv")
+        every { cloudFileService.listFilesRecursively("remote:Library/Series-Shows/D") } returns listOf("Dobi {tvdb-1}/Season 1/a.mkv", "Dobi {tvdb-1}/Season 2/a.mkv")
+        assertThat(controller.downloadBackup().headers.getFirst(HttpHeaders.LOCATION)).contains("read+the+library+first")
 
-        val response = controller.exportLibrary()
+        assertThat(export()).contains("2 movie(s), 2 season(s) of 1 series", "./downloadBackup")
 
+        val response = controller.downloadBackup()
         assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
         assertThat(response.headers.getFirst(HttpHeaders.CONTENT_DISPOSITION)).matches("attachment; filename=\"boat-library-\\d{4}-\\d{2}-\\d{2}\\.txt\"")
         assertThat(response.headers.contentType.toString()).isEqualTo("text/plain;charset=UTF-8")
-        assertThat(response.body as String).endsWith("\nMovie | {tmdb-1} | École (2009)\n")
+        assertThat(response.body as String)
+            .endsWith("\nMovie | {tmdb-2} | Opave (2010)\nMovie | {tmdb-1} | École (2009)\nSeries | {tvdb-1} | S01-S02 | Dobi\n")
     }
 
     @Test
     fun shouldWriteNoBackupWhichIsIncompleteOrEmpty() {
-        every { cloudFileService.listFilesRecursively(any()) } returns null
-        assertFails("can%27t+be+listed")
-        every { cloudFileService.listFilesRecursively(any()) } returns listOf("Movies/K/Kevu.mkv")
-        assertFails("no+titles")
+        every { cloudFileService.listDirectory(any()) } returns null
+        assertThat(export()).contains("the library can't be listed").doesNotContain("downloadBackup")
+        every { cloudFileService.listDirectory("remote:Library") } returns listOf(folder("Movies"))
+        assertThat(export()).contains("Movies can't be listed").doesNotContain("downloadBackup")
+        every { cloudFileService.listDirectory("remote:Library/Movies") } returns listOf(folder("A"), folder("K"))
+        every { cloudFileService.listFilesRecursively("remote:Library/Movies/A") } returns listOf("Arapef {tmdb-1}.mkv")
+        every { cloudFileService.listFilesRecursively("remote:Library/Movies/K") } returns null
+        assertThat(export()).contains("Movies/K can't be listed").doesNotContain("downloadBackup")
+        every { cloudFileService.listFilesRecursively(any()) } returns listOf("Kevu.mkv")
+        assertThat(export()).contains("no titles with an id").doesNotContain("downloadBackup")
         libraryRoot = " "
-        assertFails("RCLONEDIR")
+        assertThat(export()).contains("RCLONEDIR is not set")
     }
 
     @Test

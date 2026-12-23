@@ -12,6 +12,7 @@ import boat.rename.LibraryBackup
 import boat.rename.LibraryBackup.Entry
 import boat.transfer.TransferService
 import boat.web.admin.AdminPages.adminPage
+import boat.web.admin.AdminPages.remotePath
 import boat.web.admin.AdminPages.seeOther
 import boat.web.admin.AdminPages.urlEncode
 import jakarta.servlet.http.HttpServletResponse
@@ -76,10 +77,10 @@ class BackupController(
         p {
             +("A text file with the titles of the library and their TMDB/TVDB ids, to queue them again if the library is lost: " +
                     "one line for each movie and each series with its seasons. Titles without an id are left out. " +
-                    "The library is listed for it, which can take some minutes.")
+                    "The library is read for it, which can take some minutes, then the file can be downloaded.")
         }
         form(action = "./exportLibrary", method = FormMethod.get) {
-            button(type = ButtonType.submit) { +"download the titles" }
+            button(type = ButtonType.submit) { +"read the library" }
         }
         h3 { +"Import a backup" }
         p {
@@ -93,23 +94,84 @@ class BackupController(
         }
     }
 
+    /** The backup as text, written on [date]. */
+    private class Export(val text: String, val date: LocalDate)
+
+    /** The backup [exportLibrary] read last, for its download: sent along in a form it could be too big for the proxy. */
+    @Volatile
+    private var lastExport: Export? = null
+
     /**
-     * The backup as a download. The library is listed for it and not taken from the index, which leaves out a folder it
-     * couldn't list: a backup is complete or there is none.
+     * Reads the titles of the library and offers them as a download once it is done. The page is written folder by
+     * folder, a download which is silent that long would be cut off by a proxy. Every folder is listed and not only the
+     * letter folders of the index, and one which can't be listed ends it: a backup is complete or there is none.
      */
     @GetMapping("/exportLibrary")
-    fun exportLibrary(): ResponseEntity<*> {
-        fun failed(message: String) = seeOther("./backup?message=" + urlEncode(message))
-        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return failed("RCLONEDIR is not set")
-        val files = cloudFileService.listFilesRecursively(root) ?: return failed("the library can't be listed, no backup written")
-        val entries = LibraryBackup.entriesOf(files)
-        if (entries.isEmpty()) return failed("the library has no titles with an id, no backup written")
-        val today = LocalDate.now()
-        logger.info("exported the titles of the library, {} entries", entries.size)
+    fun exportLibrary(response: HttpServletResponse) {
+        val output = streamedPage(response)
+        output.adminPage {
+            h3 { +"Backup" }
+            val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
+            val files = mutableListOf<String>()
+            var failed: String? = null
+            p(classes = "muted") {
+                +"Reading the library "
+                failed = listTitles(root, files) {
+                    +"·"
+                    !output.checkError()
+                }
+            }
+            if (output.checkError()) return@adminPage
+            failed?.let { return@adminPage run { +"$it can't be listed, no backup written. Try it again later." } }
+            val entries = LibraryBackup.entriesOf(files)
+            if (entries.isEmpty()) return@adminPage run { +"The library has no titles with an id, no backup written." }
+            val today = LocalDate.now()
+            lastExport = Export(LibraryBackup.textOf(entries, today), today)
+            logger.info("exported the titles of the library: {}", countText(entries))
+            p { b { +"${countText(entries)} of ${entries.filter { it.type == MediaType.Series }.distinctBy { it.mediaId }.size} series" } }
+            form(action = "./downloadBackup", method = FormMethod.get) {
+                button(type = ButtonType.submit) { +"download the titles" }
+            }
+        }
+    }
+
+    /**
+     * Adds the files of the movies and series to [files], relative to the library. [step] is called before each folder
+     * and ends it with false. Returns the folder which can't be listed, null if all were.
+     */
+    private fun listTitles(root: String, files: MutableList<String>, step: () -> Boolean): String? {
+        val categories = cloudFileService.listDirectory(root) ?: return "the library"
+        for (category in LIBRARY_TYPES.map { it.type }.filter { type -> categories.any { it.isDirectory && it.name == type } }) {
+            for (entry in cloudFileService.listDirectory(remotePath(root, category)) ?: return category) {
+                val path = "$category/${entry.name}"
+                if (!entry.isDirectory) {
+                    files += path
+                    continue
+                }
+                if (!step()) return null
+                files += cloudFileService.listFilesRecursively(remotePath(root, path))?.map { "$path/$it" } ?: return path
+            }
+        }
+        return null
+    }
+
+    /** The backup [exportLibrary] read. */
+    @GetMapping("/downloadBackup")
+    fun downloadBackup(): ResponseEntity<*> {
+        // gone after a restart
+        val export = lastExport ?: return seeOther("./backup?message=" + urlEncode("read the library first"))
         return ResponseEntity.ok()
             .contentType(HttpMediaType("text", "plain", Charsets.UTF_8))
-            .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("boat-library-$today.txt").build().toString())
-            .body(LibraryBackup.textOf(entries, today))
+            .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("boat-library-${export.date}.txt").build().toString())
+            .body(export.text)
+    }
+
+    /** The answer for a page which is written while it is built. */
+    private fun streamedPage(response: HttpServletResponse): PrintWriter {
+        response.contentType = "text/html;charset=UTF-8"
+        // nginx collects an answer before it passes it on unless told otherwise
+        response.setHeader("X-Accel-Buffering", "no")
+        return response.writer
     }
 
     /**
@@ -119,10 +181,7 @@ class BackupController(
      */
     @PostMapping("/importLibrary")
     fun importLibrary(@RequestParam(value = "file", required = false) file: MultipartFile?, response: HttpServletResponse) {
-        response.contentType = "text/html;charset=UTF-8"
-        // nginx collects an answer before it passes it on unless told otherwise
-        response.setHeader("X-Accel-Buffering", "no")
-        val output = response.writer
+        val output = streamedPage(response)
         output.adminPage {
             h3 { +"Import a backup" }
             val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
