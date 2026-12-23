@@ -1,8 +1,13 @@
 package boat.subtitles
 
 import boat.core.HttpHelper
+import boat.reencode.ProbeCache
+import boat.reencode.ReencodeAnalysisService
+import boat.reencode.StreamProbeResult
+import com.mongodb.client.MongoClients
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.springframework.data.mongodb.core.MongoTemplate
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.time.Duration
@@ -507,7 +512,9 @@ internal class SubtitleLookupServiceTest {
         val mkv = File(base, "Movies/Kebi/Kebi.mkv")
         val spoken = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() }, { it.name })
         val settings = boat.core.BoatSettings.of(boat.core.BoatSettings.RCLONE_DIR to base.path, boat.core.BoatSettings.CACHE_DIR to base.path)
-        val service = SubtitleLookupService(openSubtitles, settings, io.mockk.mockk(relaxed = true), OtherSubtitleProviders(emptyList()), spoken)
+        val analysis = ReencodeAnalysisService({ StreamProbeResult.Unreadable("not read") }, { 1 }, ProbeCache(null), { it.run() })
+        val service = SubtitleLookupService(openSubtitles, settings, io.mockk.mockk(relaxed = true), OtherSubtitleProviders(emptyList()), spoken, analysis,
+            MongoTemplate(MongoClients.create(boat.app.InMemoryMongo.uri), "boat-subtitle-lookup-test"))
         val file = File(base, avi).apply { writeBytes(ByteArray(200_000) { it.toByte() }) }
         assertThat(service.lookupNow(base, avi, listOf("en"))).isTrue()
 
@@ -519,5 +526,71 @@ internal class SubtitleLookupServiceTest {
         val before = asked.size
         assertThat(service.lookupNow(base, "Movies/Kebi/Kebi.mkv", listOf("en"))).isTrue()
         assertThat(asked).hasSize(before)
+
+        // a whole run over the library forgets the videos which are gone, of the folders it read
+        assertThat(service.lookupNow(base, video("Series-Shows/D/Dobi/e01.mkv"), listOf("en"))).isTrue()
+        val size = mkv.length()
+        analysis.analyse(base, includeMovies = true)
+        assertThat(service.result("Movies/Kebi/Kebi.mkv", size)).isNotNull
+        mkv.delete()
+        analysis.analyse(base, includeMovies = false)
+        assertThat(service.result("Movies/Kebi/Kebi.mkv", size)).isNotNull
+        analysis.analyse(base, includeMovies = true)
+        assertThat(service.result("Movies/Kebi/Kebi.mkv", size)).isNull()
+        assertThat(service.result("Series-Shows/D/Dobi/e01.mkv", 1)).isNotNull
+    }
+
+    @Test
+    fun `should only ask the providers again which didn't answer, and keep what the others had`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val bsPlayer = FakeSubtitleProvider("bsplayer", byHash = { SubtitleSearch.Failed("down") })
+        val subvault = FakeSubtitleProvider("subvault")
+        subvault.byId = { _, languages -> SubtitleSearch.Found(languages.map { subvault.match(it, "s-$it", hashMatch = false) }) }
+        val path = video("Series-Shows/D/Dobi {tvdb-123}/Dobi.S01E02.mkv")
+        val service = service(query = { episode }, providers = listOf(bsPlayer, subvault))
+        service.lookup(base, listOf(path), listOf("en", "de"))
+        val openSubtitlesAsked = asked.size
+        val subvaultAsked = subvault.asked.size
+        val first = cache.get(path)!!
+        now = now.plus(Duration.ofDays(1))
+
+        // still down: nothing changes
+        service.lookup(base, listOf(path), listOf("en", "de"))
+        assertThat(cache.get(path)).isEqualTo(first)
+
+        bsPlayer.byHash = { SubtitleSearch.Found(listOf(bsPlayer.match("de", "1", hashMatch = true))) }
+        service.lookup(base, listOf(path), listOf("en", "de"))
+        val lookup = cache.get(path)!!
+        assertThat(lookup.matches.map { "${it.language}:${it.provider}:${it.hashMatch}" }).containsExactlyInAnyOrder("de:bsplayer:true", "en:subvault:false")
+
+        service.lookup(base, listOf(path), listOf("en", "de"))
+        assertThat(done(service).fromCache).isEqualTo(1)
+        assertThat(asked).hasSize(openSubtitlesAsked)
+        assertThat(subvault.asked).hasSize(subvaultAsked)
+        // it counts from the first search, a new one asks everybody
+        now = now.plus(SubtitleLookupCache.FOUND_AGAIN_AFTER).minus(Duration.ofHours(1))
+        service.lookup(base, listOf(path), listOf("en"))
+        assertThat(asked.size).isGreaterThan(openSubtitlesAsked)
+        assertThat(subvault.asked.size).isGreaterThan(subvaultAsked)
+    }
+
+    @Test
+    fun `should search in a new language and ask a failed provider for the old one`() {
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        val bsPlayer = FakeSubtitleProvider("bsplayer", byHash = { SubtitleSearch.Failed("down") })
+        val subvault = FakeSubtitleProvider("subvault")
+        val path = video("Series-Shows/D/Dobi/e01.mkv")
+        val service = service(providers = listOf(bsPlayer, subvault))
+        service.lookup(base, listOf(path), listOf("en"))
+        bsPlayer.byHash = { SubtitleSearch.Found(emptyList()) }
+        bsPlayer.asked.clear()
+        subvault.asked.clear()
+
+        service.lookup(base, listOf(path), listOf("en", "de"))
+
+        assertThat(bsPlayer.asked).containsExactly("hash:en", "hash:de")
+        assertThat(subvault.asked).containsExactly("hash:de")
+        service.lookup(base, listOf(path), listOf("en", "de"))
+        assertThat(done(service).fromCache).isEqualTo(1)
     }
 }

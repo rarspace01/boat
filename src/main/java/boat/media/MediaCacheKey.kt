@@ -1,8 +1,8 @@
 package boat.media
 
 /**
- * The key of a lookup in the [MediaCache]. [text] is how the cache file stores it, so the format must not change:
- * older files are read with [parse].
+ * The key of a lookup in the [MediaCache]. [text] is how the cache stores it, so the format must not change:
+ * older entries are read with [parse].
  */
 sealed class MediaCacheKey(val text: String) {
     /** TMDB and TVDB searched for [name]. */
@@ -37,7 +37,7 @@ sealed class MediaCacheKey(val text: String) {
         private val SEARCH_WITH_YEAR = "^search:(.+):(\\d+)$".toRegex()
         private val SEARCH_WITH_TYPE = "^search:(.+):(\\w+)$".toRegex()
 
-        /** The key of a [text] of the cache file, null for one this version doesn't know. */
+        /** The key of a [text] of the cache, null for one this version doesn't know. */
         fun parse(text: String): MediaCacheKey? {
             YEAR_SEARCH.matchEntire(text)?.let { match ->
                 val (name, year, type) = match.destructured

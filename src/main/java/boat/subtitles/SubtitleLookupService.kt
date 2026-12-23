@@ -4,8 +4,10 @@ import boat.core.BoatSettings
 import boat.core.LoggerDelegate
 import boat.media.MediaProxyService
 import boat.media.MediaType
+import boat.reencode.ReencodeAnalysisService
 import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.stereotype.Service
 import java.io.File
 import io.github.resilience4j.circuitbreaker.CircuitBreaker
@@ -32,7 +34,7 @@ import java.util.concurrent.atomic.AtomicReference
  * `OPENSUBTITLES_APIKEY` only they are asked.
  *
  * Several videos at a time, the requests of each service paced by its client, on threads of their own and stoppable.
- * What was found is kept in the [SubtitleLookupCache] (in `CACHE_DIR`), a video is only asked for again when it
+ * What was found is kept in the [SubtitleLookupCache] (in MongoDB), a video is only asked for again when it
  * changed or after a while.
  */
 @Service
@@ -82,9 +84,9 @@ class SubtitleLookupService internal constructor(
     }
 
     @Autowired
-    constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders, spokenLanguages: SpokenLanguages) : this(
+    constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders, spokenLanguages: SpokenLanguages, analysis: ReencodeAnalysisService, template: MongoTemplate) : this(
         openSubtitles,
-        SubtitleLookupCache(SubtitleLookupCache.file(settings.cacheDir)),
+        SubtitleLookupCache(SubtitleLookupCache.store(template), SubtitleLookupCache.file(settings.cacheDir)),
         Executor { Thread.ofVirtual().start(it) },
         Instant::now,
         OpenSubtitlesHash::of,
@@ -97,6 +99,11 @@ class SubtitleLookupService internal constructor(
             settings.rcloneDir?.let(::File)?.takeIf { before.startsWith(it) && after.startsWith(it) }?.let { root ->
                 cache.follow(before.relativeTo(root).path, sizeBefore, after.relativeTo(root).path, after.length(), after.lastModified(), hash)
             }
+        }
+        // a video boat wrote while the library was listed isn't in the list, but it is there
+        analysis.onListed = { root, categories, videos ->
+            cache.retainOnly(categories, videos) { !File(root, it).exists() }
+            cache.save()
         }
     }
 
@@ -279,7 +286,9 @@ class SubtitleLookupService internal constructor(
         }
         // only the languages the cache doesn't tell, the others stay as they are in it
         val missing = languages.filterNot { cached?.isValid(size, modified, listOf(it), clock(), providerNames) == true }
-        fun keep(lookup: SubtitleLookupCache.Lookup) = cache.put(relativePath, cached?.let(lookup::with) ?: lookup)
+        // of these the ones which only lack the answer of some providers: only they are asked
+        val incomplete = missing.filter { cached?.isValid(size, modified, listOf(it), clock()) == true }
+        fun keep(lookup: SubtitleLookupCache.Lookup) = cache.put(relativePath, cache.get(relativePath)?.let(lookup::with) ?: lookup)
         val hashStart = System.nanoTime()
         // a file which can't be read on the mount often can the second time
         val hash = knownHash(relativePath, file) ?: runCatching { hash(file) }.recoverCatching { hash(file) }.getOrElse { e ->
@@ -296,12 +305,20 @@ class SubtitleLookupService internal constructor(
         val searchStart = System.nanoTime()
         // the services know the video as it was released, not with the language boat wrote into it
         val released = original(file, hash) ?: SpokenLanguages.Original(hash, size)
-        val (search, answered) = search(relativePath, released.hash, released.size, missing, running)
+        incomplete.groupBy { cached!!.unanswered(it, providerNames) }.forEach { (unanswered, wanted) ->
+            askAgain(relativePath, released, wanted, unanswered, running)
+        }
+        val searched = missing - incomplete.toSet()
+        if (searched.isEmpty()) {
+            running.searched(System.nanoTime() - searchStart)
+            return null
+        }
+        val (search, answered) = search(relativePath, released.hash, released.size, searched, running)
         running.searched(System.nanoTime() - searchStart)
         return when (search) {
             is SubtitleSearch.Found -> {
                 failedInARow.set(0)
-                keep(SubtitleLookupCache.Lookup(size, modified, hash, missing, clock().toEpochMilli(), search.matches, providers = answered))
+                keep(SubtitleLookupCache.Lookup(size, modified, hash, searched, clock().toEpochMilli(), search.matches, providers = answered))
                 null
             }
             is SubtitleSearch.Refused -> "OpenSubtitles refused the api key (HTTP ${search.status}), check OPENSUBTITLES_APIKEY"
@@ -316,18 +333,28 @@ class SubtitleLookupService internal constructor(
         }
     }
 
+    /** Asks only the [unanswered] providers for [languages], and adds what they have to what the cache tells of these. */
+    private fun askAgain(relativePath: String, released: SpokenLanguages.Original, languages: List<String>, unanswered: List<String>, running: State.Running) {
+        val known = cache.get(relativePath)?.matches.orEmpty().filter { it.language in languages }
+        val (search, answered) = search(relativePath, released.hash, released.size, languages, running, providers.filter { it.name in unanswered }, known)
+        if (search !is SubtitleSearch.Found || answered.isEmpty()) return
+        cache.get(relativePath)?.let { cache.put(relativePath, it.completed(languages, search.matches, answered)) }
+    }
+
     /**
      * The hash matches in [languages], and for the languages without one the best subtitles of the movie or episode (by
      * its id, if the path tells it), with the names of the other providers which answered. OpenSubtitles first
      * ([searchOpenSubtitles]), its failure is one of the lookup (it is looked up again); then the [providers] for the
      * languages still without a hash match, a failure of one of them only leaves it out (it is asked again next time).
-     * Without OpenSubtitles the lookup failed if none of them answered.
+     * Without OpenSubtitles the lookup failed if none of them answered. With what is [known] already OpenSubtitles isn't
+     * asked, only the [providers].
      */
     private fun search(
         relativePath: String, hash: String, size: Long, languages: List<String>, running: State.Running,
+        providers: List<SubtitleProvider> = this.providers, known: List<SubtitleMatch>? = null,
     ): Pair<SubtitleSearch, List<String>> {
         val id = runCatching { query(relativePath) }.getOrNull()
-        val fromOpenSubtitles = if (!usesOpenSubtitles) SubtitleSearch.Found(emptyList()) else {
+        val fromOpenSubtitles = if (known != null || !usesOpenSubtitles) SubtitleSearch.Found(known.orEmpty()) else {
             val start = System.nanoTime()
             searchOpenSubtitles(hash, id, languages).also { running.asked(OPENSUBTITLES, System.nanoTime() - start) }
         }
@@ -390,9 +417,10 @@ class SubtitleLookupService internal constructor(
         }
         val withoutHashMatch = missing().toSet()
         // a page of OpenSubtitles has up to 50, only the best few are candidates for syncing (and the cache stays small)
-        val best = byId.filter { it.language in withoutHashMatch }.groupBy { it.language }.values
+        // a provider which failed in its second step may give again what is known of its first
+        val best = byId.distinctBy { it.provider to (it.fileId ?: it.url ?: it) }.filter { it.language in withoutHashMatch }.groupBy { it.language }.values
             .flatMap { SubtitleQueries.rankedById(it, relativePath.substringAfterLast('/')).take(MAX_ID_MATCHES) }
-        return SubtitleSearch.Found(byHash + best) to providerNames.filter { !failed.containsKey(it) }
+        return SubtitleSearch.Found(byHash + best) to providers.map { it.name }.filter { !failed.containsKey(it) }
     }
 
     /**

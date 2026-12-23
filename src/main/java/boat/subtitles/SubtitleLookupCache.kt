@@ -1,8 +1,10 @@
 package boat.subtitles
 
-import boat.core.AtomicFile
-import boat.core.LoggerDelegate
-import com.google.gson.Gson
+import boat.core.CacheStore
+import boat.core.LegacyCacheFile
+import boat.core.MongoCacheStore
+import boat.core.StoredCache
+import org.springframework.data.mongodb.core.MongoTemplate
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -10,9 +12,10 @@ import java.time.Instant
 /**
  * What OpenSubtitles (and the other [SubtitleProvider]s) had for the videos of the library, by their path below the library root, so the lookup only asks
  * again for the new or changed files and after a while ([FOUND_AGAIN_AFTER], [NONE_AGAIN_AFTER]): subtitles are often
- * uploaded days after an episode. Kept in [file] (null only in memory), which is written every [saveEvery] lookups too.
+ * uploaded days after an episode. Kept in the [store] (MongoDB, null only in memory), which is written every [saveEvery] lookups
+ * too. The [legacyFile] it was kept in before is taken over once, see [StoredCache].
  */
-class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 100) {
+class SubtitleLookupCache(store: CacheStore<Lookup>?, legacyFile: File? = null, saveEvery: Int = 100) {
 
     /**
      * [hash] null if the file can't be hashed, [languages] the ones searched for. [matches] has the hash matches and,
@@ -34,6 +37,22 @@ class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 
     ) {
         private fun answer(language: String): Answer = earlier?.get(language) ?: Answer(searchedAt, providers)
 
+        /** Those of the [enabled] providers which didn't answer for [language], they failed or came since. */
+        fun unanswered(language: String, enabled: Collection<String>): List<String> = enabled - answer(language).providers.orEmpty().toSet()
+
+        /**
+         * This lookup after the [answered] providers, which were missing, were asked for [languages] as well: [found] is
+         * all there is of these now. They still count from when they were searched for first.
+         */
+        fun completed(languages: Collection<String>, found: List<SubtitleMatch>, answered: Collection<String>): Lookup {
+            val answers = this.languages.associateWith { language ->
+                answer(language).let { if (language in languages) it.copy(providers = (it.providers.orEmpty() + answered).distinct().sorted()) else it }
+            }
+            val all = matches.filter { it.language !in languages } + found
+            val same = answers.values.distinct().singleOrNull() ?: return copy(matches = all, earlier = answers)
+            return copy(matches = all, searchedAt = same.searchedAt, providers = same.providers, earlier = null)
+        }
+
         /** This lookup with what [old], one of the same file, tells of the languages which weren't asked for again. */
         fun with(old: Lookup): Lookup {
             if (old.size != size || old.modified != modified) return this
@@ -52,7 +71,7 @@ class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 
             if (size != this.size || modified != this.modified || !languages.containsAll(wanted)) return false
             val withoutHashMatch = wanted.filter { language -> matches.none { it.hashMatch && it.language == language } }
             if (!idSearched && withoutHashMatch.isNotEmpty()) return false
-            if (withoutHashMatch.any { !answer(it).providers.orEmpty().containsAll(enabled) }) return false
+            if (withoutHashMatch.any { unanswered(it, enabled).isNotEmpty() }) return false
             val again = if (matches.any { it.language in wanted }) FOUND_AGAIN_AFTER else NONE_AGAIN_AFTER
             return wanted.all { Instant.ofEpochMilli(answer(it).searchedAt).plus(again).isAfter(now) }
         }
@@ -60,69 +79,41 @@ class SubtitleLookupCache(private val file: File?, private val saveEvery: Int = 
 
     data class Answer(val searchedAt: Long, val providers: List<String>?)
 
-    private class Content(val version: Int, val lookups: Map<String, Lookup>)
+    private val lookups = StoredCache(
+        "subtitle lookup cache", store, saveEvery, legacyFile?.let { LegacyCacheFile.versioned(it, "lookups", VERSION, Lookup::class.java) },
+    )
 
-    private val lock = Any()
-    private var lookups: MutableMap<String, Lookup>? = null
-    private var unsaved = 0
+    fun get(relativePath: String): Lookup? = lookups[relativePath]
 
-    private fun loaded(): MutableMap<String, Lookup> = lookups ?: load().also { lookups = it }
-
-    private fun load(): MutableMap<String, Lookup> {
-        val source = file?.takeIf { it.isFile } ?: return HashMap()
-        return try {
-            val content = source.bufferedReader().use { gson.fromJson(it, Content::class.java) }
-            if (content?.version == VERSION) HashMap(content.lookups) else HashMap()
-        } catch (e: Exception) {
-            logger.warn("the subtitle lookup cache {} can't be read, starting empty: {}", source, e.message)
-            HashMap()
-        }
-    }
-
-    fun get(relativePath: String): Lookup? = synchronized(lock) { loaded()[relativePath] }
-
-    fun put(relativePath: String, lookup: Lookup) {
-        synchronized(lock) {
-            loaded()[relativePath] = lookup
-            if (++unsaved >= saveEvery) save()
-        }
-    }
+    fun put(relativePath: String, lookup: Lookup) = lookups.put(relativePath, lookup)
 
     /**
      * boat changed the video at [from] of [sizeBefore] itself, it is at [to] now with the new [size], [modified] and
      * [hash]: what was found for it still counts.
      */
-    fun follow(from: String, sizeBefore: Long, to: String, size: Long, modified: Long, hash: String?): Unit = synchronized(lock) {
-        val lookup = loaded()[from]?.takeIf { it.size == sizeBefore } ?: return
-        if (from != to) loaded().remove(from)
+    fun follow(from: String, sizeBefore: Long, to: String, size: Long, modified: Long, hash: String?) {
+        val lookup = get(from)?.takeIf { it.size == sizeBefore } ?: return
+        if (from != to) lookups.remove(from)
         put(to, lookup.copy(size = size, modified = modified, hash = hash))
     }
 
-    fun save() {
-        synchronized(lock) {
-            val target = file ?: return
-            val current = lookups ?: return
-            if (unsaved == 0) return
-            try {
-                AtomicFile.write(target) { gson.toJson(Content(VERSION, current), it) }
-                unsaved = 0
-            } catch (e: Exception) {
-                logger.warn("the subtitle lookup cache can't be written to {}: {}", target, e.message)
-            }
-        }
-    }
+    /** Forgets the videos below the [categories] folders which are not in [existing] and which [isGone] tells are gone. */
+    fun retainOnly(categories: List<String>, existing: Set<String>, isGone: (String) -> Boolean) =
+        lookups.removeIf { path -> path !in existing && categories.any { path.startsWith("$it/") } && isGone(path) }
+
+    fun save() = lookups.save()
 
     companion object {
-        private val logger by LoggerDelegate()
-        private val gson = Gson()
-
         private const val VERSION = 1
+        const val COLLECTION = "subtitle_lookups"
         const val FILE_NAME = "subtitleLookupCache.json"
 
         val FOUND_AGAIN_AFTER: Duration = Duration.ofDays(30)
         val NONE_AGAIN_AFTER: Duration = Duration.ofDays(7)
 
-        /** The cache file in `CACHE_DIR`, in the working directory if it isn't set (like the probe cache). */
+        fun store(template: MongoTemplate): CacheStore<Lookup> = MongoCacheStore(template, COLLECTION, VERSION, Lookup::class.java)
+
+        /** The file it was kept in before, in `CACHE_DIR` or the working directory. */
         fun file(cacheDir: String?): File = cacheDir?.takeIf { it.isNotBlank() }?.let { File(it, FILE_NAME) } ?: File(FILE_NAME)
     }
 }

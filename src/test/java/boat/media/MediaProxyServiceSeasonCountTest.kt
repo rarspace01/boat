@@ -13,7 +13,7 @@ internal class MediaProxyServiceSeasonCountTest {
     private val tmdbService: TheMovieDataBaseService = mockk()
     private val tvdbService: TheTVDBService = mockk()
 
-    private fun service(tempDir: Path) = MediaProxyService(tmdbService, tvdbService, tempDir.resolve("cache").toString())
+    private fun service(tempDir: Path) = MediaProxyService(tmdbService, tvdbService)
 
     @Test
     fun shouldAskTvdbForTheSeasonsOfATvdbSeries(@TempDir tempDir: Path) {

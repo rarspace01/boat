@@ -1,22 +1,19 @@
 package boat.media
 
 import boat.core.HttpHelper
+import boat.core.InMemoryCacheStore
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import java.io.File
 
 internal class OriginalLanguageTest {
 
-    @TempDir
-    lateinit var dir: File
-
+    private val store = InMemoryCacheStore<MediaCache.Entry>()
     private val tmdb: TheMovieDataBaseService = mockk()
     private val tvdb: TheTVDBService = mockk()
-    private fun media() = MediaProxyService(tmdb, tvdb, File(dir, "cache").path)
+    private fun media() = MediaProxyService(tmdb, tvdb, MediaCache(store))
     private fun item(id: String, type: MediaType, language: String?) = MediaItem("Dobi", type = type, id = id).apply { originalLanguage = language }
 
     @Test
@@ -41,7 +38,7 @@ internal class OriginalLanguageTest {
         assertThat(media.originalLanguageOf("{tmdb-1}", MediaType.Movie)).isEqualTo("fr")
         // an id of a movie at TVDB is another title among the series
         assertThat(media.originalLanguageOf("{tvdb-1}", MediaType.Movie)).isEqualTo("ko")
-        media.saveCache(force = true)
+        media.saveCache()
 
         assertThat(media().originalLanguageOf("{tvdb-1}", MediaType.Series)).isEqualTo("ja")
         verify(exactly = 1) { tvdb.findById("1") }

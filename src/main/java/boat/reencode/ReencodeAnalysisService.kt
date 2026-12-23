@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * with ffprobe, so [ReencodeEstimate] can tell roughly how much re-encoding them would save. Nothing changes in the
  * library. It needs the library as a local folder (e.g. an rclone mount) and takes long, so it runs on its own thread,
  * one at a time, and can be stopped. What was read so far is shown while it runs. What ffprobe read is kept in the
- * [ProbeCache] (in `CACHE_DIR`, shared with the duplicate cleanup), so the next run only reads the files which are new
+ * [ProbeCache] (in MongoDB, shared with the duplicate cleanup), so the next run only reads the files which are new
  * or changed. The subtitle tracks and the subtitle files next to the videos are read along, for the check for videos
  * without subtitles ([MissingSubtitles]).
  */
@@ -36,6 +36,13 @@ class ReencodeAnalysisService internal constructor(
         cache,
         Executor { Thread.ofVirtual().start(it) },
     )
+
+    /**
+     * Told after a whole run (not a stopped one) which videos there are: the library folder, the folders read in it and
+     * the videos by their path below the library root. For the caches of others, set by them at the start.
+     */
+    @Volatile
+    var onListed: (File, List<String>, Set<String>) -> Unit = { _, _, _ -> }
 
     sealed interface State {
         data object Idle : State
@@ -162,6 +169,8 @@ class ReencodeAnalysisService internal constructor(
         // what was read is kept even if it was stopped, files which are gone only leave after a whole run
         if (!stopped) cache.retainOnly(categories(running.includesMovies, running.includesSeries), listed)
         cache.save()
+        if (!stopped) runCatching { onListed(libraryFolder, categories(running.includesMovies, running.includesSeries), listed) }
+            .onFailure { logger.warn("the videos which are gone can't be forgotten: {}", it.message) }
         val files = running.files.sortedBy { it.relativePath.lowercase() }
         logger.info(
             "re-encode analysis: {} of {} videos, {} from the cache, {} unreadable{}",

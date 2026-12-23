@@ -42,7 +42,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `TRANSCRIPTION_TAG_AUDIO` | `false` | `true` writes the language a transcription client heard into the first audio track of a mkv or mp4 which has none (a copy of the video takes its place), else it is only kept in MongoDB; see [Transcribing with faster-whisper](#transcribing-with-faster-whisper) |
 | `SUBTITLE_EMBED` | `false` | `true` puts the subtitles boat downloads or transcribes into their videos (an avi becomes a mkv) and deletes the file next to them, else they stay files; see [Adding the missing subtitles](#adding-the-missing-subtitles) |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
-| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
+| `CACHE_DIR` | working directory | where the caches were kept before they were in MongoDB: a `mediaProxyCache` (TMDB/TVDB), `reencodeProbeCache.json` (`ffprobe`) or `subtitleLookupCache.json` there is taken over once and renamed to `….migrated`, nothing else is written there; the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
@@ -293,8 +293,8 @@ java -jar boat.jar --rename-run=~/media [--check-renamed] [--include-transfer] [
 
 `--check-renamed` checks the files which already carry a TMDB or TVDB id as well, `--include-transfer` the downloads in
 `transfer` too (run it with `--dry-run` first, there is no preview to untick wrong guesses), `--dry-run` only prints
-what would be moved. Start it in the folder of the server, with the same `boat.cfg`: it reuses the cached TMDB/TVDB lookups
-(`mediaProxyCache`) and says how many it found. It may run next to the server, it starts no web server and no
+what would be moved. Start it with the same `boat.cfg` as the server: it reuses the cached TMDB/TVDB lookups
+in MongoDB and says how many it found. It may run next to the server, it starts no web server and no
 downloads or uploads; its log goes to `boat-rename-run.log`. The exit code is 0 if it went through, 1 if a move or the
 run failed. The server keeps listing the old names until its file cache is refreshed.
 
@@ -363,9 +363,9 @@ alone as well. It only searches: nothing is downloaded, and the daily
 download limit of the account isn't touched. Four videos are looked up at a time (reading a hash on the mount and an answer of
 OpenSubtitles both take a while), the requests of all of them at most four a second (OpenSubtitles allows five from an
 address); they wait when OpenSubtitles asks for a break. The page shows how long the hash and the requests take per video.
-Of the subtitles found by id only the five best of each language are kept; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
+Of the subtitles found by id only the five best of each language are kept; a lookup can be stopped and is kept in MongoDB, also when nothing was found. A video is only asked for
 again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
-otherwise.
+otherwise. What was found for a deleted or renamed video is forgotten when the videos are read the next time.
 
 For the languages OpenSubtitles has no hash match in, the services of `SUBTITLE_PROVIDERS` are asked; all but SubDL need
 neither an api key nor an account and have no daily limit. Without `OPENSUBTITLES_APIKEY` only they are asked. Those
@@ -381,10 +381,10 @@ in turn. Their subtitles are "found by id" like those of OpenSubtitles:
 | `subvault` | episodes, by the `{tvdb-…}` of their series | 43 | [Subvault](https://subvault.tv) (Gestdown before) has the subtitles of Addic7ed, made for a named release ("WEB-GROUP"), which helps picking the one to sync. Two requests a second; an episode it is still fetching from Addic7ed is asked for again next time. No movies |
 | `subdl` | movies by their `{tmdb-…}`, episodes by the `{tmdb-…}` or the IMDb id of their series | 70 | needs `SUBDL_APIKEY`, whose searches and downloads of a day are limited. One request a second. Its files are zip archives, those with more than one subtitle (season packs, a movie on two discs) are left out. When it refuses (the limit, a wrong key) it isn't asked again until the next lookup, and its downloads wait an hour |
 
-A provider which fails only leaves its subtitles out, the video is asked for again next time; one whose searches
+A provider which fails only leaves its subtitles out, next time only it is asked for the video again; one whose searches
 fail too often (3 of its last 5: no answer within its timeout, a server error) isn't asked for ten minutes, so the
 videos don't each wait for it (a circuit breaker). Then one search is tried: if it fails as well the break is twice as
-long (up to eight hours), if it is answered the provider is asked again. The breaks go on from one lookup to the next and all end at 00:00 UTC, when the daily limits start again. A video looked up before a provider was turned on is looked up again where it has no hash match. The page tells
+long (up to eight hours), if it is answered the provider is asked again. The breaks go on from one lookup to the next and all end at 00:00 UTC, when the daily limits start again. A video looked up before a provider was turned on is only looked up at that one, where it has no hash match. The page tells
 which provider a subtitle comes from, and while looking up how long a search of each provider takes on average.
 
 With `OPENSUBTITLES_USER` and `OPENSUBTITLES_PASSWORD` set as well, the hash matches of OpenSubtitles can be downloaded,

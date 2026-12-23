@@ -7,8 +7,6 @@ import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Path
 
 class MediaProxyServiceRemoteIdTest {
 
@@ -17,14 +15,14 @@ class MediaProxyServiceRemoteIdTest {
     private lateinit var mediaProxyService: MediaProxyService
 
     @BeforeEach
-    fun setUp(@TempDir tempDir: Path) {
-        mediaProxyService = MediaProxyService(tmdbService, tvdbService, tempDir.resolve("mediaProxyCache").toString())
+    fun setUp() {
+        mediaProxyService = MediaProxyService(tmdbService, tvdbService)
     }
 
     @Test
     fun `findByRemoteMediaId should use cached search results first`() {
         val cached = MediaItem("Ivakisaka", "Ivakisaka", 2010, MediaType.Movie, "{tmdb-27205}")
-        mediaProxyService.mediaCache.entries["search:Ivakisaka"] = MediaCache.Entry(System.currentTimeMillis(), listOf(cached))
+        mediaProxyService.mediaCache.put("search:Ivakisaka", MediaCache.Entry(System.currentTimeMillis(), listOf(cached)))
 
         assertThat(mediaProxyService.findByRemoteMediaId("{tmdb-27205}")).isEqualTo(cached)
         verify(exactly = 0) { tmdbService.findById(any(), any()) }
@@ -34,8 +32,8 @@ class MediaProxyServiceRemoteIdTest {
     fun `findByRemoteMediaId should pick the cached item of the same tmdb id the name hint names`() {
         val movie = MediaItem("Some Movie", "Some Movie", 1999, MediaType.Movie, "{tmdb-1396}")
         val series = MediaItem("Bacozami Bap", "Bacozami Bap", 2008, MediaType.Series, "{tmdb-1396}")
-        mediaProxyService.mediaCache.entries["search:Some Movie"] = MediaCache.Entry(System.currentTimeMillis(), listOf(movie))
-        mediaProxyService.mediaCache.entries["search:Bacozami Bap"] = MediaCache.Entry(System.currentTimeMillis(), listOf(series))
+        mediaProxyService.mediaCache.put("search:Some Movie", MediaCache.Entry(System.currentTimeMillis(), listOf(movie)))
+        mediaProxyService.mediaCache.put("search:Bacozami Bap", MediaCache.Entry(System.currentTimeMillis(), listOf(series)))
 
         assertThat(mediaProxyService.findByRemoteMediaId("{tmdb-1396}", "Bacozami Bap S01E01 720p")).isEqualTo(series)
         assertThat(mediaProxyService.findByRemoteMediaId("{tmdb-1396}", "Some.Movie.1999.1080p")).isEqualTo(movie)
@@ -168,8 +166,8 @@ class MediaProxyServiceRemoteIdTest {
 class MediaCacheIdIndexTest {
 
     @Test
-    fun `should find the items of an id also after the cache changed`(@TempDir tempDir: Path) {
-        val cache = MediaCache(tempDir.resolve("cache").toString())
+    fun `should find the items of an id also after the cache changed`() {
+        val cache = MediaCache()
         val movie = MediaItem("Some Movie", "Some Movie", 1999, MediaType.Movie, "{tmdb-1}")
         val series = MediaItem("Bacozami Bap", "Bacozami Bap", 2008, MediaType.Series, "{tmdb-1}")
         cache.put(MediaCacheKey.Search("Some Movie"), listOf(movie, MediaItem("Other", "Other", 2001, MediaType.Movie, "{tmdb-2}")))

@@ -118,7 +118,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 ## Media lookup and renaming
 
 - The entries of the media cache are refreshed one by one when asked for after their TTL (found 90 days, not found 7,
-  `0` = forever). Failed lookups are never cached. `MediaProxyService.refreshCache` refreshes all of them, it is only
+  `0` = forever). Failed lookups are never cached. There is no maximum of entries (about 2 KB each): one nobody
+  asks for is dropped after twice its TTL. `MediaProxyService.refreshCache` refreshes all of them, it is only
   used by the manual `refreshLocalMediaProxyCache` test.
 - The renamer skips files which already have a `{tmdb-…}`/`{tvdb-…}` id, so a file whose first name was imperfect is not
   corrected by a later run. The option of the rename run (`--check-renamed`, `skipFilesWithRemoteId = false`) checks
@@ -163,7 +164,7 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   file system like ZFS. It is always a new file which takes the place of the old one (`VideoReplacement`). To copy a video only
   once, its language waits for a subtitle which is on its way, and one whose audio has a language isn't copied only for the note.
 - A run of `SubtitleFlow` starts again by itself after a restart, from the beginning: what it read and looked up is in the
-  caches. At most 5 times, in case the run is what ends boat. One the admin stopped or which failed doesn't.
+  caches in MongoDB. At most 5 times, in case the run is what ends boat. One the admin stopped or which failed doesn't.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

@@ -9,6 +9,7 @@ import boat.core.Parallel
 import boat.core.Parallel.await
 import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import java.util.concurrent.TimeUnit
@@ -24,8 +25,7 @@ import java.util.concurrent.atomic.AtomicLong
 class MediaProxyService(
     private val theMovieDataBaseService: TheMovieDataBaseService,
     private val theTVDBService: TheTVDBService,
-    cacheFileName: String = MediaCache.FILE_NAME,
-    settings: BoatSettings = BoatSettings(),
+    internal val mediaCache: MediaCache = MediaCache(),
     private val workers: Workers = Workers.SHARED,
 ) {
     @Autowired
@@ -34,7 +34,8 @@ class MediaProxyService(
         theTVDBService: TheTVDBService,
         settings: BoatSettings,
         workers: Workers,
-    ) : this(theMovieDataBaseService, theTVDBService, MediaCache.filePath(settings.cacheDir), settings, workers)
+        template: MongoTemplate,
+    ) : this(theMovieDataBaseService, theTVDBService, MediaCache(MediaCache.store(template), MediaCache.file(settings.cacheDir), settings), workers)
 
     companion object {
         private val REMOTE_MEDIA_ID_PATTERN = "\\{?(tmdb|tvdb)-(\\d+)}?".toRegex(RegexOption.IGNORE_CASE)
@@ -79,9 +80,6 @@ class MediaProxyService(
 
     private val logger by LoggerDelegate()
 
-    /** What TMDB and TVDB answered, the searches go through it. */
-    internal val mediaCache = MediaCache(cacheFileName, settings)
-
     /** The time of the cache and of the details kept for a day, replaceable in tests. */
     internal var clock: () -> Long
         get() = mediaCache.clock
@@ -89,9 +87,7 @@ class MediaProxyService(
             mediaCache.clock = value
         }
 
-    val cacheFileName: String get() = mediaCache.fileName
-
-    /** How many lookups are cached, e.g. to tell that the cache file was found. */
+    /** How many lookups are cached, e.g. to tell that the cache was found. */
     val cachedEntries: Int get() = mediaCache.size
 
     fun cacheStatistics(): MediaCache.Statistics = mediaCache.statistics()
@@ -99,13 +95,13 @@ class MediaProxyService(
     /** How many searches weren't in the media cache since the start and asked TMDB/TVDB. */
     val onlineSearches: Int get() = mediaCache.fetches.get()
 
-    /** Writes the cache file, also if nothing changed with [force]. */
-    fun saveCache(force: Boolean = false) = mediaCache.save(force)
+    /** Writes what changed in the cache. */
+    fun saveCache() = mediaCache.save()
 
-    /** Removes all cached media items, in memory and on disk. Returns the number of removed cache entries. */
+    /** Removes all cached media items, in memory and in MongoDB. Returns the number of removed cache entries. */
     fun clearCache(): Int = mediaCache.clear()
 
-    /** Writes the cache to disk if it changed, so a restart doesn't lose what was looked up. */
+    /** Writes what changed in the cache, so a restart doesn't lose what was looked up. */
     @Scheduled(fixedDelay = SAVE_INTERVAL_MINUTES, initialDelay = SAVE_INTERVAL_MINUTES, timeUnit = TimeUnit.MINUTES)
     @PreDestroy
     fun saveCacheIfChanged() {
