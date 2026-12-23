@@ -279,12 +279,14 @@ class DriveUploader(
     /**
      * What the fake [transfer] was meant for: the movie, the season the queue added a pack for ([Transfer.season]),
      * the episodes or the season its name tells. Nothing if the title is unknown, or for a series whose name tells no
-     * season: the whole series isn't searched again for it.
+     * season: the whole series isn't searched again for it. What was wanted in a better quality is wanted in it again.
      */
     internal fun wantedAgain(transfer: Transfer, mediaItem: MediaItem?): List<MediaItem> {
-        val title = mediaItem?.copy(season = null, episode = null) ?: return emptyList()
+        val title = mediaItem?.copy(season = null, episode = null, minimumHeight = transfer.upgrade?.minimumHeight) ?: return emptyList()
         if (title.type != MediaType.Series) return listOf(title)
-        transfer.season?.let { return listOf(title.copy(season = it)) }
+        transfer.season?.let { season ->
+            return transfer.upgrade?.episodes?.map { title.copy(season = season, episode = it) } ?: listOf(title.copy(season = season))
+        }
         val episodes = SeasonRelease.episodesOf(transfer.hosterName)
         if (episodes.isNotEmpty()) return episodes.map { (season, episode) -> title.copy(season = season, episode = episode) }
         return listOfNotNull(SeasonRelease.seasonOf(transfer.hosterName)?.let { title.copy(season = it) })
@@ -294,7 +296,9 @@ class DriveUploader(
      * The aired episodes of the season of the uploaded season pack [transfer] which neither its [files] nor the library
      * have: a pack can hold only part of the season. Its season is the one the queue added it for, else the one its
      * name tells. Nothing if it is no season pack, its files don't name the episodes of the season (e.g. numbered from
-     * season 1), or TMDB/TVDB don't know the episodes.
+     * season 1), or TMDB/TVDB don't know the episodes. A pack for a whole season in a better quality ([Transfer.upgrade])
+     * leaves the old files of the episodes it didn't have, they are wanted in the better quality one by one. Not those
+     * of a pack taken for single episodes: they were searched on their own already and would find the same pack again.
      */
     internal fun missingEpisodesOfThePack(transfer: Transfer, mediaItem: MediaItem, files: List<TorrentFile>): List<MediaItem> {
         if (mediaItem.type != MediaType.Series) return emptyList()
@@ -305,9 +309,12 @@ class DriveUploader(
             .onFailure { log.warn("couldn't get the episodes of {}: {}", remoteMediaId, it.message) }.getOrNull()
             ?.filter { it.first == season }?.map { it.second }?.sorted() ?: return emptyList()
         val title = mediaItem.copy(season = null, episode = null)
-        return aired.filter { it !in inThePack }
-            .filter { episode -> libraryIndex.findExistingFilesOf(mediaItem.title, remoteMediaId, season, episode).isEmpty() }
-            .map { title.copy(season = season, episode = it) }
+        val upgradeOfTheSeason = transfer.upgrade?.takeIf { it.episodes == null }
+        return aired.filter { it !in inThePack }.mapNotNull { episode ->
+            val missing = title.copy(season = season, episode = episode)
+            if (libraryIndex.findExistingFilesOf(mediaItem.title, remoteMediaId, season, episode).isEmpty()) missing
+            else upgradeOfTheSeason?.let { missing.copy(minimumHeight = it.minimumHeight) }
+        }
     }
 
     private fun queueMissingEpisodes(transfer: Transfer, mediaItem: MediaItem, files: List<TorrentFile>) {
@@ -370,7 +377,8 @@ class DriveUploader(
      * The queue adds a season pack for the episodes the library lacks ([Transfer.season] is set only by the queue), so
      * the files of the episodes it has are left out: they aren't downloaded from the hoster and cost no traffic. A file
      * whose name tells no episode is kept, a double episode only if one of its episodes is missing. A season picked by
-     * hand replaces the episodes, e.g. by a better release.
+     * hand replaces the episodes, e.g. by a better release, and so does one queued for a better quality, but only those
+     * it was queued for ([Transfer.replacesEpisode]).
      */
     internal fun withoutEpisodesInTheLibrary(files: List<TorrentFile>, transfer: Transfer, mediaItem: MediaItem): List<TorrentFile> {
         if (transfer.season == null) return files
@@ -378,7 +386,7 @@ class DriveUploader(
         val inTheLibrary = files.filter { file ->
             val episodes = SeasonRelease.episodesOf(file.name.orEmpty().substringAfterLast('/'))
             episodes.isNotEmpty() && episodes.all { (season, episode) ->
-                libraryIndex.findExistingFilesOf(mediaItem.title, remoteMediaId, season, episode).isNotEmpty()
+                !transfer.replacesEpisode(season, episode) && libraryIndex.findExistingFilesOf(mediaItem.title, remoteMediaId, season, episode).isNotEmpty()
             }
         }
         if (inTheLibrary.isNotEmpty()) {

@@ -223,6 +223,7 @@ class PackageDependencyTest {
             "boat.web.admin -> boat.search",
             "boat.web.admin -> boat.security",
             "boat.web.admin -> boat.subtitles",
+            "boat.web.admin -> boat.transfer",
             "boat.web.admin -> boat.web.html",
         )
     }

@@ -2,6 +2,7 @@ package boat.download
 
 import boat.media.MediaProxyService
 import boat.media.MediaType
+import boat.transfer.QualityUpgrade
 import boat.transfer.Transfer
 import boat.transfer.TransferLifecycle.restart
 import boat.transfer.TransferLifecycle.uploading
@@ -51,10 +52,12 @@ class TransferCommands(
      * The best of the [torrents] (sorted, best first) for an entry of the queue, to the hoster [HosterGateway.selectHoster]
      * picks for it, like one the user picks. One without seeders which isn't cached is skipped for the next, as is a
      * cached one without seeders if no hoster which has it cached has the traffic for it. When the queue adds an entry
-     * at all is up to the queue ([boat.queue.QueueProcessor.MIN_GB_FOR_QUEUE]).
+     * at all is up to the queue ([boat.queue.QueueProcessor.MIN_GB_FOR_QUEUE]). With an [upgrade] it replaces files of
+     * the library, the [torrents] have to be good enough already.
      */
     fun addQueuedTorrentToTransfer(
         torrents: List<SearchHit>, remoteMediaId: String? = null, mediaType: MediaType? = null, season: Int? = null,
+        upgrade: QualityUpgrade? = null,
     ): QueuedTorrentResult {
         val transfers = transferService.getAll()
         var waitsForCachedHoster = false
@@ -67,13 +70,16 @@ class TransferCommands(
             }
             log.info("queued torrent [{}] goes to {}{} (traffic left: {})", torrent.name, hoster.getName(),
                     if (torrent.cached.contains(hoster.getName())) ", cached there" else "", hosters.getRemainingTrafficInMBByHoster())
-            saveTransfer(torrent, hoster, remoteMediaId, mediaType, season)
+            saveTransfer(torrent, hoster, remoteMediaId, mediaType, season, upgrade)
             return QueuedTorrentResult.Added(torrent, hoster.getName())
         }
         return if (waitsForCachedHoster) QueuedTorrentResult.WaitsForTrafficOfCachedHoster else QueuedTorrentResult.NothingDownloadable
     }
 
-    private fun saveTransfer(torrent: SearchHit, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?, season: Int? = null) {
+    private fun saveTransfer(
+        torrent: SearchHit, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?,
+        season: Int? = null, upgrade: QualityUpgrade? = null,
+    ) {
         val hosterName = torrent.releaseName
         val mediaItem = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, hosterName, mediaType) }
         val transfer = Transfer(
@@ -87,6 +93,7 @@ class TransferCommands(
                 mediaType = mediaItem?.type ?: mediaType,
                 sizeInBytes = torrent.sizeInBytes,
                 season = season,
+                upgrade = upgrade,
         )
         transferService.save(transfer)
     }
