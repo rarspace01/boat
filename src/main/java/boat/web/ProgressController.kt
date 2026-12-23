@@ -10,6 +10,7 @@ import boat.subscription.Subscription
 import boat.subscription.SubscriptionService
 import boat.transfer.Transfer
 import boat.transfer.TransferService
+import boat.transfer.TransferStatus
 import boat.web.TransferHtml.transferEntry
 import boat.web.WebPages.CONFIRM_CLEAR_QUEUE_SCRIPT
 import boat.web.WebPages.CONFIRM_STOP_SUBSCRIPTION_SCRIPT
@@ -104,7 +105,7 @@ class ProgressController(
                     val ofGroup = byGroup[group].orEmpty()
                     if (ofGroup.isEmpty()) return@forEach
                     h2 { +"${group.heading} (${ofGroup.size})" }
-                    ofGroup.forEach { transferEntry(it, forAdmin = forAdmin) }
+                    TransferHtml.inOrder(group, ofGroup).forEach { transferEntry(it, forAdmin = forAdmin) }
                 }
                 queue(queue)
             }.removePrefix("<div>").removeSuffix("</div>")
@@ -122,11 +123,14 @@ class ProgressController(
             }
         }
 
-        /** "2 downloading · 1 waiting · 4 in the queue", what boat has to do, empty if nothing. */
+        /** "1 uploading · 3 ready to upload · 2 downloading · 1 waiting · 4 in the queue", what boat has to do, empty if nothing. */
         fun summaryText(transfers: List<Transfer>, queueSize: Int): String {
             val byGroup = transfers.groupingBy { TransferHtml.Group.of(it.transferStatus) }.eachCount()
             return listOfNotNull(
-                byGroup[TransferHtml.Group.ACTIVE]?.let { "$it downloading" },
+                // apart, only one is uploaded at a time
+                transfers.count { it.transferStatus == TransferStatus.UPLOADING_TO_DRIVE }.takeIf { it > 0 }?.let { "$it uploading" },
+                transfers.count { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }.takeIf { it > 0 }?.let { "$it ready to upload" },
+                byGroup[TransferHtml.Group.DOWNLOADING]?.let { "$it downloading" },
                 byGroup[TransferHtml.Group.WAITING]?.let { "$it waiting" },
                 byGroup[TransferHtml.Group.FAILED]?.let { "$it failed" },
                 queueSize.takeIf { it > 0 }?.let { "$it in the queue" },
