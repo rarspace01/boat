@@ -117,9 +117,17 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - The renamer skips files which already have a `{tmdb-…}`/`{tvdb-…}` id, so a file whose first name was imperfect is not
   corrected by a later run. The option of the rename run (`--check-renamed`, `skipFilesWithRemoteId = false`) checks
   them again.
-- The language of a movie's srt file is read from its text (`SubtitleLanguageDetector`) only if the name has none, and only
-  by the renaming in the library: an upload is named before its file is there. In doubt it stays unknown and the file keeps
-  its name, a wrong language would be worse. Episodes don't need it, their subtitles get the name of the episode anyway.
+- The language of an srt file is read from its text (`SubtitleLanguageDetector`) only if neither a code in the name nor a
+  name or folder which is nothing but a language ("Danish") tells it, and only by the renaming in the library: an upload is
+  named before its file is there. In doubt it stays unknown, a wrong language would be worse: the subtitle of a movie keeps
+  its name then, the one of an episode is named like the episode, without a language. Any language word in the path is only
+  taken for an episode and after the text, a title may have one.
+- A subtitle is named like the video of its movie or episode (`SubtitlePlacement`), even if its own name tells another
+  resolution: players don't link it otherwise, and *Subtitle fit* finds those which don't fit. With several videos the
+  one of its release, of its name or of its resolution is taken; if none stands out or the video has a subtitle in that
+  language already, it keeps its own name. A download can't read the text: the subtitle of a movie without a language in
+  its path is named like the movie without one.
+- Of a transfer which is nearly one file (more than 90%) only that file is downloaded, and the subtitles which belong to it.
 - The language a transcription client heard is written into the video (`AudioLanguageTag`) only if the client is 80 %
   sure and the track has none: a language the file has is never replaced, even if another one was heard. A mkv track
   without the language element counts as English (the default of Matroska), so it is left alone too. Other tags don't keep a video

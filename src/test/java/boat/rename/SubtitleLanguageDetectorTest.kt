@@ -46,6 +46,14 @@ class SubtitleLanguageDetectorTest {
                 "Hindi, pero we can ask the old man sa bahay na yun.|Hindi niya sasabihin sa iyo.|So ano ang gusto mo na gawin ko?|Dito ka lang."
         private const val RUSSIAN = "Где ты был всю ночь?|Я был в порту, а лодки там уже не было.|Ты знаешь, кто её взял?|Нет, но мы можем спросить старика из " +
                 "того дома.|Он тебе не скажет.|Тогда что мне делать?|Просто подожди здесь, я вернусь через час."
+        const val JAPANESE = "昨夜はどこにいたの？|港にいたんだけど、船がなくなっていた。|誰が持っていったか知ってる？|いや、でもあの家のおじいさんに聞いてみよう。|" +
+                "彼は教えてくれないよ。|じゃあ、どうすればいいの？|ここで待っていて、一時間で戻るから。|それは悪い考えだ。"
+        const val KOREAN = "어젯밤에 어디 있었어?|항구에 있었는데 배가 없어졌어.|누가 가져갔는지 알아?|아니, 하지만 저 집에 있는 할아버지에게 물어보자.|" +
+                "그는 말해 주지 않을 거야.|그럼 나는 어떻게 해야 하지?|여기서 기다려, 한 시간 안에 돌아올게.|그건 나쁜 생각이야."
+        const val CHINESE = "你昨天晚上在哪里？|我在港口，可是船不见了。|你知道是谁拿走的吗？|不知道，但是我们可以问那个房子里的老人。|" +
+                "他不会告诉你的。|那你要我做什么？|在这里等着，我一个小时就回来。|这是个坏主意。"
+        private const val TRADITIONAL_CHINESE = "你昨天晚上在哪裡？|我在港口，可是船不見了。|你知道是誰拿走的嗎？|不知道，但是我們可以問那個房子裡的老人。|" +
+                "他不會告訴你的。|那你要我做什麼？|在這裡等著，我一個小時就回來。|這是個壞主意。"
         /** Short like a forced subtitle, mostly words of everyday speech. */
         private const val SHORT_ENGLISH = "Get out of there, right now!|Oh, I know.|Just look at all this.|If we can get up here, so can they.|Yeah, well, one more like that."
 
@@ -58,7 +66,8 @@ class SubtitleLanguageDetectorTest {
     @Test
     fun shouldTellTheLanguageOfTheText() {
         for ((language, lines) in mapOf(
-            "en" to ENGLISH, "de" to GERMAN, "fr" to FRENCH, "es" to SPANISH, "it" to ITALIAN, "pt" to PORTUGUESE, "nl" to DUTCH,
+            "en" to ENGLISH, "de" to GERMAN, "fr" to FRENCH, "es" to SPANISH, "it" to ITALIAN, "pt" to PORTUGUESE, "nl" to DUTCH, "ja" to JAPANESE,
+            "ko" to KOREAN, "zh" to CHINESE,
         )) {
             assertThat(SubtitleLanguageDetector.languageOf(srt(lines))).describedAs(language).isEqualTo(language)
         }
@@ -71,7 +80,8 @@ class SubtitleLanguageDetectorTest {
 
     @Test
     fun shouldNotGuessAnotherLanguageABilingualOrAShortText() {
-        for (lines in listOf(DANISH, SWEDISH, NORWEGIAN, ROMANIAN, TAGALOG_AND_ENGLISH, "$ENGLISH|$GERMAN", "Where are you?|I'm here.", "")) {
+        for (lines in listOf(DANISH, SWEDISH, NORWEGIAN, ROMANIAN, TAGALOG_AND_ENGLISH, "$ENGLISH|$GERMAN", "$ENGLISH|$CHINESE", "$JAPANESE|$CHINESE",
+            "$KOREAN|$JAPANESE", RUSSIAN, "ありがとう。", "Where are you?|I'm here.", "")) {
             assertThat(SubtitleLanguageDetector.languageOf(srt(lines))).describedAs(lines).isNull()
         }
     }
@@ -86,6 +96,22 @@ class SubtitleLanguageDetectorTest {
         val long = File(folder, "long.srt").apply { writeText(srt(List(300) { FRENCH }.joinToString("|"))) }
         assertThat(long.length()).isGreaterThan(SubtitleLanguageDetector.MAX_BYTES.toLong())
         assertThat(SubtitleLanguageDetector.detect(long)).isEqualTo("fr")
+    }
+
+    @Test
+    fun shouldReadTheOldCharsetsOfEastAsia(@TempDir folder: File) {
+        for ((charset, language, lines) in listOf(
+            Triple("GB18030", "zh", CHINESE), Triple("Big5", "zh", TRADITIONAL_CHINESE), Triple("Shift_JIS", "ja", JAPANESE),
+            Triple("EUC-JP", "ja", JAPANESE), Triple("EUC-KR", "ko", KOREAN),
+        )) {
+            val file = File(folder, "$charset.srt").apply { writeText(srt(lines), Charset.forName(charset)) }
+            assertThat(SubtitleLanguageDetector.detect(file)).describedAs(charset).isEqualTo(language)
+            // cut off within a character or not
+            for (more in listOf("", "a")) {
+                file.writeText(more + srt(List(400) { lines }.joinToString("|")), Charset.forName(charset))
+                assertThat(SubtitleLanguageDetector.detect(file)).describedAs("long $charset").isEqualTo(language)
+            }
+        }
     }
 
     @Test

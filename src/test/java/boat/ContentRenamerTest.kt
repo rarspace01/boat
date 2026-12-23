@@ -416,9 +416,13 @@ class ContentRenamerTest {
         assertThat(LibraryPaths.getTargetFile(File(movieFolder, "Ivakisaka.ger.forced.srt"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.ger.forced.srt")
 
-        // Movie subtitles without language code and extras keep their name, so they don't overwrite the movie
+        // a name which is nothing but a language tells it as well
         assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Subs"), "2_English.srt"), inceptionItem, "Ivakisaka", null, null, "."))
-            .endsWith("/Movies/I/2_English.srt")
+            .endsWith("/Movies/I/Ivakisaka (2010) {tmdb-27205}.1080p.x264.en.srt")
+
+        // Movie subtitles without a language and extras keep their name, so they don't overwrite the movie
+        assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Subs"), "2_Track.srt"), inceptionItem, "Ivakisaka", null, null, "."))
+            .endsWith("/Movies/I/2_Track.srt")
         assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Sample"), "sparks-ivakisaka-sample.mkv"), inceptionItem, "Ivakisaka", null, null, "."))
             .endsWith("/Movies/I/sparks-ivakisaka-sample.mkv")
         assertThat(LibraryPaths.getTargetFile(File(File(movieFolder, "Featurettes"), "Dreams.mkv"), inceptionItem, "Ivakisaka", null, null, "."))

@@ -272,9 +272,13 @@ and series. Without a movies or series folder to tell them apart, more of them a
 files which aren't videos or subtitles (software, music, unfinished uploads) stay where they are. After a confirmation, only the ticked files are moved to
 the targets shown. Nothing is overwritten, and the folders the run empties are removed.
 
-The srt subtitle of a movie needs its language in the name to be named like the movie (`Movie.en.srt`). If it has none, its
-text tells it: English, German, French, Spanish, Italian, Portuguese and Dutch are known. A subtitle in another language,
-in two of them or with hardly any text keeps its name. *Reidentify* in the file browser does the same.
+Subtitles are put next to their movie or episode, also those of a `Subs` folder, with their language in the name
+(`Movie.en.srt`, `Show.S01E01.en.srt`) and otherwise named exactly like the video (`Show.S01E01.1080p.en.srt`), as Plex
+only links the two then; the subtitles of a download are put there right away. If the name has no language code, a file or folder named like a language tells it
+(`2_English.srt`, `Danish/Show.S01E01.idx`), and else the text of an srt file: English, German, French, Spanish, Italian,
+Portuguese, Dutch, Japanese, Korean and Chinese are known. If the language stays unknown (another one, two of them or hardly
+any text), the subtitle of a movie keeps its name and the one of an episode is named without a language. *Reidentify* in the
+file browser does the same.
 
 The same run works from the command line, without the preview: it moves every file it identifies right away and prints
 each move, collision and file nothing was found for as it goes, with how many files were checked and, while nothing

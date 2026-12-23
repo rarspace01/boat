@@ -327,7 +327,7 @@ class FileBrowserController(
         val target = suggestion.targetPath ?: return run { +(suggestion.problem ?: "no suggestion"); br() }
         if (target == relativePath && suggestion.isExtra) return run { +"taken for an extra of the movie (a sample, trailer, ...), it keeps its name"; br() }
         if (target == relativePath && suggestion.isSubtitleWithoutLanguage) {
-            return run { +"neither the name of the subtitle (like \".en.srt\") nor its text tells its language, it keeps its name"; br() }
+            return run { +"neither the name or folder of the subtitle (like \".en.srt\") nor its text tells its language, it keeps its name"; br() }
         }
         if (target == relativePath) return run { +"the file already has the suggested name"; br() }
         if (suggestion.isUnsure) { b { +"unsure, the title differs" }; br() }

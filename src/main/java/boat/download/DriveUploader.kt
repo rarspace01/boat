@@ -20,8 +20,10 @@ import boat.transfer.TransferLifecycle.uploadInterrupted
 import boat.transfer.TransferLifecycle.uploading
 import boat.transfer.TransferStatus
 import boat.rename.EpisodeParser
+import boat.rename.FileAttributes
 import boat.rename.LibraryPaths
 import boat.rename.ReleaseMatcher
+import boat.rename.SubtitlePlacement
 import boat.transfer.TransferService
 import boat.core.TorrentFile
 import boat.core.Formatting
@@ -154,7 +156,12 @@ class DriveUploader(
                 val basePath = settings.requiredRcloneDir
                 val listOfCharactersToIndexUpdate = mutableSetOf<String>()
 
-                if (isSingleFileDownload(filesFromTorrent)) {
+                // the video of a movie or episode with its subtitles, everything else in the torrent is left out
+                val subtitlesOfTheVideo = if (mediaItem != null && isSingleFileDownload(filesFromTorrent)) {
+                    subtitlesOf(getMainFileURLFromTorrent(filesFromTorrent), filesFromTorrent, mediaItem, basePath, transferToBeDownloaded.season)
+                } else emptyList()
+
+                if (isSingleFileDownload(filesFromTorrent) && subtitlesOfTheVideo.isEmpty()) {
                     log.info("SFD - {}", transferToBeDownloaded)
                     val fileToDownload: TorrentFile = getMainFileURLFromTorrent(filesFromTorrent)
                     val file = File(if (!fileToDownload.name.isNullOrBlank()) fileToDownload.name!! else DownloadFileNames.extractFileNameFromUrl(fileToDownload.url))
@@ -181,7 +188,9 @@ class DriveUploader(
                     )
                 } else {
                     log.info("MFD - {}", transferToBeDownloaded)
-                    val filesToDownload = when (mediaItem?.type) {
+                    val filesToDownload = if (subtitlesOfTheVideo.isNotEmpty()) {
+                        listOf(getMainFileURLFromTorrent(filesFromTorrent)) + subtitlesOfTheVideo
+                    } else when (mediaItem?.type) {
                         MediaType.Movie -> withoutMovieExtras(filesFromTorrent)
                         MediaType.Series -> withoutEpisodesInTheLibrary(withoutNonMediaFiles(filesFromTorrent), transferToBeDownloaded, mediaItem)
                         else -> filesFromTorrent
@@ -203,7 +212,9 @@ class DriveUploader(
                             Pair(targetFilePath, destination.first)
                         }
                     }
-                    val targetFilePaths = uniqueTargetFilePaths(filesToDownload, targets.map { it.first }, mediaItem, basePath)
+                    val targetFilePaths = uniqueTargetFilePaths(
+                        filesToDownload, nextToTheirVideos(filesToDownload, targets.map { it.first }, mediaItem), mediaItem, basePath
+                    )
                     wasDownloadSuccessful = uploadFiles(
                         transferToBeDownloaded,
                         remoteTorrent,
@@ -415,6 +426,35 @@ class DriveUploader(
         }?.takeIf { it.transferStatus == TransferStatus.UPLOAD_TO_DRIVE_FAILED }?.let {
             log.error("giving up on transfer after {} failed uploads to drive: {}", it.failedUploadsToDrive, it)
         }
+    }
+
+    private fun fileOf(torrentFile: TorrentFile) =
+        File(torrentFile.name?.takeIf { it.isNotBlank() } ?: DownloadFileNames.extractFileNameFromUrl(torrentFile.url))
+
+    /** The [targets] of the [files] of a [mediaItem], with the subtitles named like the video of the torrent they belong to. */
+    internal fun nextToTheirVideos(files: List<TorrentFile>, targets: List<String>, mediaItem: MediaItem?): List<String> {
+        if (mediaItem == null) return targets
+        val sources = files.map(::fileOf)
+        val videos = sources.zip(targets).filter { (source, _) -> source.extension.lowercase() in FileAttributes.videoExtensions }
+            .map { (source, target) -> SubtitlePlacement.Video(source, File(target)) }
+        return sources.zip(targets).map { (source, target) ->
+            if (source.extension.lowercase() !in FileAttributes.subtitleExtensions) return@map target
+            // the file isn't there yet, only its path tells the language
+            val language = FileAttributes.subtitleLanguage(source, isEpisode = mediaItem.type != MediaType.Movie, content = null)
+            SubtitlePlacement.nextToVideoOfTransfer(source, File(target), language, videos)?.path ?: target
+        }
+    }
+
+    /** The subtitles among [files] which belong to the [video], not those of its extras. */
+    private fun subtitlesOf(video: TorrentFile, files: List<TorrentFile>, mediaItem: MediaItem, basePath: String, queuedSeason: Int?): List<TorrentFile> {
+        if (fileOf(video).extension.lowercase() !in FileAttributes.videoExtensions) return emptyList()
+        val withoutExtras = if (mediaItem.type == MediaType.Movie) files - MovieExtras.find(files) else files
+        val subtitles = withoutExtras.filter { fileOf(it).extension.lowercase() in FileAttributes.subtitleExtensions }
+        val all = listOf(video) + subtitles
+        val targets = all.map { buildMediaTargetFile(fileOf(it), mediaItem, basePath, queuedSeason).first }
+        val stem = File(targets.first()).nameWithoutExtension
+        val named = nextToTheirVideos(all, targets, mediaItem)
+        return subtitles.filterIndexed { index, _ -> File(named[index + 1]).name.startsWith("$stem.") }
     }
 
     /**

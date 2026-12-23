@@ -8,10 +8,9 @@ import boat.rename.EpisodeParser.isOpeningEndingOrOva
 import boat.rename.FileAttributes.decodeIfEncoded
 import boat.rename.FileAttributes.extractCodec
 import boat.rename.FileAttributes.extractResolution
-import boat.rename.FileAttributes.extractSeriesSubtitleLanguage
-import boat.rename.FileAttributes.extractSubtitleLanguage
 import boat.rename.FileAttributes.isMovieExtra
 import boat.rename.FileAttributes.subtitleExtensions
+import boat.rename.FileAttributes.subtitleLanguage
 import boat.rename.LibraryFolders.extraNameInFeaturettes
 import java.io.File
 
@@ -54,13 +53,13 @@ object LibraryPaths {
         episode: Int?,
         /** The library, `RCLONEDIR` of the installation. */
         basePath: String,
-        /** The language of the subtitle of a movie if it isn't in the name, e.g. told by its text. */
-        movieSubtitleLanguage: String? = null,
+        /** The language of a subtitle if it is known already, e.g. told by its text; else only its path is asked. */
+        knownLanguage: String? = null,
     ): String {
         val base = basePath
         val idPart = if (!mediaResult.id.isNullOrBlank()) " ${mediaResult.id}" else ""
         if (mediaResult.type == MediaType.Movie) {
-            return getMovieTargetFile(file, mediaResult, base, idPart, movieSubtitleLanguage)
+            return getMovieTargetFile(file, mediaResult, base, idPart, knownLanguage)
         }
         val firstPart = base + "/" + typeOf(mediaResult).type +
                 "/" + LibraryLayout.letterOf(getSafeTitle(mediaResult)) + "/${getSafeTitle(mediaResult)}$idPart"
@@ -81,7 +80,7 @@ object LibraryPaths {
             val extraInfo = listOfNotNull(resolution, codec).joinToString(".")
             val extraSuffix = if (extraInfo.isNotEmpty()) ".$extraInfo" else ""
             // subtitles of several languages for the same episode
-            val languageSuffix = if (file.extension.lowercase() in subtitleExtensions) extractSeriesSubtitleLanguage(file)?.let { ".$it" } ?: "" else ""
+            val languageSuffix = if (file.extension.lowercase() in subtitleExtensions) (knownLanguage ?: subtitleLanguage(file, isEpisode = true, content = null))?.let { ".$it" } ?: "" else ""
             val partSuffix = episodePartPattern.find(decodeIfEncoded(file.nameWithoutExtension))?.groupValues?.get(1)?.lowercase()
                 ?: doubleEpisodePattern.find(decodeIfEncoded(file.nameWithoutExtension))
                     ?.takeIf { it.groupValues[1].toInt() == episode && it.groupValues[2].toInt() == episode + 1 }
@@ -108,7 +107,7 @@ object LibraryPaths {
         val folder = base + "/" + typeOf(mediaResult).type + "/" + LibraryLayout.letterOf(safeTitle)
         val extension = file.extension.lowercase()
         val isSubtitle = extension in subtitleExtensions
-        val subtitleLanguage = if (isSubtitle) extractSubtitleLanguage(file) ?: knownLanguage else null
+        val subtitleLanguage = if (isSubtitle) knownLanguage ?: subtitleLanguage(file, isEpisode = false, content = null) else null
         if (isMovieExtra(file, mediaResult.title) || (isSubtitle && subtitleLanguage == null)) {
             return "$folder/${file.name}"
         }
