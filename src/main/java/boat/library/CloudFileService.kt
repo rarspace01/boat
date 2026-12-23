@@ -38,6 +38,8 @@ class CloudFileService(
         private const val ABOUT_TIMEOUT_SECONDS = 60L
         private const val BROWSE_TIMEOUT_SECONDS = 60L
         private const val DELETE_TIMEOUT_SECONDS = 60L
+        /** A remote without a purge of its own deletes file by file. */
+        private const val PURGE_TIMEOUT_SECONDS = 300L
         private const val STAT_TIMEOUT_SECONDS = 60L
         /** A remote without server side moves copies the file, which takes a while. */
         private const val MOVE_TIMEOUT_SECONDS = 300L
@@ -298,6 +300,22 @@ class CloudFileService(
             else result.error.trim().lines().lastOrNull { it.isNotBlank() }?.takeIf { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
         } catch (e: Exception) {
             logger.warn("rclone can't delete [{}]: {}", path, e.message)
+            e.message ?: "rclone failed"
+        }
+    }
+
+    /**
+     * Deletes the folder at [path] with everything in it with `rclone purge`, which refuses files. Null on success,
+     * otherwise why it failed, some of its files may be gone then already.
+     */
+    fun deleteDirectory(path: String): String? {
+        val command = listOf("purge", path)
+        return try {
+            val result = rclone.run(command, PURGE_TIMEOUT_SECONDS) ?: return "rclone took too long"
+            if (result.exitCode == 0) null
+            else result.error.trim().lines().lastOrNull { it.isNotBlank() } ?: "rclone failed with exit code ${result.exitCode}"
+        } catch (e: Exception) {
+            logger.warn("rclone can't delete the folder [{}] with its files: {}", path, e.message)
             e.message ?: "rclone failed"
         }
     }

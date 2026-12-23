@@ -74,4 +74,10 @@ internal class SecurityConfigurationTest {
         // the sha256 of AdminPages.CONFIRM_RESTART_NOW_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-aeqh0SEi1OZA/J0EN6ICwHfOucreLYnS8EmsfzUkkWc='")
     }
+
+    @Test
+    fun shouldAllowTheConfirmationOfDeletingAFolder() {
+        // the sha256 of AdminPages.CONFIRM_DELETE_FOLDER_SCRIPT, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-LeNbE42Hh06QkZKC0rY9/IbIgXsfWz6PRGOON4whAAM='")
+    }
 }

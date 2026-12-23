@@ -45,6 +45,7 @@ object AdminPages {
     /** On the forced restart of the admin page, a running upload starts again from the beginning. */
     const val CONFIRM_RESTART_NOW_SCRIPT = "return confirm('Restart now? A running upload is cut off and starts again from the beginning.')"
     const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
+    const val CONFIRM_DELETE_FOLDER_SCRIPT = "return confirm('Delete this folder and everything in it from the library?')"
     const val CONFIRM_DELETE_AND_QUEUE_SCRIPT = "return confirm('Delete this file from the library and queue the title again?')"
     const val CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT = "return confirm('Delete these subtitles? They have no video of the same name, so Plex and VLC don\\'t use them.')"
     const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
@@ -93,6 +94,17 @@ object AdminPages {
             target?.let { this.target = it }
             hiddenInput(name = "path") { value = relativePath }
             button(type = ButtonType.submit) { title = "delete"; +"🗑" }
+        }
+    }
+
+    /** The button which deletes a series folder with its files after a confirmation, in a new tab so the list stays. */
+    internal fun FlowContent.deleteSeriesFolderForm(relativePath: String) {
+        form(action = "./deleteSeriesFolder", method = FormMethod.post) {
+            style = "display:inline"
+            onSubmit = CONFIRM_DELETE_FOLDER_SCRIPT
+            target = "_blank"
+            hiddenInput(name = "path") { value = relativePath }
+            button(type = ButtonType.submit) { title = "delete the folder"; +"🗑" }
         }
     }
 

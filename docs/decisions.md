@@ -68,6 +68,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   instead of starting rclone, with the same paths rclone would give (files and folders, symbolic links skipped) and
   the same timeout, in case the folder is a hanging network mount. Remotes (`name:path`) are still listed with rclone,
   and everything else (moves, deletes, uploads) still goes through rclone for both.
+- Deleting a folder with its files is only possible for the series folders without an id which *Check for missing IDs*
+  lists (`/deleteSeriesFolder` checks the path again). The letter folders, the folders of a show, shows with an id and
+  the movie folders are refused. It is an `rclone purge`, so what the remote has as trash decides whether it can be undone.
 
 ## Search
 

@@ -74,6 +74,8 @@ internal class CloudFileServiceFailureTest {
     fun `should tell why a deletion failed`() {
         assertThat(service("exit 2").deleteEmptyDirectory("remote:Library/A")).isEqualTo("rclone failed with exit code 2")
         assertThat(service("exit 2").deleteFile("remote:Library/a.mkv")).isEqualTo("rclone failed with exit code 2")
+        assertThat(service("exit 2").deleteDirectory("remote:Library/A")).isEqualTo("rclone failed with exit code 2")
+        assertThat(noRclone.deleteDirectory("remote:Library/A")).isNotBlank()
         assertThat(noRclone.deleteEmptyDirectory("remote:Library/A")).isNotBlank()
         assertThat(noRclone.deleteFile("remote:Library/a.mkv")).isNotBlank()
     }

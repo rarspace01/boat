@@ -2,6 +2,7 @@ package boat.web.admin
 
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.deleteFileForm
+import boat.web.admin.AdminPages.deleteSeriesFolderForm
 import boat.web.admin.AdminPages.filesLink
 import boat.web.admin.AdminPages.forgetListingOf
 import boat.web.admin.AdminPages.normalizeLibraryPath
@@ -48,7 +49,7 @@ import java.io.PrintWriter
 
 /**
  * The file browser of the library (`RCLONEDIR`): list a folder, delete a file, identify a file again and rename it,
- * and list what has no TMDB or TVDB id.
+ * list what has no TMDB or TVDB id and delete the series folders of that list.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -73,6 +74,20 @@ class FileBrowserController(
         }
 
         private fun hasMediaId(path: String) = remoteMediaIdPattern.containsMatchIn(path)
+
+        /**
+         * Whether [relativePath] is a show folder [missingIds] lists: without an id, in a letter folder of the series or
+         * directly in the series folder. Not a letter folder itself, nor a folder of a show.
+         */
+        internal fun isSeriesFolderWithoutId(relativePath: String): Boolean {
+            val segments = relativePath.split('/')
+            if (segments.first() != TorrentType.SERIES_SHOWS.type || hasMediaId(relativePath)) return false
+            return when (segments.size) {
+                2 -> !LibraryFolders.isLibraryGroupFolder(File(segments[1]))
+                3 -> LibraryFolders.isLibraryGroupFolder(File(segments[1]))
+                else -> false
+            }
+        }
 
         internal fun FlowContent.fileEntries(relativePath: String, entries: List<CloudFileService.RemoteEntry>) {
             if (entries.isEmpty()) return i { +"empty folder" }
@@ -214,6 +229,8 @@ class FileBrowserController(
             if (isDirectory) {
                 folderCount++
                 a(href = filesLink("$series/$path"), target = "_blank") { +"$path/" }
+                +" "
+                deleteSeriesFolderForm("$series/$path")
                 br()
             } else {
                 fileCount++
@@ -241,7 +258,7 @@ class FileBrowserController(
         return true
     }
 
-    /** Deletes one file of the library, folders can't be deleted. */
+    /** Deletes one file of the library, folders are refused, see [deleteSeriesFolder]. */
     @PostMapping("/deleteFile")
     fun deleteFile(@RequestParam("path") path: String, authentication: Authentication?): ResponseEntity<Void> {
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return redirectToFiles("", "RCLONEDIR is not set")
@@ -255,6 +272,30 @@ class FileBrowserController(
         logger.info("deleted [{}] (admin {})", remote, authentication?.name)
         libraryIndex.forgetListingOf(root, relativePath)
         return redirectToFiles(parent, "deleted [$relativePath]")
+    }
+
+    /**
+     * Deletes a show folder without an id with everything in it, as [missingIds] offers it. Any other folder is refused,
+     * so a wrong path never takes a letter folder or an identified show with it.
+     */
+    @PostMapping("/deleteSeriesFolder")
+    fun deleteSeriesFolder(@RequestParam("path") path: String, authentication: Authentication?): ResponseEntity<Void> {
+        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return redirectToFiles("", "RCLONEDIR is not set")
+        val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return redirectToFiles("", "invalid path")
+        val parent = parentPath(relativePath)
+        if (!isSeriesFolderWithoutId(relativePath)) {
+            return redirectToFiles(parent, "could not delete [$relativePath]: only series folders without ID can be deleted")
+        }
+        val remote = remotePath(root, relativePath)
+        val error = cloudFileService.deleteDirectory(remote)
+        // a failed deletion may have removed some of the files
+        libraryIndex.forgetListingOf(root, relativePath)
+        if (error != null) {
+            logger.warn("deleting the folder [{}] failed: {}", remote, error)
+            return redirectToFiles(parent, "could not delete [$relativePath] completely: $error")
+        }
+        logger.info("deleted the folder [{}] (admin {})", remote, authentication?.name)
+        return redirectToFiles(parent, "deleted the folder [$relativePath]")
     }
 
     /** Identifies a file of the library again and offers to rename it to the result, nothing changes yet. */
