@@ -4,9 +4,9 @@
     python modal_transcriber.py --clients 3    # scales up or down to 3 clients
     python modal_transcriber.py --clients 0    # stops all clients
 
-The script deploys the app and returns: the clients are detached from the terminal. A client which had no video for
-5 minutes ends, after 10 minutes if boat can't be reached, so that no gpu is paid for an empty queue
-(IDLE_EXIT_SECONDS and UNREACHABLE_EXIT_SECONDS in the secret change the times, IDLE_EXIT_SECONDS=0 keeps it running). `start_daily` starts the ended ones again once a day, at 03:00 UTC; run the script to start them at once.
+The script deploys the app and returns: the clients are detached from the terminal. A client ends once boat had no
+video 3 times in a row, or couldn't be reached for 5 minutes, so that no gpu is paid for an empty queue
+(IDLE_EXIT_ATTEMPTS and UNREACHABLE_EXIT_SECONDS in the secret change that, IDLE_EXIT_ATTEMPTS=0 keeps it running). `start_daily` starts the ended ones again once a day, at 03:00 UTC; run the script to start them at once.
 A client ends after 24 h at the latest. Running clients keep the code they were
 started with: scale to 0 and up again after a change. `modal app stop boat-transcriber` removes the app.
 
@@ -20,8 +20,8 @@ import modal
 
 APP = "boat-transcriber"
 MAX_CLIENTS = 10
-IDLE_EXIT_SECONDS = 5 * 60
-UNREACHABLE_EXIT_SECONDS = 10 * 60
+IDLE_EXIT_ATTEMPTS = 3
+UNREACHABLE_EXIT_SECONDS = 5 * 60
 PYTHON = "3.12"
 SITE = f"/usr/local/lib/python{PYTHON}/site-packages"
 
@@ -56,7 +56,7 @@ def transcribe(index: int = 0):
 
     # tells the clients apart on the admin page, unless the secret names it
     os.environ.setdefault("CLIENT_NAME", f"modal-{index}")
-    os.environ.setdefault("IDLE_EXIT_SECONDS", str(IDLE_EXIT_SECONDS))
+    os.environ.setdefault("IDLE_EXIT_ATTEMPTS", str(IDLE_EXIT_ATTEMPTS))
     os.environ.setdefault("UNREACHABLE_EXIT_SECONDS", str(UNREACHABLE_EXIT_SECONDS))
     sys.path.insert(0, "/app")
     import transcriber
