@@ -161,6 +161,17 @@ object FileAttributes {
     internal fun flagsOf(file: File): List<String> =
         file.nameWithoutExtension.lowercase().split('.').drop(1).takeLastWhile { it in languageFlags }
 
+    /**
+     * The srt [file] with the language of its text in its name, else as it is ("Movie.sdh.srt" as "Movie.en.sdh.srt").
+     * Null if there is a language in the name already or the text doesn't tell it.
+     */
+    internal fun withLanguageOfText(file: File): File? {
+        if (!file.extension.equals("srt", ignoreCase = true) || extractSubtitleLanguage(file) != null) return null
+        val language = SubtitleLanguageDetector.detect(file) ?: return null
+        val end = flagsOf(file).sumOf { it.length + 1 } + file.extension.length + 1
+        return File(file.parentFile, file.name.dropLast(end) + "." + language + file.name.takeLast(end))
+    }
+
     /** A name like the one of a video next to it, or a folder with videos, is a title ("Dutch.srt" of "Dutch.mkv"). */
     private fun languageOfNameOrFolder(file: File): String? {
         val videos by lazy { file.parentFile?.listFiles().orEmpty().filter { it.extension.lowercase() in videoExtensions } }

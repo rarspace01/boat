@@ -163,26 +163,23 @@ internal class SubtitleFlowTest {
     }
 
     @Test
-    fun `should name the subtitles without a language by their text and add the one still missing`() {
-        val names = (1..4).map { "$episode$it" }
-        library(names.associate { "$it.mkv" to emptyList() }, subtitleFiles = names.map { "$it.srt" } + "${names[3]}.de.srt")
-        fun write(path: String, text: String) = File(library, path).writeText(text)
-        write("${names[0]}.srt", SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.JAPANESE))
-        write("${names[1]}.srt", SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.GERMAN))
-        write("${names[2]}.srt", "too short")
-        write("${names[3]}.srt", SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.GERMAN))
-        write("${names[3]}.de.srt", "mine")
+    fun `should tell the language of a subtitle without one by its text and leave its name alone`() {
+        val names = (1..3).map { "$episode$it" }
+        library(names.associate { "$it.mkv" to emptyList() }, subtitleFiles = names.map { "$it.srt" })
+        val texts = listOf(SubtitleLanguageDetectorTest.JAPANESE, SubtitleLanguageDetectorTest.GERMAN, "too short").map(SubtitleLanguageDetectorTest::srt)
+        names.zip(texts).forEach { (name, text) -> File(library, "$name.srt").writeText(text) }
 
         flow.start()
 
         // Japanese has one, German doesn't count for it, one which isn't clear does
-        assertThat(lookedUp.keys).containsExactlyInAnyOrder("${names[1]}.mkv", "${names[3]}.mkv")
-        assertThat(outcome().named).isEqualTo(2)
-        assertThat(File(library, "${names[0]}.ja.srt")).exists()
-        assertThat(File(library, "${names[1]}.de.srt")).exists()
-        assertThat(File(library, "${names[1]}.srt")).doesNotExist()
-        assertThat(File(library, "${names[2]}.srt")).hasContent("too short")
-        assertThat(File(library, "${names[3]}.srt")).exists()
-        assertThat(File(library, "${names[3]}.de.srt")).hasContent("mine")
+        assertThat(lookedUp.keys).containsExactly("${names[1]}.mkv")
+        names.zip(texts).forEach { (name, text) -> assertThat(File(library, "$name.srt")).hasContent(text) }
+
+        // it speaks German, which it has a subtitle in, also after boat wrote that into the video
+        File(library, "${names[1]}.mkv").appendText("language")
+        lookedUp.clear()
+        transcriptions.skip(transcriptions.claim("anna/pc")!!.id, "anna/pc", "de", probability = 0.95)
+        assertThat(lookedUp).isEmpty()
+        assertThat(transcriptions.count(TranscriptionState.QUEUED)).isZero()
     }
 }

@@ -276,7 +276,8 @@ Subtitles are put next to their movie or episode, also those of a `Subs` folder,
 (`Movie.en.srt`, `Show.S01E01.en.srt`) and otherwise named exactly like the video (`Show.S01E01.1080p.en.srt`), as Plex
 only links the two then; the subtitles of a download are put there right away. If the name has no language code, a file or folder named like a language tells it
 (`2_English.srt`, `Danish/Show.S01E01.idx`), and else the text of an srt file: English, German, French, Spanish, Italian,
-Portuguese, Dutch, Japanese, Korean and Chinese are known. If the language stays unknown (another one, two of them or hardly
+Portuguese, Dutch, Japanese, Korean and Chinese are known. A srt file which has an id but no
+language in its name is in the preview as well, without the tick: only the language is added to its name. If the language stays unknown (another one, two of them or hardly
 any text), the subtitle of a movie keeps its name and the one of an episode is named without a language. *Reidentify* in the
 file browser does the same.
 
@@ -308,8 +309,9 @@ which is already in the library, tick *also check the files which already have a
    `{tmdb-…}`/`{tvdb-…}` in the name of the folder or file, which language each title was made in. That is kept in the media cache. A title
    without an id or a language takes English.
 2. A video has its subtitle if there is one in that language in it or next to it; image subtitles and those without a
-   language count, forced ones don't. Before that, a srt file without a language in its name gets the one of its text, if that is
-   clear (`Movie.srt` becomes `Movie.de.srt`, nothing is overwritten); so a German one doesn't count for a Japanese title.
+   language count, forced ones don't. The language of a srt file without one in its name is
+   read from its text, if that is clear: a German `Movie.srt` doesn't count for a Japanese title. It keeps its name, the
+   [renaming](#renaming-the-library-again) puts the language into it.
 3. The others are looked up in that language, by the hash of the file and by the id of the title. A hash match is
    downloaded as it is, one found by id is synced with ffsubsync and only kept if it fits
    (see [Videos without subtitles](#videos-without-subtitles)).
