@@ -1,6 +1,10 @@
 package boat.app
 
 import boat.jobs.DownloadMonitor
+import boat.media.MediaItem
+import boat.media.MediaType
+import boat.queue.QueueService
+import boat.transfer.QualityUpgrade
 import boat.transfer.Transfer
 import boat.transfer.TransferStatus
 import boat.hoster.HosterGateway
@@ -38,6 +42,9 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
 
     @Autowired
     lateinit var commands: TransferCommands
+
+    @Autowired
+    lateinit var queueService: QueueService
 
     /** The torrents at the hoster by their id, with the status the hoster gives them ("finished", "error"...). */
     private val atHoster = ConcurrentHashMap<String, String>()
@@ -217,5 +224,21 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
 
         // without a list of the hoster it isn't known whether the torrent is still there
         assertThat(statusOf(downloading)).isEqualTo(TransferStatus.DOWNLOADING_TO_MULTIHOSTER)
+    }
+
+    @Test
+    fun `what a better quality is wanted for survives the database`() {
+        val transfer = Transfer(hosterName = releaseName, season = 2, upgrade = QualityUpgrade(1080, listOf(3, 4)))
+        val wanted = MediaItem("Etifan", type = MediaType.Series, id = "{tvdb-1}", season = 2, episode = 3, minimumHeight = 1080)
+        try {
+            transferService.save(transfer)
+            queueService.add(wanted)
+
+            assertThat(transferService.getById(transfer.id)!!.upgrade).isEqualTo(QualityUpgrade(1080, listOf(3, 4)))
+            assertThat(queueService.getQueue()).contains(wanted)
+        } finally {
+            queueService.remove(wanted)
+            transferService.getById(transfer.id)?.let { transferService.delete(it) }
+        }
     }
 }

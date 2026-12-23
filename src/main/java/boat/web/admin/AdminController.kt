@@ -51,6 +51,7 @@ class AdminController(private val mediaProxyService: MediaProxyService) {
                 "emptyFolders" to "Empty folders",
                 "largeFiles" to "Large files",
                 "reencode" to "Re-encode estimate",
+                "lowQuality" to "Low quality videos",
             ),
             Topic(
                 "Subtitles",

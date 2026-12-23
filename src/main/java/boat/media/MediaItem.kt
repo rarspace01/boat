@@ -10,6 +10,11 @@ data class MediaItem(
     val season: Int? = null,
     /** Only this episode of [season] is wanted, null for the whole season. */
     val episode: Int? = null,
+    /**
+     * Wanted again in a better quality: only releases of at least this height (1080) are taken, and the files the
+     * library has don't count as downloaded. Null for a title which is wanted because it is missing.
+     */
+    val minimumHeight: Int? = null,
 ) {
     /**
      * The other names a title is known under (the aliases TheTVDB returns), only used to match a search query. Null for
@@ -43,6 +48,7 @@ data class MediaItem(
             .append(if (type != null) "[$type]" else "")
             .append(if (season != null) "[S$season]" else "")
             .append(if (episode != null) "[E$episode]" else "")
+            .append(if (minimumHeight != null) "[>=${minimumHeight}p]" else "")
             .append(if (seasonCount != null) "[SC:$seasonCount]" else "")
             .append(if (id != null) "[ID:$id]" else "")
             .append("\n")

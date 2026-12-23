@@ -10,6 +10,7 @@ import boat.library.RcloneUploader
 import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.media.MediaType
+import boat.transfer.QualityUpgrade
 import boat.transfer.Transfer
 import boat.transfer.TransferService
 import boat.transfer.TransferStatus
@@ -148,6 +149,52 @@ internal class DriveUploaderSeasonPackTest {
         assertThat(uploader.missingEpisodesOfThePack(queuedPack(), series.copy(type = MediaType.Movie), listOf(file("Kolu.Pabi.S01E02.mkv")))).isEmpty()
         every { mediaProxyService.airedEpisodes("{tvdb-7}", any()) } returns null
         assertThat(uploader.missingEpisodesOfThePack(queuedPack(), series, listOf(file("Kolu.Pabi.S01E02.mkv")))).isEmpty()
+    }
+
+    @Test
+    fun shouldReplaceTheEpisodesOfASeasonQueuedForABetterQuality() {
+        libraryHas(1 to 1, 1 to 2)
+        val files = listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv").map { file(it) }
+
+        val left = uploader.withoutEpisodesInTheLibrary(files, queuedPack().apply { upgrade = QualityUpgrade(1080) }, series)
+
+        assertThat(left).isEqualTo(files)
+    }
+
+    @Test
+    fun shouldReplaceOnlyTheEpisodesAPackWasTakenFor() {
+        libraryHas(1 to 1, 1 to 2, 1 to 3)
+        val files = listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv", "Kolu.Pabi.S01E03.mkv", "Kolu.Pabi.S01E04.mkv").map { file(it) }
+
+        val left = uploader.withoutEpisodesInTheLibrary(files, queuedPack().apply { upgrade = QualityUpgrade(1080, listOf(2)) }, series)
+
+        assertThat(left.map { it.name }).containsExactly("Kolu.Pabi.S01E02.mkv", "Kolu.Pabi.S01E04.mkv")
+    }
+
+    @Test
+    fun shouldWantTheEpisodesABetterPackDidntHaveInTheBetterQuality() {
+        libraryHas(1 to 1, 1 to 2, 1 to 3)
+        every { mediaProxyService.airedEpisodes("{tvdb-7}", any()) } returns (1..4).map { 1 to it }.toSet()
+        val files = listOf("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv").map { file(it) }
+
+        // E03 is only there in the old quality, E04 not at all
+        assertThat(uploader.missingEpisodesOfThePack(queuedPack().apply { upgrade = QualityUpgrade(1080) }, series, files))
+            .containsExactly(series.copy(season = 1, episode = 3, minimumHeight = 1080), series.copy(season = 1, episode = 4))
+        // a pack taken for single episodes isn't searched again for them
+        assertThat(uploader.missingEpisodesOfThePack(queuedPack().apply { upgrade = QualityUpgrade(1080, listOf(3)) }, series, files))
+            .containsExactly(series.copy(season = 1, episode = 4))
+    }
+
+    @Test
+    fun shouldWantTheBetterQualityAgainAfterAFake() {
+        val movie = MediaItem(title = "Arapef", year = 2009, type = MediaType.Movie, id = "{tmdb-1}")
+
+        assertThat(uploader.wantedAgain(queuedPack(season = null).apply { upgrade = QualityUpgrade(1080) }, movie))
+            .containsExactly(movie.copy(minimumHeight = 1080))
+        assertThat(uploader.wantedAgain(queuedPack().apply { upgrade = QualityUpgrade(1080) }, series))
+            .containsExactly(series.copy(season = 1, minimumHeight = 1080))
+        assertThat(uploader.wantedAgain(queuedPack().apply { upgrade = QualityUpgrade(1080, listOf(2, 5)) }, series))
+            .containsExactly(series.copy(season = 1, episode = 2, minimumHeight = 1080), series.copy(season = 1, episode = 5, minimumHeight = 1080))
     }
 
     @Test

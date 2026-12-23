@@ -76,7 +76,8 @@ object WebPages {
     internal fun describe(mediaItem: MediaItem, yearInBrackets: Boolean = false): String =
         mediaItem.title + (mediaItem.year?.let { if (yearInBrackets) " [$it]" else " ($it)" } ?: "") +
                 (mediaItem.type?.takeIf { it != boat.media.MediaType.Other }?.let { " [$it]" } ?: "") +
-                (mediaItem.season?.let { " S%02d".format(it) + (mediaItem.episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "")
+                (mediaItem.season?.let { " S%02d".format(it) + (mediaItem.episode?.let { e -> "E%02d".format(e) } ?: "") } ?: "") +
+                (mediaItem.minimumHeight?.let { " in ${it}p or better" } ?: "")
 
     internal fun parseMediaType(mediaType: String?): boat.media.MediaType? {
         return boat.media.MediaType.entries.firstOrNull { it.name.equals(mediaType, ignoreCase = true) }

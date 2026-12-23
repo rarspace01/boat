@@ -9,15 +9,18 @@ import boat.download.QueuedTorrentResult
 import boat.download.TransferCommands
 import boat.releases.ReleaseNames
 import boat.releases.ReleaseNames.removeSpecialCharacters
+import boat.releases.ReleaseResolution
 import boat.releases.SeasonRelease
 import boat.releases.TorrentType
 import boat.search.SearchHit
+import boat.search.TorrentRating
 import boat.search.TorrentSearchEngineService
 import boat.core.LoggerDelegate
 import org.springframework.stereotype.Component
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import boat.transfer.QualityUpgrade
 import boat.transfer.TransferService
 
 /** Works through the queue of titles, one searched entry per pass ([processNext]); the job of `DownloadMonitor` runs it. */
@@ -95,7 +98,8 @@ class QueueProcessor(
     /**
      * Matches [mediaItem] to its title, looks for it in the library, searches it and adds its best torrent as a
      * transfer, or defers it. True only if it left the queue without a search: the library already has it or there is
-     * no such title.
+     * no such title. One wanted in a better quality ([MediaItem.minimumHeight]) isn't looked for in the library, it is
+     * there in the lower one, and only releases which are good enough are taken ([goodEnough]).
      */
     private fun processEntry(mediaItem: MediaItem, queueSize: Int, now: Instant): Boolean {
         logger.info("picked {} ({} entries in the queue)", mediaItem, queueSize)
@@ -136,7 +140,9 @@ class QueueProcessor(
             MediaType.Series -> TorrentType.SERIES_SHOWS
             else -> null
         }
-        val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode, libraryType)
+        val minimumHeight = mediaItem.minimumHeight
+        val existingFiles = if (minimumHeight != null) emptyList()
+        else libraryIndex.findExistingFilesOf(cleanedTitle, remoteMediaId, season, episode, libraryType)
         if (existingFiles.isEmpty()) {
             val imdbId = mediaProxyService.seriesImdbIdOf(remoteMediaId, mediaType)
             val search = torrentSearchEngineService.search(torrentSearchString, imdbId)
@@ -147,10 +153,11 @@ class QueueProcessor(
                 defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                 return false
             }
+            val found = goodEnough(search.torrents, minimumHeight, torrentSearchString)
             val torrents = if (season == null) {
                 // a series is named in many ways ("Title: Season 1" and "Title S01"), only the name of a movie is checked
-                if (mediaType == MediaType.Movie) ofTheTitle(search.torrents, cleanedTitle, matchedMediaItem.originalTitle) else search.torrents
-            } else seriesReleases.ofTheEntry(search.torrents, cleanedTitle, remoteMediaId, season, episode).orNullIfUnknown()
+                if (mediaType == MediaType.Movie) ofTheTitle(found, cleanedTitle, matchedMediaItem.originalTitle) else found
+            } else seriesReleases.ofTheEntry(found, cleanedTitle, remoteMediaId, season, episode).orNullIfUnknown()
             if (torrents == null) {
                 logger.warn("TMDB/TVDB couldn't tell the names of the series, so not if the torrents of [{}] are of it, {} stays in the queue and is tried again in {} min",
                     torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
@@ -158,18 +165,23 @@ class QueueProcessor(
                 return false
             }
             val complete = if (season != null && episode == null) completeSeasonPacks(torrents, remoteMediaId, season) else torrents
-            var result = commands.addQueuedTorrentToTransfer(complete, remoteMediaId, mediaType, season)
+            val upgrade = minimumHeight?.let { QualityUpgrade(it, episode?.let(::listOf)) }
+            var result = commands.addQueuedTorrentToTransfer(complete, remoteMediaId, mediaType, season, upgrade)
             if (result == QueuedTorrentResult.NothingDownloadable && season != null && episode != null) {
                 // the season pack has the episode too, the upload leaves out the episodes the library has
                 val packSearchString = cleanedTitle + " S%02d".format(season)
-                val packs = seasonPacks(packSearchString, imdbId, season, cleanedTitle, remoteMediaId)
+                val packs = seasonPacks(packSearchString, imdbId, season, cleanedTitle, remoteMediaId, minimumHeight)
                 if (packs == null) {
                     logger.warn("no torrent found for [{}] and [{}] couldn't be searched, {} stays in the queue and is tried again in {} min",
                         torrentSearchString, packSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
                     defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                     return false
                 }
-                result = commands.addQueuedTorrentToTransfer(packsWithEpisode(packs, season, episode), remoteMediaId, mediaType, season)
+                // the pack replaces the other episodes of the season which wait for a better quality as well
+                val packUpgrade = minimumHeight?.let { height ->
+                    QualityUpgrade(height, (otherEpisodesOfTheSeason(mediaItem, season).filter { it.minimumHeight != null }.mapNotNull { it.episode } + episode).sorted())
+                }
+                result = commands.addQueuedTorrentToTransfer(packsWithEpisode(packs, season, episode), remoteMediaId, mediaType, season, packUpgrade)
                 if (result is QueuedTorrentResult.Added) {
                     logger.info("no torrent found for [{}], took the season pack [{}] instead", torrentSearchString, result.torrent.name)
                     removeOtherEpisodesOfTheSeason(mediaItem, season, result.torrent)
@@ -207,6 +219,19 @@ class QueueProcessor(
     }
 
     /**
+     * The [torrents] whose name tells a height of at least [minimumHeight], all of them without one. A release which
+     * tells none could be the quality the library has already, and an AI upscale of an old source is no better quality.
+     */
+    private fun goodEnough(torrents: List<SearchHit>, minimumHeight: Int?, searchString: String): List<SearchHit> {
+        if (minimumHeight == null) return torrents
+        val (good, others) = torrents.partition { torrent ->
+            (ReleaseResolution.heightOf(torrent.releaseName) ?: 0) >= minimumHeight && !TorrentRating.isAiUpscale(torrent.releaseName, searchString)
+        }
+        if (others.isNotEmpty()) logger.info("left out {} releases for [{}] which aren't {}p or better: {}", others.size, searchString, minimumHeight, others.take(5).map { it.releaseName })
+        return good
+    }
+
+    /**
      * The [torrents] whose name names the [title] or the [originalTitle] ([SeasonRelease.namesTitle]): the search also
      * finds names which only have the words of the title inside other words or apart, and rates them as well.
      */
@@ -227,10 +252,12 @@ class QueueProcessor(
      * The season packs [searchString] finds of the series [title], like the queue takes a season. Null if it couldn't
      * be searched, or TMDB/TVDB couldn't tell the names of the series ([SeriesReleases]).
      */
-    private fun seasonPacks(searchString: String, imdbId: String?, season: Int, title: String, remoteMediaId: String?): List<SearchHit>? {
+    private fun seasonPacks(
+        searchString: String, imdbId: String?, season: Int, title: String, remoteMediaId: String?, minimumHeight: Int?,
+    ): List<SearchHit>? {
         val search = torrentSearchEngineService.search(searchString, imdbId)
         if (!search.couldSearch) return null
-        return seriesReleases.ofTheEntry(search.torrents, title, remoteMediaId, season, null).orNullIfUnknown()
+        return seriesReleases.ofTheEntry(goodEnough(search.torrents, minimumHeight, searchString), title, remoteMediaId, season, null).orNullIfUnknown()
     }
 
     /** The aired episodes of [season] of the series [remoteMediaId], null if TMDB/TVDB don't know them or can't be asked. */
@@ -278,14 +305,21 @@ class QueueProcessor(
      */
     private fun removeOtherEpisodesOfTheSeason(mediaItem: MediaItem, season: Int, pack: SearchHit) {
         val inThePack = SeasonRelease.episodesInFiles(pack.fileNames, season)
-        val others = queueService.getQueue().filter { other ->
-            other.season == season && other.episode != null && other.episode != mediaItem.episode &&
-                (if (mediaItem.id.isNullOrBlank()) other.title == mediaItem.title else other.id == mediaItem.id) &&
-                (inThePack == null || other.episode in inThePack)
-        }
+        val others = otherEpisodesOfTheSeason(mediaItem, season).filter { inThePack == null || it.episode in inThePack }
         if (others.isEmpty()) return
         logger.info("the season pack has {} more queued episodes of season {}, removed them from the queue", others.size, season)
         others.forEach { removeFromQueue(it) }
+    }
+
+    /**
+     * The other queued episodes of the [season] of [mediaItem] which a season pack for it brings too. The upload leaves
+     * out the episodes the library has unless the pack replaces them, so an episode wanted in a better quality only
+     * comes with a pack of that quality.
+     */
+    private fun otherEpisodesOfTheSeason(mediaItem: MediaItem, season: Int): List<MediaItem> = queueService.getQueue().filter { other ->
+        other.season == season && other.episode != null && (other.episode != mediaItem.episode || other.minimumHeight != mediaItem.minimumHeight) &&
+            (if (mediaItem.id.isNullOrBlank()) other.title == mediaItem.title else other.id == mediaItem.id) &&
+            (other.minimumHeight == null || other.minimumHeight == mediaItem.minimumHeight)
     }
 
     /**

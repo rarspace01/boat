@@ -64,6 +64,19 @@ internal class QueueServiceTest {
     }
 
     @Test
+    fun aTitleWantedInABetterQualityIsAnEntryOfItsOwnAndSurvivesARestart() {
+        val missing = MediaItem("Dobi", type = MediaType.Series, id = "{tvdb-2}", season = 1)
+        val better = missing.copy(minimumHeight = 1080)
+        queueService().addAll(listOf(missing, better))
+
+        val restarted = queueService().apply { updateIds() }
+
+        assertThat(restarted.getQueue()).containsExactly(missing, better)
+        restarted.remove(missing)
+        assertThat(restarted.getQueue()).containsExactly(better)
+    }
+
+    @Test
     fun entriesWithAnOlderIdGetTheirCurrentIdInTheirPlace() {
         val first = MediaItem("Daca", year = 2021, type = MediaType.Movie, id = "{tmdb-1}")
         val second = MediaItem("Dobi", season = 2, id = "{tvdb-2}")

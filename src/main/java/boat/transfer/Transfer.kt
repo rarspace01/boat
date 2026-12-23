@@ -10,6 +10,11 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Why a transfer replaces files the library has: the queue took it for a title wanted in at least [minimumHeight].
+ * [episodes] are the episodes of [Transfer.season] it is for, null for the whole season (or a movie).
+ */
+data class QualityUpgrade(val minimumHeight: Int, val episodes: List<Int>? = null)
 
 data class Transfer(
     @Id
@@ -39,6 +44,8 @@ data class Transfer(
     var errorSince: Instant? = null,
     /** The season which was queued, null if none was. */
     var season: Int? = null,
+    /** Set if it was queued to replace files of a lower quality, null if it was queued because it was missing. */
+    var upgrade: QualityUpgrade? = null,
     /**
      * Optimistic locking: a save of a transfer which was changed or deleted since it was read fails with an
      * [org.springframework.dao.OptimisticLockingFailureException] instead of overwriting the change (or bringing a
@@ -47,6 +54,10 @@ data class Transfer(
     @Version
     var version: Long? = null,
 ) {
+    /** Whether it is meant to replace this [episode] in the library, see [QualityUpgrade]. */
+    fun replacesEpisode(season: Int, episode: Int): Boolean =
+        upgrade?.let { this.season == season && (it.episodes == null || episode in it.episodes) } ?: false
+
     /** For the logs, plain text. The progress page shows it as html. */
     override fun toString(): String =
         "Transfer[$id, $name, ${transferStatus.name}, ${percentageString}, ${source.take(1)}" +

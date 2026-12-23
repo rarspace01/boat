@@ -173,6 +173,8 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(get("/boat/admin/users", asAdmin).body()).contains("Users [3]", "admin (USER, ADMIN)")
         assertThat(get("/boat/progress", asAdmin).body()).contains("<a href=\"./admin\">Admin</a>")
         assertThat(get("/boat/admin/status", asUser).statusCode()).isEqualTo(403)
+        assertThat(get("/boat/admin/lowQuality", asUser).statusCode()).isEqualTo(403)
+        assertThat(get("/boat/admin/lowQuality", asAdmin).body()).contains("Low quality videos")
         // only an admin restarts boat
         assertThat(post("/boat/admin/restart", emptyMap(), asUser).statusCode()).isEqualTo(403)
         assertThat(post("/boat/admin/restartNow", emptyMap(), asUser).statusCode()).isEqualTo(403)

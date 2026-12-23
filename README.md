@@ -12,7 +12,7 @@ the boat sails with wind
 | A multifilehoster account (Premiumize, Alldebrid or TorBox) and its API key | downloads |
 | TMDB and TVDB API keys | looking up titles, years and seasons |
 | `wget` and `sha256sum` | `runBoat.sh` (updates and checks the jar) |
-| [ffmpeg](https://ffmpeg.org) (`ffprobe`) in the `PATH` | only for finding duplicates in the library (`DuplicateCleaner`) and the re-encode estimate and the missing subtitles of the admin panel, it reads the resolution, codec, audio and subtitle tracks and length of the videos. The Docker image has it. |
+| [ffmpeg](https://ffmpeg.org) (`ffprobe`) in the `PATH` | only for finding duplicates in the library (`DuplicateCleaner`) and the re-encode estimate, the low quality videos and the missing subtitles of the admin panel, it reads the resolution, codec, audio and subtitle tracks and length of the videos. The Docker image has it. |
 | `htpasswd` (`apache2-utils`) | optional, to create the password hash of the first user |
 | `tmux` | optional, the Docker image serves the library with `rclone serve webdav` in it |
 | certbot | optional, certificates for https |
@@ -212,6 +212,21 @@ Start with a test run: the manual tests in `DuplicateCleanerIntegrationTest` (re
 `duplicates.log` and delete nothing. The first line of the log tells how fast `ffprobe` was (files per second, average,
 median, 95th percentile and maximum per file). Look at the log, then run `deleteDuplicateMovies` or
 `deleteDuplicateSeries`.
+
+## Low quality videos again in better quality
+
+*Low quality videos* in the admin panel lists the movies and episodes the library only has below 1080p, if `RCLONEDIR`
+is a local folder (e.g. a mounted library) and `ffprobe` is there. The resolution is the one of the video, not of the
+file name (a cropped 1920x800 is 1080p), and of several versions the best one counts. The videos are read by the same run
+as the re-encode estimate, a file read before is only read again if it changed. All of them are selected when it is done,
+*Queue the selected in better quality* queues them. A season whose episodes in the library are all below 1080p (at least
+two) is one entry for a season pack, which also brings the episodes the library doesn't have; without a pack its episodes
+are queued one by one.
+
+For these entries the queue takes only releases whose name says 1080p or more, no AI upscales, although the library has
+the title. If there is none, the entry leaves the queue and the library stays as it is. Of a season pack taken for single
+episodes only these (and missing ones) are downloaded. The old files stay next to the new ones: *Check for duplicates*
+deletes the worse versions. Videos without a TMDB/TVDB id in their path and specials are listed, but can't be queued.
 
 ## Renaming the library again
 
