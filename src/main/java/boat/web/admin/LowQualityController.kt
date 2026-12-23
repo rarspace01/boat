@@ -31,7 +31,9 @@ import kotlinx.html.h3
 import kotlinx.html.h4
 import kotlinx.html.label
 import kotlinx.html.meta
+import kotlinx.html.option
 import kotlinx.html.p
+import kotlinx.html.select
 import kotlinx.html.summary
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
@@ -60,6 +62,25 @@ class LowQualityController(
 
         /** The shows of a category listed while it runs, the page reloads every 10 seconds. */
         internal const val RUNNING_ROWS = 100
+
+        /** What is read, the first one is the default. */
+        internal enum class Scope(val label: String, val movies: Boolean, val series: Boolean) {
+            ALL("movies and series", true, true),
+            MOVIES("only movies", true, false),
+            SERIES("only series", false, true),
+        }
+
+        /** Which of the found ones are selected at first: all series at once would be a lot to download again. */
+        internal enum class Selection(val label: String, val movies: Boolean, val series: Boolean) {
+            MOVIES("movies", true, false),
+            SERIES("series", false, true),
+            ALL("all", true, true),
+            NONE("none", false, false);
+
+            val parameter = name.lowercase()
+
+            fun selects(wanted: LowQuality.Wanted) = if (wanted.isSeries) series else movies
+        }
 
         /** Transfers which don't bring their files any more unless they are restarted by hand. */
         private val FAILED = setOf(TransferStatus.ERROR, TransferStatus.UPLOAD_TO_DRIVE_FAILED, TransferStatus.DELETED)
@@ -103,7 +124,10 @@ class LowQualityController(
         val state = analysis.state
         val isRunning = state is ReencodeAnalysisService.State.Running
         form(action = "./analyseLowQuality", method = FormMethod.post) {
-            label { checkBoxInput(name = "includeMovies") { value = "true"; checked = true }; +" the movies as well" }
+            label {
+                +"look at "
+                select { name = "scope"; Scope.entries.forEach { option { value = it.name; +it.label } } }
+            }
             +" "
             button(type = ButtonType.submit) { disabled = !isLocal || isRunning; +"Read the videos" }
         }
@@ -130,10 +154,10 @@ class LowQualityController(
             is ReencodeAnalysisService.State.Analysed -> {
                 p {
                     +("${state.files.size} videos read at ${TIME_FORMAT.format(state.finishedAt)}" +
-                            (if (state.includesMovies) ", movies included" else ", without the movies") + ".")
+                            ", ${state.scopeText}.")
                     if (state.stopped) { +" "; b { +"Stopped before the end, only the videos read so far are checked." } }
                 }
-                result(state.files, selectAll = select != "none")
+                result(state.files, Selection.entries.firstOrNull { it.parameter == select } ?: Selection.MOVIES)
             }
         }
     }
@@ -161,7 +185,7 @@ class LowQualityController(
         }
     }
 
-    private fun FlowContent.result(files: List<AnalysedFile>, selectAll: Boolean) {
+    private fun FlowContent.result(files: List<AnalysedFile>, selection: Selection) {
         val result = LowQuality.of(files)
         summaryOf(result)
         if (result.groups.isNotEmpty()) {
@@ -175,15 +199,16 @@ class LowQualityController(
             }
             p {
                 +"Select: "
-                a(href = "./lowQuality") { +"all" }
-                +", "
-                a(href = "./lowQuality?select=none") { +"none" }
+                Selection.entries.forEachIndexed { index, it ->
+                    if (index > 0) +", "
+                    if (it == selection) b { +it.label } else a(href = "./lowQuality?select=${it.parameter}") { +it.label }
+                }
             }
             form(action = "./queueLowQuality", method = FormMethod.post) {
                 p { button(type = ButtonType.submit) { +"Queue the selected in better quality" } }
                 result.groups.groupBy { it.category }.forEach { (category, groups) ->
                     h4 { +"$category [${groups.size}]" }
-                    groups.forEach { group -> group(group, pending, selectAll) }
+                    groups.forEach { group -> group(group, pending, selection) }
                 }
                 p { button(type = ButtonType.submit) { +"Queue the selected in better quality" } }
             }
@@ -196,7 +221,7 @@ class LowQualityController(
         }
     }
 
-    private fun FlowContent.group(group: LowQuality.Group, pending: List<Pending>, selectAll: Boolean) {
+    private fun FlowContent.group(group: LowQuality.Group, pending: List<Pending>, selection: Selection) {
         p {
             b { +group.name }
             +" "
@@ -205,7 +230,7 @@ class LowQualityController(
                 val covered = pending.firstOrNull { it.covers(wanted) }
                 br()
                 label {
-                    checkBoxInput(name = "item") { value = wanted.key; checked = selectAll && covered == null; disabled = covered != null }
+                    checkBoxInput(name = "item") { value = wanted.key; checked = selection.selects(wanted) && covered == null; disabled = covered != null }
                     +" ${describe(wanted)}"
                     covered?.let { +" (${it.text} already)" }
                 }
@@ -241,11 +266,12 @@ class LowQualityController(
     /** Starts reading the videos, nothing changes. */
     @PostMapping("/analyseLowQuality")
     fun analyseLowQuality(
-        @RequestParam(value = "includeMovies", required = false) includeMovies: Boolean?,
+        @RequestParam(value = "scope", required = false) scope: String?,
         authentication: Authentication? = null,
     ): ResponseEntity<Void> {
         settings.rcloneDir?.let { localLibrary(it) }?.let { library ->
-            if (analysis.analyse(library, includeMovies == true)) logger.info("low quality check started (admin {})", authentication?.name)
+            val chosen = Scope.entries.firstOrNull { it.name == scope } ?: Scope.ALL
+            if (analysis.analyse(library, chosen.movies, chosen.series)) logger.info("low quality check of {} started (admin {})", chosen.label, authentication?.name)
         }
         return seeOther("./lowQuality")
     }

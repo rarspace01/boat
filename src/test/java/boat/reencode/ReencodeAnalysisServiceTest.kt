@@ -59,6 +59,22 @@ internal class ReencodeAnalysisServiceTest {
     }
 
     @Test
+    fun `should read only the movies and keep what is known of the series`() {
+        file("Series-Shows/D/Dobi/Dobi.S01E01.mkv")
+        file("Movies/A/Arapef (2009) {tmdb-5}.mkv")
+        val service = service()
+        service.analyse(library(), includeMovies = false)
+        probed.clear()
+
+        service.analyse(library(), includeMovies = true, includeSeries = false)
+
+        assertThat(analysed(service).files.map { it.relativePath }).containsExactly("Movies/A/Arapef (2009) {tmdb-5}.mkv")
+        assertThat(analysed(service).scopeText).isEqualTo("only the movies")
+        service.analyse(library(), includeMovies = true)
+        assertThat(probed).containsExactly("Arapef (2009) {tmdb-5}.mkv")
+    }
+
+    @Test
     fun `should only read the files again which changed, also after a restart`() {
         file("Series-Shows/D/Dobi/Dobi.S01E01.mkv")
         file("Series-Shows/D/Dobi/Dobi.S01E02.mkv")

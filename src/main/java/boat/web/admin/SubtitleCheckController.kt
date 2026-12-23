@@ -211,7 +211,7 @@ class SubtitleCheckController(
             is ReencodeAnalysisService.State.Analysed -> {
                 p {
                     +("${state.files.size} videos read at ${TIME_FORMAT.format(state.finishedAt)}" +
-                            (if (state.includesMovies) ", movies included" else ", without the movies") + ".")
+                            ", ${state.scopeText}.")
                     if (state.stopped) { +" "; b { +"Stopped before the end, only the videos read so far are checked." } }
                 }
                 missing(state.files, state.subtitleFiles, chosen, canLookUp = true)
