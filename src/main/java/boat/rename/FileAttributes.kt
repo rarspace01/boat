@@ -154,11 +154,12 @@ object FileAttributes {
     fun subtitleLanguage(file: File, isEpisode: Boolean, content: File? = file): String? =
         extractSubtitleLanguage(file)
             ?: languageOfNameOrFolder(file)
-            ?: content?.let { SubtitleLanguageDetector.detect(it) }?.let { language ->
-                val flags = file.nameWithoutExtension.lowercase().split('.').drop(1).takeLastWhile { it in languageFlags }
-                (listOf(language) + flags).joinToString(".")
-            }
+            ?: content?.let { SubtitleLanguageDetector.detect(it) }?.let { language -> (listOf(language) + flagsOf(file)).joinToString(".") }
             ?: if (isEpisode) languageWordOf(file) else null
+
+    /** The flags at the end of the name: "forced" of "Movie.forced.srt". */
+    internal fun flagsOf(file: File): List<String> =
+        file.nameWithoutExtension.lowercase().split('.').drop(1).takeLastWhile { it in languageFlags }
 
     /** A name like the one of a video next to it, or a folder with videos, is a title ("Dutch.srt" of "Dutch.mkv"). */
     private fun languageOfNameOrFolder(file: File): String? {

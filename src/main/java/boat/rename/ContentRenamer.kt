@@ -10,6 +10,7 @@ import boat.rename.FileAttributes.videoExtensions
 import boat.rename.JunkDetector.getSkipReason
 import boat.rename.LibraryFolders.isInExtrasFolder
 import boat.rename.MovieNameParser.normalizeMovieTitle
+import boat.rename.SubtitlePlacement.RunVideos
 import boat.core.LoggerDelegate
 import boat.core.Workers
 import java.util.concurrent.Callable
@@ -75,11 +76,11 @@ class ContentRenamer(
                 val files = mutableListOf<File>()
                 val listed = listFolder(File(path), files, result)
                 Lookahead(files, skipFilesWithRemoteId).use { lookahead ->
-                    processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), HashMap(), skipFilesWithRemoteId, result, listed, lookahead)
+                    processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), HashMap(), RunVideos(), skipFilesWithRemoteId, result, listed, lookahead)
                 }
             } else {
                 // a moved file changes the folders the files after it are identified by, one after the other as they are worked on
-                processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), HashMap(), skipFilesWithRemoteId, result)
+                processFilesFromDirectoryInternal(path, writer, isTestRun, basePath, HashSet(), HashMap(), RunVideos(), skipFilesWithRemoteId, result)
             }
             return result
         } finally {
@@ -284,9 +285,15 @@ class ContentRenamer(
         return ListedFolder(entries, listingNanos)
     }
 
-    // the videos first, a subtitle follows the mark its video got
+    // the videos first and the folders of subtitles last, a subtitle follows the name and the mark its video got
     private fun orderedListing(folder: File): List<Pair<File, Boolean>>? =
-        folder.listFiles()?.sortedBy { it.extension.lowercase() !in videoExtensions }?.map { it to it.isFile }
+        folder.listFiles()?.sortedBy {
+            when {
+                it.extension.lowercase() in videoExtensions -> 0
+                it.name.lowercase() in OrphanSubtitles.subtitleFolderNames -> 2
+                else -> 1
+            }
+        }?.map { it to it.isFile }
 
     /**
      * Identifies the [files] of a test run on [identifyExecutor], up to [AHEAD] files in front of the one asked for, so
@@ -375,9 +382,11 @@ class ContentRenamer(
                 return RenameSuggestion(null, mediaResult, problem = "the renaming leaves this file alone: no movie file")
             }
             val subtitleLanguage = subtitleLanguage(file, mediaResult, content?.takeIf { it.isFile } ?: file)
-            val target = LibraryPaths.getTargetFile(
+            val ownTarget = LibraryPaths.getTargetFile(
                 file, mediaResult, identification.extractedName, identification.season, identification.episode, library.absolutePath, subtitleLanguage
             )
+            val target = if (file.extension.lowercase() !in subtitleExtensions) ownTarget
+            else suggestNextToVideo(file, File(ownTarget), subtitleLanguage, library, realLibraryOf(content, relativePath)).path
             return RenameSuggestion(
                 target.removePrefix(library.absolutePath + "/"), mediaResult, isUnsureMovie(mediaResult, identification.extractedName),
                 isExtra = mediaResult.type == MediaType.Movie && FileAttributes.isMovieExtra(file, mediaResult.title),
@@ -388,6 +397,23 @@ class ContentRenamer(
             temporaryFolder.deleteRecursively()
             mediaProxyService.saveCache()
         }
+    }
+
+    /** The library [content] is in, null if it isn't the file at [relativePath] of one. */
+    private fun realLibraryOf(content: File?, relativePath: String): File? =
+        content?.takeIf { it.path.endsWith("/$relativePath") }?.let { File(it.path.removeSuffix("/$relativePath")) }
+
+    /**
+     * [ownTarget], or the name of the video next to it: one of the stand-ins next to the [subtitle] in the temporary
+     * [library] or one in the [realLibrary]. The path is one of the temporary library.
+     */
+    private fun suggestNextToVideo(subtitle: File, ownTarget: File, language: String?, library: File, realLibrary: File?): File {
+        fun real(file: File) = realLibrary?.let { File(it, file.relativeTo(library).path) }
+        val folder = ownTarget.parentFile
+        val videos = (SubtitlePlacement.videosIn(folder) + real(folder)?.let { SubtitlePlacement.videosIn(it) }.orEmpty()
+            .map { video -> File(folder, video.source.name).let { SubtitlePlacement.Video(it, it) } }).distinctBy { it.target }
+        return SubtitlePlacement.nextToVideo(subtitle, ownTarget, language, videos)
+            ?.takeIf { it == subtitle || !(it.exists() || real(it)?.exists() == true) } ?: ownTarget
     }
 
     /** Extras keep their name, so their text isn't read. [content] is the file to read, named like [file]. */
@@ -403,12 +429,12 @@ class ContentRenamer(
     /**
      * [assignedTargets] are the targets of this run, a test run reports the files which would collide as well. [videoMarks]
      * are the videos of this run by their unmarked target (without extension), with the number of their ".dupN" mark (0
-     * for none), so their subtitles get the same one. True if a file was moved out of [path] (or a folder below it); a
+     * for none), so their subtitles get the same one, [runVideos] those the subtitles are named like. True if a file was moved out of [path] (or a folder below it); a
      * folder which is empty afterwards is removed.
      */
     private fun processFilesFromDirectoryInternal(
         path: String, logWriter: BufferedWriter?, isTestRun: Boolean, basePath: String?, assignedTargets: MutableSet<String>,
-        videoMarks: MutableMap<String, MutableList<VideoMark>>, skipFilesWithRemoteId: Boolean, result: RunResult,
+        videoMarks: MutableMap<String, MutableList<VideoMark>>, runVideos: RunVideos, skipFilesWithRemoteId: Boolean, result: RunResult,
         /** The folder as a test run listed it before, its files are identified by the [lookahead]; null: listed and identified now. */
         listed: ListedFolder? = null, lookahead: Lookahead? = null,
     ): Boolean {
@@ -468,7 +494,11 @@ class ContentRenamer(
                         )
                         // actual move
                         // Create the parent directories if they don't exist
-                        var newFile = File(targetFile)
+                        val ownTarget = File(targetFile)
+                        // a subtitle is named like its video, unless there is one already
+                        val nextToVideo = if (file.extension.lowercase() in subtitleExtensions) runVideos.nextToVideo(file, ownTarget, subtitleLanguage) else null
+                        var newFile = nextToVideo
+                            ?.takeIf { it.toPath() == file.toPath() || !(it.exists() || assignedTargets.contains(it.absolutePath)) } ?: ownTarget
                         var isSameFile = file.toPath().equals(newFile.toPath())
                         if (isSameFile) assignedTargets.add(newFile.absolutePath)
                         // nothing is ever overwritten, neither a file of the library nor one moved before in this run, e.g.
@@ -497,6 +527,7 @@ class ContentRenamer(
                             }
                         }
                         if (isVideo && !isTargetTaken) {
+                            runVideos.add(file, plain, newFile)
                             videoMarks.getOrPut(File(plain.parentFile, plain.nameWithoutExtension).path) { mutableListOf() }.add(VideoMark(file, markNumber))
                         }
                         if (isTargetTaken) {
@@ -525,7 +556,7 @@ class ContentRenamer(
                     (System.nanoTime() - targetsStart).let { folderNanos += it; timings.add(RenameTimings.Phase.TARGETS, it) }
                 } else {
                     val movedInSubfolder = processFilesFromDirectoryInternal(
-                        file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, videoMarks, skipFilesWithRemoteId, result, entry.folder, lookahead
+                        file.absolutePath, logWriter, isTestRun, basePath, assignedTargets, videoMarks, runVideos, skipFilesWithRemoteId, result, entry.folder, lookahead
                     )
                     if (movedInSubfolder) {
                         movedAny = true

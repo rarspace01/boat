@@ -122,6 +122,12 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   named before its file is there. In doubt it stays unknown, a wrong language would be worse: the subtitle of a movie keeps
   its name then, the one of an episode is named like the episode, without a language. Any language word in the path is only
   taken for an episode and after the text, a title may have one.
+- A subtitle is named like the video of its movie or episode (`SubtitlePlacement`), even if its own name tells another
+  resolution: players don't link it otherwise, and *Subtitle fit* finds those which don't fit. With several videos the
+  one of its release, of its name or of its resolution is taken; if none stands out or the video has a subtitle in that
+  language already, it keeps its own name. A download can't read the text: the subtitle of a movie without a language in
+  its path is named like the movie without one.
+- Of a transfer which is nearly one file (more than 90%) only that file is downloaded, and the subtitles which belong to it.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

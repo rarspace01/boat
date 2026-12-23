@@ -268,6 +268,54 @@ internal class ContentRenamerPathsTest {
     }
 
     @Test
+    fun shouldNameASubtitleLikeItsVideo(@TempDir tempDir: File) {
+        found(show)
+        val names = subtitlesNextToTheVideo(tempDir, "Series/Kolu Pabi", mapOf(
+            "Season 1/Kolu.Pabi.S01E02.1080p.x265.mkv" to "video",
+            "Subs/Kolu.Pabi.S01E02.en.srt" to "",
+            "Subs/Kolu.Pabi.S01E02.720p.de.srt" to "",
+            "Season 1/Kolu.Pabi.S01E02.srt" to "",
+        ))
+
+        assertThat(names).containsExactlyInAnyOrder(".en.srt", ".de.srt", ".srt")
+    }
+
+    @Test
+    fun shouldNameASubtitleLikeTheVideoWhichIsInTheLibraryAlready(@TempDir library: File) {
+        found(movie)
+        val folder = File(library, "Movies/T").apply { mkdirs() }
+        val stem = "Tabopi Dedu (2004) {tmdb-7}"
+        File(folder, "$stem.1080p.mkv").writeText("video")
+        val subtitle = File(folder, "Tabopi.Dedu.2004.en.srt").apply { writeText("") }
+
+        assertThat(contentRenamer.suggestRename("Movies/T/${subtitle.name}", listOf(subtitle.name), subtitle).targetPath).isEqualTo("Movies/T/$stem.1080p.en.srt")
+        assertThat(contentRenamer.suggestRename("Movies/T/${subtitle.name}", listOf(subtitle.name, "$stem.1080p.mkv")).targetPath)
+            .isEqualTo("Movies/T/$stem.1080p.en.srt")
+
+        // there is one already, it isn't replaced
+        File(folder, "$stem.1080p.en.srt").writeText("first")
+        val result = contentRenamer.processFilesFromDirectory(folder.path, null, isTestRun = false, basePath = library.path)
+        assertThat(result.moves.map { it.target.name }).containsExactly("$stem.en.srt")
+    }
+
+    @Test
+    fun shouldNameASubtitleLikeTheVideoOfItsRelease() {
+        val season = File("/Library/Series-Shows/K/Kolu Pabi {tvdb-5}/Season 1")
+        fun video(source: String, target: String) = SubtitlePlacement.Video(File(source), File(season, target))
+        val large = video("/in/A/Kolu.Pabi.S01E02.mkv", "Kolu Pabi.S01E02.1080p.mkv")
+        val small = video("/in/B/Kolu.Pabi.S01E02.mkv", "Kolu Pabi.S01E02.720p.mkv")
+        val other = video("/in/B/Kolu.Pabi.S01E03.mkv", "Kolu Pabi.S01E03.720p.mkv")
+        fun place(source: String, target: String) =
+            SubtitlePlacement.nextToVideo(File(source), File(season, target), "en", listOf(large, small, other))?.name
+
+        assertThat(place("/in/B/Subs/2_English.srt", "Kolu Pabi.S01E02.en.srt")).isEqualTo("Kolu Pabi.S01E02.720p.en.srt")
+        assertThat(place("/in/C/x.srt", "Kolu Pabi.S01E02.1080p.en.srt")).isEqualTo("Kolu Pabi.S01E02.1080p.en.srt")
+        // nothing tells which of the two it is
+        assertThat(place("/in/C/x.srt", "Kolu Pabi.S01E02.en.srt")).isNull()
+        assertThat(place("/in/C/x.srt", "Kolu Pabi.S01E04.en.srt")).isNull()
+    }
+
+    @Test
     fun shouldTakeTheTextOfAnEpisodeBeforeALanguageInTheTitle(@TempDir tempDir: File) {
         found(MediaItem("Danish Pabi", year = 2001, type = MediaType.Series, id = "{tvdb-5}"))
         val text = File(tempDir, "text.srt").apply { writeText(SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.ENGLISH)) }

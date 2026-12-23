@@ -271,7 +271,8 @@ files which aren't videos or subtitles (software, music, unfinished uploads) sta
 the targets shown. Nothing is overwritten, and the folders the run empties are removed.
 
 Subtitles are put next to their movie or episode, also those of a `Subs` folder, with their language in the name
-(`Movie.en.srt`, `Show.S01E01.en.srt`). If the name has no language code, a file or folder named like a language tells it
+(`Movie.en.srt`, `Show.S01E01.en.srt`) and otherwise named exactly like the video (`Show.S01E01.1080p.en.srt`), as Plex
+only links the two then; the subtitles of a download are put there right away. If the name has no language code, a file or folder named like a language tells it
 (`2_English.srt`, `Danish/Show.S01E01.idx`), and else the text of an srt file: English, German, French, Spanish, Italian,
 Portuguese, Dutch, Japanese, Korean and Chinese are known. If the language stays unknown (another one, two of them or hardly
 any text), the subtitle of a movie keeps its name and the one of an episode is named without a language. *Reidentify* in the
