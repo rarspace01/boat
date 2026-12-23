@@ -221,9 +221,11 @@ is a local folder (e.g. a mounted library) and `ffprobe` is there. The resolutio
 file name (a cropped 1920x800 is 1080p), and of several versions the best one counts. The videos are read by the same run
 as the re-encode estimate, a file read before is only read again if it changed; it can look at only the movies or only the
 series. When it is done the movies are selected and the series are not, as all series at once would be a lot to download
-(the links above the list select the series, all or none). *Queue the selected in better quality* queues them. A season whose episodes in the library are all below 1080p (at least
-two) is one entry for a season pack, which also brings the episodes the library doesn't have; without a pack its episodes
-are queued one by one.
+(the links above the list select the series, all or none). The links after *Show* limit the list to what is only there
+below 720p, 576p, 480p or 360p, e.g. to select everything below 480p first. *Queue the selected in better quality* queues
+them. A season whose episodes in the library are all below 1080p, or below the chosen limit, (at least two) is one entry
+for a season pack, which also brings the episodes the library doesn't have; without a pack its episodes are queued one by
+one.
 
 For these entries the queue takes only releases whose name says 1080p or more, no AI upscales, although the library has
 the title. If there is none, the entry leaves the queue and the library stays as it is. Of a season pack taken for single

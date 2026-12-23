@@ -33,6 +33,19 @@ internal class LowQualityTest {
     }
 
     @Test
+    fun `should only take what is below the limit asked for`() {
+        val files = listOf(
+            sd(episode(1, 1)), hd(episode(1, 2)), sd(episode(2, 1)), sd(episode(2, 2)), sd(episode(3, 1)), hd(episode(3, 1, ".720p")),
+            hd("Movies/A/Arapef (2009) {tmdb-5}.mkv"), sd("Movies/B/Bogabo (2015) {tmdb-6}.mkv"), hd("Movies/K/Kevu.mkv"),
+        )
+
+        val result = LowQuality.of(files, below = 720)
+
+        assertThat(result.wanted.map { it.key }).containsExactly("movie-tmdb-6", "series-tvdb-1-S1E1", "series-tvdb-1-S2")
+        assertThat(result.unidentified).isEmpty()
+    }
+
+    @Test
     fun `should count the best version of an episode`() {
         assertThat(keys(hd(episode(1, 1)), fullHd(episode(1, 1, ".1080p")), hd(episode(1, 2)))).containsExactly("series-tvdb-1-S1E2")
     }
