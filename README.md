@@ -365,7 +365,7 @@ OpenSubtitles both take a while), the requests of all of them at most four a sec
 address); they wait when OpenSubtitles asks for a break. The page shows how long the hash and the requests take per video.
 Of the subtitles found by id only the five best of each language are kept; a lookup can be stopped and is kept in MongoDB, also when nothing was found. A video is only asked for
 again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
-otherwise.
+otherwise. What was found for a deleted or renamed video is forgotten when the videos are read the next time.
 
 For the languages OpenSubtitles has no hash match in, the services of `SUBTITLE_PROVIDERS` are asked; all but SubDL need
 neither an api key nor an account and have no daily limit. Without `OPENSUBTITLES_APIKEY` only they are asked. Those
@@ -381,10 +381,10 @@ in turn. Their subtitles are "found by id" like those of OpenSubtitles:
 | `subvault` | episodes, by the `{tvdb-…}` of their series | 43 | [Subvault](https://subvault.tv) (Gestdown before) has the subtitles of Addic7ed, made for a named release ("WEB-GROUP"), which helps picking the one to sync. Two requests a second; an episode it is still fetching from Addic7ed is asked for again next time. No movies |
 | `subdl` | movies by their `{tmdb-…}`, episodes by the `{tmdb-…}` or the IMDb id of their series | 70 | needs `SUBDL_APIKEY`, whose searches and downloads of a day are limited. One request a second. Its files are zip archives, those with more than one subtitle (season packs, a movie on two discs) are left out. When it refuses (the limit, a wrong key) it isn't asked again until the next lookup, and its downloads wait an hour |
 
-A provider which fails only leaves its subtitles out, the video is asked for again next time; one whose searches
+A provider which fails only leaves its subtitles out, next time only it is asked for the video again; one whose searches
 fail too often (3 of its last 5: no answer within its timeout, a server error) isn't asked for ten minutes, so the
 videos don't each wait for it (a circuit breaker). Then one search is tried: if it fails as well the break is twice as
-long (up to eight hours), if it is answered the provider is asked again. The breaks go on from one lookup to the next and all end at 00:00 UTC, when the daily limits start again. A video looked up before a provider was turned on is looked up again where it has no hash match. The page tells
+long (up to eight hours), if it is answered the provider is asked again. The breaks go on from one lookup to the next and all end at 00:00 UTC, when the daily limits start again. A video looked up before a provider was turned on is only looked up at that one, where it has no hash match. The page tells
 which provider a subtitle comes from, and while looking up how long a search of each provider takes on average.
 
 With `OPENSUBTITLES_USER` and `OPENSUBTITLES_PASSWORD` set as well, the hash matches of OpenSubtitles can be downloaded,

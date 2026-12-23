@@ -37,6 +37,22 @@ class SubtitleLookupCache(store: CacheStore<Lookup>?, legacyFile: File? = null, 
     ) {
         private fun answer(language: String): Answer = earlier?.get(language) ?: Answer(searchedAt, providers)
 
+        /** Those of the [enabled] providers which didn't answer for [language], they failed or came since. */
+        fun unanswered(language: String, enabled: Collection<String>): List<String> = enabled - answer(language).providers.orEmpty().toSet()
+
+        /**
+         * This lookup after the [answered] providers, which were missing, were asked for [languages] as well: [found] is
+         * all there is of these now. They still count from when they were searched for first.
+         */
+        fun completed(languages: Collection<String>, found: List<SubtitleMatch>, answered: Collection<String>): Lookup {
+            val answers = this.languages.associateWith { language ->
+                answer(language).let { if (language in languages) it.copy(providers = (it.providers.orEmpty() + answered).distinct().sorted()) else it }
+            }
+            val all = matches.filter { it.language !in languages } + found
+            val same = answers.values.distinct().singleOrNull() ?: return copy(matches = all, earlier = answers)
+            return copy(matches = all, searchedAt = same.searchedAt, providers = same.providers, earlier = null)
+        }
+
         /** This lookup with what [old], one of the same file, tells of the languages which weren't asked for again. */
         fun with(old: Lookup): Lookup {
             if (old.size != size || old.modified != modified) return this
@@ -55,7 +71,7 @@ class SubtitleLookupCache(store: CacheStore<Lookup>?, legacyFile: File? = null, 
             if (size != this.size || modified != this.modified || !languages.containsAll(wanted)) return false
             val withoutHashMatch = wanted.filter { language -> matches.none { it.hashMatch && it.language == language } }
             if (!idSearched && withoutHashMatch.isNotEmpty()) return false
-            if (withoutHashMatch.any { !answer(it).providers.orEmpty().containsAll(enabled) }) return false
+            if (withoutHashMatch.any { unanswered(it, enabled).isNotEmpty() }) return false
             val again = if (matches.any { it.language in wanted }) FOUND_AGAIN_AFTER else NONE_AGAIN_AFTER
             return wanted.all { Instant.ofEpochMilli(answer(it).searchedAt).plus(again).isAfter(now) }
         }
@@ -80,6 +96,10 @@ class SubtitleLookupCache(store: CacheStore<Lookup>?, legacyFile: File? = null, 
         if (from != to) lookups.remove(from)
         put(to, lookup.copy(size = size, modified = modified, hash = hash))
     }
+
+    /** Forgets the videos below the [categories] folders which are not in [existing] and which [isGone] tells are gone. */
+    fun retainOnly(categories: List<String>, existing: Set<String>, isGone: (String) -> Boolean) =
+        lookups.removeIf { path -> path !in existing && categories.any { path.startsWith("$it/") } && isGone(path) }
 
     fun save() = lookups.save()
 

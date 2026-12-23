@@ -37,6 +37,13 @@ class ReencodeAnalysisService internal constructor(
         Executor { Thread.ofVirtual().start(it) },
     )
 
+    /**
+     * Told after a whole run (not a stopped one) which videos there are: the library folder, the folders read in it and
+     * the videos by their path below the library root. For the caches of others, set by them at the start.
+     */
+    @Volatile
+    var onListed: (File, List<String>, Set<String>) -> Unit = { _, _, _ -> }
+
     sealed interface State {
         data object Idle : State
 
@@ -162,6 +169,8 @@ class ReencodeAnalysisService internal constructor(
         // what was read is kept even if it was stopped, files which are gone only leave after a whole run
         if (!stopped) cache.retainOnly(categories(running.includesMovies, running.includesSeries), listed)
         cache.save()
+        if (!stopped) runCatching { onListed(libraryFolder, categories(running.includesMovies, running.includesSeries), listed) }
+            .onFailure { logger.warn("the videos which are gone can't be forgotten: {}", it.message) }
         val files = running.files.sortedBy { it.relativePath.lowercase() }
         logger.info(
             "re-encode analysis: {} of {} videos, {} from the cache, {} unreadable{}",

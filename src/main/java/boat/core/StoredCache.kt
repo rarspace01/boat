@@ -139,8 +139,9 @@ class StoredCache<T : Any>(
     }
 
     fun removeIf(condition: (String) -> Boolean) {
+        // the condition may look at the files, reading doesn't wait for that
+        val removed = synchronized(lock) { loaded().keys.toList() }.filter(condition)
         synchronized(lock) {
-            val removed = loaded().keys.filter(condition)
             loaded().keys.removeAll(removed.toSet())
             unsaved += removed
         }
