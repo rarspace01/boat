@@ -32,7 +32,19 @@ data class TranscriptionRecord(
     val language: String? = null,
     val finishedAt: Long? = null,
     val languages: List<String> = emptyList(),
+    /** It misses the subtitle in its own language: if it speaks another one, that is wanted ([SubtitleFlow]). */
+    val followSpoken: Boolean = false,
+    /** The video speaks another language ([language]) which wasn't looked up yet ([followSpoken]). */
+    val isToFollow: Boolean = false,
+    /** What was heard, until it is in the video: written with its next subtitle, or by itself if it gets none. */
+    val toWrite: HeardLanguage? = null,
+    /** The hash ([OpenSubtitlesHash]) and size of the file the client got the sound of: what it hears is kept for that one. */
+    val heardHash: String? = null,
+    val heardSize: Long? = null,
 )
+
+/** The [language] a client was sure of, with its whisper [model]. */
+data class HeardLanguage(val language: String, val model: String? = null)
 
 /** [SKIPPED]: the video speaks none of the languages wanted (or nothing), it isn't transcribed nor offered again in them. */
 enum class TranscriptionState { QUEUED, WORKING, DONE, FAILED, SKIPPED }

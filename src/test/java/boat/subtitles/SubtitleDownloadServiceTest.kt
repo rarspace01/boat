@@ -388,5 +388,19 @@ internal class SubtitleDownloadServiceTest {
         assertThat(service.resumeAt).isEqualTo(now.plus(Duration.ofHours(1)))
         assertThat(service.isPaused).isFalse()
     }
-}
 
+    @Test
+    fun `should go on with the mkv an avi became with its first subtitle`() {
+        val path = video("Movies/Kebi/Kebi.avi", match("en", 1), match("de", 2))
+        val mkv = File(library, "Movies/Kebi/Kebi.mkv")
+        val service = SubtitleDownloadService(openSubtitles, lookups, SubtitleDownloadQueue(queueStore), { library }, { it.run() }, { now }, sync, { 0.3 }, providers,
+            onWritten = { video, _, language -> if (language == "en") File(library, video).renameTo(mkv) })
+
+        assertThat(service.enqueue(listOf(path), listOf("en", "de"))).isEqualTo(2)
+
+        assertThat(File(library, "Movies/Kebi/Kebi.de.srt")).exists()
+        assertThat(service.queued).isZero()
+        assertThat(service.downloaded("Movies/Kebi/Kebi.mkv").map { it.language }).containsExactly("de")
+        assertThat(queueStore.records().filter { it.queuedAt != null }).isEmpty()
+    }
+}

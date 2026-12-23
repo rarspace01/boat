@@ -16,6 +16,7 @@ USED = {
     "/v1/api/torrents/controltorrent": ["post"],
     "/v1/api/torrents/checkcached": ["get"],
     "/v1/api/user/me": ["get"],
+    "/v1/api/user/stats": ["get"],
 }
 
 

@@ -20,6 +20,9 @@ sealed class MediaCacheKey(val text: String) {
     /** A title by its remote media id, e.g. `{tmdb-27205}`. */
     class RemoteId(val remoteMediaId: String) : MediaCacheKey("$REMOTE_ID_PREFIX$remoteMediaId")
 
+    /** The original language of the title [remoteMediaId]. Apart from [RemoteId]: a movie and a series can have the same TMDB id. */
+    class OriginalLanguage(val remoteMediaId: String, val type: MediaType) : MediaCacheKey("$LANGUAGE_PREFIX$type:$remoteMediaId")
+
     override fun toString(): String = text
 
     override fun equals(other: Any?): Boolean = other is MediaCacheKey && other.text == text
@@ -29,6 +32,7 @@ sealed class MediaCacheKey(val text: String) {
     companion object {
         private const val SEARCH_PREFIX = "search:"
         private const val REMOTE_ID_PREFIX = "id:"
+        private const val LANGUAGE_PREFIX = "language:"
         private val YEAR_SEARCH = "^yearSearch:(.+):(\\d+):(\\w+)$".toRegex()
         private val SEARCH_WITH_YEAR = "^search:(.+):(\\d+)$".toRegex()
         private val SEARCH_WITH_TYPE = "^search:(.+):(\\w+)$".toRegex()
@@ -40,6 +44,10 @@ sealed class MediaCacheKey(val text: String) {
                 return if (isMediaType(type)) YearSearch(name, year.toInt(), mediaTypeOf(type)) else null
             }
             if (text.startsWith(REMOTE_ID_PREFIX)) return RemoteId(text.removePrefix(REMOTE_ID_PREFIX))
+            if (text.startsWith(LANGUAGE_PREFIX)) {
+                val (type, id) = text.removePrefix(LANGUAGE_PREFIX).split(':', limit = 2).takeIf { it.size == 2 } ?: return null
+                return mediaTypeOf(type)?.let { OriginalLanguage(id, it) }
+            }
             if (!text.startsWith(SEARCH_PREFIX)) return null
             SEARCH_WITH_YEAR.matchEntire(text)?.let { match ->
                 val (name, year) = match.destructured

@@ -12,14 +12,16 @@ import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Duration
+import java.time.Instant
 
 /** The answers follow the shapes of the TorBox API docs (api-docs.torbox.app). */
 internal class TorboxTest {
 
     private val httpHelper: HttpHelper = mockk()
     private val waits = mutableListOf<Duration>()
+    private var now = Instant.parse("2026-01-02T12:30:00Z")
     private val torbox = Torbox(
-        httpHelper, apiKey = { "secret-key" }, rateLimiter = RateLimiter.ofDefaults("torbox-test"), pause = { waits += it }, boundary = { "b" },
+        httpHelper, apiKey = { "secret-key" }, rateLimiter = RateLimiter.ofDefaults("torbox-test"), pause = { waits += it }, boundary = { "b" }, now = { now },
     )
 
     private val api = "https://api.torbox.app/v1/api/"
@@ -162,9 +164,63 @@ internal class TorboxTest {
             HttpHelper.PageResponse(429, "", retryAfterSeconds = 7),
             ok(success("""{"plan":2}""")),
         )
+        answerStats("[]")
 
-        assertThat(torbox.getRemainingTrafficInMB()).isEqualTo(Torbox.UNLIMITED_TRAFFIC_MB)
+        assertThat(torbox.getRemainingTrafficInMB()).isEqualTo(dailyLimitInMB)
         assertThat(waits).containsExactly(Duration.ofSeconds(7))
+    }
+
+    private val dailyLimitInMB = 1.5 * 1024 * 1024
+
+    private fun answerStats(hours: String) =
+        answerGet("user/stats?general=false&bandwidth=true&bandwidth_grouping=hour", success("""{"bandwidth":$hours}"""))
+
+    private fun hour(date: String, gib: Long) = """{"date":"$date","bytes_downloaded":${gib * 1024 * 1024 * 1024}}"""
+
+    @Test
+    fun shouldReportWhatIsLeftOfTheDailyBandwidth() {
+        answerGet("user/me", success("""{"plan":1}"""))
+        // the first is over 24 hours old, the second partly
+        answerStats("[${hour("2026-01-01T11:00:00Z", 1000)},${hour("2026-01-01T12:00:00Z", 100)},${hour("2026-01-02T13:00:00+01:00", 36)}]")
+        assertThat(torbox.getRemainingTrafficInMB()).isEqualTo(1400.0 * 1024)
+
+        answerStats("[${hour("2026-01-02T12:00:00Z", 1800)}]")
+        assertThat(torbox.getRemainingTrafficInMB()).isZero()
+    }
+
+    @Test
+    fun shouldCountTheWholeLimitAsLeftWithoutReadableStatistics() {
+        answerGet("user/me", success("""{"plan":1}"""))
+        listOf("null", """[{"date":"yesterday","bytes_downloaded":1}]""", """[{"bytes_downloaded":1}]""").forEach {
+            answerStats(it)
+            assertThat(torbox.getRemainingTrafficInMB()).`as`(it).isEqualTo(dailyLimitInMB)
+        }
+    }
+
+    @Test
+    fun shouldHaveNoTrafficForAWhileAfterTheDailyLimit() {
+        answerGet("user/me", success("""{"plan":1}"""))
+        answerStats("[]")
+        answerGet("torrents/mylist?bypass_cache=true&id=12", success("""{"id":12,"files":[{"id":0,"name":"a"}]}"""))
+        val requestLink = api + "torrents/requestdl?token=secret-key&torrent_id=12&file_id=0&redirect=false"
+        val gib = 1024L * 1024 * 1024
+        every { httpHelper.getPageResponse(requestLink, any()) } returns HttpHelper.PageResponse(
+            429, "",
+            errorPage = """{"success":false,"error":"DAILY_BANDWIDTH_LIMIT_EXCEEDED","detail":"x",
+                "data":{"daily_bandwidth_limit":${2048 * gib},"daily_bandwidth_usage":${2100 * gib}}}""",
+        )
+
+        expectedErrors(Torbox::class.java) {
+            assertThat(torbox.getFiles(HosterTransfer("Torbox", name = "x", remoteId = "12"))).isEmpty()
+        }
+
+        // asking again in a few seconds is of no use
+        assertThat(waits).isEmpty()
+        verify(exactly = 1) { httpHelper.getPageResponse(requestLink, any()) }
+        assertThat(torbox.getRemainingTrafficInMB()).isZero()
+
+        now += Torbox.PAUSE_AFTER_DAILY_LIMIT
+        assertThat(torbox.getRemainingTrafficInMB()).`as`("of the limit TorBox named").isEqualTo(2048.0 * 1024)
     }
 
     @Test
@@ -177,6 +233,7 @@ internal class TorboxTest {
 
     @Test
     fun shouldTakeTheActiveLimitFromThePlanAndTheExtraSlots() {
+        answerStats("[]")
         assertThat(torbox.getMaximumActiveTransfers()).`as`("before the plan is known").isEqualTo(3)
         mapOf(1 to 3, 3 to 5, 2 to 10).forEach { (plan, slots) ->
             answerGet("user/me", success("""{"plan":$plan}"""))
@@ -190,6 +247,7 @@ internal class TorboxTest {
 
     @Test
     fun shouldTakeTheSizeLimitFromThePlan() {
+        answerStats("[]")
         val gib = 1024L * 1024 * 1024
         assertThat(torbox.getMaximumTorrentSizeInBytes()).`as`("before the plan is known").isEqualTo(200 * gib)
         mapOf(0 to 10 * gib, 1 to 200 * gib, 3 to 200 * gib, 2 to 1024 * gib).forEach { (plan, limit) ->

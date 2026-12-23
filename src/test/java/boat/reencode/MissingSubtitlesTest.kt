@@ -71,4 +71,15 @@ internal class MissingSubtitlesTest {
             .containsExactly("en", "en", "en", "de", "de", "fr", null, null, null, null)
         assertThat(MissingSubtitles.languageName("de")).isEqualTo("German")
     }
+
+    @Test
+    fun `should find the subtitle files without a language and name them with one`() {
+        val files = listOf("Movies/K/Kebi.mkv", "Movies/K/Dobi.De.mkv").map { AnalysedFile(it, 1, null) }
+        val found = MissingSubtitles.withoutLanguage(files, listOf(
+            "Movies/K/Kebi.srt", "Movies/K/Kebi.sdh.srt", "Movies/K/Kebi.en.srt", "Movies/K/Subs/Kebi.srt", "Movies/K/Other.srt", "Movies/K/Dobi.De.srt", "Movies/O/Kebi.srt"))
+
+        assertThat(found.mapValues { it.value("ja") }).isEqualTo(mapOf(
+            "Movies/K/Kebi.srt" to "Movies/K/Kebi.ja.srt", "Movies/K/Kebi.sdh.srt" to "Movies/K/Kebi.ja.sdh.srt",
+            "Movies/K/Subs/Kebi.srt" to "Movies/K/Subs/Kebi.ja.srt", "Movies/K/Dobi.De.srt" to "Movies/K/Dobi.De.ja.srt"))
+    }
 }

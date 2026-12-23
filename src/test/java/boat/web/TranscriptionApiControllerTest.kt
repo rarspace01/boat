@@ -27,19 +27,19 @@ internal class TranscriptionApiControllerTest {
     @Test
     fun `should answer 503 while the library isn't there, which the clients ask again on`() {
         every { transcriptions.notConfiguredReason } returns "not mounted"
-        every { transcriptions.complete("1", "anna/pc", any(), "en") } returns TranscriptionService.Result.Unavailable("not mounted")
+        every { transcriptions.complete("1", "anna/pc", any(), "en", 0.9, "small") } returns TranscriptionService.Result.Unavailable("not mounted")
 
         val claim = controller.claim("pc", anna)
-        val result = controller.result("1", "pc", "en", MockHttpServletRequest(), anna)
+        val result = controller.result("1", "pc", "en", MockHttpServletRequest(), anna, 0.9, "small")
 
         assertThat(listOf(claim, result).map { it.statusCode.value() to it.body }).containsOnly(503 to "not mounted")
         assertThat(audioStatus(TranscriptionService.Video.Unavailable("not mounted"))).isEqualTo(503)
-        verify(exactly = 0) { audio.stream(any(), any()) }
+        verify(exactly = 0) { audio.stream(any(), any(), any()) }
     }
 
     @Test
     fun `should give up on a video without an audio track and send its client on`() {
-        every { audio.stream(any(), any()) } returns TranscriptionAudio.Result.NoAudio
+        every { audio.stream(any(), any(), any()) } returns TranscriptionAudio.Result.NoAudio
         every { transcriptions.failForGood("1", "anna/pc", "the video has no audio track") } returns true
 
         assertThat(audioStatus(TranscriptionService.Video.Found(File("Kebi.mkv")))).isEqualTo(409)

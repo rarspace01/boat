@@ -11,7 +11,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
 /**
- * The sound of a video for the transcription clients ([TranscriptionService]): its first audio track as 16 kHz mono
+ * The sound of a video for the transcription clients ([TranscriptionService]): one audio track ([AudioTracks]) as 16 kHz mono
  * FLAC, what whisper listens to, lossless. A two hour film is about 150-200 MB whatever the track (a 5.1 track of several
  * GB as well), instead of the whole video, and the client gets it from boat itself (no webdav to set up). A track with
  * a center channel (5.1, 7.1) is mixed from the dialogue: the center and some of the front left and right, without the
@@ -19,7 +19,12 @@ import java.util.concurrent.TimeUnit
  * it), at most [maxRunning] at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`), so many clients don't load the server too much.
  */
 @Component
-class TranscriptionAudio internal constructor(private val command: String, private val probe: String, private val maxRunning: Int) {
+class TranscriptionAudio internal constructor(
+    private val command: String,
+    private val probe: String,
+    private val maxRunning: Int,
+    private val track: (File, List<String>) -> Int = AudioTracks(probe)::pick,
+) {
 
     @Autowired
     constructor(settings: BoatSettings) : this("ffmpeg", "ffprobe", settings.transcriptionMaxExtractions)
@@ -49,14 +54,14 @@ class TranscriptionAudio internal constructor(private val command: String, priva
         }.getOrDefault(false).also { if (!it) logger.info("{} is not installed, videos can't be transcribed", command) }
     }
 
-    internal fun arguments(video: File, channels: Int?): List<String> = listOf(
-        command, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", video.absolutePath, "-map", "0:a:0", "-vn", "-sn", "-dn",
+    internal fun arguments(video: File, channels: Int?, track: Int = 0): List<String> = listOf(
+        command, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", video.absolutePath, "-map", "0:a:$track", "-vn", "-sn", "-dn",
     ) + (if (channels != null && channels >= SURROUND_CHANNELS) listOf("-af", DIALOGUE_MIX) else listOf("-ac", "1")) +
             listOf("-ar", "16000", "-c:a", "flac", "-f", "flac", "pipe:1")
 
-    /** The channels of the first audio track, null if ffprobe can't tell (it is mixed down plainly then). */
-    internal fun channels(video: File): Int? = runCatching {
-        val process = ProcessBuilder(probe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", video.absolutePath)
+    /** The channels of the audio [track], null if ffprobe can't tell (it is mixed down plainly then). */
+    internal fun channels(video: File, track: Int = 0): Int? = runCatching {
+        val process = ProcessBuilder(probe, "-v", "error", "-select_streams", "a:$track", "-show_entries", "stream=channels", "-of", "csv=p=0", video.absolutePath)
             .redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText()
         if (process.waitFor(PROBE_SECONDS, TimeUnit.SECONDS) && process.exitValue() == 0) output.trim().lineSequence().firstOrNull()?.trim()?.toIntOrNull()
@@ -73,13 +78,14 @@ class TranscriptionAudio internal constructor(private val command: String, priva
     }.getOrDefault(false)
 
     /**
-     * Streams the sound of [video] to what [open] gives, which is only asked for once ffmpeg sent its first bytes: a
+     * Streams the sound of [video] (the track in one of the [wanted] languages, else the first) to what [open] gives, which is only asked for once ffmpeg sent its first bytes: a
      * video ffmpeg can't read gives [Result.Failed] with nothing sent (an error status can still be answered).
      */
-    fun stream(video: File, open: () -> OutputStream): Result {
+    fun stream(video: File, wanted: List<String> = emptyList(), open: () -> OutputStream): Result {
         if (!running.tryAcquire()) return Result.Busy
         try {
-            val process = ProcessBuilder(arguments(video, channels(video))).redirectError(ProcessBuilder.Redirect.PIPE).start()
+            val number = track(video, wanted)
+            val process = ProcessBuilder(arguments(video, channels(video, number), number)).redirectError(ProcessBuilder.Redirect.PIPE).start()
             val errors = StringBuilder()
             val errorReader = Thread.ofVirtual().start {
                 process.errorStream.bufferedReader().useLines { lines -> lines.forEach { if (errors.length < MAX_ERROR_LENGTH) errors.appendLine(it) } }

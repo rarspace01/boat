@@ -59,7 +59,8 @@ class ContentRenamer(
     /**
      * Renames and moves the media files below [path] into the library at [basePath] (default `RCLONEDIR` of boat.cfg).
      * With [skipFilesWithRemoteId] (the default) files that already carry a remote media id like `{tmdb-123}` are left
-     * alone, so no lookups are made for the files that were renamed before. Turn it off to check them again.
+     * alone, so no lookups are made for the files that were renamed before; only a srt file without a language in its name
+     * gets the one of its text. Turn it off to check them again.
      * Returns what was moved, or what would be moved in a test run.
      */
     fun processFilesFromDirectory(
@@ -120,6 +121,8 @@ class ContentRenamer(
         val extractedName: String, val year: Int?, private val seasonAndEpisode: Lazy<Pair<Int?, Int?>>, val mediaResult: MediaItem?,
         /** Why the file is left alone without a lookup. */
         val skipReason: String? = null,
+        /** A srt file which is left alone but lacks the language in its name: its name with the one of its text. */
+        val nameWithLanguage: File? = null,
     ) {
         val season: Int? get() = seasonAndEpisode.value.first
         val episode: Int? get() = seasonAndEpisode.value.second
@@ -185,7 +188,7 @@ class ContentRenamer(
         // already renamed files carry their remote media id, the one closest to the file wins
         val remoteMediaId = if (trustRemoteMediaId) remoteMediaIdPattern.findAll(fullName).lastOrNull()?.value else null
         if (skipFilesWithRemoteId && remoteMediaId != null) {
-            return Identification(extractedName, year, parsedSeasonAndEpisode, null, "already has $remoteMediaId")
+            return Identification(extractedName, year, parsedSeasonAndEpisode, null, "already has $remoteMediaId", FileAttributes.withLanguageOfText(file))
         }
         var mediaResult = lookups.lookup {
             remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, extractedName, mediaIndicator) }
@@ -472,6 +475,12 @@ class ContentRenamer(
                     if (identification.skipReason != null) {
                         // the season and episode are only read for the log
                         logWriter?.write("F:'$fullName'→'$extractedName'→'null' (Y: $year, S: ${identification.season}, E: ${identification.episode})  skipped, ${identification.skipReason}\n")
+                        identification.nameWithLanguage?.let { target ->
+                            if (target.exists() || !assignedTargets.add(target.absolutePath)) {
+                                logWriter?.write("Not moved, target exists:\n'$file'\n'$target'\n")
+                                result.collisions += Move(file, target)
+                            } else if (move(file, target, isTestRun, logWriter, result)) movedAny = true
+                        }
                         (System.nanoTime() - targetsStart).let { folderNanos += it; timings.add(RenameTimings.Phase.TARGETS, it) }
                         continue
                     }
@@ -533,23 +542,8 @@ class ContentRenamer(
                         if (isTargetTaken) {
                             logWriter?.write("Not moved, target exists:\n'$file'\n'$newFile'\n")
                             result.collisions += Move(file, newFile)
-                        } else if (isTestRun && !isSameFile) {
-                            logWriter?.write("Would move:\n'$file'\n'$newFile'\n")
-                            result.moves += Move(file, newFile)
-                        } else if(!isTestRun && !isSameFile) {
-                            newFile.parentFile?.mkdirs()
-                            // Then move and rename
-                            try {
-                                file.toPath().moveTo(newFile.toPath(), overwrite = false)
-                                movedAny = true
-                                result.moves += Move(file, newFile)
-                                logWriter?.write("Moved:\n'$file'\n'$newFile'\n")
-                            } catch (e:Exception) {
-                                logger.error("Error moving file [{}]: {}", file, e.message)
-                                result.failed += Move(file, newFile)
-                                logWriter?.write("Failed to move:\n'$file'\n'$newFile'\n")
-                            }
-
+                        } else if (!isSameFile && move(file, newFile, isTestRun, logWriter, result)) {
+                            movedAny = true
                         }
                     }
                     logWriter?.write(logLine + "\n")
@@ -569,6 +563,27 @@ class ContentRenamer(
         }
         if (filesOfFolder > 0) timings.folderDone(File(path), filesOfFolder, folderNanos)
         return movedAny
+    }
+
+    /** Moves [file] to [target], in a test run it is only noted. True if it was moved. */
+    private fun move(file: File, target: File, isTestRun: Boolean, logWriter: BufferedWriter?, result: RunResult): Boolean {
+        if (isTestRun) {
+            logWriter?.write("Would move:\n'$file'\n'$target'\n")
+            result.moves += Move(file, target)
+            return false
+        }
+        target.parentFile?.mkdirs()
+        return try {
+            file.toPath().moveTo(target.toPath(), overwrite = false)
+            result.moves += Move(file, target)
+            logWriter?.write("Moved:\n'$file'\n'$target'\n")
+            true
+        } catch (e: Exception) {
+            logger.error("Error moving file [{}]: {}", file, e.message)
+            result.failed += Move(file, target)
+            logWriter?.write("Failed to move:\n'$file'\n'$target'\n")
+            false
+        }
     }
 
     /** A video of a rename run and the number of the ".dupN" mark of its target, 0 for none. */

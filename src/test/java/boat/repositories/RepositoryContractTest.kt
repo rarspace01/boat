@@ -30,9 +30,15 @@ import boat.security.UserRepository
 import boat.transfer.TransferRepository
 import boat.search.FakeReleaseRepository
 import boat.search.StoredFakeReleases
+import boat.subtitles.MongoSpokenLanguageStore
 import boat.subtitles.MongoSubtitleDownloadStore
 import boat.subtitles.MongoSubtitleFitStore
+import boat.subtitles.MongoSubtitleEmbedStore
+import boat.subtitles.MongoSubtitleFlowStore
+import boat.subtitles.SubtitleFlowRecord
 import boat.subtitles.MongoTranscriptionStore
+import boat.subtitles.SpokenLanguageRecord
+import boat.subtitles.SubtitleEmbedRecord
 import boat.subtitles.SubtitleFitRecord
 import boat.subtitles.TranscriptionService
 import boat.subtitles.TranscriptionState
@@ -181,6 +187,42 @@ internal abstract class RepositoryContractTest {
         assertThat(restarted.count(TranscriptionState.QUEUED)).isEqualTo(2)
         restarted.clear()
         assertThat(template.getCollection("transcriptions").countDocuments()).isEqualTo(1)
+    }
+
+    @Test
+    fun shouldKeepTheLanguagesHeardInTheVideos() {
+        val record = SpokenLanguageRecord("de5b6c81061e89f8", "ja", "0000000000020000", 131_072, "small")
+        MongoSpokenLanguageStore(template).save(record)
+        MongoSpokenLanguageStore(template).save(record)
+
+        assertThat(MongoSpokenLanguageStore(template).records()).containsExactly(record)
+    }
+
+    @Test
+    fun shouldKeepTheSubtitlesToBePutIntoTheVideos() {
+        val store = MongoSubtitleEmbedStore(template)
+        val record = SubtitleEmbedRecord("Movies/Kebi/Kebi.ja.srt", "Movies/Kebi/Kebi.mkv", "Kebi.ja.srt", "ja", 1)
+        store.save(record)
+        val changed = record.copy(problem = "no space", isWritten = false, newHash = "8e245d9679d31e12", isEmbedded = true)
+        store.save(changed)
+        assertThat(store.records()).containsExactly(changed)
+
+        store.delete(record.id)
+        store.delete(record.id)
+        assertThat(store.records()).isEmpty()
+    }
+
+    @Test
+    fun shouldKeepTheRunOfTheMissingSubtitles() {
+        val store = MongoSubtitleFlowStore(template)
+        assertThat(store.unfinished()).isNull()
+        store.save(SubtitleFlowRecord(startedAt = 1))
+        store.save(SubtitleFlowRecord(startedAt = 1, restarts = 1))
+        assertThat(store.unfinished()).isEqualTo(SubtitleFlowRecord(startedAt = 1, restarts = 1))
+
+        store.delete()
+        store.delete()
+        assertThat(store.unfinished()).isNull()
     }
 
     @Test

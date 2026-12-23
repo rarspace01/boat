@@ -40,8 +40,11 @@ class HttpHelper(settings: BoatSettings = BoatSettings()) {
 
     class BinaryResponse(val status: Int, val body: ByteArray)
 
-    /** [page] is empty unless the answer was a success, [status] is 0 without an answer. */
-    class PageResponse(val status: Int, val page: String, val retryAfterSeconds: Long? = null)
+    /**
+     * [page] is empty unless the answer was a success, [status] is 0 without an answer. [errorPage] is what the server
+     * sent with any other status, for callers which need the reason of a refusal.
+     */
+    class PageResponse(val status: Int, val page: String, val retryAfterSeconds: Long? = null, val errorPage: String = "")
 
     /** Whether local addresses may be fetched, the tests use a local server. */
     internal var allowPrivateAddresses: () -> Boolean = { settings.allowPrivateUrls }
@@ -83,7 +86,8 @@ class HttpHelper(settings: BoatSettings = BoatSettings()) {
         return try {
             val response = sendFollowingRedirects(url, null, body, timeout, headers, verified = true)
             val retryAfter = response.headers().firstValue("Retry-After").orElse(null)?.trim()?.toLongOrNull()
-            PageResponse(response.statusCode(), readPage(url, response), retryAfter)
+            val errorPage = if (response.statusCode() in 200..299) "" else String(response.body(), charsetOf(response))
+            PageResponse(response.statusCode(), readPage(url, response), retryAfter, errorPage)
         } catch (exception: InterruptedException) {
             Thread.currentThread().interrupt()
             PageResponse(0, "")

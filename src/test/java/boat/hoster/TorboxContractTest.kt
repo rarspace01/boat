@@ -63,6 +63,7 @@ internal class TorboxContractTest {
         listOf(
             "post" to "/v1/api/torrents/createtorrent", "get" to "/v1/api/torrents/mylist", "get" to "/v1/api/torrents/requestdl",
             "post" to "/v1/api/torrents/controltorrent", "get" to "/v1/api/torrents/checkcached", "get" to "/v1/api/user/me",
+            "get" to "/v1/api/user/stats",
         ).forEach { (method, path) ->
             val schema = response(method, path)
             assertField(schema, "success", "boolean", path)
@@ -121,5 +122,22 @@ internal class TorboxContractTest {
         val answer = response("get", "/v1/api/user/me")
         assertField(answer, "data.plan", "integer", "user/me")
         assertField(answer, "data.additional_concurrent_slots", "integer", "user/me")
+    }
+
+    @Test
+    fun theStatisticsHaveTheDownloadedBytesByTime() {
+        assertParameters("get", "/v1/api/user/stats", "general", "bandwidth", "bandwidth_grouping")
+        val answer = response("get", "/v1/api/user/stats")
+        assertField(answer, "data.bandwidth.[].date", "string", "user/stats")
+        assertField(answer, "data.bandwidth.[].bytes_downloaded", "integer", "user/stats")
+    }
+
+    @Test
+    fun theUsedUpDailyBandwidthNamesItsLimit() {
+        val example = operation("get", "/v1/api/torrents/requestdl").path("responses").path("429").path("content").path("application/json")
+            .path("examples").path("Fail DAILY_BANDWIDTH_LIMIT_EXCEEDED").path("value")
+        assertThat(example.path("error").asString()).isEqualTo("DAILY_BANDWIDTH_LIMIT_EXCEEDED")
+        assertThat(example.path("data").path("daily_bandwidth_limit").asLong()).isEqualTo(Torbox.DEFAULT_DAILY_LIMIT_BYTES)
+        assertThat(example.path("data").path("daily_bandwidth_usage").isNumber).isTrue()
     }
 }

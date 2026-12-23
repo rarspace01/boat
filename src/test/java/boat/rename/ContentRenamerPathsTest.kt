@@ -362,4 +362,33 @@ internal class ContentRenamerPathsTest {
         assertThat(result.moves.single().target.name).isEqualTo("Tabopi Dedu (2004) {tmdb-7}.mkv")
         assertThat(contentRenamer.processFilesFromDirectory(File(tempDir, "missing").path).filesChecked).isZero
     }
+
+    @Test
+    fun shouldOnlyAddTheLanguageToASubtitleWhichHasAnId(@TempDir library: File) {
+        val folder = File(library, "Movies/T").apply { mkdirs() }
+        fun write(name: String, text: String) = File(folder, name).writeText(text)
+        val german = SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.GERMAN)
+        write("Tabopi Dedu (2004) {tmdb-7}.1080p.mkv", "video")
+        write("Tabopi Dedu (2004) {tmdb-7}.1080p.srt", german)
+        write("Tabopi Dedu (2004) {tmdb-7}.1080p.sdh.srt", german)
+        write("Tabopi Dedu (2004) {tmdb-7}.1080p.en.srt", german)
+        write("Kapodo (1999) {tmdb-8}.srt", "too short")
+        write("Kolu (2001) {tmdb-9}.srt", german)
+        write("Kolu (2001) {tmdb-9}.de.srt", "mine")
+        val before = folder.list()!!.toSet()
+        fun run(isTestRun: Boolean) = contentRenamer.processFilesFromDirectory(library.path, isTestRun = isTestRun, basePath = library.path)
+
+        val preview = run(isTestRun = true)
+        assertThat(folder.list()!!.toSet()).isEqualTo(before)
+        assertThat(preview.moves.map { it.target.name })
+            .containsExactlyInAnyOrder("Tabopi Dedu (2004) {tmdb-7}.1080p.de.srt", "Tabopi Dedu (2004) {tmdb-7}.1080p.de.sdh.srt")
+        assertThat(preview.collisions.map { it.target.name }).containsExactly("Kolu (2001) {tmdb-9}.de.srt")
+
+        assertThat(run(isTestRun = false).moves).hasSize(2)
+        assertThat(folder.list()!!.toList()).contains("Tabopi Dedu (2004) {tmdb-7}.1080p.de.srt", "Tabopi Dedu (2004) {tmdb-7}.1080p.en.srt", "Kapodo (1999) {tmdb-8}.srt", "Kolu (2001) {tmdb-9}.srt")
+        assertThat(File(folder, "Kolu (2001) {tmdb-9}.de.srt")).hasContent("mine")
+        assertThat(run(isTestRun = false).moves).isEmpty()
+        // nothing was looked up
+        io.mockk.verify(exactly = 0) { mediaProxyService.search(any(), any<MediaType>()); mediaProxyService.findByRemoteMediaId(any(), any(), any()) }
+    }
 }

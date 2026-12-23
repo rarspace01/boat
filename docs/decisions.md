@@ -8,8 +8,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 
 - The release jar is not signed: the checksum next to `boat.jar` protects against corrupted or tampered downloads, not
   against a compromised GitHub release. Accepted as is.
-- A restart (`/boat/shutdown`, a new release found by the version check) waits until no transfer is uploading, at most
-  60 min, and starts no new upload meanwhile; after that it shuts down anyway, the upload starts again after the restart.
+- A restart (`/boat/shutdown`, a new release found by the version check) waits until no transfer is uploading and no video
+  is being written (`ShutdownGuard`), at most 60 min, and starts none of them meanwhile; after that it shuts down anyway,
+  the upload or the video starts again after the restart. Every other end but a kill (a forced restart, the service manager)
+  still waits up to 30 s for the short steps which must not be cut: a video taking the place of the old one.
 - `/boat/shutdown` and `/` stay unauthenticated (`permitAll`): the deployment/Docker setup restarts the app through
   `/boat/shutdown`. Don't secure it without changing the deployment first. Anyone who knows the endpoint can restart
   boat (a short outage, nothing is lost), it is not published anywhere, so this is accepted for now to keep deployments
@@ -57,6 +59,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - A torrent no hoster has cached goes to Premiumize while it has more than 100 GB of traffic left, then to TorBox, then
   to AllDebrid (`HosterGateway.selectHoster`), not to the one with the most traffic: a few slow torrents would block
   the 3 active slots of TorBox (Essential plan). One slot of TorBox always stays free of them, in case a cached one needs it.
+- The traffic left at TorBox is its daily limit less the downloads its statistics show for the last 24 hours. TorBox
+  names the limit (1.5 TiB) only when it refuses a download for it, and doesn't document when its day starts: if it isn't
+  a rolling one, boat waits longer than needed. After such a refusal TorBox counts as without traffic for an hour, as its
+  statistics may count less than the limit does. If they can't be read, the whole limit counts as left.
 - A torrent without progress for 24 h, or which its hoster gave up on (AllDebrid does so soon without peers), is moved to
   the next hoster by the hourly cleanup, each hoster tries it once (`StalledTransfers`). 24 h because a single seeder
   may be offline for a part of the day. It is only moved if the other hoster can start it now, and starts there from
@@ -116,9 +122,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   used by the manual `refreshLocalMediaProxyCache` test.
 - The renamer skips files which already have a `{tmdb-…}`/`{tvdb-…}` id, so a file whose first name was imperfect is not
   corrected by a later run. The option of the rename run (`--check-renamed`, `skipFilesWithRemoteId = false`) checks
-  them again.
+  them again. Only the language of the text is put into the name of a srt file which has an id but no language, that needs
+  no lookup; the rest of its name stays.
 - The language of an srt file is read from its text (`SubtitleLanguageDetector`) only if neither a code in the name nor a
-  name or folder which is nothing but a language ("Danish") tells it, and only by the renaming in the library: an upload is
+  name or folder which is nothing but a language ("Danish") tells it, and only in the library (the renaming, `SubtitleFlow`): an upload is
   named before its file is there. In doubt it stays unknown, a wrong language would be worse: the subtitle of a movie keeps
   its name then, the one of an episode is named like the episode, without a language. Any language word in the path is only
   taken for an episode and after the text, a title may have one.
@@ -128,6 +135,35 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   language already, it keeps its own name. A download can't read the text: the subtitle of a movie without a language in
   its path is named like the movie without one.
 - Of a transfer which is nearly one file (more than 90%) only that file is downloaded, and the subtitles which belong to it.
+- The language a transcription client heard is kept by the hash the file had when its sound was handed out, not the one when the answer
+  comes: the video may have been replaced meanwhile. The videos stay as they are, writing it into them is off by default (`TRANSCRIPTION_TAG_AUDIO`).
+- If it is on, the language is written into the video (`AudioLanguageTag`) only if the client is 80 %
+  sure and the track has none: a language the file has is never replaced, even if another one was heard. A mkv track
+  without the language element counts as English (the default of Matroska), so it is left alone too. Other tags don't keep a video
+  from being transcribed, they are wrong too often; only what a client heard does (`SpokenLanguages`).
+- Writing it changes the hash of the video. The one of before is kept (`SpokenLanguageRecord`), the subtitle services are
+  asked with it. Another program which hashes the file itself (a player, Bazarr) finds no hash match for it any more.
+- Adding the missing subtitles (`SubtitleFlow`) takes the language the title was made in, but whisper can only write what
+  is spoken: once a client heard another language, that one counts. Until then a dub may get a subtitle in the original
+  language, if one is found. The tag of the audio isn't trusted to tell a dub, only to pick one of several tracks.
+- The downloads queued before a run of `SubtitleFlow` stay, in their languages, and come first: the daily limit was meant
+  for them. The transcription doesn't wait for them, it only gets what no service had.
+- `SubtitleFlow` reads the language of the srt files without one in their name from their text as well, but only the
+  renaming renames them, it has the preview. One which isn't clear still counts for every language.
+- If neither TMDB nor TVDB tells the language of any title the run ends: English would be wrong for all others.
+- The subtitles stay srt files for now (`SUBTITLE_EMBED` is off by default), putting them into the videos comes as the last step.
+- A subtitle is put into its video by writing the whole container again (`SubtitleEmbedder`), a mkv or mp4 can't take one
+  in place. The srt is written first and only deleted once the new file was checked. An avi becomes a mkv, players read no
+  subtitle in an avi. What else is queued for the avi goes on with the mkv.
+  The original hash is written into the new file before it takes the place of the old one, without it nothing is replaced. Only the srt files written since then are taken, not those which were in the library before.
+- The subtitle work survives a kill at any point (`SubtitleEmbeddingRestartTest`): each step is noted in MongoDB before it is
+  done, and the next start looks at the files to tell whether it was. A srt is noted before it is written (`isWritten`), a
+  new video by its hash before it takes the place of the old one (`newHash`), a language heard until it is in the video (`toWrite`).
+- A video is never edited in place, not even for the few bytes of a tag: a kill between two writes would leave a broken file, also on a
+  file system like ZFS. It is always a new file which takes the place of the old one (`VideoReplacement`). To copy a video only
+  once, its language waits for a subtitle which is on its way, and one whose audio has a language isn't copied only for the note.
+- A run of `SubtitleFlow` starts again by itself after a restart, from the beginning: what it read and looked up is in the
+  caches. At most 5 times, in case the run is what ends boat. One the admin stopped or which failed doesn't.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

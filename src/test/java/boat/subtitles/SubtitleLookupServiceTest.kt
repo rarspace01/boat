@@ -66,6 +66,28 @@ internal class SubtitleLookupServiceTest {
     }
 
     @Test
+    fun `should look a video boat wrote its language into up by the hash and size it was released with`() {
+        val path = video("Series-Shows/D/Dobi/tagged.mkv")
+        val provider = object : SubtitleProvider {
+            var searched: Pair<String, Long>? = null
+            override val name = "test"
+            override fun fetch(url: String): Fetched = Fetched.Failed("not asked")
+            override fun searchByHash(hash: String, size: Long, languages: Collection<String>): SubtitleSearch {
+                searched = hash to size
+                return SubtitleSearch.Found(emptyList())
+            }
+        }
+        val service = SubtitleLookupService(openSubtitles, cache, { it.run() }, { now }, { it.nameWithoutExtension }, providers = listOf(provider),
+            original = { _, hash -> if (hash == "tagged") SpokenLanguages.Original("released", 4711) else null })
+
+        service.lookup(base, listOf(path), listOf("de"))
+
+        assertThat(asked.single()).contains("moviehash=released")
+        assertThat(provider.searched).isEqualTo("released" to 4711L)
+        assertThat(service.result(path, 1)).isNotNull()
+    }
+
+    @Test
     fun `should look several videos up at a time and tell how long hashing and asking took`() {
         val sent = java.util.Collections.synchronizedList(mutableListOf<String>())
         val client = FakeOpenSubtitlesTransport.client(FakeOpenSubtitlesTransport({ request -> sent += request.url; HttpHelper.PageResponse(200, match) }))
@@ -450,5 +472,52 @@ internal class SubtitleLookupServiceTest {
         service.lookup(base, videos, listOf("en"))
 
         assertThat(bsPlayer.asked).hasSize(3 + videos.size)
+    }
+
+    @Test
+    fun `should only ask for the languages the cache doesn't tell and keep the others`() {
+        val path = video("Series-Shows/D/Dobi/e01.mkv")
+        val hashed = mutableListOf<String>()
+        val service = service(hash = { hashed += it.name; "h" })
+        service.lookup(base, listOf(path), listOf("en"))
+        answers = listOf(HttpHelper.PageResponse(200, none))
+        now = now.plus(Duration.ofDays(20))
+
+        service.lookup(base, listOf(path), listOf("en", "ja"))
+
+        assertThat(asked).hasSize(2)
+        assertThat(asked.last()).contains("languages=ja&")
+        assertThat(hashed).hasSize(1)
+        assertThat(service.result(path, 1)?.languages).containsExactlyInAnyOrder("en", "ja")
+        assertThat(service.result(path, 1)?.matches?.map { it.fileId }).containsExactly(7L)
+        service.lookup(base, listOf(path), listOf("ja"))
+        assertThat(asked).hasSize(2)
+
+        // each language is as old as its own answer
+        now = now.plus(Duration.ofDays(11))
+        assertThat(cache.get(path)!!.let { it.isValid(it.size, it.modified, listOf("en"), now) }).isFalse()
+        now = now.minus(Duration.ofDays(5))
+        assertThat(cache.get(path)!!.let { it.isValid(it.size, it.modified, listOf("ja"), now) }).isTrue()
+        assertThat(cache.get(path)!!.let { it.isValid(it.size, it.modified, listOf("en"), now) }).isTrue()
+    }
+
+    @Test
+    fun `should keep what was found when boat changes the video`() {
+        val avi = video("Movies/Kebi/Kebi.avi")
+        val mkv = File(base, "Movies/Kebi/Kebi.mkv")
+        val spoken = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() }, { it.name })
+        val settings = boat.core.BoatSettings.of(boat.core.BoatSettings.RCLONE_DIR to base.path, boat.core.BoatSettings.CACHE_DIR to base.path)
+        val service = SubtitleLookupService(openSubtitles, settings, io.mockk.mockk(relaxed = true), OtherSubtitleProviders(emptyList()), spoken)
+        val file = File(base, avi).apply { writeBytes(ByteArray(200_000) { it.toByte() }) }
+        assertThat(service.lookupNow(base, avi, listOf("en"))).isTrue()
+
+        spoken.replace(file) { file.renameTo(mkv); mkv.appendText("subtitle"); mkv }
+
+        assertThat(service.result("Movies/Kebi/Kebi.mkv", mkv.length())?.matches?.map { it.fileId }).containsExactly(7L)
+        assertThat(service.knownHash("Movies/Kebi/Kebi.mkv", mkv)).isEqualTo("Kebi.mkv")
+        assertThat(service.result(avi, 200_000)).isNull()
+        val before = asked.size
+        assertThat(service.lookupNow(base, "Movies/Kebi/Kebi.mkv", listOf("en"))).isTrue()
+        assertThat(asked).hasSize(before)
     }
 }

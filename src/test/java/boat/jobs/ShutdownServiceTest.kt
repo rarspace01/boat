@@ -71,4 +71,19 @@ internal class ShutdownServiceTest {
         assertThat(service.isShuttingDown).isTrue
         assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
     }
+
+    @Test
+    fun shouldWaitForTheVideoBeingWritten() {
+        every { transferService.getAll() } returns emptyList()
+        val guard = boat.core.ShutdownGuard()
+        guard.beginJob()
+
+        assertThat(ShutdownService(transferService, { exited.countDown() }, Duration.ofMillis(20), Duration.ofSeconds(5), guard)
+            .shutdownWhenNoUploadIsRunning("test")).contains("after the running video")
+        assertThat(guard.beginJob()).isFalse
+        assertThat(exited.await(300, TimeUnit.MILLISECONDS)).isFalse
+
+        guard.endJob()
+        assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
+    }
 }

@@ -14,6 +14,9 @@ import org.slf4j.LoggerFactory
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -22,7 +25,8 @@ import java.util.UUID
  * `success`, `error` (a code like `BAD_TOKEN`), `detail` and `data`. Used by [HosterGateway] if `TORBOX_APIKEY` is set.
  *
  * TorBox allows 300 requests a minute (and 60 uncached torrents an hour) and answers more with 429, so the requests take
- * turns ([rateLimiter]) and one refused that way is tried again after a pause.
+ * turns ([rateLimiter]) and one refused that way is tried again after a pause. The downloads of a day are limited too, see
+ * [getRemainingTrafficInMB].
  */
 class Torbox(
     httpHelper: HttpHelper,
@@ -37,6 +41,7 @@ class Torbox(
     ),
     private val pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) },
     private val boundary: () -> String = { "boat-" + UUID.randomUUID() },
+    private val now: () -> Instant = Instant::now,
 ) : HttpUser(httpHelper), MultifileHoster {
     private val jsonMapper = JsonMapper.builder().build()
 
@@ -183,15 +188,60 @@ class Torbox(
     }
 
     /**
-     * The paid plans have no traffic limit (only a size limit per torrent), the free plan gets none: it is limited to
-     * small torrents with cooldowns between them, so boat doesn't count on it.
+     * What is left of the daily bandwidth of a paid plan: [dailyLimitInBytes] less the downloads of the last 24 hours
+     * ([usedBandwidthInBytes]), the whole limit if TorBox doesn't tell them. None for [PAUSE_AFTER_DAILY_LIMIT] after
+     * TorBox refused a download link for the limit, whatever its statistics say. The free plan gets none: it is limited
+     * to small torrents with cooldowns between them, so boat doesn't count on it.
      */
     override fun getRemainingTrafficInMB(): Double {
         val user = data(call("user/me")) ?: return 0.0
         val plan = user.path("plan").asInt(FREE_PLAN)
         maximumActiveTransfers = (ACTIVE_TORRENTS_BY_PLAN[plan] ?: DEFAULT_ACTIVE_TORRENTS) + user.path("additional_concurrent_slots").asInt(0)
         maximumTorrentSizeInBytes = MAX_TORRENT_BYTES_BY_PLAN[plan] ?: DEFAULT_MAX_TORRENT_BYTES
-        return if (plan != FREE_PLAN) UNLIMITED_TRAFFIC_MB else 0.0
+        if (plan == FREE_PLAN || now().isBefore(dailyLimitReachedUntil)) return 0.0
+        return (dailyLimitInBytes - (usedBandwidthInBytes() ?: 0L)).coerceAtLeast(0L) / BYTES_PER_MB
+    }
+
+    /**
+     * The bytes downloaded in the last 24 hours, null (and logged) if TorBox doesn't tell. When its day starts isn't
+     * documented, so this is the most the day can have. The hour which began before the 24 hours counts as a whole.
+     */
+    private fun usedBandwidthInBytes(): Long? {
+        val hours = data(call("user/stats?general=false&bandwidth=true&bandwidth_grouping=hour"))?.path("bandwidth")
+        if (hours == null || !hours.isArray) {
+            log.warn("TorBox doesn't tell the used bandwidth, the whole daily limit counts as left")
+            return null
+        }
+        val oldestHour = now().minus(24, ChronoUnit.HOURS).truncatedTo(ChronoUnit.HOURS)
+        return try {
+            hours.filter { !hourOf(it).isBefore(oldestHour) }.sumOf { it.path("bytes_downloaded").asLong(0) }
+        } catch (e: Exception) {
+            log.warn("couldn't read the bandwidth statistics of TorBox, the whole daily limit counts as left: {}", e.message)
+            null
+        }
+    }
+
+    private fun hourOf(entry: JsonNode): Instant = OffsetDateTime.parse(requiredText(entry, "date")).toInstant()
+
+    /** The daily bandwidth, TorBox only names it when it refuses a download for it ([rememberDailyLimit]). */
+    @Volatile
+    private var dailyLimitInBytes = DEFAULT_DAILY_LIMIT_BYTES
+
+    @Volatile
+    private var dailyLimitReachedUntil = Instant.MIN
+
+    /** Whether TorBox refused a request with [errorPage] because the daily bandwidth is used up; if so it is remembered. */
+    private fun rememberDailyLimit(errorPage: String): Boolean {
+        if (!errorPage.contains(DAILY_LIMIT_ERROR)) return false
+        val data = read(errorPage)?.path("data")
+        data?.path("daily_bandwidth_limit")?.asLong(0)?.takeIf { it > 0 }?.let { dailyLimitInBytes = it }
+        dailyLimitReachedUntil = now().plus(PAUSE_AFTER_DAILY_LIMIT)
+        log.warn(
+            "the daily bandwidth of TorBox is used up ({} of {}), it gets no downloads for {} minutes",
+            Formatting.humanReadableByteCountBinary(data?.path("daily_bandwidth_usage")?.asLong(0) ?: 0),
+            Formatting.humanReadableByteCountBinary(dailyLimitInBytes), PAUSE_AFTER_DAILY_LIMIT.toMinutes(),
+        )
+        return true
     }
 
     /** The plan's active slots and bought extra ones, as of the last [getRemainingTrafficInMB]. */
@@ -231,7 +281,7 @@ class Torbox(
 
     /**
      * The answer, empty without one: a GET without [body], a POST with it. A request refused as one too many (429) is
-     * tried [MAX_RETRIES] times more.
+     * tried [MAX_RETRIES] times more, unless the daily bandwidth is used up: that takes hours.
      */
     private fun call(endpoint: String, body: String? = null, contentType: String? = null): String {
         val headers = buildMap {
@@ -246,7 +296,8 @@ class Torbox(
             }
             val url = API_URL + endpoint
             val response = if (body == null) httpHelper.getPageResponse(url, headers) else httpHelper.postPageResponse(url, body, headers)
-            if (response.status != TOO_MANY_REQUESTS || retries >= MAX_RETRIES) {
+            val isDailyLimit = response.status == TOO_MANY_REQUESTS && rememberDailyLimit(response.errorPage)
+            if (response.status != TOO_MANY_REQUESTS || isDailyLimit || retries >= MAX_RETRIES) {
                 // a refused key (401) or a failure comes without a page to read, so it would otherwise pass unseen
                 if (response.status !in 200..299 && response.page.isEmpty()) log.error("TorBox answered a request to {} with HTTP {}", endpoint.substringBefore('?'), response.status)
                 return response.page
@@ -322,7 +373,13 @@ class Torbox(
         private const val MAX_RETRIES = 3
         private const val MAX_RETRY_WAIT_SECONDS = 60L
 
-        /** 10 TB, more than any download; the paid plans have no traffic limit. */
-        const val UNLIMITED_TRAFFIC_MB = 10.0 * 1024 * 1024
+        private const val DAILY_LIMIT_ERROR = "DAILY_BANDWIDTH_LIMIT_EXCEEDED"
+
+        /** 1.5 TiB, what TorBox and the example in its API docs name in [DAILY_LIMIT_ERROR]. */
+        internal const val DEFAULT_DAILY_LIMIT_BYTES = 1536 * GIB
+
+        /** Then boat tries TorBox again if its statistics show traffic left. When the limit resets isn't documented. */
+        internal val PAUSE_AFTER_DAILY_LIMIT: Duration = Duration.ofHours(1)
+        private const val BYTES_PER_MB = 1024.0 * 1024
     }
 }
