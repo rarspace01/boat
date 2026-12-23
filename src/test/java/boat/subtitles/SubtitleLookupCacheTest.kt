@@ -1,5 +1,6 @@
 package boat.subtitles
 
+import boat.core.InMemoryCacheStore
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -30,13 +31,12 @@ internal class SubtitleLookupCacheTest {
     }
 
     @Test
-    fun `should keep the lookups after a restart`(@TempDir base: File) {
-        val file = SubtitleLookupCache.file(base.path)
+    fun `should keep the lookups after a restart`() {
+        val store = InMemoryCacheStore<SubtitleLookupCache.Lookup>()
         val lookup = lookup(listOf(match), Duration.ZERO)
-        SubtitleLookupCache(file).apply { put("Series-Shows/D/Dobi/Dobi.S01E01.mkv", lookup) }.save()
+        SubtitleLookupCache(store).apply { put("Series-Shows/D/Dobi/Dobi.S01E01.mkv", lookup) }.save()
 
-        assertThat(SubtitleLookupCache(file).get("Series-Shows/D/Dobi/Dobi.S01E01.mkv")).isEqualTo(lookup)
-        assertThat(file.name).isEqualTo(SubtitleLookupCache.FILE_NAME)
+        assertThat(SubtitleLookupCache(store).get("Series-Shows/D/Dobi/Dobi.S01E01.mkv")).isEqualTo(lookup)
     }
 
     @Test
@@ -48,7 +48,7 @@ internal class SubtitleLookupCacheTest {
                 "b.mkv":{"size":100,"modified":200,"hash":"h","languages":["en","de"],"searchedAt":${now.toEpochMilli()},
                   "matches":[{"language":"en","hearingImpaired":false,"foreignPartsOnly":false,"downloadCount":1,"hashMatch":true,"fileId":7}]}}}""")
         }
-        val cache = SubtitleLookupCache(file)
+        val cache = SubtitleLookupCache(InMemoryCacheStore(), file)
 
         assertThat(cache.get("a.mkv")!!.isValid(100, 200, listOf("en"), now)).isFalse()
         assertThat(cache.get("b.mkv")!!.isValid(100, 200, listOf("en"), now)).isTrue()
@@ -60,11 +60,12 @@ internal class SubtitleLookupCacheTest {
     fun `should start empty from a broken file`(@TempDir base: File) {
         val file = File(base, SubtitleLookupCache.FILE_NAME).apply { writeText("{broken") }
 
-        assertThat(SubtitleLookupCache(file).get("a.mkv")).isNull()
+        assertThat(SubtitleLookupCache(InMemoryCacheStore(), file).get("a.mkv")).isNull()
+        assertThat(file).exists()
     }
 
     @Test
-    fun `should look a video without a hash match up again for a provider which wasn't asked`(@TempDir base: File) {
+    fun `should look a video without a hash match up again for a provider which wasn't asked`() {
         val enabled = listOf("bsplayer", "subvault")
         val none = lookup(emptyList(), Duration.ZERO)
         assertThat(none.isValid(100, 200, listOf("en"), now, enabled)).isFalse()
@@ -73,12 +74,12 @@ internal class SubtitleLookupCacheTest {
         // a hash match needs nobody else
         assertThat(lookup(listOf(match), Duration.ZERO).isValid(100, 200, listOf("en"), now, enabled)).isTrue()
 
-        val file = SubtitleLookupCache.file(base.path)
+        val store = InMemoryCacheStore<SubtitleLookupCache.Lookup>()
         val fromProvider = match.copy(fileId = null, provider = "bsplayer", url = "http://s1.api.bsplayer-subtitles.com/x")
         val kept = lookup(listOf(fromProvider), Duration.ZERO).copy(providers = enabled)
-        SubtitleLookupCache(file).apply { put("a.mkv", kept) }.save()
-        assertThat(SubtitleLookupCache(file).get("a.mkv")).isEqualTo(kept)
-        assertThat(SubtitleLookupCache(file).get("a.mkv")!!.matches.single().downloadable).isTrue()
+        SubtitleLookupCache(store).apply { put("a.mkv", kept) }.save()
+        assertThat(SubtitleLookupCache(store).get("a.mkv")).isEqualTo(kept)
+        assertThat(SubtitleLookupCache(store).get("a.mkv")!!.matches.single().downloadable).isTrue()
     }
 }
 

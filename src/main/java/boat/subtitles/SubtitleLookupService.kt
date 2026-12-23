@@ -6,6 +6,7 @@ import boat.media.MediaProxyService
 import boat.media.MediaType
 import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.stereotype.Service
 import java.io.File
 import io.github.resilience4j.circuitbreaker.CircuitBreaker
@@ -32,7 +33,7 @@ import java.util.concurrent.atomic.AtomicReference
  * `OPENSUBTITLES_APIKEY` only they are asked.
  *
  * Several videos at a time, the requests of each service paced by its client, on threads of their own and stoppable.
- * What was found is kept in the [SubtitleLookupCache] (in `CACHE_DIR`), a video is only asked for again when it
+ * What was found is kept in the [SubtitleLookupCache] (in MongoDB), a video is only asked for again when it
  * changed or after a while.
  */
 @Service
@@ -82,9 +83,9 @@ class SubtitleLookupService internal constructor(
     }
 
     @Autowired
-    constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders, spokenLanguages: SpokenLanguages) : this(
+    constructor(openSubtitles: OpenSubtitles, settings: BoatSettings, mediaProxyService: MediaProxyService, providers: OtherSubtitleProviders, spokenLanguages: SpokenLanguages, template: MongoTemplate) : this(
         openSubtitles,
-        SubtitleLookupCache(SubtitleLookupCache.file(settings.cacheDir)),
+        SubtitleLookupCache(SubtitleLookupCache.store(template), SubtitleLookupCache.file(settings.cacheDir)),
         Executor { Thread.ofVirtual().start(it) },
         Instant::now,
         OpenSubtitlesHash::of,

@@ -42,7 +42,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `TRANSCRIPTION_TAG_AUDIO` | `false` | `true` writes the language a transcription client heard into the first audio track of a mkv or mp4 which has none (a copy of the video takes its place), else it is only kept in MongoDB; see [Transcribing with faster-whisper](#transcribing-with-faster-whisper) |
 | `SUBTITLE_EMBED` | `false` | `true` puts the subtitles boat downloads or transcribes into their videos (an avi becomes a mkv) and deletes the file next to them, else they stay files; see [Adding the missing subtitles](#adding-the-missing-subtitles) |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
-| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
+| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`). What `ffprobe` read of the videos and the subtitle lookups are in MongoDB; their files of before (`reencodeProbeCache.json`, `subtitleLookupCache.json`) are taken over once from here and renamed to `….migrated`; the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
@@ -363,7 +363,7 @@ alone as well. It only searches: nothing is downloaded, and the daily
 download limit of the account isn't touched. Four videos are looked up at a time (reading a hash on the mount and an answer of
 OpenSubtitles both take a while), the requests of all of them at most four a second (OpenSubtitles allows five from an
 address); they wait when OpenSubtitles asks for a break. The page shows how long the hash and the requests take per video.
-Of the subtitles found by id only the five best of each language are kept; a lookup can be stopped and is kept in `subtitleLookupCache.json`. A video is only asked for
+Of the subtitles found by id only the five best of each language are kept; a lookup can be stopped and is kept in MongoDB, also when nothing was found. A video is only asked for
 again when it changed, after 7 days if nothing was found (subtitles are often uploaded days later) and after 30 days
 otherwise.
 

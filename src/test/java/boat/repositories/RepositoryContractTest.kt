@@ -1,5 +1,11 @@
 package boat.repositories
 
+import boat.reencode.AudioStream
+import boat.reencode.MediaStreams
+import boat.reencode.ProbeCache
+import boat.reencode.SubtitleStream
+import boat.subtitles.SubtitleLookupCache
+import boat.subtitles.SubtitleMatch
 import boat.hoster.HosterCounts
 import boat.hoster.HosterEvent
 import boat.hoster.MongoHosterStatistics
@@ -151,6 +157,51 @@ internal abstract class RepositoryContractTest {
         val other = SubtitleDownloadQueue.Item("Series-Shows/D/Dobi/Dobi.S01E05.mkv", "de", null, false, provider = "subvault", url = "https://api.subvault.tv/subtitles/download/a")
         SubtitleDownloadQueue(store).add(listOf(other))
         assertThat(SubtitleDownloadQueue(store).next()).isEqualTo(other)
+    }
+
+    @Test
+    fun shouldKeepWhatFfprobeReadAcrossARestart() {
+        val streams = MediaStreams("hevc", 1920, 1080, 8_000_000_000, listOf(AudioStream("dts", 6, null, "eng", "DTS-HD MA")), 60.0,
+            containerBitrate = 9, subtitles = listOf(SubtitleStream("subrip", null, forced = true)))
+        val modified = 1_766_232_000_000
+        ProbeCache(ProbeCache.store(template)).apply {
+            put("Movies/K/Kebi \$1 (2001).mkv", 5_000_000_000, modified, streams)
+            put("Movies/D/Dobi.mkv", 1, 2, streams.copy(audio = emptyList(), subtitles = emptyList()))
+            put("Movies/D/Dobi.mkv", 1, 3, streams.copy(audio = emptyList(), subtitles = emptyList()))
+            save()
+        }
+        template.getCollection(ProbeCache.COLLECTION).insertOne(Document("_id", "old.mkv").append("version", 1).append("value", Document()))
+
+        val restarted = ProbeCache(ProbeCache.store(template))
+
+        assertThat(restarted.size).isEqualTo(2)
+        assertThat(restarted.get("Movies/K/Kebi \$1 (2001).mkv", 5_000_000_000, modified)).isEqualTo(streams)
+        assertThat(restarted.get("Movies/D/Dobi.mkv", 1, 3)!!.subtitles).isEmpty()
+        restarted.retainOnly(listOf("Movies"), setOf("Movies/D/Dobi.mkv"))
+        restarted.save()
+        assertThat(template.getCollection(ProbeCache.COLLECTION).find().map { it.getString("_id") }.toList()).containsExactly("Movies/D/Dobi.mkv")
+    }
+
+    @Test
+    fun shouldKeepTheSubtitleLookupsAcrossARestart() {
+        val store = SubtitleLookupCache.store(template)
+        val match = SubtitleMatch("en", "Kebi.2001", false, false, 1, true, 7_000_000_000, null)
+        val found = SubtitleLookupCache.Lookup(100, 200, "8e245d9679d31e12", listOf("en", "de"), 1_766_232_000_000, listOf(match),
+            providers = listOf("subvault"), earlier = mapOf("de" to SubtitleLookupCache.Answer(5, null)))
+        val nothing = SubtitleLookupCache.Lookup(100, 200, null, listOf("en"), 5, emptyList(), providers = emptyList())
+        SubtitleLookupCache(store).apply {
+            put("a.mkv", found)
+            put("b.mkv", nothing)
+            save()
+            follow("a.mkv", 100, "c.mkv", 101, 201, "h")
+            save()
+        }
+
+        val restarted = SubtitleLookupCache(store)
+
+        assertThat(restarted.get("a.mkv")).isNull()
+        assertThat(restarted.get("b.mkv")).isEqualTo(nothing)
+        assertThat(restarted.get("c.mkv")).isEqualTo(found.copy(size = 101, modified = 201, hash = "h"))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package boat.reencode
 
+import boat.core.InMemoryCacheStore
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -20,10 +21,10 @@ internal class ReencodeAnalysisServiceTest {
         return if ("broken" in file.name) StreamProbeResult.Unreadable("Invalid data") else StreamProbeResult.Read(streams)
     }
 
-    private fun cacheFile() = File(base, "cache/${ProbeCache.FILE_NAME}")
+    private val store = InMemoryCacheStore<ProbeCache.Entry>()
 
     // runs the analysis right away instead of on a thread of its own
-    private fun service(cache: ProbeCache = ProbeCache(cacheFile())) = ReencodeAnalysisService(::probe, { 2 }, cache, Executor { it.run() })
+    private fun service(cache: ProbeCache = ProbeCache(store)) = ReencodeAnalysisService(::probe, { 2 }, cache, Executor { it.run() })
 
     private fun file(path: String, content: String = "x") = File(base, "library/$path").apply { parentFile.mkdirs(); writeText(content) }
 
@@ -94,7 +95,7 @@ internal class ReencodeAnalysisServiceTest {
 
     @Test
     fun `should read a file again whose subtitle tracks were not kept, once`() {
-        val cache = ProbeCache(cacheFile())
+        val cache = ProbeCache(store)
         val video = file("Series-Shows/D/Dobi/Dobi.S01E01.mkv")
         // kept before the subtitles were read
         cache.put("Series-Shows/D/Dobi/Dobi.S01E01.mkv", video.length(), video.lastModified(), streams.copy(subtitles = null))
@@ -108,7 +109,7 @@ internal class ReencodeAnalysisServiceTest {
 
     @Test
     fun `should forget the files which are gone`() {
-        val cache = ProbeCache(cacheFile())
+        val cache = ProbeCache(store)
         file("Series-Shows/D/Dobi/Dobi.S01E01.mkv")
         val gone = file("Series-Shows/D/Dobi/Dobi.S01E02.mkv")
         service(cache).analyse(library(), includeMovies = false)

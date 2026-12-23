@@ -163,7 +163,7 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   file system like ZFS. It is always a new file which takes the place of the old one (`VideoReplacement`). To copy a video only
   once, its language waits for a subtitle which is on its way, and one whose audio has a language isn't copied only for the note.
 - A run of `SubtitleFlow` starts again by itself after a restart, from the beginning: what it read and looked up is in the
-  caches. At most 5 times, in case the run is what ends boat. One the admin stopped or which failed doesn't.
+  caches in MongoDB. At most 5 times, in case the run is what ends boat. One the admin stopped or which failed doesn't.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

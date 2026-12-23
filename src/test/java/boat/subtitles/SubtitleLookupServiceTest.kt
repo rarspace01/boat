@@ -1,8 +1,10 @@
 package boat.subtitles
 
 import boat.core.HttpHelper
+import com.mongodb.client.MongoClients
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.springframework.data.mongodb.core.MongoTemplate
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.time.Duration
@@ -507,7 +509,8 @@ internal class SubtitleLookupServiceTest {
         val mkv = File(base, "Movies/Kebi/Kebi.mkv")
         val spoken = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() }, { it.name })
         val settings = boat.core.BoatSettings.of(boat.core.BoatSettings.RCLONE_DIR to base.path, boat.core.BoatSettings.CACHE_DIR to base.path)
-        val service = SubtitleLookupService(openSubtitles, settings, io.mockk.mockk(relaxed = true), OtherSubtitleProviders(emptyList()), spoken)
+        val service = SubtitleLookupService(openSubtitles, settings, io.mockk.mockk(relaxed = true), OtherSubtitleProviders(emptyList()), spoken,
+            MongoTemplate(MongoClients.create(boat.app.InMemoryMongo.uri), "boat-subtitle-lookup-test"))
         val file = File(base, avi).apply { writeBytes(ByteArray(200_000) { it.toByte() }) }
         assertThat(service.lookupNow(base, avi, listOf("en"))).isTrue()
 

@@ -16,7 +16,9 @@ boat is a single Spring Boot process (Kotlin, Java 25) with two roles, chosen by
 ```
 
 - **Storage:** MongoDB has the state that must not get lost (transfers, queue, sums per hoster, users, subscriptions, the subtitle and
-  transcription queues, the languages heard in the videos, the subtitles to be put into them, whether a run of the missing subtitles is going on). Files in `CACHE_DIR` have what can be looked up again (TMDB/TVDB, `ffprobe`, subtitle lookups).
+  transcription queues, the languages heard in the videos, the subtitles to be put into them, whether a run of the missing subtitles is going on). It also
+  has two caches of what takes long to find out again, `ffprobe_cache` and `subtitle_lookups` (`boat.core.StoredCache`: in memory, written in batches).
+  The TMDB/TVDB cache is a file in `CACHE_DIR`.
   The in-memory caches are listed with their TTLs in `boat.core.Caches`.
 - **External processes:** `rclone`, `ffprobe`, `ffmpeg`, `ffsubsync` and MKVToolNix (`mkvpropedit`, `mkvextract`, `mkvmerge`).
 - **Deployment:** a fat jar which stops itself when a newer release exists. The loop in `runBoat.sh` or the restart
@@ -32,7 +34,7 @@ it is added there on purpose, one that is gone has to be removed.
 
 | Layer | Package | What it has |
 |---|---|---|
-| 1 | `core` | settings (`BoatSettings`), `Caches`, `HttpHelper`, executors (`Workers`), `Expiring`, `Formatting` |
+| 1 | `core` | settings (`BoatSettings`), `Caches`, `StoredCache`, `HttpHelper`, executors (`Workers`), `Expiring`, `Formatting` |
 | 1 | `web.html` | the frame of every page, depends on nothing of boat |
 | 2 | `releases` | release names: `ReleaseNames`, `ReleaseTags`, `MagnetUris` |
 | 3 | `media` | TMDB, TVDB, `MediaProxyService` with its cache and ranking |

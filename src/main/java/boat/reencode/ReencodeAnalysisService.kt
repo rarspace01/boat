@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * with ffprobe, so [ReencodeEstimate] can tell roughly how much re-encoding them would save. Nothing changes in the
  * library. It needs the library as a local folder (e.g. an rclone mount) and takes long, so it runs on its own thread,
  * one at a time, and can be stopped. What was read so far is shown while it runs. What ffprobe read is kept in the
- * [ProbeCache] (in `CACHE_DIR`, shared with the duplicate cleanup), so the next run only reads the files which are new
+ * [ProbeCache] (in MongoDB, shared with the duplicate cleanup), so the next run only reads the files which are new
  * or changed. The subtitle tracks and the subtitle files next to the videos are read along, for the check for videos
  * without subtitles ([MissingSubtitles]).
  */

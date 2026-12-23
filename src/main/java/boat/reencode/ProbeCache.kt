@@ -1,91 +1,55 @@
 package boat.reencode
 
-import boat.core.AtomicFile
-import boat.core.LoggerDelegate
-import com.google.gson.Gson
+import boat.core.CacheStore
+import boat.core.LegacyCacheFile
+import boat.core.MongoCacheStore
+import boat.core.StoredCache
+import org.springframework.data.mongodb.core.MongoTemplate
 import java.io.File
 import java.util.Objects
 
 /**
  * What ffprobe read of the videos of the library, by their path below the library root, for the re-encode analysis and
  * the duplicate cleanup ([CachedVideoProbes]), one instance for both ([ProbeCacheConfiguration]). An entry only counts while the
- * file has the same size and time it had when it was read, a replaced file is read again. Kept in [file] (null only
- * in memory), which is written every [saveEvery] new entries as well, so a restart in the middle of a long run doesn't
- * lose what was read.
+ * file has the same size and time it had when it was read, a replaced file is read again. Kept in the [store] (MongoDB,
+ * null only in memory), which is written every [saveEvery] new entries as well, so a restart in the middle of a long
+ * run doesn't lose what was read. The [legacyFile] it was kept in before is taken over once, see [StoredCache].
  */
-class ProbeCache(private val file: File?, private val saveEvery: Int = 500) {
+class ProbeCache(store: CacheStore<Entry>?, legacyFile: File? = null, saveEvery: Int = 500) {
 
-    private data class Entry(val size: Long, val modified: Long, val streams: MediaStreams)
+    data class Entry(val size: Long, val modified: Long, val streams: MediaStreams)
 
-    private class Content(val version: Int, val entries: Map<String, Entry>)
+    // Gson fills an entry without its streams with null, past Kotlin's non-null type, so only a runtime check sees it
+    private val entries = StoredCache(
+        "ffprobe cache", store, saveEvery, legacyFile?.let { LegacyCacheFile(it, "entries", VERSION, Entry::class.java) },
+    ) { Objects.nonNull(it.streams) }
 
-    private val lock = Any()
-    private var entries: MutableMap<String, Entry>? = null
-    private var unsaved = 0
+    fun get(relativePath: String, size: Long, modified: Long): MediaStreams? =
+        entries[relativePath]?.takeIf { it.size == size && it.modified == modified }?.streams
 
-    private fun loaded(): MutableMap<String, Entry> = entries ?: load().also { entries = it }
+    fun put(relativePath: String, size: Long, modified: Long, streams: MediaStreams) =
+        entries.put(relativePath, Entry(size, modified, streams))
 
-    private fun load(): MutableMap<String, Entry> {
-        val source = file?.takeIf { it.isFile } ?: return HashMap()
-        return try {
-            val content = source.bufferedReader().use { gson.fromJson(it, Content::class.java) }
-            if (content?.version == VERSION) HashMap(content.entries.filterValues { hasStreams(it) }) else HashMap()
-        } catch (e: Exception) {
-            logger.warn("the re-encode probe cache {} can't be read, starting empty: {}", source, e.message)
-            HashMap()
-        }
-    }
-
-    /** Gson fills an entry without its streams with null, past Kotlin's non-null type, so only a runtime check sees it. */
-    private fun hasStreams(entry: Entry): Boolean = Objects.nonNull(entry.streams)
-
-    fun get(relativePath: String, size: Long, modified: Long): MediaStreams? = synchronized(lock) {
-        loaded()[relativePath]?.takeIf { it.size == size && it.modified == modified }?.streams
-    }
-
-    fun put(relativePath: String, size: Long, modified: Long, streams: MediaStreams) {
-        synchronized(lock) {
-            loaded()[relativePath] = Entry(size, modified, streams)
-            if (++unsaved >= saveEvery) save()
-        }
-    }
-
-    val size: Int get() = synchronized(lock) { loaded().size }
+    val size: Int get() = entries.size
 
     /** Forgets the files below the [categories] folders which are not in [existing], the ones which are gone. */
-    fun retainOnly(categories: List<String>, existing: Set<String>) {
-        synchronized(lock) {
-            val removed = loaded().keys.removeIf { path -> categories.any { path.startsWith("$it/") } && path !in existing }
-            if (removed) unsaved++
-        }
-    }
+    fun retainOnly(categories: List<String>, existing: Set<String>) =
+        entries.removeIf { path -> categories.any { path.startsWith("$it/") } && path !in existing }
 
-    fun save() {
-        synchronized(lock) {
-            val target = file?.absoluteFile ?: return
-            val current = entries ?: return
-            if (unsaved == 0) return
-            try {
-                AtomicFile.write(target) { gson.toJson(Content(VERSION, current), it) }
-                unsaved = 0
-            } catch (e: Exception) {
-                logger.warn("the re-encode probe cache can't be written to {}: {}", target, e.message)
-            }
-        }
-    }
+    fun save() = entries.save()
 
     companion object {
-        private val logger by LoggerDelegate()
-        private val gson = Gson()
-
         /**
-         * Raised when what is kept of a file changes, an older file is dropped. 2: the bitrates the duplicate cleanup
+         * Raised when what is kept of a file changes, an older entry is dropped. 2: the bitrates the duplicate cleanup
          * compares ([MediaStreams.videoStreamBitrate], [MediaStreams.containerBitrate]).
          */
         private const val VERSION = 2
+        const val COLLECTION = "ffprobe_cache"
         const val FILE_NAME = "reencodeProbeCache.json"
 
-        /** The cache file in `CACHE_DIR`, in the working directory if it isn't set (like the media cache). */
+        fun store(template: MongoTemplate): CacheStore<Entry> = MongoCacheStore(template, COLLECTION, VERSION, Entry::class.java)
+
+        /** The file it was kept in before, in `CACHE_DIR` or the working directory. */
         fun file(cacheDir: String?): File = cacheDir?.takeIf { it.isNotBlank() }?.let { File(it, FILE_NAME) } ?: File(FILE_NAME)
     }
 }
