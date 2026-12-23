@@ -120,6 +120,15 @@ internal class CloudFileServiceProcessTest {
     }
 
     @Test
+    fun `should delete a folder with its files`(@TempDir tempDir: Path) {
+        val dir = tempDir.toFile()
+        val arguments = File(dir, "arguments")
+
+        assertThat(CloudFileService(RcloneClient(fakeRclone(dir, """echo "$@" > '${arguments.path}'"""))).deleteDirectory("remote:Library/Series-Shows/A/x")).isNull()
+        assertThat(arguments.readText().trim()).isEqualTo("purge remote:Library/Series-Shows/A/x")
+    }
+
+    @Test
     fun `should list the folders and delete an empty one`(@TempDir tempDir: Path) {
         val dir = tempDir.toFile()
         val arguments = File(dir, "arguments")

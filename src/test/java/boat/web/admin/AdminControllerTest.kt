@@ -288,12 +288,46 @@ internal class AdminControllerTest {
         assertThat(page).contains("A/Arapef.&lt;2009&gt;.mkv", "<b>1 file(s)</b>", "I/Ivakisaka/", "Opave Show/", "I/loose.mkv", "stray.mkv",
             "<b>2 folder(s), 2 loose file(s)</b>", "Done.")
         assertThat(page).doesNotContain("{tmdb-1}", "extra.mkv", "{tvdb-3}", "{tmdb-4}")
-        // the files can be deleted from the list, in a new tab so the list stays, the show folders can't
+        // the files can be deleted from the list, in a new tab so the list stays, the show folders too
         fun deleteForm(path: String) = "target=\"_blank\"><input type=\"hidden\" name=\"path\" value=\"$path\">"
         assertThat(page).contains(
             deleteForm("Movies/A/Arapef.&lt;2009&gt;.mkv"), deleteForm("Series-Shows/I/loose.mkv"), deleteForm("Series-Shows/stray.mkv")
         )
         assertThat(page.split("action=\"./deleteFile\"")).hasSize(4)
+        assertThat(page).contains(deleteForm("Series-Shows/I/Ivakisaka"), deleteForm("Series-Shows/Opave Show"))
+        assertThat(page.split("action=\"./deleteSeriesFolder\"")).hasSize(3)
+    }
+
+    @Test
+    fun shouldDeleteASeriesFolderWithoutAnIdAndForgetItsListing() {
+        every { cloudFileService.deleteDirectory(any()) } returns null
+
+        assertThat(location(fileBrowser.deleteSeriesFolder("Series-Shows/I/Ivakisaka", auth("root"))))
+            .isEqualTo("./files?path=Series-Shows%2FI&message=deleted+the+folder+%5BSeries-Shows%2FI%2FIvakisaka%5D")
+        assertThat(location(fileBrowser.deleteSeriesFolder("Series-Shows/Opave Show", null))).contains("message=deleted")
+
+        verify { cloudFileService.deleteDirectory("remote:Library/Series-Shows/I/Ivakisaka") }
+        verify { cloudFileService.deleteDirectory("remote:Library/Series-Shows/Opave Show") }
+        verify { libraryIndex.forget("remote:Library/Series-Shows/I/") }
+    }
+
+    @Test
+    fun shouldOnlyDeleteSeriesFoldersWithoutAnId() {
+        listOf(
+            "Series-Shows", "Series-Shows/I", "Series-Shows/0-9", "Series-Shows/I/Ivakisaka {tvdb-3}", "Series-Shows/I/Ivakisaka/Season 1",
+            "Series-Shows/Opave Show/Season 1", "Movies", "Movies/A/Arapef", "Other/I/Ivakisaka",
+        ).forEach { path ->
+            assertThat(location(fileBrowser.deleteSeriesFolder(path, auth("root")))).describedAs(path).contains("only+series+folders+without+ID")
+        }
+        verify(exactly = 0) { cloudFileService.deleteDirectory(any()) }
+    }
+
+    @Test
+    fun shouldForgetTheListingOfASeriesFolderWhichWasOnlyPartlyDeleted() {
+        every { cloudFileService.deleteDirectory(any()) } returns "rclone took too long"
+
+        assertThat(location(fileBrowser.deleteSeriesFolder("Series-Shows/I/Ivakisaka", auth("root")))).contains("could+not+delete", "rclone+took+too+long")
+        verify { libraryIndex.forget("remote:Library/Series-Shows/I/") }
     }
 
     @Test

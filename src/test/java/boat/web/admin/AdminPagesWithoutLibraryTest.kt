@@ -58,10 +58,12 @@ internal class AdminPagesWithoutLibraryTest {
     fun shouldChangeNothingWithoutTheLibrary(root: String?) {
         libraryRoot = root
         listOf(
-            fileBrowser.deleteFile("Movies/A/Arapef.mkv", admin), fileBrowser.renameFile("Movies/A/Arapef.mkv", "Movies/A/Opave.mkv", admin),
+            fileBrowser.deleteFile("Movies/A/Arapef.mkv", admin), fileBrowser.deleteSeriesFolder("Series-Shows/A/Arapef", admin),
+            fileBrowser.renameFile("Movies/A/Arapef.mkv", "Movies/A/Opave.mkv", admin),
             libraryCleanup.deleteEmptyFolders(admin), libraryCleanup.deleteOrphanSubtitles(admin, true), libraryCleanup.deleteAndQueue("Movies/A/Arapef.mkv", admin),
         ).forEach { assertThat(location(it)).contains("RCLONEDIR is not set") }
         verify(exactly = 0) { cloudFileService.deleteFile(any()) }
+        verify(exactly = 0) { cloudFileService.deleteDirectory(any()) }
     }
 
     @Test
@@ -69,6 +71,7 @@ internal class AdminPagesWithoutLibraryTest {
         libraryRoot = "remote:Library"
         listOf("", "/", "../Other", "Movies/../../Other").forEach { path ->
             assertThat(location(fileBrowser.deleteFile(path, admin))).describedAs(path).contains("invalid path")
+            assertThat(location(fileBrowser.deleteSeriesFolder(path, admin))).describedAs(path).contains("invalid path")
             assertThat(location(libraryCleanup.deleteAndQueue(path, null))).describedAs(path).contains("invalid path")
             assertThat(location(fileBrowser.renameFile(path, "Movies/A/Opave.mkv", null))).describedAs(path).contains("invalid path")
             assertThat(location(fileBrowser.renameFile("Movies/A/Arapef.mkv", path, null))).describedAs(path).contains("invalid path")
