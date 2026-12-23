@@ -25,7 +25,7 @@ repositories {
     mavenCentral()
 }
 
-val springBootVersion = "4.2.0"
+val springBootVersion = "4.2.1"
 val kotlinVersion = "2.5.0"
 
 dependencies {
