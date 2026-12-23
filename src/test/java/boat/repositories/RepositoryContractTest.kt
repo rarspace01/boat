@@ -33,8 +33,10 @@ import boat.search.StoredFakeReleases
 import boat.subtitles.MongoSpokenLanguageStore
 import boat.subtitles.MongoSubtitleDownloadStore
 import boat.subtitles.MongoSubtitleFitStore
+import boat.subtitles.MongoSubtitleEmbedStore
 import boat.subtitles.MongoTranscriptionStore
 import boat.subtitles.SpokenLanguageRecord
+import boat.subtitles.SubtitleEmbedRecord
 import boat.subtitles.SubtitleFitRecord
 import boat.subtitles.TranscriptionService
 import boat.subtitles.TranscriptionState
@@ -187,11 +189,24 @@ internal abstract class RepositoryContractTest {
 
     @Test
     fun shouldKeepTheLanguagesHeardInTheVideos() {
-        val record = SpokenLanguageRecord("de5b6c81061e89f8", "ja", "0000000000020000", 131_072)
+        val record = SpokenLanguageRecord("de5b6c81061e89f8", "ja", "0000000000020000", 131_072, "small")
         MongoSpokenLanguageStore(template).save(record)
         MongoSpokenLanguageStore(template).save(record)
 
         assertThat(MongoSpokenLanguageStore(template).records()).containsExactly(record)
+    }
+
+    @Test
+    fun shouldKeepTheSubtitlesToBePutIntoTheVideos() {
+        val store = MongoSubtitleEmbedStore(template)
+        val record = SubtitleEmbedRecord("Movies/Kebi/Kebi.ja.srt", "Movies/Kebi/Kebi.mkv", "Kebi.ja.srt", "ja", 1)
+        store.save(record)
+        store.save(record.copy(problem = "no space"))
+        assertThat(store.records()).containsExactly(record.copy(problem = "no space"))
+
+        store.delete(record.id)
+        store.delete(record.id)
+        assertThat(store.records()).isEmpty()
     }
 
     @Test

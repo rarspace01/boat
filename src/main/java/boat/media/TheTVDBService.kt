@@ -150,6 +150,16 @@ class TheTVDBService internal constructor(
         return parseSeriesPage(resetTokenIfEmpty(httpHelper.getPage(url, null, headers)))
     }
 
+    /** The language a movie was made in ("en"), null if TVDB doesn't know it. [findById] only knows the series. */
+    fun movieOriginalLanguage(id: String): String? {
+        val jwtToken = getToken() ?: return null
+        return parseOriginalLanguage(resetTokenIfEmpty(httpHelper.getPage("$baseUrl/movies/${urlEncode(id)}/extended?short=true", null, mapOf("Authorization" to "Bearer $jwtToken"))))
+    }
+
+    fun parseOriginalLanguage(pageContent: String?): String? = runCatching {
+        OriginalLanguage.code(JsonParser.parseString(pageContent).asJsonObject["data"].asJsonObject["originalLanguage"].asString)
+    }.getOrNull()
+
     /** The names of the official seasons (aired order) of a series by their number, empty if TVDB has none. */
     fun seasonNames(id: String): Map<Int, String> {
         val jwtToken = getToken() ?: return emptyMap()
@@ -326,6 +336,7 @@ class TheTVDBService internal constructor(
         val mediaItem = MediaItem(titleToUse, name, year, determineMediaType(type))
         mediaItem.aliases = parseAliases(jsonMediaObject)
         mediaItem.imdbId = parseImdbId(jsonMediaObject)
+        mediaItem.originalLanguage = OriginalLanguage.code(jsonMediaObject["primary_language"]?.takeIf { it.isJsonPrimitive }?.asString)
         mediaItem.posterUrl = (jsonMediaObject["image_url"] ?: jsonMediaObject["thumbnail"])?.takeIf { !it.isJsonNull }?.asString
             ?.takeIf { it.isNotBlank() }
         if (seasonCount != null) {

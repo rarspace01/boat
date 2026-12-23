@@ -27,6 +27,9 @@ data class MediaItem(
     /** Like "tt0123456", as far as TheTVDB tells it. */
     var imdbId: String? = null
 
+    /** The language the title was made in, a two letter code, null if the database doesn't tell it or for an older cache entry. */
+    var originalLanguage: String? = null
+
     /** The url of the poster (cover picture) at TMDB or TVDB, null if the search had none or for an older cache entry. */
     var posterUrl: String? = null
 

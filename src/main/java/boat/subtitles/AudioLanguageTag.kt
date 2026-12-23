@@ -4,7 +4,6 @@ import boat.core.LoggerDelegate
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 /**
  * Writes the spoken language into the first audio track of a video, the one the transcription clients listen to, for
@@ -25,29 +24,17 @@ class AudioLanguageTag(private val mkvpropedit: String = "mkvpropedit", private 
     }
 
     private fun isUntaggedMkv(video: File): Boolean {
-        val (exit, output) = run(ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index:stream_tags=language", "-of", "csv=p=0", video.absolutePath)
+        val answer = MediaTool.run(listOf(ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index:stream_tags=language", "-of", "csv=p=0", video.absolutePath))
             ?: return false
         // "1" without a language, "1,jpn" with one
-        return exit == 0 && output.trim().trimEnd(',').toIntOrNull() != null
+        return answer.exit == 0 && answer.output.trimEnd(',').toIntOrNull() != null
     }
 
     private fun editMkv(video: File, language: String): Boolean {
-        val (exit, output) = run(mkvpropedit, video.absolutePath, "--edit", "track:a1", "--set", "language=$language") ?: return false
+        val answer = MediaTool.run(listOf(mkvpropedit, video.absolutePath, "--edit", "track:a1", "--set", "language=$language")) ?: return false
         // 1: done, with warnings
-        if (exit > 1) logger.warn("the language of {} can't be written: {}", video, output.trim().takeLast(MAX_ERROR_LENGTH))
-        return exit <= 1
-    }
-
-    /** The exit code and the output of [command], null if it can't be run. It is never killed: it may be writing the video. */
-    private fun run(vararg command: String): Pair<Int, String>? = try {
-        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-        process.outputStream.close()
-        val output = process.inputStream.bufferedReader().readText()
-        process.waitFor(1, TimeUnit.HOURS)
-        process.exitValue() to output
-    } catch (e: Exception) {
-        logger.warn("{} can't be run, the language isn't written into the video: {}", command.first(), e.message)
-        null
+        if (answer.exit > 1) logger.warn("the language of {} can't be written: {}", video, answer.output.takeLast(MAX_ERROR_LENGTH))
+        return answer.exit <= 1
     }
 
     private fun editMp4(video: File, language: String): Boolean {

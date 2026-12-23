@@ -43,11 +43,13 @@ class SubtitleDownloadService internal constructor(
     private val onRejected: (String, String) -> Unit = { _, _ -> },
     /** Whether a video waits to be transcribed in a language or is worked on, see [TranscriptionService.isUnderway]. */
     private val isTranscribed: (String, String) -> Boolean = { _, _ -> false },
+    /** Called with the video, the subtitle file written next to it and its language. */
+    private val onWritten: (String, String, String) -> Unit = { _, _, _ -> },
 ) {
     @Autowired
     constructor(
         openSubtitles: OpenSubtitles, lookups: SubtitleLookupService, settings: BoatSettings, sync: SubtitleSync, store: SubtitleDownloadStore,
-        providers: OtherSubtitleProviders, transcriptions: TranscriptionService,
+        providers: OtherSubtitleProviders, transcriptions: TranscriptionService, embedding: SubtitleEmbedding,
     ) : this(
         openSubtitles,
         lookups,
@@ -60,6 +62,7 @@ class SubtitleDownloadService internal constructor(
         providers,
         { relativePath, language -> transcriptions.enqueueRejected(mapOf(relativePath to listOf(language))) },
         transcriptions::isUnderway,
+        embedding::written,
     )
 
     private val running = AtomicBoolean()
@@ -297,6 +300,7 @@ class SubtitleDownloadService internal constructor(
         val written = write(bytes, target(video, item, fileName))
             ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
         queue.done(item, written.name, clock())
+        onWritten(item.relativePath, written.name, item.language)
         downloadedThisRun.incrementAndGet()
         return null
     }
@@ -324,6 +328,7 @@ class SubtitleDownloadService internal constructor(
                         ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
                     logger.info("synced the subtitle of {} by {} s, it fits {} %", item.relativePath, result.offsetSeconds, percent(result.fit))
                     queue.done(item, written.name, clock(), result.fit)
+                    onWritten(item.relativePath, written.name, item.language)
                     downloadedThisRun.incrementAndGet()
                 }
             }

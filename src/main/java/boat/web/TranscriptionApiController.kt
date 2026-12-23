@@ -97,7 +97,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         }
         val name = clientName(authentication, client) ?: return answer(HttpStatus.BAD_REQUEST, "client: 1-64 letters, digits or . _ @ -")
         val video = when (val found = transcriptions.video(id, name)) {
-            is TranscriptionService.Video.Found -> found.file
+            is TranscriptionService.Video.Found -> found
             TranscriptionService.Video.NotYours -> return answer(HttpStatus.CONFLICT, "the video is no longer this client's")
             TranscriptionService.Video.Gone -> {
                 // renamed or deleted since it was queued: it failed for good, the client would only get it again
@@ -106,7 +106,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
             }
             is TranscriptionService.Video.Unavailable -> return answer(HttpStatus.SERVICE_UNAVAILABLE, found.reason)
         }
-        val result = audio.stream(video) {
+        val result = audio.stream(video.file, video.languages) {
             response.status = HttpStatus.OK.value()
             response.contentType = AUDIO_FLAC
             response.outputStream
@@ -126,7 +126,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
                 if (!response.isCommitted) answer(HttpStatus.UNPROCESSABLE_CONTENT, result.reason)
                 // the end of a cleanly closed answer would look like a short film to the client: the connection is
                 // broken off instead, which it sees as an incomplete answer
-                else throw IllegalStateException("the sound of $video was cut off: ${result.reason}")
+                else throw IllegalStateException("the sound of ${video.file} was cut off: ${result.reason}")
         }
     }
 
@@ -155,9 +155,10 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         @RequestParam(value = "reason", required = false) reason: String?,
         authentication: Authentication,
         @RequestParam(value = "probability", required = false) probability: Double? = null,
+        @RequestParam(value = "model", required = false) model: String? = null,
     ): ResponseEntity<Any> {
         val name = clientName(authentication, client) ?: return badClient()
-        return if (transcriptions.skip(id, name, language?.ifBlank { null }, reason, probability)) ResponseEntity.noContent().build() else notYours()
+        return if (transcriptions.skip(id, name, language?.ifBlank { null }, reason, probability, model)) ResponseEntity.noContent().build() else notYours()
     }
 
     @PostMapping("/{id}/result")
@@ -168,6 +169,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         request: HttpServletRequest,
         authentication: Authentication,
         @RequestParam(value = "probability", required = false) probability: Double? = null,
+        @RequestParam(value = "model", required = false) model: String? = null,
     ): ResponseEntity<Any> {
         val name = clientName(authentication, client) ?: return badClient()
         // read at most one byte more than allowed, a longer body isn't read to its end
@@ -176,7 +178,7 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
             return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).contentType(MediaType.TEXT_PLAIN)
                 .body("at most ${TranscriptionService.MAX_SUBTITLE_BYTES} bytes")
         }
-        return when (val result = transcriptions.complete(id, name, srt, language, probability)) {
+        return when (val result = transcriptions.complete(id, name, srt, language, probability, model)) {
             is TranscriptionService.Result.Written -> ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("fileName" to result.fileName))
             TranscriptionService.Result.NotYours -> notYours()
             is TranscriptionService.Result.Unavailable -> unavailable(result.reason)

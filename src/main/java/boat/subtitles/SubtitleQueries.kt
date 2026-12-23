@@ -10,6 +10,10 @@ object SubtitleQueries {
     private val ID = Regex("""\{(tmdb|tvdb)-(\d+)}""", RegexOption.IGNORE_CASE)
     private val EPISODE = Regex("""(?i)(?<![a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})(?![0-9])""")
 
+    /** The id of the title of [relativePath] as its database knows it, e.g. "{tvdb-456}": of its file name or of the closest folder. */
+    fun titleId(relativePath: String): String? = relativePath.replace('\\', '/').split('/').asReversed()
+        .firstNotNullOfOrNull { ID.find(it) }?.value?.lowercase()
+
     /** Null if the path has no id, or a TVDB id without an episode (a movie of TheTVDB). */
     fun of(relativePath: String, seriesImdbId: (String) -> String?): SubtitleQuery? {
         val folders = relativePath.replace('\\', '/').split('/').dropLast(1)

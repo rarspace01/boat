@@ -32,6 +32,8 @@ data class TranscriptionRecord(
     val language: String? = null,
     val finishedAt: Long? = null,
     val languages: List<String> = emptyList(),
+    /** It misses the subtitle in its own language: if it speaks another one, that is wanted ([SubtitleFlow]). */
+    val followSpoken: Boolean = false,
 )
 
 /** [SKIPPED]: the video speaks none of the languages wanted (or nothing), it isn't transcribed nor offered again in them. */

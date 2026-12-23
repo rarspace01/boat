@@ -42,7 +42,7 @@ internal class TranscriptionServiceTest {
 
         assertThat(first.relativePath).isEqualTo("Series-Shows/D/Dobi/Dobi S01E01.mkv")
         assertThat(second.relativePath).isEqualTo("Movies/Kebi (2001)/Kebi.mkv")
-        assertThat(service.video(first.id, "anna/pc")).isEqualTo(TranscriptionService.Video.Found(dobi))
+        assertThat(service.video(first.id, "anna/pc")).isEqualTo(TranscriptionService.Video.Found(dobi, listOf("en")))
         assertThat(service.video(first.id, "bert/gpu")).isEqualTo(TranscriptionService.Video.NotYours)
         assertThat(service.video(second.id, "bert/gpu")).isEqualTo(TranscriptionService.Video.Gone)
         assertThat(service.claim("anna/pc")).isNull()
@@ -478,5 +478,33 @@ internal class TranscriptionServiceTest {
         // in the language it speaks it is handed out
         assertThat(service.enqueue(listOf("Movies/Dobi/Dobi (2001).mkv"), listOf("ja"))).isEqualTo(1)
         assertThat(service.claim("bert/gpu")!!.relativePath).isEqualTo("Movies/Dobi/Dobi (2001).mkv")
+    }
+
+    @Test
+    fun `should tell the other language only of a video queued to follow it`() {
+        val service = service()
+        val other = mutableListOf<String>()
+        service.onOtherLanguage = { path, language -> other += "$path $language" }
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("ja"))
+        service.enqueue(listOf("Movies/Dobi/Dobi.mkv"), listOf("ja"), followSpoken = true)
+
+        repeat(2) { service.skip(service.claim("anna/pc")!!.id, "anna/pc", "de", probability = 0.9) }
+        assertThat(other).containsExactly("Movies/Dobi/Dobi.mkv de")
+
+        // no speech: nothing to follow
+        service.enqueue(listOf("Movies/Opave/Opave.mkv"), listOf("ja"), followSpoken = true)
+        service.skip(service.claim("anna/pc")!!.id, "anna/pc", null)
+        assertThat(other).hasSize(1)
+    }
+
+    @Test
+    fun `should tell what it wrote`() {
+        val written = mutableListOf<String>()
+        val service = TranscriptionService(store, { currentLibrary() }, { canExtractAudio }, { now }, onWritten = { video, subtitle, language -> written += "$video $subtitle $language" })
+        service.enqueue(listOf("Movies/Opave/Opave.mkv"))
+
+        service.complete(service.claim("anna/pc")!!.id, "anna/pc", srt, "en")
+
+        assertThat(written).containsExactly("Movies/Opave/Opave.mkv Opave.en.srt en")
     }
 }

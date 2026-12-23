@@ -305,6 +305,7 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
         if (title != null || originalTitle != null) {
             val mediaItem = MediaItem(title ?: originalTitle!!, originalTitle, year, mediaType)
             mediaItem.seasonCount = seasonCount
+            mediaItem.originalLanguage = OriginalLanguage.code(jsonMediaObject["original_language"]?.takeIf { !it.isJsonNull }?.asString)
             mediaItem.posterUrl = jsonMediaObject["poster_path"]?.takeIf { !it.isJsonNull }?.asString
                 ?.takeIf { it.startsWith("/") }?.let { "$POSTER_URL_PREFIX$it" }
             if (jsonMediaObject.has("id")) {

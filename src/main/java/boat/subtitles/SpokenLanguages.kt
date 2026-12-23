@@ -10,24 +10,34 @@ import java.util.concurrent.Executor
 
 /**
  * The languages the transcription clients heard in the videos ([heard]). They are kept by the hash of the file, so a
- * video renamed since isn't listened to again ([of]), and written into the video itself ([AudioLanguageTag]) unless
- * `TRANSCRIPTION_TAG_AUDIO` is false. That changes the hash the subtitle services know the video by, the one of before
- * is kept for them ([original]).
+ * video renamed since isn't listened to again ([of]), and written into the video itself ([AudioLanguageTag],
+ * [VideoNotes]) unless `TRANSCRIPTION_TAG_AUDIO` is false. Whatever boat changes in a video ([replace]) changes the hash
+ * the subtitle services know it by, the one of before is kept for them ([original]). What isn't in the database is read
+ * from the note in the video.
  */
 @Service
 class SpokenLanguages internal constructor(
     private val store: SpokenLanguageStore,
     private val executor: Executor,
+    /** Writes the language into the video, false if it was left as it is. */
     private val tag: (File, String) -> Boolean,
     private val hash: (File) -> String? = OpenSubtitlesHash::of,
+    private val writeNote: (File, VideoNote) -> Boolean = { _, _ -> false },
+    private val readNote: (File) -> VideoNote? = { null },
+    /** The audio track listened to for the languages wanted, see [AudioTracks.pick]. */
+    private val track: (File, List<String>) -> Int = { _, _ -> 0 },
 ) {
     @Autowired
-    constructor(store: SpokenLanguageStore, settings: BoatSettings) : this(store, AudioLanguageTag(), settings)
+    constructor(store: SpokenLanguageStore, settings: BoatSettings) : this(store, AudioLanguageTag(), VideoNotes(), settings)
 
-    private constructor(store: SpokenLanguageStore, tag: AudioLanguageTag, settings: BoatSettings) : this(
+    private constructor(store: SpokenLanguageStore, tag: AudioLanguageTag, notes: VideoNotes, settings: BoatSettings) : this(
         store,
         Executor { Thread.ofVirtual().start(it) },
         { video, language -> settings.transcriptionTagAudio && tag.write(video, language) },
+        OpenSubtitlesHash::of,
+        { video, note -> (settings.transcriptionTagAudio || settings.subtitleEmbed) && notes.write(video, note) },
+        notes::read,
+        AudioTracks()::pick,
     )
 
     /** The hash and size of a video before boat changed it. */
@@ -44,28 +54,64 @@ class SpokenLanguages internal constructor(
         }
     }
 
-    /** [video] speaks [language] (a two letter code): kept and written into it, in the background, one video at a time. */
-    fun heard(video: File, language: String) = executor.execute {
-        synchronized(writing) {
-            try {
-                keep(video, language)
-            } catch (e: Exception) {
-                logger.warn("the language {} of {} can't be kept: {}", language, video, e.message)
-            }
+    /**
+     * [video] speaks [language] (a two letter code): kept and written into it, in the background, one video at a time.
+     * Only for the first audio track: another one was listened to because it is tagged as one of the languages [wanted].
+     * [then] is called once the video is written, or if it can't be.
+     */
+    fun heard(video: File, language: String, model: String? = null, wanted: List<String> = emptyList(), then: () -> Unit = {}) = executor.execute {
+        try {
+            if (track(video, wanted) == 0) keep(video, language, model)
+        } catch (e: Exception) {
+            logger.warn("the language {} of {} can't be kept: {}", language, video, e.message)
+        }
+        then()
+    }
+
+    private fun keep(video: File, language: String, model: String?) = synchronized(writing) {
+        val size = video.length()
+        val before = hash(video)
+        val original = before?.let { original(video, it) ?: Original(it, size) }
+        // kept first, so it is known even if the video can't be written
+        if (before != null && original != null) save(SpokenLanguageRecord(before, language, original.hash, original.size, model))
+        writeInto(video, language)
+    }
+
+    /** Writes the [language] and the note into [video], for what of it the video can take. */
+    private fun writeInto(video: File, language: String?) {
+        val note = note(video)
+        replace(video) {
+            val tagged = language != null && tag(video, language)
+            val noted = note != null && writeNote(video, note)
+            if (tagged) logger.info("{} tagged as speaking {}", video, language)
+            video.takeIf { tagged || noted }
         }
     }
 
-    private fun keep(video: File, language: String) {
+    /**
+     * Runs [write], which gives the video as it is now (null if it didn't change), and keeps what is known of [video] for
+     * its new hash. One at a time, so two don't write the same video. With [annotate] the new file (e.g. a mkv made of an
+     * avi) gets the language and the note, too.
+     */
+    fun replace(video: File, annotate: Boolean = false, write: () -> File?): Unit = synchronized(writing) {
         val size = video.length()
         val before = hash(video)
-        val original = before?.let { original(it) ?: Original(it, size) }
-        // kept first, so it is known even if the video can't be written
-        if (before != null && original != null) save(SpokenLanguageRecord(before, language, original.hash, original.size))
-        if (!tag(video, language)) return
-        val after = hash(video)
-        if (after != null && original != null && after != before) save(SpokenLanguageRecord(after, language, original.hash, original.size))
-        logger.info("{} tagged as speaking {}", video, language)
+        val known = before?.let { records[it] ?: fromNote(video, it) ?: SpokenLanguageRecord(it, null, it, size) }
+        val written = write() ?: return
+        val after = hash(written)
+        if (known != null && after != null && after != before) save(known.copy(id = after))
+        if (annotate) writeInto(written, known?.language)
     }
+
+    /** What boat knows of [video], to be written into it. */
+    fun note(video: File): VideoNote? {
+        val current = hash(video) ?: return null
+        val known = records[current] ?: fromNote(video, current) ?: return VideoNote(null, null, current, video.length())
+        return VideoNote(known.language, known.model, known.originalHash, known.originalSize)
+    }
+
+    private fun fromNote(video: File, current: String): SpokenLanguageRecord? =
+        readNote(video)?.let { SpokenLanguageRecord(current, it.language, it.hash, it.size, it.model) }
 
     private fun save(record: SpokenLanguageRecord) {
         records[record.id] = record
@@ -82,8 +128,19 @@ class SpokenLanguages internal constructor(
         return runCatching { hash(video) }.getOrNull()?.let { records[it]?.language }
     }
 
-    /** What the video with the hash [current] was before boat changed it, null if it isn't known. */
-    fun original(current: String): Original? = records[current]?.let { Original(it.originalHash, it.originalSize) }
+    /**
+     * The language [video] is known to speak if it is none of [wanted], so listening to it is for nothing. Null as well
+     * if another audio track is tagged with one of them.
+     */
+    fun speaksOther(video: File, wanted: List<String>): String? {
+        if (!video.isFile) return null
+        val spoken = of(video) ?: readNote(video)?.language ?: return null
+        return spoken.takeIf { it !in wanted && track(video, wanted) == 0 }
+    }
+
+    /** What [video] with the hash [current] was before boat changed it, null if it didn't. */
+    fun original(video: File, current: String): Original? =
+        (records[current] ?: fromNote(video, current))?.let { Original(it.originalHash, it.originalSize) }
 
     companion object {
         private val logger by LoggerDelegate()

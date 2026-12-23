@@ -40,6 +40,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `SUBTITLE_SYNC_MIN_FIT_PERCENT` | `50` | how well (0–100, beyond chance) a subtitle found by id has to lie on the speech of its video after syncing to be kept |
 | `TRANSCRIPTION_MAX_EXTRACTIONS` | `3` | how many videos (1 to 16) boat extracts the sound of at once for the transcription clients, each reads its whole video from the library |
 | `TRANSCRIPTION_TAG_AUDIO` | `true` | write the language a transcription client heard into the first audio track of a mkv or mp4 which has none, `false` leaves the videos as they are (e.g. on an rclone mount, which may upload the whole file again); see [Transcribing with faster-whisper](#transcribing-with-faster-whisper) |
+| `SUBTITLE_EMBED` | `true` | put the subtitles boat downloads or transcribes into their videos (an avi becomes a mkv) and delete the file next to them, `false` leaves them as files; see [Adding the missing subtitles](#adding-the-missing-subtitles) |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
 | `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`) and of what `ffprobe` read of the videos for the re-encode estimate, the missing subtitles and the duplicates (`reencodeProbeCache.json`) and of what OpenSubtitles had for them (`subtitleLookupCache.json`); the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
@@ -295,6 +296,36 @@ TVDB/TMDB which is named after them ("PART2"): the words of the title which aren
 all in the name of exactly one season. The names of the seasons are only looked up for such titles. To fix a show
 which is already in the library, tick *also check the files which already have an id*.
 
+## Adding the missing subtitles
+
+*Add missing subtitles* in the admin panel gives every movie and episode a subtitle in its own language, with one button:
+
+1. It reads the videos with `ffprobe` (those read before only if they changed) and asks TMDB or TVDB, by the
+   `{tmdb-…}`/`{tvdb-…}` in the name of the folder or file, which language each title was made in. That is kept in the media cache. A title
+   without an id or a language takes English.
+2. A video has its subtitle if there is one in that language in it or next to it; image subtitles and those without a
+   language count, forced ones don't.
+3. The others are looked up in that language, by the hash of the file and by the id of the title. A hash match is
+   downloaded as it is, one found by id is synced with ffsubsync and only kept if it fits
+   (see [Videos without subtitles](#videos-without-subtitles)).
+4. What wasn't found or didn't fit is [transcribed](#transcribing-with-faster-whisper). Of several audio tracks the one
+   tagged with the original language is listened to, else the first.
+5. A file which turns out to speak another language (a dub) gets a subtitle in that one: it is looked up again in it, and
+   transcribed if there is none.
+
+A video whose lookup got no answer isn't transcribed, start it again later for those. It only runs when started. `SUBTITLE_LANGUAGES`
+doesn't matter for it, that is for the subtitles in other languages of the next section.
+
+The srt files boat writes from then on, also those of the next sections, are put into the videos afterwards, one at a time (`SUBTITLE_EMBED=false` leaves
+them as files): a mkv with `mkvmerge` (of [MKVToolNix](https://mkvtoolnix.download)), a mp4 with `ffmpeg`, an avi becomes a mkv. Nothing is encoded again,
+but the whole video is written once more next to the old one, so there has to be space for it. It only takes the
+place of the old one after it was read back with all its tracks and chapters and its length; then the srt is deleted. If
+anything is wrong, the video and the srt stay as they were and the page tells why. A hard link to the video keeps the old file.
+
+boat also writes into the video which language whisper heard, the model, and the hash and size the file had before, as the tag
+`BOAT` of a mkv and into the comment of a mp4: `boat: spoken=ja; by=whisper large-v3-turbo; osdb=…; size=…`. So OpenSubtitles can
+still be asked by the hash, even without boat's database.
+
 ## Videos without subtitles
 
 *Missing subtitles* in the admin panel lists the series (and, if asked, the movies) whose videos have no subtitles, in
@@ -380,7 +411,7 @@ One without an audio track is not queued; if it is found out only when its sound
 boat doesn't transcribe itself: clients on other machines (a faster cpu, a gpu) do, as many as there are, each on
 another video. The page queues the videos, all of those without a downloadable subtitle or one by one; the queue is kept in
 MongoDB over restarts. A client takes the next video from boat and gets its sound from boat: `ffmpeg` (in the Docker
-image) sends the first audio track as 16 kHz mono FLAC as it reads the video, what whisper listens to, about 150–200 MB
+image) sends the first audio track (or the first one tagged with a language it was queued for) as 16 kHz mono FLAC as it reads the video, what whisper listens to, about 150–200 MB
 for a two hour film whatever the track. A track with a center channel (5.1, 7.1) is mixed from the dialogue: the
 center with some of the front left and right, without the surround and LFE. boat extracts the sound of three videos at
 once (`TRANSCRIPTION_MAX_EXTRACTIONS`), further clients ask again every 10 s until it is their turn. A video is only transcribed in the spoken languages it was queued for

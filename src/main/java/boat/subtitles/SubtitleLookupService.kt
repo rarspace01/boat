@@ -46,7 +46,7 @@ class SubtitleLookupService internal constructor(
     private val workers: Int = 1,
     private val providers: List<SubtitleProvider> = emptyList(),
     /** What a video boat wrote its language into was before ([SpokenLanguages.original]), by its hash now. */
-    private val original: (String) -> SpokenLanguages.Original? = { null },
+    private val original: (File, String) -> SpokenLanguages.Original? = { _, _ -> null },
 ) {
     /** One for each of the [providers], kept from one lookup to the next, until the day ends ([breakersOfToday]). */
     private val breakers: Map<String, CircuitBreaker> = providers.associate { provider ->
@@ -184,14 +184,18 @@ class SubtitleLookupService internal constructor(
      * Looks the [videos] (paths below [libraryFolder]) up in [languages] (two letter codes). False if a lookup is
      * running, there is nothing to look up or no api key.
      */
+    fun lookup(libraryFolder: File, videos: List<String>, languages: List<String>): Boolean = lookup(libraryFolder, videos.associateWith { languages })
+
+    /** Looks each of the [videos] up in the languages of its own. */
     @Synchronized
-    fun lookup(libraryFolder: File, videos: List<String>, languages: List<String>): Boolean {
-        if (state is State.Running || videos.isEmpty() || languages.isEmpty() || !isConfigured) return false
+    fun lookup(libraryFolder: File, videos: Map<String, List<String>>): Boolean {
+        val languages = videos.values.flatten().distinct()
+        if (state is State.Running || languages.isEmpty() || !isConfigured) return false
         val running = State.Running(clock(), videos.size, languages, listOfNotNull(OPENSUBTITLES.takeIf { usesOpenSubtitles }) + providerNames)
         currentState = running
         executor.execute {
             currentState = try {
-                run(libraryFolder, videos, running)
+                run(libraryFolder, videos.toList(), running)
             } catch (e: Exception) {
                 logger.error("the subtitle lookup failed", e)
                 done(running, "the subtitle lookup failed: ${e.message}")
@@ -200,6 +204,15 @@ class SubtitleLookupService internal constructor(
             }
         }
         return true
+    }
+
+    /** Looks one video up at once, also while others are looked up. False if it got no answer. */
+    fun lookupNow(libraryFolder: File, relativePath: String, languages: List<String>): Boolean {
+        if (!isConfigured) return false
+        val running = State.Running(clock(), 1, languages, listOfNotNull(OPENSUBTITLES.takeIf { usesOpenSubtitles }) + providerNames)
+        lookUp(libraryFolder, relativePath, languages, running, AtomicInteger())
+        cache.save()
+        return result(relativePath, File(libraryFolder, relativePath).length())?.languages?.containsAll(languages) == true
     }
 
     /** Stops the running lookup after the video being looked up, what was found is kept. False if none is running. */
@@ -217,7 +230,7 @@ class SubtitleLookupService internal constructor(
         running.hashMillis, running.searchMillis, running.sourceMillis,
     )
 
-    private fun run(libraryFolder: File, videos: List<String>, running: State.Running): State {
+    private fun run(libraryFolder: File, videos: List<Pair<String, List<String>>>, running: State.Running): State {
         val next = AtomicInteger()
         val failedInARow = AtomicInteger()
         val problem = AtomicReference<String?>()
@@ -227,7 +240,8 @@ class SubtitleLookupService internal constructor(
             while (!running.stopRequested && problem.get() == null) {
                 val index = next.getAndIncrement()
                 if (index >= videos.size) break
-                lookUp(libraryFolder, videos[index], running, failedInARow)?.let { problem.compareAndSet(null, it) }
+                val (relativePath, languages) = videos[index]
+                lookUp(libraryFolder, relativePath, languages, running, failedInARow)?.let { problem.compareAndSet(null, it) }
                 running.doneCount.incrementAndGet()
             }
         }
@@ -243,12 +257,12 @@ class SubtitleLookupService internal constructor(
     }
 
     /** Looks one video up. Why the whole lookup has to stop, if it has to. */
-    private fun lookUp(libraryFolder: File, relativePath: String, running: State.Running, failedInARow: AtomicInteger): String? {
+    private fun lookUp(libraryFolder: File, relativePath: String, languages: List<String>, running: State.Running, failedInARow: AtomicInteger): String? {
         val file = File(libraryFolder, relativePath)
         if (!file.isFile) return null
         val size = file.length()
         val modified = file.lastModified()
-        if (cache.get(relativePath)?.isValid(size, modified, running.languages, clock(), providerNames) == true) {
+        if (cache.get(relativePath)?.isValid(size, modified, languages, clock(), providerNames) == true) {
             running.fromCacheCount.incrementAndGet()
             return null
         }
@@ -262,18 +276,18 @@ class SubtitleLookupService internal constructor(
         running.hashed(System.nanoTime() - hashStart)
         if (hash == null) {
             // too small to be hashed, nobody has it
-            cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, null, running.languages, clock().toEpochMilli(), emptyList(), providers = providerNames))
+            cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, null, languages, clock().toEpochMilli(), emptyList(), providers = providerNames))
             return null
         }
         val searchStart = System.nanoTime()
         // the services know the video as it was released, not with the language boat wrote into it
-        val released = original(hash) ?: SpokenLanguages.Original(hash, size)
-        val (search, answered) = search(relativePath, released.hash, released.size, running)
+        val released = original(file, hash) ?: SpokenLanguages.Original(hash, size)
+        val (search, answered) = search(relativePath, released.hash, released.size, languages, running)
         running.searched(System.nanoTime() - searchStart)
         return when (search) {
             is SubtitleSearch.Found -> {
                 failedInARow.set(0)
-                cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, hash, running.languages, clock().toEpochMilli(), search.matches, providers = answered))
+                cache.put(relativePath, SubtitleLookupCache.Lookup(size, modified, hash, languages, clock().toEpochMilli(), search.matches, providers = answered))
                 null
             }
             is SubtitleSearch.Refused -> "OpenSubtitles refused the api key (HTTP ${search.status}), check OPENSUBTITLES_APIKEY"
@@ -296,9 +310,8 @@ class SubtitleLookupService internal constructor(
      * Without OpenSubtitles the lookup failed if none of them answered.
      */
     private fun search(
-        relativePath: String, hash: String, size: Long, running: State.Running,
+        relativePath: String, hash: String, size: Long, languages: List<String>, running: State.Running,
     ): Pair<SubtitleSearch, List<String>> {
-        val languages = running.languages
         val id = runCatching { query(relativePath) }.getOrNull()
         val fromOpenSubtitles = if (!usesOpenSubtitles) SubtitleSearch.Found(emptyList()) else {
             val start = System.nanoTime()

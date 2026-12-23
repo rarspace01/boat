@@ -126,6 +126,13 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   from being transcribed, they are wrong too often; only what a client heard does (`SpokenLanguages`).
 - Writing it changes the hash of the video. The one of before is kept (`SpokenLanguageRecord`), the subtitle services are
   asked with it. Another program which hashes the file itself (a player, Bazarr) finds no hash match for it any more.
+- Adding the missing subtitles (`SubtitleFlow`) takes the language the title was made in, but whisper can only write what
+  is spoken: once a client heard another language, that one counts. Until then a dub may get a subtitle in the original
+  language, if one is found. The tag of the audio isn't trusted to tell a dub, only to pick one of several tracks.
+- If neither TMDB nor TVDB tells the language of any title the run ends: English would be wrong for all others.
+- A subtitle is put into its video by writing the whole container again (`SubtitleEmbedder`), a mkv or mp4 can't take one
+  in place. The srt is written first and only deleted once the new file was checked. An avi becomes a mkv, players read no
+  subtitle in an avi. What else was queued for the avi by its old name is dropped, the next run finds the mkv. Only the srt files written since then are taken, not those which were in the library before.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

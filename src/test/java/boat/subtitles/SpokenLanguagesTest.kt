@@ -32,11 +32,11 @@ internal class SpokenLanguagesTest {
         val hash = OpenSubtitlesHash.of(renamed)!!
         assertThat(hash).isNotEqualTo(released.hash)
         assertThat(restarted.of(renamed)).isEqualTo("ja")
-        assertThat(restarted.original(hash)).isEqualTo(released)
+        assertThat(restarted.original(renamed, hash)).isEqualTo(released)
 
         // changed once more, the services still know the first one
         restarted.heard(renamed, "ja")
-        assertThat(restarted.original(OpenSubtitlesHash.of(renamed)!!)).isEqualTo(released)
+        assertThat(restarted.original(renamed, OpenSubtitlesHash.of(renamed)!!)).isEqualTo(released)
     }
 
     @Test
@@ -47,6 +47,28 @@ internal class SpokenLanguagesTest {
 
         assertThat(languages.of(video)).isEqualTo("de")
         assertThat(languages.of(File(library, "gone.mkv"))).isNull()
-        assertThat(languages.original("0000000000000000")).isNull()
+        assertThat(languages.original(video, "0000000000000000")).isNull()
+    }
+
+    @Test
+    fun `should read the note in the video when the database is lost`() {
+        val note = VideoNote("ja", "large-v3-turbo", "de5b6c81061e89f8", 4711)
+        val languages = SpokenLanguages(store, { it.run() }, { _, _ -> false }, readNote = { note })
+
+        assertThat(languages.speaksOther(video, listOf("de"))).isEqualTo("ja")
+        assertThat(languages.speaksOther(video, listOf("ja"))).isNull()
+        assertThat(languages.original(video, "0")).isEqualTo(SpokenLanguages.Original("de5b6c81061e89f8", 4711))
+        assertThat(languages.note(video)).isEqualTo(note)
+    }
+
+    @Test
+    fun `should not take the language of a tagged second track for the one of the first`() {
+        val languages = SpokenLanguages(store, { it.run() }, { _, _ -> error("not the first") }, track = { _, wanted -> if ("ja" in wanted) 1 else 0 })
+        var done = false
+
+        languages.heard(video, "ja", wanted = listOf("ja")) { done = true }
+
+        assertThat(done).isTrue()
+        assertThat(languages.of(video)).isNull()
     }
 }

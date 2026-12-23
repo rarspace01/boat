@@ -78,7 +78,7 @@ internal class SubtitleLookupServiceTest {
             }
         }
         val service = SubtitleLookupService(openSubtitles, cache, { it.run() }, { now }, { it.nameWithoutExtension }, providers = listOf(provider),
-            original = { if (it == "tagged") SpokenLanguages.Original("released", 4711) else null })
+            original = { _, hash -> if (hash == "tagged") SpokenLanguages.Original("released", 4711) else null })
 
         service.lookup(base, listOf(path), listOf("de"))
 
