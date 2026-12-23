@@ -5,6 +5,8 @@ enum class TransferStatus(val string: String) {
         "\uD83C\uDFE0⬆️"
     ),
     READY_TO_BE_DOWNLOADED("\uD83C\uDFE0✔"), UPLOADING_TO_DRIVE("☁️⬆️"),
+    // finished at the multifilehoster, which has not enough traffic left to download it
+    WAITING_FOR_TRAFFIC("\uD83C\uDFE0⏳"),
     // the download from the multifilehoster to the drive failed too often, the files stay on the multifilehoster
     UPLOAD_TO_DRIVE_FAILED("☁️⛔"), ERROR("⚠⛔"), SERVER_ERROR("\uD83D\uDCBB\uD83D\uDC1B"), DELETED(
         "\uD83E\uDDF9"

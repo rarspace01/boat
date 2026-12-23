@@ -12,6 +12,7 @@ import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.media.MediaType
 import boat.transfer.Transfer
+import boat.transfer.TransferLifecycle
 import boat.transfer.TransferService
 import boat.transfer.TransferStatus
 import io.mockk.every
@@ -51,6 +52,7 @@ internal class DriveUploaderFailuresTest {
         every { transferService.getAll() } returns listOf(transfer)
         every { transferService.getById(transfer.id) } returns transfer
         every { hosters.hosterTransfers } returns listOf(hosterTransfer)
+        every { hosters.getRemainingTrafficInMBByHoster() } returns mapOf("Premiumize" to 1_000_000.0)
         every { cloudService.freeSpaceInBytes } returns null
         every { cloudService.isTargetFolderReady } returns true
         every { cloudService.buildDestinationPath(any(), any()) } returns Pair("K", "remote:/Series-Shows/K/")
@@ -224,6 +226,33 @@ internal class DriveUploaderFailuresTest {
         assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isNull()
 
         verify(exactly = 0) { hosters.getFiles(any()) }
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.WAITING_FOR_TRAFFIC)
+
+        // nothing is saved while it waits
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+        verify(exactly = 1) { transferService.save(any()) }
+
+        every { hosters.getRemainingTrafficInMBByHoster() } returns mapOf("Premiumize" to 1_000_000.0)
+        every { hosters.getFiles(any()) } returns listOf(episode())
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isEqualTo(transfer.id)
+    }
+
+    @Test
+    fun shouldNotCountAnUploadRefusedForTheTrafficAsFailed() {
+        // the hoster only finds out when it is asked for the links, like TorBox at its daily limit
+        transfer.failedUploadsToDrive = TransferLifecycle.MAX_UPLOAD_TO_DRIVE_RETRIES
+        every { hosters.getFiles(any()) } answers {
+            every { hosters.getRemainingTrafficInMBByHoster() } returns mapOf("Premiumize" to 0.0)
+            emptyList()
+        }
+
+        assertThat(uploader.checkForDownloadableTorrentsAndDownloadTheFirst()).isNull()
+
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.WAITING_FOR_TRAFFIC)
+        assertThat(transfer.failedUploadsToDrive).isEqualTo(TransferLifecycle.MAX_UPLOAD_TO_DRIVE_RETRIES)
+        // its size is unknown, it isn't tried either as long as there is no traffic at all
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+        verify(exactly = 1) { hosters.getFiles(any()) }
     }
 
     @Test

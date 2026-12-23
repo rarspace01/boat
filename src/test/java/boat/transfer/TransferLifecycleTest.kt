@@ -9,9 +9,11 @@ import boat.transfer.TransferLifecycle.moveTo
 import boat.transfer.TransferLifecycle.rejectedByHoster
 import boat.transfer.TransferLifecycle.restart
 import boat.transfer.TransferLifecycle.syncedWithHoster
+import boat.transfer.TransferLifecycle.trafficIsBack
 import boat.transfer.TransferLifecycle.uploadFailed
 import boat.transfer.TransferLifecycle.uploadInterrupted
 import boat.transfer.TransferLifecycle.uploading
+import boat.transfer.TransferLifecycle.waitForTraffic
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Duration
@@ -40,6 +42,7 @@ internal class TransferLifecycleTest {
 
         assertThat(allowed).containsExactlyInAnyOrder(
             TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.READY_TO_BE_DOWNLOADED, TransferStatus.UPLOAD_TO_DRIVE_FAILED,
+            TransferStatus.WAITING_FOR_TRAFFIC,
         )
     }
 
@@ -157,6 +160,23 @@ internal class TransferLifecycleTest {
         assertThat(transfer.failedUploadsToDrive).isEqualTo(MAX_UPLOAD_TO_DRIVE_RETRIES + 1)
         assertThat(transfer.feedbackMessage).isEqualTo("upload to drive failed 3 times, files kept on the multifilehoster")
         assertThat(transfer.speedBytesPerSecond).isZero()
+    }
+
+    @Test
+    fun shouldWaitForTrafficWhateverTheHosterSaysOfTheFinishedTorrent() {
+        val transfer = transfer(TransferStatus.UPLOADING_TO_DRIVE).apply { failedUploadsToDrive = 1 }
+
+        transfer.waitForTraffic()
+        transfer.syncedWithHoster(TransferStatus.READY_TO_BE_DOWNLOADED, 1.0, Duration.ZERO, 0, "remote-1")
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.WAITING_FOR_TRAFFIC)
+        assertThat(transfer.failedUploadsToDrive).isEqualTo(1)
+
+        transfer.trafficIsBack()
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+
+        transfer.waitForTraffic()
+        transfer.syncedWithHoster(TransferStatus.DELETED, 0.0, Duration.ZERO, 0, "remote-1")
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.DELETED)
     }
 
     @Test

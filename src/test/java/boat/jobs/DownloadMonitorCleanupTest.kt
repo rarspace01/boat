@@ -53,6 +53,7 @@ internal class DownloadMonitorCleanupTest {
     @Test
     fun shouldKeepAFinishedTorrentAtTheHosterAsLongAsItWaitsForTrafficOrSpace() {
         assertThat(isObsolete(transfer(TransferStatus.READY_TO_BE_DOWNLOADED, 30), atHoster = true)).isFalse
+        assertThat(isObsolete(transfer(TransferStatus.WAITING_FOR_TRAFFIC, 30), atHoster = true)).isFalse
     }
 
     @Test

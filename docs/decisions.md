@@ -53,6 +53,11 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   torrent, a finished one waits for traffic or space as long as it takes. A transfer waiting to be sent to a hoster
   (`ADDED`) is removed after 7 days, one whose torrent is gone from the hoster after a day; while a hoster lists no torrents at all (maybe a failure) its transfers are left alone.
   Torrents at the hoster without any transfer (e.g. added by hand) are never touched.
+- A finished transfer its hoster has not enough traffic for is `WAITING_FOR_TRAFFIC`, one of unknown size only if none is
+  left. The upload job (every 30 s) looks at them again and makes them `READY_TO_BE_DOWNLOADED` once there is enough; at
+  TorBox that is an hour after a refusal at the earliest. A failed upload doesn't count as a retry if the hoster has no
+  traffic left afterwards: that is why it failed, and it would otherwise be given up on before the traffic is back. A
+  hoster which doesn't answer has no traffic either, so its transfers wait too.
 - A torrent goes to a hoster which has it cached. At TorBox it goes there even if all active slots are taken: cached
   torrents don't count as active there (its changelog). Whether Premiumize takes them beyond its limit isn't known, so
   there they need a slot like the others.
