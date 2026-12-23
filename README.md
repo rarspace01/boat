@@ -218,8 +218,9 @@ median, 95th percentile and maximum per file). Look at the log, then run `delete
 *Low quality videos* in the admin panel lists the movies and episodes the library only has below 1080p, if `RCLONEDIR`
 is a local folder (e.g. a mounted library) and `ffprobe` is there. The resolution is the one of the video, not of the
 file name (a cropped 1920x800 is 1080p), and of several versions the best one counts. The videos are read by the same run
-as the re-encode estimate, a file read before is only read again if it changed. All of them are selected when it is done,
-*Queue the selected in better quality* queues them. A season whose episodes in the library are all below 1080p (at least
+as the re-encode estimate, a file read before is only read again if it changed; it can look at only the movies or only the
+series. When it is done the movies are selected and the series are not, as all series at once would be a lot to download
+(the links above the list select the series, all or none). *Queue the selected in better quality* queues them. A season whose episodes in the library are all below 1080p (at least
 two) is one entry for a season pack, which also brings the episodes the library doesn't have; without a pack its episodes
 are queued one by one.
 

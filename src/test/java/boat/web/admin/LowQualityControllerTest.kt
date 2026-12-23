@@ -57,8 +57,8 @@ internal class LowQualityControllerTest {
     fun `should tell that the library is not set or not local`() {
         every { analysis.state } returns ReencodeAnalysisService.State.Idle
         assertThat(controller.lowQualityPage()).contains("needs RCLONEDIR to be a local folder", "Nothing read yet.")
-        controller.analyseLowQuality(true)
-        verify(exactly = 0) { analysis.analyse(any(), any()) }
+        controller.analyseLowQuality("ALL")
+        verify(exactly = 0) { analysis.analyse(any(), any(), any()) }
 
         libraryRoot = null
         assertThat(controller.lowQualityPage()).contains("RCLONEDIR is not set")
@@ -68,23 +68,32 @@ internal class LowQualityControllerTest {
     fun `should start and stop the analysis`(@TempDir base: File) {
         libraryRoot = base.path
 
-        controller.analyseLowQuality(true)
+        listOf("MOVIES", "SERIES", null).forEach { controller.analyseLowQuality(it) }
         controller.stopLowQuality()
 
-        verify { analysis.analyse(base, true) }
+        verify { analysis.analyse(base, includeMovies = true, includeSeries = false) }
+        verify { analysis.analyse(base, includeMovies = false, includeSeries = true) }
+        verify { analysis.analyse(base, includeMovies = true, includeSeries = true) }
         verify { analysis.stop() }
     }
 
     @Test
-    fun `should select everything of low quality, a season as one`() {
+    fun `should list everything of low quality, a season as one, and select only the movies at first`() {
         analysed()
 
         val page = controller.lowQualityPage()
 
         assertThat(page).contains("1 movies and 3 episodes are only there below 1080p", "Season 1, all 2 episodes in the library: 480p-720p", "S02E01: 720p", "Arapef (2009)")
         assertThat(page).doesNotContain("Bogabo")
-        listOf("series-tvdb-1-S1", "series-tvdb-1-S2E1", "movie-tmdb-5").forEach { assertThat(checkbox(page, it)).contains("checked").doesNotContain("disabled") }
-        assertThat(checkbox(controller.lowQualityPage(select = "none"), "movie-tmdb-5")).doesNotContain("checked")
+        val series = listOf("series-tvdb-1-S1", "series-tvdb-1-S2E1")
+        fun selected(select: String?) = controller.lowQualityPage(select = select).let { shown ->
+            (series + "movie-tmdb-5").filter { "checked" in checkbox(shown, it) }
+        }
+        assertThat(selected(null)).containsExactly("movie-tmdb-5")
+        assertThat(selected("series")).isEqualTo(series)
+        assertThat(selected("all")).isEqualTo(series + "movie-tmdb-5")
+        assertThat(selected("none")).isEmpty()
+        (series + "movie-tmdb-5").forEach { assertThat(checkbox(page, it)).doesNotContain("disabled") }
     }
 
     @Test

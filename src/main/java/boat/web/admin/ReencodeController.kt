@@ -162,7 +162,7 @@ class ReencodeController(
             is ReencodeAnalysisService.State.Analysed -> {
                 p {
                     +("${state.files.size} videos read at ${TIME_FORMAT.format(state.finishedAt)} (${state.fromCache} from the cache)" +
-                            (if (state.includesMovies) ", movies included" else "") + ".")
+                            ", ${state.scopeText}.")
                     if (state.stopped) { +" "; b { +"Stopped before the end, only the videos read so far are counted." } }
                 }
                 estimate(state.files, options)

@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The re-encode analysis of the admin panel: reads the header of every video of the series (and, if asked, the movies)
+ * The re-encode analysis of the admin panel: reads the header of every video of the series (and, if asked, the movies, or only them)
  * with ffprobe, so [ReencodeEstimate] can tell roughly how much re-encoding them would save. Nothing changes in the
  * library. It needs the library as a local folder (e.g. an rclone mount) and takes long, so it runs on its own thread,
  * one at a time, and can be stopped. What was read so far is shown while it runs. What ffprobe read is kept in the
@@ -44,7 +44,7 @@ class ReencodeAnalysisService internal constructor(
          * [files] fills while the videos are read, which starts with the first video found, not after the whole library
          * is listed. [found] counts the videos listed so far, [total] is null until the listing is done.
          */
-        class Running(val since: Instant, val includesMovies: Boolean) : State {
+        class Running(val since: Instant, val includesMovies: Boolean, val includesSeries: Boolean = true) : State {
             val files = ConcurrentLinkedQueue<AnalysedFile>()
             /** The subtitle files found so far, by their path below the library root. */
             val subtitleFiles = ConcurrentLinkedQueue<String>()
@@ -86,7 +86,16 @@ class ReencodeAnalysisService internal constructor(
             val fromCache: Int,
             /** The subtitle files below the folders read, by their path below the library root. */
             val subtitleFiles: List<String> = emptyList(),
-        ) : State
+            val includesSeries: Boolean = true,
+        ) : State {
+            /** What was read, for the pages: they share the run, so it may be another part of the library than theirs. */
+            val scopeText: String
+                get() = when {
+                    !includesSeries -> "only the movies"
+                    includesMovies -> "movies included"
+                    else -> "without the movies"
+                }
+        }
 
         class Failed(val message: String) : State
     }
@@ -96,11 +105,12 @@ class ReencodeAnalysisService internal constructor(
 
     val state: State get() = currentState
 
-    /** Reads the videos below [libraryFolder], with [includeMovies] the movies as well. False if it is running. */
+    /** Reads the videos below [libraryFolder], with [includeMovies] the movies as well, without [includeSeries] only them. False if it is running. */
     @Synchronized
-    fun analyse(libraryFolder: File, includeMovies: Boolean): Boolean {
+    fun analyse(libraryFolder: File, includeMovies: Boolean, includeSeries: Boolean = true): Boolean {
+        require(includeMovies || includeSeries) { "nothing to read" }
         if (state is State.Running) return false
-        val running = State.Running(Instant.now(), includeMovies)
+        val running = State.Running(Instant.now(), includeMovies, includeSeries)
         currentState = running
         executor.execute {
             currentState = try {
@@ -121,8 +131,8 @@ class ReencodeAnalysisService internal constructor(
     }
 
     private fun run(libraryFolder: File, running: State.Running): State {
-        val folders = categories(running.includesMovies).map { File(libraryFolder, it) }.filter { it.isDirectory }
-        check(folders.isNotEmpty()) { "no ${categories(running.includesMovies).joinToString(" or ")} folder in $libraryFolder" }
+        val folders = categories(running.includesMovies, running.includesSeries).map { File(libraryFolder, it) }.filter { it.isDirectory }
+        check(folders.isNotEmpty()) { "no ${categories(running.includesMovies, running.includesSeries).joinToString(" or ")} folder in $libraryFolder" }
         val prefix = libraryFolder.path.trimEnd('/') + "/"
         val listed = HashSet<String>()
         val pool = Executors.newFixedThreadPool(threads().coerceIn(1, 64))
@@ -150,7 +160,7 @@ class ReencodeAnalysisService internal constructor(
         }
         val stopped = running.stopRequested
         // what was read is kept even if it was stopped, files which are gone only leave after a whole run
-        if (!stopped) cache.retainOnly(categories(running.includesMovies), listed)
+        if (!stopped) cache.retainOnly(categories(running.includesMovies, running.includesSeries), listed)
         cache.save()
         val files = running.files.sortedBy { it.relativePath.lowercase() }
         logger.info(
@@ -158,7 +168,7 @@ class ReencodeAnalysisService internal constructor(
             files.size, listed.size, running.fromCache, files.count { it.streams == null }, if (stopped) ", stopped" else ""
         )
         val subtitleFiles = running.subtitleFiles.sortedBy { it.lowercase() }
-        return State.Analysed(running.since, Instant.now(), files, running.includesMovies, stopped, running.fromCache, subtitleFiles)
+        return State.Analysed(running.since, Instant.now(), files, running.includesMovies, stopped, running.fromCache, subtitleFiles, running.includesSeries)
     }
 
     private fun read(file: File, relativePath: String, running: State.Running): AnalysedFile {
@@ -183,7 +193,7 @@ class ReencodeAnalysisService internal constructor(
     companion object {
         private val logger by LoggerDelegate()
 
-        internal fun categories(includeMovies: Boolean): List<String> =
-            listOf(TorrentType.SERIES_SHOWS.type) + if (includeMovies) listOf(TorrentType.MOVIES.type) else emptyList()
+        internal fun categories(includeMovies: Boolean, includeSeries: Boolean): List<String> =
+            listOfNotNull(TorrentType.SERIES_SHOWS.type.takeIf { includeSeries }, TorrentType.MOVIES.type.takeIf { includeMovies })
     }
 }
