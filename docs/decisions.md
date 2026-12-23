@@ -110,6 +110,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - The renamer skips files which already have a `{tmdb-…}`/`{tvdb-…}` id, so a file whose first name was imperfect is not
   corrected by a later run. The option of the rename run (`--check-renamed`, `skipFilesWithRemoteId = false`) checks
   them again.
+- The language of a movie's srt file is read from its text (`SubtitleLanguageDetector`) only if the name has none, and only
+  by the renaming in the library: an upload is named before its file is there. In doubt it stays unknown and the file keeps
+  its name, a wrong language would be worse. Episodes don't need it, their subtitles get the name of the episode anyway.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into
