@@ -15,6 +15,8 @@ Settings (environment):
   WHISPER_COMPUTE   default: int8 on a cpu, float16 on a gpu (mlx chooses itself)
   WHISPER_THREADS   cpu threads, default: all
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
+  IDLE_EXIT_SECONDS ends the client after that long without a video, default 0: it runs until stopped
+  UNREACHABLE_EXIT_SECONDS  the same while boat can't be reached, default IDLE_EXIT_SECONDS
   PREFETCH          auto (default: on with a gpu), on or off: fetch the sound of the next video while transcribing
   GPU_CLIENTS       with several gpus a client works on each, as CLIENT_NAME-gpu0, -gpu1 ...; this many at most (default all)
 """
@@ -589,28 +591,40 @@ class Upcoming:
         return self.prepared
 
 
-def run(boat, whisper, poll_seconds, running, decode=decode_audio, prefetch=False):
+def run(boat, whisper, poll_seconds, running, decode=decode_audio, prefetch=False, idle_seconds=0,
+        unreachable_seconds=None, clock=time.monotonic):
     """Works on one video after the other; with [prefetch] the sound of the next one is fetched while one is
-    transcribed, so that a gpu doesn't wait for boat to read a video."""
+    transcribed, so that a gpu doesn't wait for boat to read a video. With [idle_seconds] it ends after that long without
+    a video, after [unreachable_seconds] (default the same) if boat can't be reached then."""
     upcoming = None
+    idle_since = None
     while running():
         prepared = upcoming.take() if upcoming is not None else None
         upcoming = None
         if prepared is not None:
             job = prepared.job
         else:
+            limit = idle_seconds
             try:
                 job = boat.claim()
             except Exception as error:
                 # restarting, or not configured (503 with the reason): asked again after the pause
                 log.warning("no video from boat: %s", error)
                 job = None
+                if isinstance(error, BoatUnavailable) and unreachable_seconds is not None:
+                    limit = unreachable_seconds
             if job is None:
+                idle_since = idle_since if idle_since is not None else clock()
+                if idle_seconds and clock() - idle_since >= limit:
+                    log.info("no video for %.0f minutes, ending", limit / 60)
+                    return
                 for _ in range(poll_seconds):
                     if not running():
                         return
                     time.sleep(1)
                 continue
+
+        idle_since = None
 
         def audio_ready():
             nonlocal upcoming
@@ -663,9 +677,13 @@ def main():
     prefetch = prefetch_wanted(device)
     log.info("fetching the sound of the next video while transcribing: %s", "on" if prefetch else "off")
     poll_seconds = int(os.environ.get("POLL_SECONDS", "60"))
+    idle_seconds = int(os.environ.get("IDLE_EXIT_SECONDS", "0"))
+    unreachable_seconds = int(os.environ.get("UNREACHABLE_EXIT_SECONDS", idle_seconds))
     threads = [threading.Thread(target=run, name=f"gpu{index}" if len(workers) > 1 else "client",
                                 args=(boat, whisper, poll_seconds, lambda: not stopping.is_set()),
-                                kwargs={"prefetch": prefetch}) for boat, whisper, index in workers]
+                                kwargs={"prefetch": prefetch, "idle_seconds": idle_seconds,
+                                        "unreachable_seconds": unreachable_seconds})
+               for boat, whisper, index in workers]
     for thread in threads:
         thread.start()
     # joined with a timeout, so that the main thread still takes the signals
