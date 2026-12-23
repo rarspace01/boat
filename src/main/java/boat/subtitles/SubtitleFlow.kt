@@ -9,9 +9,11 @@ import boat.reencode.AnalysedFile
 import boat.reencode.MissingSubtitles
 import boat.reencode.ReencodeAnalysisService
 import boat.releases.TorrentType
+import boat.rename.SubtitleLanguageDetector
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.io.File
+import java.nio.file.Files
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
@@ -19,7 +21,7 @@ import java.util.concurrent.Executor
 /**
  * Adds the missing subtitles: every movie and episode shall have one in its own language, the one the title was made in
  * (TMDB, TVDB; English if they don't know it). One run
- * 1. reads the videos ([ReencodeAnalysisService]) and asks for the original language of their titles,
+ * 1. reads the videos ([ReencodeAnalysisService]), names the srt files without a language by their text and asks for the original language of their titles,
  * 2. looks those without a subtitle in it up by their hash and id ([SubtitleLookupService]),
  * 3. queues what was found to be downloaded, found by id to be synced ([SubtitleDownloadService]), and
  * 4. queues the others to be transcribed ([TranscriptionService]), as is later a video whose subtitle didn't fit.
@@ -61,17 +63,18 @@ class SubtitleFlow internal constructor(
     }
 
     enum class Step(val text: String) {
-        READING("reading the videos"), LANGUAGES("asking for the original languages"), LOOKING_UP("looking the subtitles up"), QUEUING("queuing")
+        READING("reading the videos"), SUBTITLES("reading the subtitles without a language"), LANGUAGES("asking for the original languages"), LOOKING_UP("looking the subtitles up"), QUEUING("queuing")
     }
 
     /**
      * What a run found: of [videos] so many are [missing] a subtitle in their language ([languages]: how many in
      * which); [downloading] and [transcribing] were queued, [underway] were already, [unanswered] weren't looked up,
      * [without] can't get one (no speech, or it was written and is gone). [unknownTitles] took English.
+     * [named] srt files got the language of their text into their name.
      */
     data class Outcome(
         val videos: Int, val missing: Int, val languages: Map<String, Int>, val downloading: Int, val transcribing: Int,
-        val underway: Int, val unanswered: Int, val without: Int, val unknownTitles: Int,
+        val underway: Int, val unanswered: Int, val without: Int, val unknownTitles: Int, val named: Int = 0,
     )
 
     sealed interface State {
@@ -139,11 +142,13 @@ class SubtitleFlow internal constructor(
 
     private fun run(root: File, running: State.Running): Outcome {
         val analysed = read(root, running)
+        running.step = Step.SUBTITLES
+        val (subtitleFiles, named) = nameByText(root, analysed, running)
         running.step = Step.LANGUAGES
         val files = analysed.files.filter { it.streams != null && it.streams.audio.isNotEmpty() }
         val originals = originalLanguages(files.map { it.relativePath })
         if (running.stopRequested) throw Ended("stopped")
-        val subtitles = MissingSubtitles.videos(files, analysed.subtitleFiles).associateBy { it.relativePath }
+        val subtitles = MissingSubtitles.videos(files, subtitleFiles).associateBy { it.relativePath }
         fun lacks(path: String, language: String) = subtitles[path]?.let { MissingSubtitles.lacks(it, language) } == true
         // what was heard counts more than the original language, it is only asked for the videos which miss that one
         val missing = files.map { it.relativePath }.mapNotNull { path ->
@@ -170,7 +175,7 @@ class SubtitleFlow internal constructor(
         return Outcome(
             videos = files.size, missing = missing.size, languages = missing.values.groupingBy { it }.eachCount(),
             downloading = queued.sumOf { it.first }, transcribing = queued.sumOf { it.second }, underway = underway.size,
-            unanswered = unanswered.size, without = without.size, unknownTitles = missing.keys.count { originalOf(it, originals) == null },
+            unanswered = unanswered.size, without = without.size, unknownTitles = missing.keys.count { originalOf(it, originals) == null }, named = named,
         )
     }
 
@@ -185,6 +190,30 @@ class SubtitleFlow internal constructor(
             is ReencodeAnalysisService.State.Failed -> throw Ended(state.message)
             else -> throw Ended("the videos couldn't be read")
         }
+    }
+
+    /**
+     * The subtitle files with the language in the name for the srt files whose text tells it, and how many were renamed.
+     * One whose text isn't clear, or whose new name is taken, keeps its name.
+     */
+    private fun nameByText(root: File, analysed: ReencodeAnalysisService.State.Analysed, running: State.Running): Pair<List<String>, Int> {
+        val unnamed = MissingSubtitles.withoutLanguage(analysed.files, analysed.subtitleFiles)
+        var renamed = 0
+        val paths = analysed.subtitleFiles.map { path ->
+            if (running.stopRequested) throw Ended("stopped")
+            val named = unnamed[path]?.let { name -> SubtitleLanguageDetector.detect(File(root, path))?.let(name) } ?: return@map path
+            try {
+                // fails if there is a file of that name
+                Files.move(File(root, path).toPath(), File(root, named).toPath())
+                renamed++
+                logger.info("{} renamed to {}, the language of its text", path, named.substringAfterLast('/'))
+            } catch (e: Exception) {
+                logger.info("{} can't be renamed to {}: {}", path, named.substringAfterLast('/'), e.toString())
+            }
+            // its language is known even so
+            named
+        }
+        return paths to renamed
     }
 
     /** The original languages of the titles of [paths] by their id and type, all asked for at the same time. */

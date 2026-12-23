@@ -118,7 +118,7 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   corrected by a later run. The option of the rename run (`--check-renamed`, `skipFilesWithRemoteId = false`) checks
   them again.
 - The language of an srt file is read from its text (`SubtitleLanguageDetector`) only if neither a code in the name nor a
-  name or folder which is nothing but a language ("Danish") tells it, and only by the renaming in the library: an upload is
+  name or folder which is nothing but a language ("Danish") tells it, and only in the library (the renaming, `SubtitleFlow`): an upload is
   named before its file is there. In doubt it stays unknown, a wrong language would be worse: the subtitle of a movie keeps
   its name then, the one of an episode is named like the episode, without a language. Any language word in the path is only
   taken for an episode and after the text, a title may have one.
@@ -139,6 +139,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   language, if one is found. The tag of the audio isn't trusted to tell a dub, only to pick one of several tracks.
 - The downloads queued before a run of `SubtitleFlow` stay, in their languages, and come first: the daily limit was meant
   for them. The transcription doesn't wait for them, it only gets what no service had.
+- `SubtitleFlow` renames the srt files which have no language in their name but a clear one in their text, also those the
+  renaming leaves alone as they have an id. One which isn't clear still counts for every language.
 - If neither TMDB nor TVDB tells the language of any title the run ends: English would be wrong for all others.
 - A subtitle is put into its video by writing the whole container again (`SubtitleEmbedder`), a mkv or mp4 can't take one
   in place. The srt is written first and only deleted once the new file was checked. An avi becomes a mkv, players read no

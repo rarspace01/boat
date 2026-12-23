@@ -53,6 +53,7 @@ class SubtitleFlowController(
         p {
             +("Gives every movie and episode a subtitle in the language it was made in (TMDB, TVDB, else English), if it has none: " +
                     "downloaded by the hash of the file, else by the id of the title and synced to its speech, else transcribed. " +
+                    "A srt file without a language in its name is named by the language of its text first. " +
                     "A file which turns out to speak another language gets one in that. ")
             +(if (settings.subtitleEmbed) "The subtitles are put into the videos (an avi becomes a mkv), nothing is encoded again."
             else "The subtitles are written next to the videos (SUBTITLE_EMBED is false).")
@@ -85,6 +86,7 @@ class SubtitleFlowController(
         val outcome = state.outcome
         p { +"${TIME_FORMAT.format(state.finishedAt)}: ${outcome.missing} of ${outcome.videos} videos with sound had no subtitle in their language." }
         ul {
+            if (outcome.named > 0) li { +"${outcome.named} srt files without a language were named by the language of their text" }
             li { +"${outcome.downloading} queued to download" }
             li { +"${outcome.transcribing} queued to be transcribed" }
             if (outcome.underway > 0) li { +"${outcome.underway} were queued already and stay as they are" }

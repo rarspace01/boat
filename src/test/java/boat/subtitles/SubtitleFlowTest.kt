@@ -6,6 +6,7 @@ import boat.reencode.AudioStream
 import boat.reencode.MediaStreams
 import boat.reencode.ReencodeAnalysisService
 import boat.reencode.SubtitleStream
+import boat.rename.SubtitleLanguageDetectorTest
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -159,5 +160,29 @@ internal class SubtitleFlowTest {
         assertThat((flow.state as SubtitleFlow.State.Failed).reason).contains("neither TMDB nor TVDB")
         assertThat(lookedUp).isEmpty()
         assertThat(transcriptions.count(TranscriptionState.QUEUED)).isZero()
+    }
+
+    @Test
+    fun `should name the subtitles without a language by their text and add the one still missing`() {
+        val names = (1..4).map { "$episode$it" }
+        library(names.associate { "$it.mkv" to emptyList() }, subtitleFiles = names.map { "$it.srt" } + "${names[3]}.de.srt")
+        fun write(path: String, text: String) = File(library, path).writeText(text)
+        write("${names[0]}.srt", SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.JAPANESE))
+        write("${names[1]}.srt", SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.GERMAN))
+        write("${names[2]}.srt", "too short")
+        write("${names[3]}.srt", SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.GERMAN))
+        write("${names[3]}.de.srt", "mine")
+
+        flow.start()
+
+        // Japanese has one, German doesn't count for it, one which isn't clear does
+        assertThat(lookedUp.keys).containsExactlyInAnyOrder("${names[1]}.mkv", "${names[3]}.mkv")
+        assertThat(outcome().named).isEqualTo(2)
+        assertThat(File(library, "${names[0]}.ja.srt")).exists()
+        assertThat(File(library, "${names[1]}.de.srt")).exists()
+        assertThat(File(library, "${names[1]}.srt")).doesNotExist()
+        assertThat(File(library, "${names[2]}.srt")).hasContent("too short")
+        assertThat(File(library, "${names[3]}.srt")).exists()
+        assertThat(File(library, "${names[3]}.de.srt")).hasContent("mine")
     }
 }

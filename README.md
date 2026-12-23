@@ -308,7 +308,8 @@ which is already in the library, tick *also check the files which already have a
    `{tmdb-…}`/`{tvdb-…}` in the name of the folder or file, which language each title was made in. That is kept in the media cache. A title
    without an id or a language takes English.
 2. A video has its subtitle if there is one in that language in it or next to it; image subtitles and those without a
-   language count, forced ones don't.
+   language count, forced ones don't. Before that, a srt file without a language in its name gets the one of its text, if that is
+   clear (`Movie.srt` becomes `Movie.de.srt`, nothing is overwritten); so a German one doesn't count for a Japanese title.
 3. The others are looked up in that language, by the hash of the file and by the id of the title. A hash match is
    downloaded as it is, one found by id is synced with ffsubsync and only kept if it fits
    (see [Videos without subtitles](#videos-without-subtitles)).
