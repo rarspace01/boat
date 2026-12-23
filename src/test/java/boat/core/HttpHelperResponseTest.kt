@@ -78,6 +78,7 @@ internal class HttpHelperResponseTest {
 
         assertThat(response.status).isEqualTo(429)
         assertThat(response.page).isEmpty()
+        assertThat(response.errorPage).isEqualTo("slow down")
         assertThat(response.retryAfterSeconds).isEqualTo(42)
         assertThat(helper.getPageResponse(url("/limited-at")).retryAfterSeconds).isNull()
     }

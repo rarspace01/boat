@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
+import java.time.OffsetDateTime
 
 /**
  * The real answers of TorBox to what [Torbox] asks, with `TORBOX_APIKEY` (skipped without one). The offline
@@ -51,6 +52,16 @@ internal class TorboxLiveContractTest {
         val user = get("user/me")
         assertFields(user, "user/me", mapOf("plan" to NUMBER, "additional_concurrent_slots" to NUMBER))
         assertThat(user.path("plan").asInt()).`as`("plan of the account").isBetween(0, 3)
+    }
+
+    @Test
+    fun theStatisticsHaveTheDownloadedBytesByHour() {
+        val hours = get("user/stats?general=false&bandwidth=true&bandwidth_grouping=hour").path("bandwidth")
+        assertThat(hours.isArray).`as`("bandwidth: $hours").isTrue()
+        hours.forEach { hour ->
+            assertFields(hour, "bandwidth", mapOf("date" to STRING, "bytes_downloaded" to NUMBER))
+            OffsetDateTime.parse(hour.path("date").asString())
+        }
     }
 
     @Test

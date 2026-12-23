@@ -60,7 +60,7 @@ internal class HosterGatewayTest {
         val uncached = small.copy(seeder = 5)
         fun select(premiumizeGB: Int, premiumizeActive: Int = 0, torboxActive: Int = 0, torrent: SearchHit = uncached): String {
             val premiumize = hoster("Premiumize", TestHosters.premiumize(mockk()).getPrio(), premiumizeGB * 1024.0, active("Premiumize", premiumizeActive))
-            val torbox = hoster("Torbox", Torbox(mockk(), { "key" }).getPrio(), Torbox.UNLIMITED_TRAFFIC_MB, active("Torbox", torboxActive))
+            val torbox = hoster("Torbox", Torbox(mockk(), { "key" }).getPrio(), Torbox.DEFAULT_DAILY_LIMIT_BYTES / 1024.0 / 1024, active("Torbox", torboxActive))
             val alldebrid = hoster("Alldebrid", TestHosters.alldebrid(mockk()).getPrio(), Alldebrid.UNLIMITED_TRAFFIC_MB)
             every { premiumize.getMaximumActiveTransfers() } returns 25
             every { torbox.getMaximumActiveTransfers() } returns 3

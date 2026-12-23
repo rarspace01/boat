@@ -1044,6 +1044,79 @@
     "title": "GetUserDataResponse",
     "type": "object"
    },
+   "GetUserStatsResponse": {
+    "properties": {
+     "data": {
+      "properties": {
+       "bandwidth": {
+        "items": {
+         "properties": {
+          "bytes_downloaded": {
+           "format": "int64",
+           "type": "integer"
+          },
+          "date": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "general": {
+        "properties": {
+         "airlock_storage_limit": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "airlocked_downloads": {
+          "type": "number"
+         },
+         "ratio": {
+          "type": "number"
+         },
+         "total_downloaded": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "total_items_downloaded": {
+          "format": "int64",
+          "type": "integer"
+         },
+         "total_uploaded": {
+          "format": "int64",
+          "type": "integer"
+         }
+        },
+        "type": "object"
+       }
+      },
+      "type": "object"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "success": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "success",
+     "detail"
+    ],
+    "title": "GetUserStatsResponse",
+    "type": "object"
+   },
    "RequestTorrentDownloadLinkResponse": {
     "properties": {
      "data": {
@@ -3904,6 +3977,327 @@
      }
     ],
     "summary": "Get User Data",
+    "tags": [
+     "User"
+    ]
+   }
+  },
+  "/v1/api/user/stats": {
+   "get": {
+    "description": "### Overview\n\nGets a users stats. This data is currently split into two sections, \"general\" and \"bandwidth\". General shows general data, such as \"Total Data Downloaded\", \"Total Data Egress\", \"Overall Ratio\", and \"Total Downloaded\". Bandwidth shows the amount of bandwidth a user has downloaded within the past 30 days. We don't store this data for longer than 30 days, and it can be made more or less granular. Makes cool graphs!\n\n### Authorization\n\nRequires an API key using the Authorization Bearer Header.\n",
+    "operationId": "get_user_stats",
+    "parameters": [
+     {
+      "description": "Retrieve general stats.",
+      "in": "query",
+      "name": "general",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": true,
+       "title": "General"
+      }
+     },
+     {
+      "description": "Retrieve bandwidth stats.",
+      "in": "query",
+      "name": "bandwidth",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": false,
+       "title": "Bandwidth"
+      }
+     },
+     {
+      "description": "If the \"bandwidth\" query parameter is sent, this value is used. Allowed is \"hour\", \"day\", \"week\", and \"month\", this narrates how bandwidth is grouped. More granular shows more information.",
+      "in": "query",
+      "name": "bandwidth_grouping",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": "day",
+       "title": "Bandwidth Grouping"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Success": {
+          "value": {
+           "data": {
+            "bandwidth": [
+             {
+              "bytes_downloaded": 0,
+              "date": "2026-01-01T00:00:00Z"
+             },
+             {
+              "bytes_downloaded": 0,
+              "date": "2026-01-02T00:00:00Z"
+             }
+            ],
+            "general": {
+             "airlock_storage_limit": 0,
+             "airlocked_downloads": 0,
+             "ratio": 0.0,
+             "total_downloaded": 0,
+             "total_items_downloaded": 0,
+             "total_uploaded": 0
+            }
+           },
+           "detail": "Successfully retrieved your statistics.",
+           "error": null,
+           "success": true
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/GetUserStatsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail INVALID_OPTION": {
+          "value": {
+           "data": null,
+           "detail": "Group method year is not supported. Please use one of the following: hour, day, week, month.",
+           "error": "INVALID_OPTION",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail BAD_TOKEN": {
+          "value": {
+           "data": null,
+           "detail": "Your token is invalid or has expired. Please log in again or reset your token.",
+           "error": "BAD_TOKEN",
+           "success": false
+          }
+         },
+         "Fail NO_AUTH": {
+          "value": {
+           "data": null,
+           "detail": "Please provide a valid API token.",
+           "error": "NO_AUTH",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "An error occurred while verifying your token. Please try again.",
+           "error": "AUTH_ERROR",
+           "success": false
+          }
+         },
+         "Fail PLAN_RESTRICTED_FEATURE": {
+          "value": {
+           "data": null,
+           "detail": "API feature not available on your plan. Please upgrade to a paid plan to access the API.",
+           "error": "PLAN_RESTRICTED_FEATURE",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail ENDPOINT_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "Endpoint not found. Please check the URL and try again.",
+           "error": "ENDPOINT_NOT_FOUND",
+           "success": false
+          }
+         },
+         "Fail USER_NOT_FOUND": {
+          "value": {
+           "data": null,
+           "detail": "User not found.",
+           "error": "USER_NOT_FOUND",
+           "success": false
+          }
+         },
+         "Fail USER_NOT_FOUND (2)": {
+          "value": {
+           "data": null,
+           "detail": "User data not found.",
+           "error": "USER_NOT_FOUND",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail RATE_LIMIT_EXCEEDED": {
+          "value": {
+           "data": null,
+           "detail": "300 per 1 minute",
+           "error": "RATE_LIMIT_EXCEEDED",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail DATABASE_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "An unknown error occurred while retrieving user bandwidth usage. Please try again later.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         },
+         "Fail DATABASE_ERROR (2)": {
+          "value": {
+           "data": null,
+           "detail": "An unknown error occurred while retrieving user stats. Please try again later.",
+           "error": "DATABASE_ERROR",
+           "success": false
+          }
+         },
+         "Fail UNKNOWN_ERROR": {
+          "value": {
+           "data": null,
+           "detail": "There was an error retrieving your statistics. Please try again later.",
+           "error": "UNKNOWN_ERROR",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "Fail AUTH_UNAVAILABLE": {
+          "value": {
+           "data": null,
+           "detail": "We couldn't verify your token right now. Please try again shortly.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         },
+         "Fail AUTH_UNAVAILABLE (2)": {
+          "value": {
+           "data": null,
+           "detail": "There was an error verifying your API key. Please try again later.",
+           "error": "AUTH_UNAVAILABLE",
+           "success": false
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "security": [
+     {
+      "ApiKey": []
+     },
+     {
+      "OAuth2": []
+     }
+    ],
+    "summary": "Get User Stats",
     "tags": [
      "User"
     ]
