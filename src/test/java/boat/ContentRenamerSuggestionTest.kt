@@ -10,6 +10,9 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import boat.rename.ContentRenamer
 import boat.rename.MediaNameParser
+import boat.rename.SubtitleLanguageDetectorTest
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 
 class ContentRenamerSuggestionTest {
 
@@ -93,6 +96,31 @@ class ContentRenamerSuggestionTest {
             assertThat(suggestion.targetPath).isEqualTo("Movies/M/$name")
             assertThat(suggestion.isExtra).describedAs(name).isTrue
         }
+    }
+
+    @Test
+    fun shouldTellThatAMovieSubtitleWithoutLanguageKeepsItsName() {
+        givenSearchResult(MediaItem("Mock Title", year = 1998, type = MediaType.Movie, id = "{tmdb-1}"))
+
+        val withoutLanguage = contentRenamer.suggestRename("Movies/M/Mock.Title.1998.1080p.BrRip.x264.YIFY.srt")
+        assertThat(withoutLanguage.targetPath).isEqualTo("Movies/M/Mock.Title.1998.1080p.BrRip.x264.YIFY.srt")
+        assertThat(withoutLanguage.isSubtitleWithoutLanguage).isTrue
+
+        val withLanguage = contentRenamer.suggestRename("Movies/M/Mock.Title.1998.1080p.BrRip.x264.YIFY.en.srt")
+        assertThat(withLanguage.targetPath).isEqualTo("Movies/M/Mock Title (1998) {tmdb-1}.1080p.x264.en.srt")
+        assertThat(withLanguage.isSubtitleWithoutLanguage).isFalse
+    }
+
+    @Test
+    fun shouldSuggestTheLanguageOfTheTextOfAMovieSubtitle(@TempDir library: File) {
+        givenSearchResult(MediaItem("Mock Title", year = 1998, type = MediaType.Movie, id = "{tmdb-1}"))
+        val subtitle = File(library, "Mock.Title.1998.1080p.x264.forced.srt")
+        subtitle.writeText(SubtitleLanguageDetectorTest.srt(SubtitleLanguageDetectorTest.GERMAN))
+
+        val suggestion = contentRenamer.suggestRename("Movies/M/${subtitle.name}", content = subtitle)
+
+        assertThat(suggestion.targetPath).isEqualTo("Movies/M/Mock Title (1998) {tmdb-1}.1080p.x264.de.forced.srt")
+        assertThat(suggestion.isSubtitleWithoutLanguage).isFalse
     }
 
     @Test

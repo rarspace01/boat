@@ -54,11 +54,13 @@ object LibraryPaths {
         episode: Int?,
         /** The library, `RCLONEDIR` of the installation. */
         basePath: String,
+        /** The language of the subtitle of a movie if it isn't in the name, e.g. told by its text. */
+        movieSubtitleLanguage: String? = null,
     ): String {
         val base = basePath
         val idPart = if (!mediaResult.id.isNullOrBlank()) " ${mediaResult.id}" else ""
         if (mediaResult.type == MediaType.Movie) {
-            return getMovieTargetFile(file, mediaResult, base, idPart)
+            return getMovieTargetFile(file, mediaResult, base, idPart, movieSubtitleLanguage)
         }
         val firstPart = base + "/" + typeOf(mediaResult).type +
                 "/" + LibraryLayout.letterOf(getSafeTitle(mediaResult)) + "/${getSafeTitle(mediaResult)}$idPart"
@@ -101,12 +103,12 @@ object LibraryPaths {
      * Movies are stored flat in their letter folder as "Title (Year) {id}.resolution.codec.ext". Subtitles with a
      * language code follow the movie name, extras/samples keep their original name so they don't overwrite the movie.
      */
-    private fun getMovieTargetFile(file: File, mediaResult: MediaItem, base: String, idPart: String): String {
+    private fun getMovieTargetFile(file: File, mediaResult: MediaItem, base: String, idPart: String, knownLanguage: String?): String {
         val safeTitle = getSafeTitle(mediaResult)
         val folder = base + "/" + typeOf(mediaResult).type + "/" + LibraryLayout.letterOf(safeTitle)
         val extension = file.extension.lowercase()
         val isSubtitle = extension in subtitleExtensions
-        val subtitleLanguage = if (isSubtitle) extractSubtitleLanguage(file) else null
+        val subtitleLanguage = if (isSubtitle) extractSubtitleLanguage(file) ?: knownLanguage else null
         if (isMovieExtra(file, mediaResult.title) || (isSubtitle && subtitleLanguage == null)) {
             return "$folder/${file.name}"
         }
