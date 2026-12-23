@@ -53,14 +53,10 @@ jobs:
           "$RUNNER_TEMP/modal/bin/pip" install --quiet modal==1.7.1
           "$RUNNER_TEMP/modal/bin/python" -m unittest -v test_modal_transcriber
 
-  # the one-liner as somebody runs it, with the real packages and a model: the tests above only have a fake uv. On macOS
-  # (MLX on an Apple chip) only if a file it runs changed: a free runner can take 20 minutes
+  # the one-liner as somebody runs it, with the real packages and a model: the tests above only have a fake uv. Not
+  # on macOS: it isn't officially supported and may break, test_contribute_real.sh can be run on a Mac by hand
   contribute:
-    needs: changes
-    strategy:
-      matrix:
-        os: ${{ fromJSON(needs.changes.outputs.contribute_on) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,7 +76,6 @@ jobs:
       pull-requests: read
     outputs:
       images: ${{ steps.files.outputs.images }}
-      contribute_on: ${{ steps.files.outputs.contribute_on }}
     steps:
       - id: files
         env:
@@ -122,11 +117,6 @@ jobs:
           fi
           images=$(jq -c 'map(select(.tag | IN($ARGS.positional[])))' --args "${tags[@]}" <<<"$IMAGES")
           echo "images=$images" | tee -a "$GITHUB_OUTPUT"
-          if changed "$here/(contribute\.sh|test_contribute_real\.sh|transcriber\.py|requirements(-mlx)?\.txt)"; then
-            echo 'contribute_on=["ubuntu-latest", "macos-latest"]' >> "$GITHUB_OUTPUT"
-          else
-            echo 'contribute_on=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
-          fi
 
   # a pull request builds and checks the images, next to the tests
   image:
