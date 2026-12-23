@@ -65,7 +65,7 @@ internal class AdminLibraryActionsTest {
     @Test
     fun shouldShowWhatWasFoundEvenWithoutYearTypeOrId() {
         every { cloudFileService.listDirectory("remote:Library/Movies/A") } returns listOf(file("a.mkv"), folder("Extras"))
-        every { contentRenamer.suggestRename("Movies/A/a.mkv", listOf("a.mkv")) } returns ContentRenamer.RenameSuggestion(null, MediaItem("Arapef"))
+        every { contentRenamer.suggestRename("Movies/A/a.mkv", listOf("a.mkv"), any()) } returns ContentRenamer.RenameSuggestion(null, MediaItem("Arapef"))
 
         val html = fileBrowser.reidentify("Movies/A/a.mkv")
 
@@ -75,7 +75,7 @@ internal class AdminLibraryActionsTest {
     @Test
     fun shouldOfferASureRename() {
         every { cloudFileService.listDirectory("remote:Library/Movies/A") } returns listOf(file("a.mkv"))
-        every { contentRenamer.suggestRename(any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/Arapef (2009).mkv")
+        every { contentRenamer.suggestRename(any(), any(), any()) } returns ContentRenamer.RenameSuggestion("Movies/A/Arapef (2009).mkv")
 
         assertThat(fileBrowser.reidentify("Movies/A/a.mkv")).contains("suggested: ", "renameFile").doesNotContain("unsure")
     }
