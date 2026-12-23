@@ -71,4 +71,14 @@ internal class SpokenLanguagesTest {
         assertThat(done).isTrue()
         assertThat(languages.of(video)).isNull()
     }
+
+    @Test
+    fun `should write the original hash before the language`() {
+        val written = mutableListOf<String>()
+        val languages = SpokenLanguages(store, { it.run() }, { _, _ -> written += "language"; true }, writeNote = { _, _ -> written += "note"; true })
+
+        languages.heard(video, "ja")
+
+        assertThat(written).containsExactly("note", "language")
+    }
 }

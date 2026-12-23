@@ -16,7 +16,10 @@ import java.nio.file.StandardOpenOption
  * is written next to the video ([PART]) and only takes its place once it was read back and has every track, chapter
  * and the length of the video and the new subtitle ([difference]).
  */
-class SubtitleEmbedder(private val mkvmerge: String = "mkvmerge", private val ffmpeg: String = "ffmpeg", private val ffprobe: String = "ffprobe") {
+class SubtitleEmbedder(
+    private val mkvmerge: String = "mkvmerge", private val ffmpeg: String = "ffmpeg", private val ffprobe: String = "ffprobe",
+    private val putNote: (File, VideoNote) -> Boolean = VideoNotes()::put,
+) {
 
     sealed interface Result {
         /** [video] has the subtitle now, for an avi the mkv which took its place. */
@@ -43,6 +46,8 @@ class SubtitleEmbedder(private val mkvmerge: String = "mkvmerge", private val ff
             val answer = MediaTool.run(command) ?: return Result.Failed("${command.first()} is not installed")
             // mkvmerge: 1 is done with warnings
             if (answer.exit > (if (isMp4) 0 else 1)) return Result.Failed("${command.first()}: ${answer.output.takeLast(MAX_ERROR_LENGTH)}")
+            // before it takes the place of the video: the hash of that can't be read any more then, whatever happens
+            if (!isMp4 && note != null && !putNote(part, note)) return Result.Failed("the original hash can't be written into the new file")
             val after = streams(part) ?: return Result.Failed("the new file can't be read")
             difference(before, after, language)?.let { return Result.Failed("the new file isn't the same: $it") }
             if (part.length() < size * SMALLEST) return Result.Failed("the new file is too small")

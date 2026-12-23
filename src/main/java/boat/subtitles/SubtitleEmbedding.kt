@@ -98,9 +98,15 @@ class SubtitleEmbedding internal constructor(
             if (!video.isFile || !subtitle.isFile) { remove(record); continue }
             if (!isUtf8(subtitle)) { save(record.copy(problem = "the subtitle is not UTF-8")); continue }
             var result: SubtitleEmbedder.Result? = null
-            spokenLanguages.replace(video, annotate = true) {
-                result = embed(video, subtitle, record.language, ".sdh." in record.subtitle, spokenLanguages.note(video))
-                (result as? SubtitleEmbedder.Result.Embedded)?.video
+            try {
+                spokenLanguages.replace(video, annotate = true) {
+                    result = embed(video, subtitle, record.language, ".sdh." in record.subtitle, spokenLanguages.note(video))
+                    (result as? SubtitleEmbedder.Result.Embedded)?.video
+                }
+            } catch (e: Exception) {
+                // e.g. a video whose hash can't be read: the others go on
+                logger.warn("putting {} into {} went wrong", subtitle, video, e)
+                if (result == null) result = SubtitleEmbedder.Result.Failed("the video can't be read: ${e.message}")
             }
             when (val outcome = result) {
                 is SubtitleEmbedder.Result.Embedded -> {

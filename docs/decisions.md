@@ -145,7 +145,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - If neither TMDB nor TVDB tells the language of any title the run ends: English would be wrong for all others.
 - A subtitle is put into its video by writing the whole container again (`SubtitleEmbedder`), a mkv or mp4 can't take one
   in place. The srt is written first and only deleted once the new file was checked. An avi becomes a mkv, players read no
-  subtitle in an avi. What else is queued for the avi goes on with the mkv. Only the srt files written since then are taken, not those which were in the library before.
+  subtitle in an avi. What else is queued for the avi goes on with the mkv.
+  The original hash is written into the new file before it takes the place of the old one, without it nothing is replaced. Only the srt files written since then are taken, not those which were in the library before.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

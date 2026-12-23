@@ -26,6 +26,11 @@ class VideoNotes(private val ffprobe: String = "ffprobe", private val mkvextract
     /** False if the note wasn't written: no mkv, it has it already, or it can't be. */
     fun write(video: File, note: VideoNote): Boolean {
         if (!video.extension.equals("mkv", ignoreCase = true) || read(video) == note) return false
+        return put(video, note)
+    }
+
+    /** Writes [note] into [video], a mkv of whatever name. False if it can't be. */
+    fun put(video: File, note: VideoNote): Boolean {
         val work = Files.createTempDirectory("boat-video-tags").toFile()
         try {
             val tags = File(work, "tags.xml")

@@ -85,8 +85,9 @@ class SpokenLanguages internal constructor(
     private fun writeInto(video: File, language: String?) {
         val note = note(video)
         replace(video) {
-            val tagged = language != null && tag(video, language)
+            // first the note: the original hash is in the video then before anything else changes it
             val noted = note != null && writeNote(video, note)
+            val tagged = language != null && tag(video, language)
             if (tagged) logger.info("{} tagged as speaking {}", video, language)
             video.takeIf { tagged || noted }
         }

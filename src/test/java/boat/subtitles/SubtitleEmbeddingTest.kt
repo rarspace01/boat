@@ -158,4 +158,49 @@ internal class SubtitleEmbeddingTest {
         assertThat(after(*all, subtitle, chapters = 0)).isEqualTo("0 chapters instead of 3")
         assertThat(after(*all, subtitle, seconds = 50.0)).isEqualTo("50.0 s instead of 100.0 s")
     }
+
+    @Test
+    fun `should have the original hash in the new file before the old one goes`() {
+        assumeTools()
+        val note = VideoNote("ja", "large-v3-turbo", "de5b6c81061e89f8", 4711)
+        listOf("Kebi.avi", "Dobi.mkv").forEach { name ->
+            val video = make(name, "-c:v", "mpeg4", "-c:a", "libmp3lame")
+            var wasThere = false
+            val embedder = SubtitleEmbedder(putNote = { part, it -> wasThere = video.isFile && part != video; notes.put(part, it) })
+
+            // nothing is written after the embedder, as if boat was stopped right then
+            val result = embedder.embed(video, subtitle("s.srt"), "ja", false, note) as SubtitleEmbedder.Result.Embedded
+
+            assertThat(wasThere).isTrue()
+            assertThat(notes.read(result.video)).isEqualTo(note)
+        }
+    }
+
+    @Test
+    fun `should keep the avi if the original hash can't be written`() {
+        assumeTools()
+        val avi = make("Kebi.avi", "-c:v", "mpeg4", "-c:a", "libmp3lame")
+
+        val result = SubtitleEmbedder(putNote = { _, _ -> false }).embed(avi, subtitle("Kebi.ja.srt"), "ja", false, VideoNote(null, null, "de5b6c81061e89f8", 4711))
+
+        assertThat(result).isInstanceOf(SubtitleEmbedder.Result.Failed::class.java)
+        assertThat(avi.parentFile.list()).containsExactlyInAnyOrder("Kebi.avi", "Kebi.ja.srt")
+    }
+
+    @Test
+    fun `should go on with the others if a video can't be read`() {
+        listOf("Broken", "Kebi").forEach { File(library, "Movies/Kebi/$it.mkv").apply { parentFile.mkdirs(); writeText("video") }; subtitle("$it.ja.srt") }
+        val languages = SpokenLanguages(spokenStore, { it.run() }, { _, _ -> false }, { if (it.name == "Broken.mkv") throw java.io.IOException("Input/output error") else "h" })
+        val waiting = mutableListOf<Runnable>()
+        val embedding = SubtitleEmbedding(store, { library }, { true }, { waiting += it }, languages, { video, _, _, _, _ -> SubtitleEmbedder.Result.Embedded(video) })
+        embedding.written("Movies/Kebi/Broken.mkv", "Broken.ja.srt", "ja")
+        embedding.written("Movies/Kebi/Kebi.mkv", "Kebi.ja.srt", "ja")
+
+        waiting.single().run()
+
+        assertThat(embedding.failed().map { it.subtitle to it.problem }).containsExactly("Broken.ja.srt" to "the video can't be read: Input/output error")
+        assertThat(embedding.embeddedSinceStart).isEqualTo(1)
+        assertThat(embedding.waiting).isZero()
+        assertThat(File(library, "Movies/Kebi/Broken.ja.srt")).exists()
+    }
 }
