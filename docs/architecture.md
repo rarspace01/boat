@@ -1,0 +1,70 @@
+# Architecture
+
+boat is a single Spring Boot process (Kotlin, Java 25) with two roles, chosen by `MODE` (`BOTH`, `SEARCH`, `DOWNLOAD`):
+
+```
+        web pages (boat.web, boat.web.admin)               scheduled jobs (boat.jobs.DownloadMonitor)
+               |                  |                        |             |              |
+        torrent search      media lookup  <------------  queue      hoster sync      upload
+  (engines, rating, tracker) (TMDB, TVDB, file cache)   (Mongo)  (Premiumize/TorBox/ (rclone copyurl
+               |                                                     AllDebrid)      to the library)
+               +--> cache check at the hosters                          |                |
+                                                                 transfers (Mongo, @Version)
+                                                                        |
+                                                          library listings (rclone lsjson or a local folder)
+  on the library: rename run (admin page and CLI), duplicate cleaner, re-encode estimate, subtitles, transcription
+```
+
+- **Storage:** MongoDB has the state that must not get lost (transfers, queue, users, subscriptions, the subtitle and
+  transcription queues). Files in `CACHE_DIR` have what can be looked up again (TMDB/TVDB, `ffprobe`, subtitle lookups).
+  The in-memory caches are listed with their TTLs in `boat.core.Caches`.
+- **External processes:** `rclone`, `ffprobe`, `ffmpeg` and `ffsubsync`.
+- **Deployment:** a fat jar which stops itself when a newer release exists. The loop in `runBoat.sh` or the restart
+  policy of Docker then starts the new one.
+- **Transcription clients:** [`clients/transcriber`](../clients/transcriber/README.md) (Python) run on other machines
+  and take their work from `/boat/api/transcription`. They have a CI workflow of their own.
+
+## Packages
+
+By feature. A package only uses packages of a lower layer number, never of its own layer.
+`PackageDependencyTest` checks this (`LAYERS`) and lists every allowed edge (`ALLOWED`): a new dependency fails it until
+it is added there on purpose, one that is gone has to be removed.
+
+| Layer | Package | What it has |
+|---|---|---|
+| 1 | `core` | settings (`BoatSettings`), `Caches`, `HttpHelper`, executors (`Workers`), `Expiring`, `Formatting` |
+| 1 | `web.html` | the frame of every page, depends on nothing of boat |
+| 2 | `releases` | release names: `ReleaseNames`, `ReleaseTags`, `MagnetUris` |
+| 3 | `media` | TMDB, TVDB, `MediaProxyService` with its cache and ranking |
+| 3 | `search` | `TorrentSearchEngineService`, `TorrentRating`, `TorrentInfoService`, `SearchHit`, `CacheStateLookup` |
+| 3 | `security` | users, login, `CrossSiteRequestFilter`, htpasswd |
+| 4 | `search.engines` | one class per search engine |
+| 4 | `library` | `RcloneClient`, `LibraryIndex` (listings and their refresh), `LibraryLayout` (folders), `RcloneUploader` |
+| 4 | `transfer` | the saved `Transfer`, `TransferStatus`, `TransferLifecycle` |
+| 5 | `hoster` | `MultifileHoster` and its implementations, `HosterGateway`, `HosterTransfer` |
+| 5 | `rename` | `ContentRenamer`, the parsers of names, `DuplicateCleaner`, the rename run |
+| 6 | `download` | `TransferSync`, `TransferCommands`, `DriveUploader`, `TransferCleanup` |
+| 6 | `reencode` | what `ffprobe` read of the videos, the re-encode estimate, the missing subtitles |
+| 7 | `queue` | `QueueEntry`, `QueueService`, `QueueProcessor` |
+| 7 | `subtitles` | the subtitle providers, downloads, syncing, fit, transcription |
+| 8 | `subscription` | subscriptions to seasons |
+| 9 | `jobs` | `DownloadMonitor` (the schedule only), `ShutdownService` |
+| 10 | `web.admin` | the admin pages |
+| 11 | `web` | the other pages and the transcription api |
+| 12 | `boat` | the start and the configuration of the application |
+
+## Rules of the code
+
+- **Pure logic is separate from the outside world.** The model is `rename`: mostly pure functions in `object`s, which
+  reach the outside only through small interfaces (`VideoProbe`, `RuntimeLookup`, `EpisodeTable`), so they are tested
+  without mocks.
+- **Extension points are interfaces:** a new search engine implements `TorrentSearchEngine`, a new hoster
+  `MultifileHoster`, a new subtitle service `SubtitleProvider`.
+- **"Found nothing" is not "couldn't ask".** Results tell them apart (`SearchResult.couldSearch`), so an outage never
+  drops a queue entry or caches an empty result.
+- **The status of a transfer only changes through `TransferLifecycle`**, which has the table of allowed transitions.
+- **Settings are read through the injected `BoatSettings`**, not from the properties directly.
+- **rclone only runs through `RcloneClient`**, and the listings of the library belong to `LibraryIndex`.
+- **Pages are built with kotlinx.html**, which escapes text and attributes, never from strings. `toString()` is plain
+  text for the logs. Every script needs its hash in `SecurityConfiguration.CONTENT_SECURITY_POLICY`.
+- **Jobs and threads** follow [ADR 0001](adr/0001-concurrency.md).

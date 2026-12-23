@@ -23,7 +23,7 @@ Copy `boat.default.cfg` to `boat.cfg` and modify values accordingly. Run `./runB
 newest version.
 
 Settings are read from `boat.cfg` and can be overridden by environment variables. `boat.default.cfg` only lists them,
-its dummy values are not used. In the code they are read through `boat.config.BoatSettings`, typed and injected. A
+its dummy values are not used. In the code they are read through `boat.core.BoatSettings`, typed and injected. A
 changed `boat.cfg` is used within a few seconds without a restart, except `MODE`, which is read once at the start:
 
 | Setting | Default | |
@@ -376,6 +376,12 @@ The tests in `boat.app` start the whole application offline: MongoDB runs in the
 a fake which answers the urls of the hosters, search engines and TMDB (`FakeWeb`) and rclone by a script working on a
 temporary folder (`FakeRclone`). `boat.repositories` checks the storage against a real MongoDB with Testcontainers,
 which needs Docker (skipped without it), and the same tests against the MongoDB of the test JVM.
+
+## Development
+
+How the code is structured is in [docs/architecture.md](docs/architecture.md), why it works the way it does and the
+accepted limits in [docs/decisions.md](docs/decisions.md), open work in [docs/backlog.md](docs/backlog.md). The rules for
+contributions, also those of coding agents, are in [AGENTS.md](AGENTS.md).
 
 ## Versions
 
