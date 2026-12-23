@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
 internal class NetflixHistoryImportTest {
 
     private val mediaProxyService = MediaProxyService(
-        TheMovieDataBaseService(HttpHelper()), TheTVDBService(HttpHelper()), "build/netflixMediaProxyCache"
+        TheMovieDataBaseService(HttpHelper()), TheTVDBService(HttpHelper())
     )
 
     @Tag("live")
@@ -40,7 +40,6 @@ internal class NetflixHistoryImportTest {
                 .forEach { (title, type) -> types[title] = type.get() }
         } finally {
             executor.shutdown()
-            mediaProxyService.saveCache(force = true)
         }
 
         val movies = titles.filter { title ->

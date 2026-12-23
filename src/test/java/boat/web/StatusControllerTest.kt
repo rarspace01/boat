@@ -41,7 +41,7 @@ internal class StatusControllerTest {
     }
     private val configurationService: ConfigurationService = mockk(relaxed = true)
     private val mediaProxyService: MediaProxyService = mockk {
-        every { cacheStatistics() } returns MediaCache.Statistics(5, 100, 2, 17, Instant.parse("2026-01-02T03:04:05Z").toEpochMilli())
+        every { cacheStatistics() } returns MediaCache.Statistics(5, 2, 17, Instant.parse("2026-01-02T03:04:05Z").toEpochMilli())
     }
     private val hosterStatistics: HosterStatistics = mockk { every { all() } returns emptyList() }
     private val externalTools: ExternalTools = mockk {
@@ -81,7 +81,7 @@ internal class StatusControllerTest {
             "mode: SEARCH", "target folder: ✅", "space left: 3.00 GiB", "filled: ❌", "not built yet since the start",
             "active: [ActiveEngine]", "inactive: [SleepingEngine]", "blocked: [BlockedEngine]", "not measured yet",
             "traffic left: 3.00 GiB", "torrents at the hosters: 0",
-            "entries: 5 of 100 (2 expired)", "media items: 17", "oldest entry: 2026-01-02 03:04 UTC",
+            "entries: 5 (2 expired)", "media items: 17", "oldest entry: 2026-01-02 03:04 UTC",
             "<h3>Caches</h3>", "logins: 10 min 00 s",
             "<h3>Tools</h3>", "ffprobe: ✅ ffprobe version 9.1", "ffsubsync: ❌ not installed, needed for syncing subtitles",
         )
@@ -157,8 +157,8 @@ internal class StatusControllerTest {
 
     @Test
     fun shouldShowAnEmptyMediaCache() {
-        assertThat(html { cacheStatistics(MediaCache.Statistics(0, 100, 0, 0, null)) })
-            .contains("entries: 0 of 100", "oldest entry: none")
+        assertThat(html { cacheStatistics(MediaCache.Statistics(0, 0, 0, null)) })
+            .contains("entries: 0", "oldest entry: none")
     }
 
     @Test

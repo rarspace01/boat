@@ -42,7 +42,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `TRANSCRIPTION_TAG_AUDIO` | `false` | `true` writes the language a transcription client heard into the first audio track of a mkv or mp4 which has none (a copy of the video takes its place), else it is only kept in MongoDB; see [Transcribing with faster-whisper](#transcribing-with-faster-whisper) |
 | `SUBTITLE_EMBED` | `false` | `true` puts the subtitles boat downloads or transcribes into their videos (an avi becomes a mkv) and deletes the file next to them, else they stay files; see [Adding the missing subtitles](#adding-the-missing-subtitles) |
 | `MODE` | `BOTH` | `SEARCH`, `DOWNLOAD` or `BOTH` |
-| `CACHE_DIR` | working directory | the folder of the TMDB/TVDB cache file (`mediaProxyCache`). What `ffprobe` read of the videos and the subtitle lookups are in MongoDB; their files of before (`reencodeProbeCache.json`, `subtitleLookupCache.json`) are taken over once from here and renamed to `….migrated`; the Docker image sets it to its volume `/home/boatuser/data` |
+| `CACHE_DIR` | working directory | where the caches were kept before they were in MongoDB: a `mediaProxyCache` (TMDB/TVDB), `reencodeProbeCache.json` (`ffprobe`) or `subtitleLookupCache.json` there is taken over once and renamed to `….migrated`, nothing else is written there; the Docker image sets it to its volume `/home/boatuser/data` |
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
@@ -293,8 +293,8 @@ java -jar boat.jar --rename-run=~/media [--check-renamed] [--include-transfer] [
 
 `--check-renamed` checks the files which already carry a TMDB or TVDB id as well, `--include-transfer` the downloads in
 `transfer` too (run it with `--dry-run` first, there is no preview to untick wrong guesses), `--dry-run` only prints
-what would be moved. Start it in the folder of the server, with the same `boat.cfg`: it reuses the cached TMDB/TVDB lookups
-(`mediaProxyCache`) and says how many it found. It may run next to the server, it starts no web server and no
+what would be moved. Start it with the same `boat.cfg` as the server: it reuses the cached TMDB/TVDB lookups
+in MongoDB and says how many it found. It may run next to the server, it starts no web server and no
 downloads or uploads; its log goes to `boat-rename-run.log`. The exit code is 0 if it went through, 1 if a move or the
 run failed. The server keeps listing the old names until its file cache is refreshed.
 

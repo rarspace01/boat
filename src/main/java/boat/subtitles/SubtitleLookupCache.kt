@@ -80,7 +80,7 @@ class SubtitleLookupCache(store: CacheStore<Lookup>?, legacyFile: File? = null, 
     data class Answer(val searchedAt: Long, val providers: List<String>?)
 
     private val lookups = StoredCache(
-        "subtitle lookup cache", store, saveEvery, legacyFile?.let { LegacyCacheFile(it, "lookups", VERSION, Lookup::class.java) },
+        "subtitle lookup cache", store, saveEvery, legacyFile?.let { LegacyCacheFile.versioned(it, "lookups", VERSION, Lookup::class.java) },
     )
 
     fun get(relativePath: String): Lookup? = lookups[relativePath]

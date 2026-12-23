@@ -1,6 +1,7 @@
 package boat
 
 import boat.core.BoatSettings
+import boat.media.LocalMediaCache
 import boat.media.MediaProxyService
 import boat.media.TheMovieDataBaseService
 import boat.media.TheTVDBService
@@ -46,7 +47,7 @@ class ContentRenamerIntegrationTest {
     private fun renameAll(path: String) {
         val httpHelper = HttpHelper()
         val contentRenamer = ContentRenamer(
-            MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
+            MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper), LocalMediaCache.open())
         )
         val logFile = File("extraction.log")
         if (logFile.exists()) logFile.delete()

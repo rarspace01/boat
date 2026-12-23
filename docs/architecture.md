@@ -6,7 +6,7 @@ boat is a single Spring Boot process (Kotlin, Java 25) with two roles, chosen by
         web pages (boat.web, boat.web.admin)               scheduled jobs (boat.jobs.DownloadMonitor)
                |                  |                        |             |              |
         torrent search      media lookup  <------------  queue      hoster sync      upload
-  (engines, rating, tracker) (TMDB, TVDB, file cache)   (Mongo)  (Premiumize/TorBox/ (rclone copyurl
+  (engines, rating, tracker) (TMDB, TVDB, cached)       (Mongo)  (Premiumize/TorBox/ (rclone copyurl
                |                                                     AllDebrid)      to the library)
                +--> cache check at the hosters                          |                |
                                                                  transfers (Mongo, @Version)
@@ -17,8 +17,8 @@ boat is a single Spring Boot process (Kotlin, Java 25) with two roles, chosen by
 
 - **Storage:** MongoDB has the state that must not get lost (transfers, queue, sums per hoster, users, subscriptions, the subtitle and
   transcription queues, the languages heard in the videos, the subtitles to be put into them, whether a run of the missing subtitles is going on). It also
-  has two caches of what takes long to find out again, `ffprobe_cache` and `subtitle_lookups` (`boat.core.StoredCache`: in memory, written in batches).
-  The TMDB/TVDB cache is a file in `CACHE_DIR`.
+  has the caches of what takes long to find out again: `media_lookups` (TMDB/TVDB), `ffprobe_cache` and `subtitle_lookups`
+  (`boat.core.StoredCache`: in memory, written in batches). `CACHE_DIR` only has their files of before, which are taken over once.
   The in-memory caches are listed with their TTLs in `boat.core.Caches`.
 - **External processes:** `rclone`, `ffprobe`, `ffmpeg`, `ffsubsync` and MKVToolNix (`mkvpropedit`, `mkvextract`, `mkvmerge`).
 - **Deployment:** a fat jar which stops itself when a newer release exists. The loop in `runBoat.sh` or the restart

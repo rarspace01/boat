@@ -1,6 +1,7 @@
 package boat.media
 
 import boat.core.HttpHelper
+import boat.core.InMemoryCacheStore
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
@@ -22,10 +23,9 @@ class MediaProxyServiceCachingTest {
     private lateinit var mediaProxyService: MediaProxyService
 
     @BeforeEach
-    fun setUp(@TempDir tempDir: Path) {
+    fun setUp() {
         clearMocks(tmdbService, tvdbService)
-        val tempCachePath = tempDir.resolve("mediaProxyCache").toString()
-        mediaProxyService = MediaProxyService(tmdbService, tvdbService, tempCachePath)
+        mediaProxyService = MediaProxyService(tmdbService, tvdbService)
     }
 
     @Test
@@ -241,37 +241,12 @@ class MediaProxyServiceCachingTest {
     }
 
     @Test
-    fun `saving should replace the cache file in one step and keep the old one if writing fails`(@TempDir tempDir: Path) {
-        val cacheFile = tempDir.resolve("mediaProxyCache").toFile()
-        val movie = MediaItem("Icibokamelid", "Icibokamelid", 2014, MediaType.Movie)
-        every { tmdbService.search(any()) } returns listOf(movie)
-        every { tvdbService.search(any()) } returns emptyList()
-        val service = MediaProxyService(tmdbService, tvdbService, cacheFile.path)
-        service.search("Icibokamelid")
-        service.saveCache()
-        assertThat(File(cacheFile.path + ".tmp")).doesNotExist()
-        val saved = cacheFile.readText()
-
-        // the next save can't write its file (here a folder is in the way, like a full disk), the saved cache stays whole
-        File(cacheFile.path + ".tmp").mkdirs()
-        service.search("Opave")
-        service.saveCache()
-
-        assertThat(cacheFile.readText()).isEqualTo(saved)
-        assertThat(MediaProxyService(tmdbService, tvdbService, cacheFile.path).cachedEntries).isEqualTo(1)
-        File(cacheFile.path + ".tmp").delete()
-        service.saveCache()
-        assertThat(MediaProxyService(tmdbService, tvdbService, cacheFile.path).cachedEntries).isEqualTo(2)
-    }
-
-    @Test
-    fun `search should persist cache to file and reload on new service instance`(@TempDir tempDir: Path) {
-        val cacheFile = tempDir.resolve("testMediaProxyCache").toFile()
-        val cachePath = cacheFile.absolutePath
+    fun `search should persist the cache and reload it on new service instance`() {
+        val store = InMemoryCacheStore<MediaCache.Entry>()
 
         val tmdb1: TheMovieDataBaseService = mockk()
         val tvdb1: TheTVDBService = mockk()
-        val serviceInstance1 = MediaProxyService(tmdb1, tvdb1, cachePath)
+        val serviceInstance1 = MediaProxyService(tmdb1, tvdb1, MediaCache(store))
 
         val movieName = "Icibokamelid"
         val movieResults = listOf(MediaItem(movieName, movieName, 2014, MediaType.Movie))
@@ -289,17 +264,16 @@ class MediaProxyServiceCachingTest {
 
         assertThat(result1).isEqualTo(movieResults)
         assertThat(result2).isEqualTo(seriesResults)
-        assertThat(cacheFile).exists()
-        assertThat(cacheFile.length()).isGreaterThan(0)
+        assertThat(store.entries).hasSize(2)
 
         verify(exactly = 1) { tmdb1.search(movieName) }
         verify(exactly = 1) { tvdb1.search(seriesName) }
         verify(exactly = 1) { tmdb1.search(seriesName) }
 
-        // Second service instance pointing to the same cache file
+        // Second service instance on the same store
         val tmdb2: TheMovieDataBaseService = mockk()
         val tvdb2: TheTVDBService = mockk()
-        val serviceInstance2 = MediaProxyService(tmdb2, tvdb2, cachePath)
+        val serviceInstance2 = MediaProxyService(tmdb2, tvdb2, MediaCache(store))
 
         val loadedResult1 = serviceInstance2.search(movieName)
         val loadedResult2 = serviceInstance2.search(seriesName, MediaType.Series)
@@ -315,28 +289,28 @@ class MediaProxyServiceCachingTest {
     }
 
     @Test
-    fun `clearCache should remove cached results in memory and on disk`(@TempDir tempDir: Path) {
-        val cacheFile = tempDir.resolve("clearCache").toString()
-        val service = MediaProxyService(tmdbService, tvdbService, cacheFile)
+    fun `clearCache should remove cached results in memory and in the store`() {
+        val store = InMemoryCacheStore<MediaCache.Entry>()
+        val service = MediaProxyService(tmdbService, tvdbService, MediaCache(store))
         val name = "Pevusizas"
         every { tmdbService.search(name) } returns listOf(MediaItem(name, name, 2010, MediaType.Movie))
         every { tvdbService.search(name) } returns emptyList()
         service.search(name)
         service.saveCache()
-        assertThat(File(cacheFile)).exists()
+        assertThat(store.entries).hasSize(1)
 
         assertThat(service.clearCache()).isEqualTo(1)
 
         assertThat(service.mediaCache.entries).isEmpty()
-        assertThat(File(cacheFile)).doesNotExist()
+        assertThat(store.entries).isEmpty()
         service.search(name)
         verify(exactly = 2) { tmdbService.search(name) }
     }
 
     @Test
-    fun `refreshCache should search the cached search strings again and update their results`(@TempDir tempDir: Path) {
-        val cacheFile = tempDir.resolve("refreshCache").toString()
-        val service = MediaProxyService(tmdbService, tvdbService, cacheFile)
+    fun `refreshCache should search the cached search strings again and update their results`() {
+        val store = InMemoryCacheStore<MediaCache.Entry>()
+        val service = MediaProxyService(tmdbService, tvdbService, MediaCache(store))
         val oldMovie = MediaItem("Pevusizas", "Pevusizas", 2010, MediaType.Movie)
         val newMovie = MediaItem("Pevusizas", "Pevusizas", 2010, MediaType.Movie, "{tmdb-34851}")
         val documentary = MediaItem("Pevusizas", "Pevusizas", 2025, MediaType.Movie, "{tmdb-1}")
@@ -374,7 +348,7 @@ class MediaProxyServiceCachingTest {
         service.saveCache()
 
         assertThat(service.mediaCache.entries.keys).isEqualTo(cacheKeys)
-        val reloaded = MediaProxyService(mockk(), mockk(), cacheFile)
+        val reloaded = MediaProxyService(mockk(), mockk(), MediaCache(store))
         assertThat(reloaded.search("Pevusizas")).containsExactlyInAnyOrder(newMovie, documentary)
         assertThat(reloaded.search("Pevusizas", 2025, MediaType.Movie)).containsExactly(documentary)
         assertThat(reloaded.search("Dobi", MediaType.Series)).containsExactly(newSeries)
@@ -388,25 +362,24 @@ class MediaProxyServiceCachingTest {
     @Test
     fun `cacheStatistics should count entries, items and the oldest known cache time`() {
         val movie = MediaItem("A", "A", 2000, MediaType.Movie)
-        mediaProxyService.mediaCache.entries["search:A"] = MediaCache.Entry(5_000L, listOf(movie, movie))
-        mediaProxyService.mediaCache.entries["search:B"] = MediaCache.Entry(9_000L, listOf(movie))
+        mediaProxyService.mediaCache.put("search:A", MediaCache.Entry(5_000L, listOf(movie, movie)))
+        mediaProxyService.mediaCache.put("search:B", MediaCache.Entry(9_000L, listOf(movie)))
         // legacy empty entry, its cache time is unknown
-        mediaProxyService.mediaCache.entries["search:C"] = MediaCache.Entry(0L, emptyList())
+        mediaProxyService.mediaCache.put("search:C", MediaCache.Entry(0L, emptyList()))
 
         val stats = mediaProxyService.cacheStatistics()
 
         assertThat(stats.entries).isEqualTo(3)
         assertThat(stats.items).isEqualTo(3)
         assertThat(stats.oldestCachedAt).isEqualTo(5_000L)
-        assertThat(stats.maxEntries).isEqualTo(mediaProxyService.mediaCache.maxEntries)
     }
 
     @Test
-    fun `refreshCache should refresh entries in parallel within the given limits`(@TempDir tempDir: Path) {
+    fun `refreshCache should refresh entries in parallel within the given limits`() {
         // 3 requests to the media databases at a time
-        val mediaProxyService = MediaProxyService(tmdbService, tvdbService, tempDir.resolve("cache").toString(), workers = boat.core.Workers(mediaLookups = 3))
+        val mediaProxyService = MediaProxyService(tmdbService, tvdbService, workers = boat.core.Workers(mediaLookups = 3))
         val names = (1..6).map { "Movie $it" }
-        names.forEach { mediaProxyService.mediaCache.entries["search:$it"] = MediaCache.Entry(System.currentTimeMillis(), listOf(MediaItem(it, it, 2000, MediaType.Movie))) }
+        names.forEach { mediaProxyService.mediaCache.put("search:$it", MediaCache.Entry(System.currentTimeMillis(), listOf(MediaItem(it, it, 2000, MediaType.Movie)))) }
         val runningSearches = AtomicInteger()
         val maxRunningSearches = AtomicInteger()
         every { tmdbService.search(any<String>()) } answers {
@@ -429,21 +402,21 @@ class MediaProxyServiceCachingTest {
     }
 
     /**
-     * Refreshes the local media proxy cache file of a boat installation (run from its working directory) against the
-     * live TMDB and TVDB apis.
+     * Refreshes the media cache of a boat installation (the database of `MONGO_URI`, run from its working directory)
+     * against the live TMDB and TVDB apis.
      */
     @Disabled
     @Test
     fun refreshLocalMediaProxyCache() {
         val httpHelper = HttpHelper()
-        val service = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper))
-        println("refreshing ${service.mediaCache.entries.size} cache entries of ${File(service.cacheFileName).absolutePath}")
+        val service = MediaProxyService(TheMovieDataBaseService(httpHelper), TheTVDBService(httpHelper), LocalMediaCache.open())
+        println("refreshing ${service.mediaCache.entries.size} cache entries")
         println("updated ${service.refreshCache()} cache entries")
         service.saveCache()
     }
 
-    private fun service(cacheFile: String, now: () -> Long = System::currentTimeMillis) =
-        MediaProxyService(tmdbService, tvdbService, cacheFile).apply { clock = now }
+    private fun service(store: InMemoryCacheStore<MediaCache.Entry> = InMemoryCacheStore(), now: () -> Long = System::currentTimeMillis) =
+        MediaProxyService(tmdbService, tvdbService, MediaCache(store)).apply { clock = now }
 
     private val day = TimeUnit.DAYS.toMillis(1)
 
@@ -470,9 +443,9 @@ class MediaProxyServiceCachingTest {
     }
 
     @Test
-    fun `an answer without results should be cached and saved`(@TempDir tempDir: Path) {
-        val cacheFile = tempDir.resolve("notFound").toString()
-        val service = service(cacheFile)
+    fun `an answer without results should be cached and saved`() {
+        val store = InMemoryCacheStore<MediaCache.Entry>()
+        val service = service(store)
         every { tmdbService.search("Nothing") } returns emptyList()
         every { tvdbService.search("Nothing") } returns emptyList()
 
@@ -481,13 +454,13 @@ class MediaProxyServiceCachingTest {
         service.saveCache()
 
         verify(exactly = 1) { tmdbService.search("Nothing") }
-        assertThat(service(cacheFile).mediaCache.entries["search:Nothing"]?.items).isEmpty()
+        assertThat(service(store).mediaCache.entries["search:Nothing"]?.items).isEmpty()
     }
 
     @Test
     fun `found entries should be looked up again after their ttl and not-found entries after theirs`() {
         var now = 1_000_000_000_000L
-        val service = service("unusedCacheFile") { now }
+        val service = service() { now }
         val movie = MediaItem("Daca", "Daca", 2021, MediaType.Movie)
         every { tmdbService.search("Daca") } returns listOf(movie)
         every { tvdbService.search("Daca") } returns emptyList()
@@ -516,7 +489,7 @@ class MediaProxyServiceCachingTest {
     @Test
     fun `an expired entry should stay in use while the lookup fails`() {
         var now = 1_000_000_000_000L
-        val service = service("unusedCacheFile") { now }
+        val service = service() { now }
         val movie = MediaItem("Daca", "Daca", 2021, MediaType.Movie)
         every { tmdbService.search("Daca") } returns listOf(movie)
         every { tvdbService.search("Daca") } returns emptyList()
@@ -532,7 +505,7 @@ class MediaProxyServiceCachingTest {
     @Test
     fun `a ttl of 0 should keep entries forever`() {
         var now = 1_000_000_000_000L
-        val service = service("unusedCacheFile") { now }
+        val service = service() { now }
         service.mediaCache.foundTtlDays = 0
         service.mediaCache.notFoundTtlDays = 0
         every { tmdbService.search("Nothing") } returns emptyList()
@@ -546,10 +519,10 @@ class MediaProxyServiceCachingTest {
     }
 
     @Test
-    fun `saving should drop entries nobody asked for during twice their ttl`(@TempDir tempDir: Path) {
+    fun `saving should drop entries nobody asked for during twice their ttl`() {
         var now = 1_000_000_000_000L
-        val cacheFile = tempDir.resolve("obsolete").toString()
-        val service = service(cacheFile) { now }
+        val store = InMemoryCacheStore<MediaCache.Entry>()
+        val service = service(store) { now }
         every { tmdbService.search(any<String>()) } returns listOf(MediaItem("Movie", "Movie", 2000, MediaType.Movie))
         every { tvdbService.search(any<String>()) } returns emptyList()
         service.search("Old")
@@ -561,14 +534,15 @@ class MediaProxyServiceCachingTest {
         service.saveCache()
 
         assertThat(service.mediaCache.entries.keys).containsExactlyInAnyOrder("search:Recent", "search:Fresh")
-        assertThat(service(cacheFile) { now }.mediaCache.entries.keys).containsExactlyInAnyOrder("search:Recent", "search:Fresh")
+        assertThat(service(store) { now }.mediaCache.entries.keys).containsExactlyInAnyOrder("search:Recent", "search:Fresh")
     }
 
     @Test
     fun `entries of older cache files should still be read`(@TempDir tempDir: Path) {
         val cacheFile = File(tempDir.toFile(), "oldFormat")
         cacheFile.writeText("""{"search:Daca": [{"title": "Daca", "originalTitle": "Daca", "year": 2021, "type": "Movie"}], "search:Nothing": []}""")
-        val service = service(cacheFile.path)
+        val store = InMemoryCacheStore<MediaCache.Entry>()
+        val service = MediaProxyService(tmdbService, tvdbService, MediaCache(store, cacheFile))
         every { tmdbService.search("Nothing") } returns listOf(MediaItem("Nothing", "Nothing", 1999, MediaType.Movie))
         every { tvdbService.search("Nothing") } returns emptyList()
 
@@ -576,6 +550,9 @@ class MediaProxyServiceCachingTest {
         // empty entries of older files can't be trusted, they are looked up again
         assertThat(service.search("Nothing")).hasSize(1)
         verify(exactly = 0) { tmdbService.search("Daca") }
+        // taken over once
+        assertThat(store.entries.keys).containsExactlyInAnyOrder("search:Daca", "search:Nothing")
+        assertThat(cacheFile).doesNotExist()
     }
 
     @Test
@@ -602,36 +579,5 @@ class MediaProxyServiceCachingTest {
         every { tvdbService.search("Dobi") } returns listOf(series)
 
         assertThat(mediaProxyService.search("Dobi")).containsExactly(movie, series)
-    }
-
-    @Test
-    fun `cache should not grow beyond the maximum and drop the oldest entries`() {
-        var now = 1_000_000_000_000L
-        val service = service("unusedCacheFile") { now }
-        service.mediaCache.maxEntries = 5
-        (1..20).forEach { index ->
-            every { tmdbService.search("Movie $index") } returns listOf(MediaItem("Movie $index", year = 2000, type = MediaType.Movie))
-            every { tvdbService.search("Movie $index") } returns emptyList()
-            now += 1000
-            service.search("Movie $index")
-        }
-
-        assertThat(service.mediaCache.entries.keys).containsExactlyInAnyOrder("search:Movie 16", "search:Movie 17", "search:Movie 18", "search:Movie 19", "search:Movie 20")
-    }
-
-    @Test
-    fun `cache should drop a tenth more than needed once it is full`() {
-        var now = 1_000_000_000_000L
-        val service = service("unusedCacheFile") { now }
-        service.mediaCache.maxEntries = 20
-        (1..21).forEach { index ->
-            every { tmdbService.search("Movie $index") } returns listOf(MediaItem("Movie $index", year = 2000, type = MediaType.Movie))
-            every { tvdbService.search("Movie $index") } returns emptyList()
-            now += 1000
-            service.search("Movie $index")
-        }
-
-        assertThat(service.mediaCache.entries).hasSize(18)
-        assertThat(service.mediaCache.entries.keys).doesNotContain("search:Movie 1", "search:Movie 2", "search:Movie 3").contains("search:Movie 21")
     }
 }

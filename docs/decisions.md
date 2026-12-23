@@ -118,7 +118,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 ## Media lookup and renaming
 
 - The entries of the media cache are refreshed one by one when asked for after their TTL (found 90 days, not found 7,
-  `0` = forever). Failed lookups are never cached. `MediaProxyService.refreshCache` refreshes all of them, it is only
+  `0` = forever). Failed lookups are never cached. There is no maximum of entries (about 2 KB each): one nobody
+  asks for is dropped after twice its TTL. `MediaProxyService.refreshCache` refreshes all of them, it is only
   used by the manual `refreshLocalMediaProxyCache` test.
 - The renamer skips files which already have a `{tmdb-…}`/`{tvdb-…}` id, so a file whose first name was imperfect is not
   corrected by a later run. The option of the rename run (`--check-renamed`, `skipFilesWithRemoteId = false`) checks

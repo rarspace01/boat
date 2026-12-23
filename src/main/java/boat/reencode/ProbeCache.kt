@@ -21,7 +21,7 @@ class ProbeCache(store: CacheStore<Entry>?, legacyFile: File? = null, saveEvery:
 
     // Gson fills an entry without its streams with null, past Kotlin's non-null type, so only a runtime check sees it
     private val entries = StoredCache(
-        "ffprobe cache", store, saveEvery, legacyFile?.let { LegacyCacheFile(it, "entries", VERSION, Entry::class.java) },
+        "ffprobe cache", store, saveEvery, legacyFile?.let { LegacyCacheFile.versioned(it, "entries", VERSION, Entry::class.java) },
     ) { Objects.nonNull(it.streams) }
 
     fun get(relativePath: String, size: Long, modified: Long): MediaStreams? =

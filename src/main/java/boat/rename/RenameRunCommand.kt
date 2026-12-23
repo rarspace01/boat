@@ -52,10 +52,9 @@ class RenameRunCommand(private val contentRenamer: ContentRenamer) : Application
         }
         val folders = RenameRunService.foldersToCheck(libraryFolder, includeTransfer)
         // the lookups of the server are reused, its cache file is relative to the working directory
-        val mediaCache = File(contentRenamer.mediaProxyService.cacheFileName).absoluteFile
         val cachedEntries = contentRenamer.mediaProxyService.cachedEntries
-        out.println("media cache: $cachedEntries entries from $mediaCache")
-        if (cachedEntries == 0) out.println("the media cache is empty, every title is looked up; start it in the folder of the server to reuse its cache")
+        out.println("media cache: $cachedEntries entries")
+        if (cachedEntries == 0) out.println("the media cache is empty, every title is looked up, is MONGO_URI the one of the server?")
         out.println("counting the files in ${folders.joinToString { it.path }} ...")
         val total = folders.sumOf { folder -> folder.walk().count { it.isFile } }
         out.println(

@@ -6,8 +6,6 @@ import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Path
 
 class MediaProxyServiceAliasTest {
 
@@ -16,9 +14,9 @@ class MediaProxyServiceAliasTest {
     private lateinit var mediaProxyService: MediaProxyService
 
     @BeforeEach
-    fun setUp(@TempDir tempDir: Path) {
+    fun setUp() {
         clearMocks(tmdbService, tvdbService)
-        mediaProxyService = MediaProxyService(tmdbService, tvdbService, tempDir.resolve("mediaProxyCache").toString())
+        mediaProxyService = MediaProxyService(tmdbService, tvdbService)
     }
 
     private fun hellGirl(year: Int, title: String, aliases: List<String>) =

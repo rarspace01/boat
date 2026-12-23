@@ -20,7 +20,6 @@ internal class RenameRunCommandTest {
     lateinit var library: File
 
     private val mediaProxyService: MediaProxyService = mockk {
-        every { cacheFileName } returns "mediaProxyCache"
         every { cachedEntries } returns 42
     }
     private val contentRenamer: ContentRenamer = mockk {
@@ -64,7 +63,7 @@ internal class RenameRunCommandTest {
         verify { contentRenamer.processFilesFromDirectory(File(library, "Movies").path, null, false, library.path, true, any()) }
         verify { contentRenamer.processFilesFromDirectory(File(library, "Series-Shows").path, null, false, library.path, true, any()) }
         assertThat(output.toString())
-            .contains("media cache: 42 entries from ")
+            .contains("media cache: 42 entries")
             .contains("checking 3 files, files with a remote media id are skipped")
             .contains("[2/3] MOVED Series-Shows/D/Dobi.S01.1080p/Dobi.S01E01.mkv\n    -> Series-Shows/D/Dobi {tvdb-2}/Season 1/Dobi.S01E01.1080p.mkv")
             .contains("[2/3] NOTHING FOUND Series-Shows/X/Xuvo.mkv")

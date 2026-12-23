@@ -13,7 +13,7 @@ internal class StoredCacheTest {
     private val store = InMemoryCacheStore<Value>()
 
     private fun cache(file: File? = null, saveEvery: Int = 100) =
-        StoredCache("test cache", store, saveEvery, file?.let { LegacyCacheFile(it, "entries", 1, Value::class.java) })
+        StoredCache("test cache", store, saveEvery, file?.let { LegacyCacheFile.versioned(it, "entries", 1, Value::class.java) })
 
     private fun legacyFile(base: File, content: String = """{"version":1,"entries":{"a":{"text":"old"},"b":{"text":"old"}}}""") =
         File(base, "cache.json").apply { writeText(content) }
@@ -50,6 +50,25 @@ internal class StoredCacheTest {
     }
 
     @Test
+    fun `should clear the store, also after it could not be reached`() {
+        store.entries["a"] = Value("1")
+        val cache = cache()
+        store.isFailing = false
+        assertThat(cache.all()).hasSize(1)
+        store.isFailing = true
+        assertThat(cache.clear()).isEqualTo(1)
+        assertThat(cache.size).isZero()
+        store.isFailing = false
+        cache.save()
+        assertThat(store.entries).isEmpty()
+
+        cache.put("b", Value("1"))
+        cache.save()
+        assertThat(cache.clear()).isEqualTo(1)
+        assertThat(store.entries).isEmpty()
+    }
+
+    @Test
     fun `should not take a store which can't be read for an empty one`() {
         store.entries["a"] = Value("1")
         val cache = cache()
@@ -77,7 +96,7 @@ internal class StoredCacheTest {
         val failing = object : CacheStore<Value> by store {
             override fun write(changed: Map<String, Value>, removed: Collection<String>) = error("MongoDB is down")
         }
-        val cache = StoredCache("test cache", failing, 100, LegacyCacheFile(file, "entries", 1, Value::class.java))
+        val cache = StoredCache("test cache", failing, 100, LegacyCacheFile.versioned(file, "entries", 1, Value::class.java))
         assertThat(cache["a"]).isEqualTo(Value("old"))
         assertThat(file).exists()
 

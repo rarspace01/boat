@@ -1,7 +1,6 @@
 package boat.core
 
 import com.google.gson.Gson
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.mongodb.client.model.BulkWriteOptions
 import com.mongodb.client.model.DeleteOneModel
@@ -19,6 +18,9 @@ interface CacheStore<T> {
 
     /** Writes the [changed] entries and removes the [removed] ones, doing it again does no harm. */
     fun write(changed: Map<String, T>, removed: Collection<String>)
+
+    /** Removes all entries, also those another boat wrote. */
+    fun clear()
 }
 
 /**
@@ -47,6 +49,10 @@ class MongoCacheStore<T : Any>(
         if (writes.isNotEmpty()) template.getCollection(collection).bulkWrite(writes, BulkWriteOptions().ordered(false))
     }
 
+    override fun clear() {
+        template.getCollection(collection).deleteMany(Document())
+    }
+
     private companion object {
         val gson = Gson()
         const val ID = "_id"
@@ -55,18 +61,18 @@ class MongoCacheStore<T : Any>(
     }
 }
 
-/**
- * The file in `CACHE_DIR` a [StoredCache] was kept in before it was in MongoDB: a [version] and the values by their key
- * in [property].
- */
-class LegacyCacheFile<T : Any>(val file: File, private val property: String, private val version: Int, private val type: Class<T>) {
-    /** Empty for another version, throws if it can't be read. */
-    fun read(): Map<String, T> {
-        val content = file.bufferedReader().use { JsonParser.parseReader(it) }.asJsonObject
-        if (content["version"]?.asInt != version) return emptyMap()
-        val entries: JsonObject = content.getAsJsonObject(property) ?: return emptyMap()
-        val gson = Gson()
-        return entries.entrySet().associate { (key, value) -> key to gson.fromJson(value, type) }
+/** The [file] a [StoredCache] was kept in before it was in MongoDB, [parse] throws if it can't be read. */
+class LegacyCacheFile<T : Any>(val file: File, private val parse: (File) -> Map<String, T>) {
+    fun read(): Map<String, T> = parse(file)
+
+    companion object {
+        /** A [file] with a version and the values by their key in [property]. Nothing is taken from another [version]. */
+        fun <T : Any> versioned(file: File, property: String, version: Int, type: Class<T>) = LegacyCacheFile(file) {
+            val content = file.bufferedReader().use { JsonParser.parseReader(it) }.asJsonObject
+            val entries = content.getAsJsonObject(property)?.takeIf { content["version"]?.asInt == version }
+            val gson = Gson()
+            entries?.entrySet().orEmpty().associate { (key, value) -> key to gson.fromJson(value, type) }
+        }
     }
 }
 
@@ -124,6 +130,26 @@ class StoredCache<T : Any>(
     val size: Int get() = synchronized(lock) { loaded().size }
 
     operator fun get(key: String): T? = synchronized(lock) { loaded()[key] }
+
+    /** A copy of all entries as they are now. */
+    fun all(): Map<String, T> = synchronized(lock) { HashMap(loaded()) }
+
+    /** Removes all entries, how many there were. */
+    fun clear(): Int = synchronized(saveLock) {
+        val removed = synchronized(lock) {
+            loaded().keys.toList().also {
+                loaded().clear()
+                unsaved.clear()
+            }
+        }
+        try {
+            store?.clear()
+        } catch (e: Exception) {
+            logger.warn("the {} can't be cleared in MongoDB, it is tried again with the next entries: {}", name, e.message)
+            synchronized(lock) { unsaved += removed }
+        }
+        removed.size
+    }
 
     fun put(key: String, value: T) {
         val isDue = synchronized(lock) {

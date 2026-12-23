@@ -6,8 +6,6 @@ import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Path
 
 /**
  * The fallbacks between TMDB and TVDB, the lookups which fail, and the ids which can't be read.
@@ -24,8 +22,8 @@ class MediaProxyServiceFallbacksTest {
     private val koluMovie = MediaItem("Kolu Pabi", "Kolu Pabi", 2003, MediaType.Movie, "{tmdb-22}")
 
     @BeforeEach
-    fun setUp(@TempDir tempDir: Path) {
-        mediaProxyService = MediaProxyService(tmdbService, tvdbService, tempDir.resolve("mediaProxyCache").toString())
+    fun setUp() {
+        mediaProxyService = MediaProxyService(tmdbService, tvdbService)
     }
 
     @Test
@@ -185,7 +183,7 @@ class MediaProxyServiceFallbacksTest {
     @Test
     fun shouldTakeTheImdbIdOfACachedTvdbSeries() {
         val cached = tvdbSeries.copy().also { it.imdbId = "tt99" }
-        mediaProxyService.mediaCache.entries["search:Kolu Pabi"] = MediaCache.Entry(System.currentTimeMillis(), listOf(cached))
+        mediaProxyService.mediaCache.put("search:Kolu Pabi", MediaCache.Entry(System.currentTimeMillis(), listOf(cached)))
 
         assertThat(mediaProxyService.seriesImdbIdOf("{tvdb-13}", MediaType.Series)).isEqualTo("tt99")
         verify(exactly = 0) { tvdbService.findById(any()) }
@@ -251,8 +249,8 @@ class MediaProxyServiceFallbacksTest {
 
     @Test
     fun shouldKeepTheEntriesWhichFailOrFindNothingOnARefresh() {
-        mediaProxyService.mediaCache.entries["search:Kolu Pabi"] = MediaCache.Entry(System.currentTimeMillis(), listOf(tvdbSeries))
-        mediaProxyService.mediaCache.entries["search:Kuvelo Darim"] = MediaCache.Entry(System.currentTimeMillis(), listOf(movie))
+        mediaProxyService.mediaCache.put("search:Kolu Pabi", MediaCache.Entry(System.currentTimeMillis(), listOf(tvdbSeries)))
+        mediaProxyService.mediaCache.put("search:Kuvelo Darim", MediaCache.Entry(System.currentTimeMillis(), listOf(movie)))
         every { tmdbService.search("Kolu Pabi") } throws IllegalStateException("offline")
         every { tvdbService.search("Kolu Pabi") } returns emptyList()
         every { tmdbService.search("Kuvelo Darim") } returns emptyList()

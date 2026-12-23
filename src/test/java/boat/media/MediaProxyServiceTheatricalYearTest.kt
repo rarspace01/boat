@@ -13,7 +13,7 @@ internal class MediaProxyServiceTheatricalYearTest {
     private val tmdbService: TheMovieDataBaseService = mockk()
     private val tvdbService: TheTVDBService = mockk()
 
-    private fun service(tempDir: Path) = MediaProxyService(tmdbService, tvdbService, tempDir.resolve("cache").toString())
+    private fun service(tempDir: Path) = MediaProxyService(tmdbService, tvdbService)
 
     private val movie = MediaItem("Ivakisaka", "Ivakisaka", 1983, MediaType.Movie, "{tmdb-764}")
 

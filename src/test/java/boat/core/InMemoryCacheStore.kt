@@ -17,4 +17,9 @@ internal class InMemoryCacheStore<T> : CacheStore<T> {
         entries.putAll(changed)
         entries.keys.removeAll(removed.toSet())
     }
+
+    override fun clear() {
+        check(!isFailing) { "MongoDB is down" }
+        entries.clear()
+    }
 }

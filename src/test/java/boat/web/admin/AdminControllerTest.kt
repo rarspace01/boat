@@ -47,7 +47,7 @@ internal class AdminControllerTest {
     private val renameRunController = RenameRunController(libraryIndex, renameRun, settings)
 
     init {
-        every { mediaProxyService.cacheStatistics() } returns MediaCache.Statistics(0, 100, 0, 0, null)
+        every { mediaProxyService.cacheStatistics() } returns MediaCache.Statistics(0, 0, 0, null)
     }
 
     private fun auth(name: String) = UsernamePasswordAuthenticationToken(name, "p", listOf(SimpleGrantedAuthority("ROLE_ADMIN")))

@@ -139,7 +139,7 @@ class StatusController(
         }
 
         internal fun FlowContent.cacheStatistics(stats: MediaCache.Statistics) {
-            +"entries: ${stats.entries} of ${stats.maxEntries} (${stats.expiredEntries} expired)"; br()
+            +"entries: ${stats.entries} (${stats.expiredEntries} expired)"; br()
             +"media items: ${stats.items}"; br()
             +"oldest entry: ${stats.oldestCachedAt?.let { TIME_FORMAT.format(Instant.ofEpochMilli(it)) } ?: "none"}"; br()
         }

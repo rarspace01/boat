@@ -9,6 +9,8 @@ import boat.subtitles.SubtitleMatch
 import boat.hoster.HosterCounts
 import boat.hoster.HosterEvent
 import boat.hoster.MongoHosterStatistics
+import boat.media.MediaCache
+import boat.media.MediaCacheKey
 import boat.media.MediaItem
 import boat.media.MediaType
 import boat.queue.QueueService
@@ -180,6 +182,28 @@ internal abstract class RepositoryContractTest {
         restarted.retainOnly(listOf("Movies"), setOf("Movies/D/Dobi.mkv"))
         restarted.save()
         assertThat(template.getCollection(ProbeCache.COLLECTION).find().map { it.getString("_id") }.toList()).containsExactly("Movies/D/Dobi.mkv")
+    }
+
+    @Test
+    fun shouldKeepTheMediaLookupsAcrossARestart() {
+        val store = MediaCache.store(template)
+        val item = MediaItem("Dobi", "Dobi", 2017, MediaType.Series, "{tvdb-1}").apply { aliases = listOf("Kebi"); originalLanguage = "ja" }
+        val key = MediaCacheKey.Search("Dobi: \$1.\"x\"")
+        MediaCache(store).apply {
+            put(key, listOf(item))
+            put(MediaCacheKey.Search("Nothing"), emptyList())
+            save()
+        }
+
+        val restarted = MediaCache(store)
+
+        assertThat(restarted.size).isEqualTo(2)
+        val read = restarted.itemsWithId("{tvdb-1}").single()
+        assertThat(read).isEqualTo(item)
+        assertThat(read.aliases).containsExactly("Kebi")
+        assertThat(read.originalLanguage).isEqualTo("ja")
+        assertThat(restarted.clear()).isEqualTo(2)
+        assertThat(MediaCache(store).size).isZero()
     }
 
     @Test
