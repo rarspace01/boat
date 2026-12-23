@@ -145,12 +145,46 @@ object FileAttributes {
                 } == true
     }
 
-    /** The language of a movie subtitle by its name, else by its text, with the flags of the name: "en" or "en.forced". */
-    fun findSubtitleLanguage(file: File): String? = extractSubtitleLanguage(file)
-        ?: SubtitleLanguageDetector.detect(file)?.let { language ->
-            val flags = file.nameWithoutExtension.lowercase().split('.').drop(1).takeLastWhile { it in languageFlags }
-            (listOf(language) + flags).joinToString(".")
-        }
+    /**
+     * The language of a subtitle with its flags, "en" or "en.forced", null if it isn't known. In this order: the code in
+     * its name ("Movie.en.srt"), a name or folder which is nothing but a language ("2_English.srt", "Danish/Movie.idx"),
+     * the text of [content] (null: it can't be read), and for an episode ([isEpisode]) a language anywhere in the name or
+     * folder. A movie may have one in its title.
+     */
+    fun subtitleLanguage(file: File, isEpisode: Boolean, content: File? = file): String? =
+        extractSubtitleLanguage(file)
+            ?: languageOfNameOrFolder(file)
+            ?: content?.let { SubtitleLanguageDetector.detect(it) }?.let { language ->
+                val flags = file.nameWithoutExtension.lowercase().split('.').drop(1).takeLastWhile { it in languageFlags }
+                (listOf(language) + flags).joinToString(".")
+            }
+            ?: if (isEpisode) languageWordOf(file) else null
+
+    /** A name like the one of a video next to it, or a folder with videos, is a title ("Dutch.srt" of "Dutch.mkv"). */
+    private fun languageOfNameOrFolder(file: File): String? {
+        val videos by lazy { file.parentFile?.listFiles().orEmpty().filter { it.extension.lowercase() in videoExtensions } }
+        val nameTokens = wordsOf(file.nameWithoutExtension)
+        val folderTokens = wordsOf(file.parentFile?.name ?: "")
+        val language = onlyLanguageOf(nameTokens)?.takeIf { videos.none { it.nameWithoutExtension.equals(file.nameWithoutExtension, ignoreCase = true) } }
+            ?: onlyLanguageOf(folderTokens)?.takeIf { videos.isEmpty() }
+            ?: return null
+        val tokens = nameTokens + folderTokens
+        return (listOf(language) + subtitleFlags.filter { it in tokens }).joinToString(".")
+    }
+
+    private fun wordsOf(name: String) = decodeIfEncoded(name).lowercase().split(nonLetterPattern).filter { it.isNotBlank() }
+
+    /** The words which say more about a language or a subtitle, but not which language it is. */
+    private val languageQualifiers = setOf(
+        "simplified", "traditional", "brazilian", "european", "american", "latin", "castilian", "canadian",
+        "subs", "sub", "subtitles", "subtitle", "full",
+    )
+
+    /** The language if [words] are nothing but one: "english sdh", "simplified chinese", but not "the danish kabomu". */
+    private fun onlyLanguageOf(words: List<String>): String? {
+        val rest = words.filter { it !in subtitleFlags && it !in languageQualifiers }.ifEmpty { words.filter { it == "latin" } }
+        return rest.map { languageNames[it] }.distinct().singleOrNull()
+    }
 
     private val languageFlags = setOf("forced", "sdh", "cc")
 
@@ -178,15 +212,9 @@ object FileAttributes {
         return decodedName.replace(letterOSeasonPattern, "S0").replace("&#039;", "'").replace("&amp;", "&")
     }
 
-
-    /**
-     * Language of a subtitle from its name or folder, e.g. "en" for "2_English.srt", "da" for "Danish/Show E1.srt" or
-     * "en.sdh" for "english_SDH/Show.S01E01.srt".
-     */
-    fun extractSeriesSubtitleLanguage(file: File): String? {
-        extractSubtitleLanguage(file)?.let { return it }
-        val tokens = (listOf(file.nameWithoutExtension) + listOfNotNull(file.parentFile?.name))
-            .flatMap { decodeIfEncoded(it).lowercase().split(nonLetterPattern) }.filter { it.isNotBlank() }
+    /** Any language in the name or folder, e.g. "en" for "Show - Part 1 English.srt". */
+    private fun languageWordOf(file: File): String? {
+        val tokens = wordsOf(file.nameWithoutExtension) + wordsOf(file.parentFile?.name ?: "")
         val language = tokens.firstNotNullOfOrNull { languageNames[it] } ?: return null
         return (listOf(language) + subtitleFlags.filter { it in tokens }).joinToString(".")
     }

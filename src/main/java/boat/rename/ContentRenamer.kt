@@ -347,7 +347,7 @@ class ContentRenamer(
         val targetPath: String?, val mediaItem: MediaItem? = null, val isUnsure: Boolean = false, val problem: String? = null,
         /** The file is taken for a trailer, sample or other extra of the movie, those keep their name. */
         val isExtra: Boolean = false,
-        /** The file is a subtitle of a movie whose language neither its name nor its text tells, those keep their name. */
+        /** The file is a subtitle whose language neither its path nor its text tells: it is named without one, that of a movie keeps its name. */
         val isSubtitleWithoutLanguage: Boolean = false,
     )
 
@@ -374,15 +374,15 @@ class ContentRenamer(
             if (mediaResult.type == MediaType.Movie && !isMovieFile(file)) {
                 return RenameSuggestion(null, mediaResult, problem = "the renaming leaves this file alone: no movie file")
             }
-            val movieSubtitleLanguage = movieSubtitleLanguage(file, mediaResult, content?.takeIf { it.isFile } ?: file)
+            val subtitleLanguage = subtitleLanguage(file, mediaResult, content?.takeIf { it.isFile } ?: file)
             val target = LibraryPaths.getTargetFile(
-                file, mediaResult, identification.extractedName, identification.season, identification.episode, library.absolutePath, movieSubtitleLanguage
+                file, mediaResult, identification.extractedName, identification.season, identification.episode, library.absolutePath, subtitleLanguage
             )
             return RenameSuggestion(
                 target.removePrefix(library.absolutePath + "/"), mediaResult, isUnsureMovie(mediaResult, identification.extractedName),
                 isExtra = mediaResult.type == MediaType.Movie && FileAttributes.isMovieExtra(file, mediaResult.title),
-                isSubtitleWithoutLanguage = mediaResult.type == MediaType.Movie && file.extension.lowercase() in subtitleExtensions &&
-                        movieSubtitleLanguage == null,
+                isSubtitleWithoutLanguage = file.extension.lowercase() in subtitleExtensions && subtitleLanguage == null &&
+                        (mediaResult.type == MediaType.Movie || identification.episode != null),
             )
         } finally {
             temporaryFolder.deleteRecursively()
@@ -391,10 +391,10 @@ class ContentRenamer(
     }
 
     /** Extras keep their name, so their text isn't read. [content] is the file to read, named like [file]. */
-    private fun movieSubtitleLanguage(file: File, mediaResult: MediaItem, content: File = file): String? = when {
-        mediaResult.type != MediaType.Movie || file.extension.lowercase() !in subtitleExtensions -> null
-        FileAttributes.isMovieExtra(file, mediaResult.title) -> FileAttributes.extractSubtitleLanguage(file)
-        else -> FileAttributes.findSubtitleLanguage(content)
+    private fun subtitleLanguage(file: File, mediaResult: MediaItem, content: File = file): String? = when {
+        file.extension.lowercase() !in subtitleExtensions -> null
+        mediaResult.type == MediaType.Movie && FileAttributes.isMovieExtra(file, mediaResult.title) -> FileAttributes.extractSubtitleLanguage(file)
+        else -> FileAttributes.subtitleLanguage(file, isEpisode = mediaResult.type != MediaType.Movie, content)
     }
 
     private fun isInExtrasReleaseFolder(file: File) = file.parentFile?.name?.let { extrasReleaseFolderPattern.containsMatchIn(it) } == true &&
@@ -461,9 +461,10 @@ class ContentRenamer(
                     }
                     if (mediaResult == null) result.unidentified += file
                     mediaResult?.takeUnless { isSkippedMovieFile }?.let {
-                        val movieSubtitleLanguage = movieSubtitleLanguage(file, mediaResult)
+                        // a subtitle needs its language, which has to stay the last part of the name; without one it is no subtitle of a video
+                        val subtitleLanguage = subtitleLanguage(file, mediaResult)
                         val targetFile = LibraryPaths.getTargetFile(
-                            file, mediaResult, extractedName, season, episode, basePath ?: settings.libraryPath, movieSubtitleLanguage
+                            file, mediaResult, extractedName, season, episode, basePath ?: settings.libraryPath, subtitleLanguage
                         )
                         // actual move
                         // Create the parent directories if they don't exist
@@ -473,10 +474,6 @@ class ContentRenamer(
                         // nothing is ever overwritten, neither a file of the library nor one moved before in this run, e.g.
                         // two editions of a movie, two releases of an episode or the same episode number from two notations
                         var isTargetTaken = !isSameFile && (newFile.exists() || !assignedTargets.add(newFile.absolutePath))
-                        // a subtitle needs its language, which has to stay the last part of the name; without one it is no subtitle of a video
-                        val subtitleLanguage = if (file.extension.lowercase() in subtitleExtensions) {
-                            (if (mediaResult.type == MediaType.Movie) movieSubtitleLanguage else FileAttributes.extractSeriesSubtitleLanguage(file))
-                        } else null
                         val canBeMarked = file.extension.lowercase() in videoExtensions || subtitleLanguage != null
                         val plain = newFile
                         val isVideo = file.extension.lowercase() in videoExtensions
