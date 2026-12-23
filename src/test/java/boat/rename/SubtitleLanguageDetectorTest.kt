@@ -40,6 +40,15 @@ class SubtitleLanguageDetectorTest {
                 "întrebăm pe bătrânul din casa de vizavi.|Nu o să-ți spună.|Atunci ce vrei să fac?|Așteaptă aici, mă întorc într-o oră.|" +
                 "E o idee proastă.|E singura pe care o avem.|Nu atinge asta!|De ce nu? E stricată?|Tatăl meu mi-a dat-o când eram copil."
 
+        private const val NORWEGIAN = "Hvor har du vært hele natten?|Jeg var på havnen, og båten var borte.|Vet du hvem som tok den?|Nei, men vi kan " +
+                "spørre den gamle mannen i huset der borte.|Han kommer ikke til å si det til deg.|Hva vil du at jeg skal gjøre da?|Bare vent her."
+        private const val TAGALOG_AND_ENGLISH = "Saan ka ba galing kagabi?|Sa daungan lang ako, wala na yung bangka.|Alam mo ba kung sino ang kumuha?|" +
+                "Hindi, pero we can ask the old man sa bahay na yun.|Hindi niya sasabihin sa iyo.|So ano ang gusto mo na gawin ko?|Dito ka lang."
+        private const val RUSSIAN = "Где ты был всю ночь?|Я был в порту, а лодки там уже не было.|Ты знаешь, кто её взял?|Нет, но мы можем спросить старика из " +
+                "того дома.|Он тебе не скажет.|Тогда что мне делать?|Просто подожди здесь, я вернусь через час."
+        /** Short like a forced subtitle, mostly words of everyday speech. */
+        private const val SHORT_ENGLISH = "Get out of there, right now!|Oh, I know.|Just look at all this.|If we can get up here, so can they.|Yeah, well, one more like that."
+
         /** The [lines], separated by "|", as an srt file. */
         fun srt(lines: String): String = lines.split('|').mapIndexed { index, line ->
             "${index + 1}\r\n00:00:%02d,000 --> 00:00:%02d,900\r\n<i>$line</i>\r\n".format(index, index)
@@ -56,8 +65,13 @@ class SubtitleLanguageDetectorTest {
     }
 
     @Test
+    fun shouldTellTheLanguageOfAShortSubtitle() {
+        assertThat(SubtitleLanguageDetector.languageOf(srt(SHORT_ENGLISH))).isEqualTo("en")
+    }
+
+    @Test
     fun shouldNotGuessAnotherLanguageABilingualOrAShortText() {
-        for (lines in listOf(DANISH, SWEDISH, ROMANIAN, "$ENGLISH|$GERMAN", "Where are you?|I'm here.", "")) {
+        for (lines in listOf(DANISH, SWEDISH, NORWEGIAN, ROMANIAN, TAGALOG_AND_ENGLISH, "$ENGLISH|$GERMAN", "Where are you?|I'm here.", "")) {
             assertThat(SubtitleLanguageDetector.languageOf(srt(lines))).describedAs(lines).isNull()
         }
     }
@@ -72,6 +86,12 @@ class SubtitleLanguageDetectorTest {
         val long = File(folder, "long.srt").apply { writeText(srt(List(300) { FRENCH }.joinToString("|"))) }
         assertThat(long.length()).isGreaterThan(SubtitleLanguageDetector.MAX_BYTES.toLong())
         assertThat(SubtitleLanguageDetector.detect(long)).isEqualTo("fr")
+    }
+
+    @Test
+    fun shouldNotGuessAnotherScriptInItsOldCharset(@TempDir folder: File) {
+        val file = File(folder, "russian.srt").apply { writeText(srt(RUSSIAN), Charset.forName("windows-1251")) }
+        assertThat(SubtitleLanguageDetector.detect(file)).isNull()
     }
 
     @Test
