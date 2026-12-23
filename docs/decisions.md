@@ -59,6 +59,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - A torrent no hoster has cached goes to Premiumize while it has more than 100 GB of traffic left, then to TorBox, then
   to AllDebrid (`HosterGateway.selectHoster`), not to the one with the most traffic: a few slow torrents would block
   the 3 active slots of TorBox (Essential plan). One slot of TorBox always stays free of them, in case a cached one needs it.
+- The traffic left at TorBox is its daily limit less the downloads its statistics show for the last 24 hours. TorBox
+  names the limit (1.5 TiB) only when it refuses a download for it, and doesn't document when its day starts: if it isn't
+  a rolling one, boat waits longer than needed. After such a refusal TorBox counts as without traffic for an hour, as its
+  statistics may count less than the limit does. If they can't be read, the whole limit counts as left.
 - A torrent without progress for 24 h, or which its hoster gave up on (AllDebrid does so soon without peers), is moved to
   the next hoster by the hourly cleanup, each hoster tries it once (`StalledTransfers`). 24 h because a single seeder
   may be offline for a part of the day. It is only moved if the other hoster can start it now, and starts there from
