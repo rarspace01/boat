@@ -68,6 +68,7 @@ class SubtitleDownloadService internal constructor(
         embedding::writing,
     ) {
         embedding.onRecovered += { recovered(it.video, it.subtitle, it.language) }
+        transcriptions.isToBeDownloaded = { path -> queue.any { it.relativePath == path } }
     }
 
     /** The subtitle was written before a restart, but it is still queued. */

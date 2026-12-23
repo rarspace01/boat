@@ -41,7 +41,7 @@ class SubtitleEmbedding internal constructor(
         { settings.subtitleEmbed },
         Executor { Thread.ofVirtual().start(it) },
         spokenLanguages,
-        SubtitleEmbedder()::embed,
+        SubtitleEmbedder(tag = { video, language, extension -> settings.transcriptionTagAudio && AudioLanguageTag().write(video, language, extension) })::embed,
         guard = guard,
     )
 
@@ -66,6 +66,12 @@ class SubtitleEmbedding internal constructor(
     val embeddedSinceStart: Int get() = embeddedCount
     val waiting: Int get() = synchronized(lock) { records.values.count { it.problem == null } }
 
+    /** Whether a subtitle written for [video] is put into it: what is known of the video is written with it. */
+    fun takes(video: String): Boolean = isEnabled() && video.substringAfterLast('.').lowercase() in SubtitleEmbedder.EXTENSIONS
+
+    /** Whether [video] (a path below the library) is about to get a subtitle. */
+    fun isWaiting(video: String): Boolean = isEnabled() && synchronized(lock) { records.values.any { it.problem == null && it.video == video } }
+
     /** Those which couldn't be put into their video, their files are still there. */
     fun failed(): List<SubtitleEmbedRecord> = synchronized(lock) { records.values.filter { it.problem != null } }
 
@@ -75,7 +81,7 @@ class SubtitleEmbedding internal constructor(
     internal val onRecovered: MutableList<(SubtitleEmbedRecord) -> Unit> = CopyOnWriteArrayList()
 
     private fun record(video: String, subtitle: String, language: String): SubtitleEmbedRecord? {
-        if (!isEnabled() || !subtitle.endsWith(".srt", ignoreCase = true) || video.substringAfterLast('.').lowercase() !in SubtitleEmbedder.EXTENSIONS) return null
+        if (!takes(video) || !subtitle.endsWith(".srt", ignoreCase = true)) return null
         val folder = video.substringBeforeLast('/', "")
         return SubtitleEmbedRecord(if (folder.isEmpty()) subtitle else "$folder/$subtitle", video, subtitle, language, clock().toEpochMilli())
     }
@@ -152,7 +158,7 @@ class SubtitleEmbedding internal constructor(
         }
         val video = SubtitleEmbedder.current(named)
         if (!video.isFile || !subtitle.isFile) {
-            File(named.path + SubtitleEmbedder.PART).delete()
+            File(named.path + VideoReplacement.PART).delete()
             remove(record)
             return true
         }
@@ -189,7 +195,7 @@ class SubtitleEmbedding internal constructor(
             isStep
         }
         try {
-            spokenLanguages.replace(video, annotate = true) {
+            spokenLanguages.replace(video) {
                 result = embed(video, subtitle, record.language, ".sdh." in record.subtitle, spokenLanguages.note(video), beforeSwap)
                 (result as? SubtitleEmbedder.Result.Embedded)?.video?.also { save(record.copy(isEmbedded = true)) }
             }

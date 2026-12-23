@@ -43,7 +43,7 @@ internal class SubtitleEmbeddingRestartTest {
     private val srt = "1\n00:00:00,500 --> 00:00:01,500\nこんにちは\n"
 
     private fun boat(library: File, records: Records, guard: ShutdownGuard = ShutdownGuard()): SubtitleEmbedding {
-        val spoken = SpokenLanguages(records.languageStore, { it.run() }, AudioLanguageTag()::write, writeNote = notes::write, readNote = notes::read, guard = guard)
+        val spoken = SpokenLanguages(records.languageStore, { it.run() }, label = VideoLabeler()::label, readNote = notes::read, guard = guard)
         return SubtitleEmbedding(records.embedStore, { library }, { true }, { it.run() }, spoken, SubtitleEmbedder()::embed, guard = guard)
     }
 
@@ -73,7 +73,7 @@ internal class SubtitleEmbeddingRestartTest {
         // and right after the new video took the place of the old one, for an avi before that one is deleted
         val swap = stops.single { it.at == "swap" }
         val swapped = File(folder, "swapped").also { swap.library.copyRecursively(it) }
-        File(swapped, "Movies/Kebi/$name${SubtitleEmbedder.PART}").let { part ->
+        File(swapped, "Movies/Kebi/$name${VideoReplacement.PART}").let { part ->
             val target = File(swapped, "Movies/Kebi/$expected")
             if (name == expected) target.delete()
             assertThat(part.renameTo(target)).isTrue()
@@ -89,7 +89,7 @@ internal class SubtitleEmbeddingRestartTest {
             assertThat(SubtitleEmbedder().streams(now)!!.tracks.filter { it.type == "subtitle" }).describedAs(stop.at).hasSize(1)
             assertThat(stop.records.embeds).describedAs(stop.at).isEmpty()
             assertThat(notes.read(now)?.hash).describedAs(stop.at).isEqualTo(hash)
-            val spoken = SpokenLanguages(stop.records.languageStore, { it.run() }, { _, _ -> false })
+            val spoken = SpokenLanguages(stop.records.languageStore, { it.run() })
             assertThat(spoken.original(now, OpenSubtitlesHash.of(now)!!)?.hash).describedAs(stop.at).isEqualTo(hash)
         }
     }
@@ -154,7 +154,7 @@ internal class SubtitleEmbeddingRestartTest {
 
         // the end comes while the copy is written
         val guard = ShutdownGuard()
-        val spoken = SpokenLanguages(records.languageStore, { it.run() }, { _, _ -> true }, guard = guard)
+        val spoken = SpokenLanguages(records.languageStore, { it.run() }, guard = guard)
         SubtitleEmbedding(records.embedStore, { library }, { true }, { it.run() }, spoken, { file, subtitle, language, hearingImpaired, note, beforeSwap ->
             SubtitleEmbedder().embed(file, subtitle, language, hearingImpaired, note) { guard.terminate(); beforeSwap(it) }
         }, guard = guard).start()

@@ -443,8 +443,10 @@ e.g. a mount), where the subtitles are written.
 When the client is at least 80 % sure which language it heard, transcribed or skipped, boat keeps it with the video, also when
 the video is renamed later: it isn't listened to again for another language. boat also writes the language into the first
 audio track of the video, if that has none, so Plex and VLC show it (`TRANSCRIPTION_TAG_AUDIO=false` turns that off).
-The file is changed in place: a mkv with `mkvpropedit` (of [MKVToolNix](https://mkvtoolnix.download), in the Docker image; without it mkv
-files are left alone), a mp4 by boat itself. An avi is left alone. This changes the hash OpenSubtitles knows the video by, so boat keeps the
+The video itself is never edited, so a kill or a power cut can't damage it: the language goes into the new file written with the
+[next subtitle](#adding-the-missing-subtitles), or, if the video gets none, into a copy which takes its place (it needs the space of the video
+meanwhile; a file system which can clone blocks, e.g. a recent ZFS, Btrfs or XFS, may make the copy almost for free). A mkv needs `mkvpropedit` (of
+[MKVToolNix](https://mkvtoolnix.download), in the Docker image; without it mkv files are left alone). An avi is left alone unless it gets a subtitle. This changes the hash OpenSubtitles knows the video by, so boat keeps the
 one of before and looks the video up with that. Clients from before this feature don't tell how sure they are, update them.
 
 The clients log in as a user of their own with the role `TRANSCRIBER` (admin panel, *Manage users*, *Add user* with the group *Transcription client*): it may

@@ -11,8 +11,8 @@ import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 
 /**
- * Reads the [VideoNote] of a video, and writes it into a mkv in place, beside the tags it has. A mp4 can only be written
- * as a whole, it gets its note when a subtitle is put into it ([SubtitleEmbedder]).
+ * Reads the [VideoNote] of a video, and writes it into a copy of a mkv ([VideoReplacement]), beside the tags it has. A mp4 gets
+ * its note when a subtitle is put into it ([SubtitleEmbedder]).
  */
 class VideoNotes(private val ffprobe: String = "ffprobe", private val mkvextract: String = "mkvextract", private val mkvpropedit: String = "mkvpropedit") {
 
@@ -21,12 +21,6 @@ class VideoNotes(private val ffprobe: String = "ffprobe", private val mkvextract
         val tags = runCatching { answer.root.getAsJsonObject("format").getAsJsonObject("tags") }.getOrNull() ?: return null
         return tags.entrySet().filter { it.key.equals(VideoNote.TAG, ignoreCase = true) || it.key.equals("comment", ignoreCase = true) }
             .firstNotNullOfOrNull { (_, value) -> VideoNote.parse(runCatching { value.asString }.getOrNull()) }
-    }
-
-    /** False if the note wasn't written: no mkv, it has it already, or it can't be. */
-    fun write(video: File, note: VideoNote): Boolean {
-        if (!video.extension.equals("mkv", ignoreCase = true) || read(video) == note) return false
-        return put(video, note)
     }
 
     /** Writes [note] into [video], a mkv of whatever name. False if it can't be. */

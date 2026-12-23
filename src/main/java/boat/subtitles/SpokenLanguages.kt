@@ -12,8 +12,8 @@ import java.util.concurrent.Executor
 
 /**
  * The languages the transcription clients heard in the videos ([heard]). They are kept by the hash of the file, so a
- * video renamed since isn't listened to again ([of]), and written into the video itself ([AudioLanguageTag],
- * [VideoNotes]) unless `TRANSCRIPTION_TAG_AUDIO` is false. Whatever boat changes in a video ([replace]) changes the hash
+ * video renamed since isn't listened to again ([of]), and written into the video itself (with its
+ * subtitle or by [write]) unless `TRANSCRIPTION_TAG_AUDIO` is false. Whatever boat changes in a video ([replace]) changes the hash
  * the subtitle services know it by, the one of before is kept for them ([original]). What isn't in the database is read
  * from the note in the video.
  */
@@ -21,25 +21,23 @@ import java.util.concurrent.Executor
 class SpokenLanguages internal constructor(
     private val store: SpokenLanguageStore,
     private val executor: Executor,
-    /** Writes the language into the video, false if it was left as it is. */
-    private val tag: (File, String) -> Boolean,
     private val hash: (File) -> String? = OpenSubtitlesHash::of,
-    private val writeNote: (File, VideoNote) -> Boolean = { _, _ -> false },
+    /** Writes the language and the note into a copy of the video which takes its place, null if there is nothing to write, see [VideoLabeler.label]. */
+    private val label: (File, String, VideoNote, (File) -> Boolean) -> SubtitleEmbedder.Result? = { _, _, _, _ -> null },
     private val readNote: (File) -> VideoNote? = { null },
     /** The audio track listened to for the languages wanted, see [AudioTracks.pick]. */
     private val track: (File, List<String>) -> Int = { _, _ -> 0 },
     private val guard: ShutdownGuard = ShutdownGuard(),
 ) {
     @Autowired
-    constructor(store: SpokenLanguageStore, settings: BoatSettings, guard: ShutdownGuard) : this(store, AudioLanguageTag(), VideoNotes(), settings, guard)
+    constructor(store: SpokenLanguageStore, settings: BoatSettings, guard: ShutdownGuard) : this(store, VideoLabeler(), settings, guard)
 
-    private constructor(store: SpokenLanguageStore, tag: AudioLanguageTag, notes: VideoNotes, settings: BoatSettings, guard: ShutdownGuard) : this(
+    private constructor(store: SpokenLanguageStore, labeler: VideoLabeler, settings: BoatSettings, guard: ShutdownGuard) : this(
         store,
         Executor { Thread.ofVirtual().start(it) },
-        { video, language -> settings.transcriptionTagAudio && tag.write(video, language) },
         OpenSubtitlesHash::of,
-        { video, note -> (settings.transcriptionTagAudio || settings.subtitleEmbed) && notes.write(video, note) },
-        notes::read,
+        { video, language, note, beforeSwap -> if (settings.transcriptionTagAudio) labeler.label(video, language, note, beforeSwap) else null },
+        VideoNotes()::read,
         AudioTracks()::pick,
         guard,
     )
@@ -63,17 +61,55 @@ class SpokenLanguages internal constructor(
     }
 
     /**
-     * [video] speaks [language] (a two letter code): kept and written into it, in the background, one video at a time.
-     * Only for the first audio track: another one was listened to because it is tagged as one of the languages [wanted].
-     * [then] is called once the video is written, or if it can't be; not if boat is ending.
+     * [video] speaks [language] (a two letter code): kept, in the background, the video itself stays as it is until
+     * [write]. Only for the first audio track: another one was listened to because it is tagged as one of the languages
+     * [wanted]. [then] is told whether it is kept.
      */
-    fun heard(video: File, language: String, model: String? = null, wanted: List<String> = emptyList(), then: () -> Unit = {}) = executor.execute {
-        try {
-            if (track(video, wanted) == 0 && !keep(video, language, model)) return@execute
+    fun heard(video: File, language: String, model: String? = null, wanted: List<String> = emptyList(), then: (Boolean) -> Unit = {}) = executor.execute {
+        val isKept = try {
+            (track(video, wanted) == 0).also { if (it) keep(video, language, model) }
         } catch (e: Exception) {
             logger.warn("the language {} of {} can't be kept: {}", language, video, e.message)
+            false
         }
-        then()
+        then(isKept)
+    }
+
+    internal fun inBackground(block: () -> Unit) = executor.execute(block)
+
+    /**
+     * Writes what was [heard] in [video] into it, if its audio has no language. The whole video is copied for it, so not
+     * if it is about to get a subtitle: that is written with it. False if boat is ending, then it is to be tried again.
+     */
+    fun write(video: File): Boolean = synchronized(writing) {
+        if (!guard.beginJob()) return false
+        var isStep = false
+        try {
+            val known = hash(video)?.let { records[it] ?: fromNote(video, it) } ?: return true
+            val language = known.language ?: return true
+            var result: SubtitleEmbedder.Result? = null
+            replace(video) {
+                result = label(video, language, VideoNote(language, known.model, known.originalHash, known.originalSize)) { copy ->
+                    isStep = guard.beginStep()
+                    // before it takes the place of the video: a mp4 has no note to know it by
+                    if (isStep) hash(copy)?.let { save(known.copy(id = it)) }
+                    isStep
+                }
+                (result as? SubtitleEmbedder.Result.Embedded)?.video
+            }
+            when (val outcome = result) {
+                is SubtitleEmbedder.Result.Embedded -> logger.info("{} tagged as speaking {}", video, language)
+                is SubtitleEmbedder.Result.Failed -> logger.warn("the language {} can't be written into {}: {}", language, video, outcome.reason)
+                SubtitleEmbedder.Result.Interrupted -> return false
+                null -> {}
+            }
+        } catch (e: Exception) {
+            logger.warn("the language of {} can't be written: {}", video, e.message)
+        } finally {
+            if (isStep) guard.endStep()
+            guard.endJob()
+        }
+        true
     }
 
     /** Waits for the videos being written when boat ends. */
@@ -82,52 +118,22 @@ class SpokenLanguages internal constructor(
         if (!guard.terminate()) logger.warn("a video is still being written while boat ends")
     }
 
-    /** False if nothing was done as boat is ending. */
-    private fun keep(video: File, language: String, model: String?): Boolean = synchronized(writing) {
-        if (!guard.beginStep()) return false
-        try {
-            write(video, language, model)
-        } finally {
-            guard.endStep()
-        }
-        true
+    private fun keep(video: File, language: String, model: String?): Unit = synchronized(writing) {
+        val current = hash(video) ?: return
+        val original = original(video, current) ?: Original(current, video.length())
+        save(SpokenLanguageRecord(current, language, original.hash, original.size, model))
     }
 
     /** What the note in [video] tells is known from now on: boat was stopped after it wrote the video. */
     fun adopt(video: File): Unit = synchronized(writing) {
-        val current = hash(video)
-        val known = current?.let { fromNote(video, it) } ?: return
-        save(known)
-        writeInto(video, known.language)
-    }
-
-    private fun write(video: File, language: String, model: String?) {
-        val size = video.length()
-        val before = hash(video)
-        val original = before?.let { original(video, it) ?: Original(it, size) }
-        // kept first, so it is known even if the video can't be written
-        if (before != null && original != null) save(SpokenLanguageRecord(before, language, original.hash, original.size, model))
-        writeInto(video, language)
-    }
-
-    /** Writes the [language] and the note into [video], for what of it the video can take. */
-    private fun writeInto(video: File, language: String?) {
-        val note = note(video)
-        replace(video) {
-            // first the note: the original hash is in the video then before anything else changes it
-            val noted = note != null && writeNote(video, note)
-            val tagged = language != null && tag(video, language)
-            if (tagged) logger.info("{} tagged as speaking {}", video, language)
-            video.takeIf { tagged || noted }
-        }
+        hash(video)?.let { fromNote(video, it) }?.let(::save)
     }
 
     /**
      * Runs [write], which gives the video as it is now (null if it didn't change), and keeps what is known of [video] for
-     * its new hash. One at a time, so two don't write the same video. With [annotate] the new file (e.g. a mkv made of an
-     * avi) gets the language and the note, too.
+     * its new hash. One at a time, so two don't write the same video.
      */
-    fun replace(video: File, annotate: Boolean = false, write: () -> File?): Unit = synchronized(writing) {
+    fun replace(video: File, write: () -> File?): Unit = synchronized(writing) {
         val size = video.length()
         val before = hash(video)
         val known = before?.let { records[it] ?: fromNote(video, it) ?: SpokenLanguageRecord(it, null, it, size) }
@@ -135,7 +141,6 @@ class SpokenLanguages internal constructor(
         val after = hash(written)
         if (known != null && after != null && after != before) save(known.copy(id = after))
         onChanged(video, size, written, after)
-        if (annotate) writeInto(written, known?.language)
     }
 
     /** What boat knows of [video], to be written into it. */

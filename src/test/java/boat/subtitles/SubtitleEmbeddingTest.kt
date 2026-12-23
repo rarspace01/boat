@@ -21,7 +21,7 @@ internal class SubtitleEmbeddingTest {
     private val store = Store()
     private val spokenStore = InMemorySpokenLanguageStore()
     private val notes = VideoNotes()
-    private val spoken = SpokenLanguages(spokenStore, { it.run() }, AudioLanguageTag()::write, writeNote = notes::write, readNote = notes::read)
+    private val spoken = SpokenLanguages(spokenStore, { it.run() }, label = VideoLabeler()::label, readNote = notes::read)
     private val srt = "1\n00:00:00,500 --> 00:00:01,500\nこんにちは\n"
 
     private fun embedding(
@@ -190,7 +190,7 @@ internal class SubtitleEmbeddingTest {
     @Test
     fun `should go on with the others if a video can't be read`() {
         listOf("Broken", "Kebi").forEach { File(library, "Movies/Kebi/$it.mkv").apply { parentFile.mkdirs(); writeText("video") }; subtitle("$it.ja.srt") }
-        val languages = SpokenLanguages(spokenStore, { it.run() }, { _, _ -> false }, { if (it.name == "Broken.mkv") throw java.io.IOException("Input/output error") else "h" })
+        val languages = SpokenLanguages(spokenStore, { it.run() }, { if (it.name == "Broken.mkv") throw java.io.IOException("Input/output error") else "h" })
         val waiting = mutableListOf<Runnable>()
         val embedding = SubtitleEmbedding(store, { library }, { true }, { waiting += it }, languages, { video, _, _, _, _, _ -> SubtitleEmbedder.Result.Embedded(video) })
         embedding.written("Movies/Kebi/Broken.mkv", "Broken.ja.srt", "ja")

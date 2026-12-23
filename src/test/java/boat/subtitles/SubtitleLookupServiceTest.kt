@@ -505,7 +505,7 @@ internal class SubtitleLookupServiceTest {
     fun `should keep what was found when boat changes the video`() {
         val avi = video("Movies/Kebi/Kebi.avi")
         val mkv = File(base, "Movies/Kebi/Kebi.mkv")
-        val spoken = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() }, { _, _ -> false }, { it.name })
+        val spoken = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() }, { it.name })
         val settings = boat.core.BoatSettings.of(boat.core.BoatSettings.RCLONE_DIR to base.path, boat.core.BoatSettings.CACHE_DIR to base.path)
         val service = SubtitleLookupService(openSubtitles, settings, io.mockk.mockk(relaxed = true), OtherSubtitleProviders(emptyList()), spoken)
         val file = File(base, avi).apply { writeBytes(ByteArray(200_000) { it.toByte() }) }

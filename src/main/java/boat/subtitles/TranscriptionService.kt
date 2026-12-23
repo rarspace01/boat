@@ -12,6 +12,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.ByteBuffer
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.UUID
 
 /**
@@ -43,6 +44,10 @@ class TranscriptionService internal constructor(
     private val onWritten: (String, String, String) -> Unit = { _, _, _ -> },
     /** Writes that file, see [SubtitleEmbedding.writing]. */
     private val writing: (String, String, String, () -> File?) -> File? = { _, _, _, write -> write() },
+    /** Whether a video is about to get a subtitle put into it, the language heard is written with that. */
+    private val isEmbedding: (String) -> Boolean = { false },
+    /** Whether subtitles are put into that video at all. */
+    private val takesSubtitles: (String) -> Boolean = { false },
 ) {
     @Autowired
     constructor(store: TranscriptionStore, settings: BoatSettings, audio: TranscriptionAudio, spokenLanguages: SpokenLanguages, embedding: SubtitleEmbedding) : this(
@@ -54,6 +59,8 @@ class TranscriptionService internal constructor(
         spokenLanguages,
         embedding::written,
         embedding::writing,
+        embedding::isWaiting,
+        embedding::takes,
     ) {
         embedding.onRecovered += { recovered(it.video, it.subtitle, it.language) }
     }
@@ -65,6 +72,11 @@ class TranscriptionService internal constructor(
      */
     @Volatile
     internal var onOtherLanguage: (String, String, () -> Unit) -> Unit = { _, _, done -> done() }
+
+    /** Whether a subtitle of a video is still to be downloaded. */
+    @Volatile
+    internal var isToBeDownloaded: (String) -> Boolean = { false }
+    private val isWritingLanguages = AtomicBoolean()
 
     /** A video taken by a client: the [id] to answer with, the spoken [languages] it is transcribed in. */
     data class Claim(val id: String, val relativePath: String, val languages: List<String>)
@@ -108,7 +120,7 @@ class TranscriptionService internal constructor(
     // in memory only, a write per minute and client isn't worth it; after a restart the clients have [LEASE] to answer
     private val heartbeats = HashMap<String, Instant>()
     private val clients = HashMap<String, Instant>()
-    /** The videos whose language heard was still [TranscriptionRecord.pending] when boat was stopped. */
+    /** The videos whose language heard was still to be kept or followed when boat was stopped. */
     private val unfinished = LinkedHashSet<String>()
     /** Since when a client asks without a pause of [CLIENT_PAUSE], to tell one which came back. */
     private val onlineSince = HashMap<String, Instant>()
@@ -125,7 +137,7 @@ class TranscriptionService internal constructor(
             records[record.id] = record
             byPath[record.relativePath] = record.id
             if (record.state == TranscriptionState.WORKING) heartbeats[record.id] = now
-            if (record.pending != null) unfinished += record.id
+            if (record.isToFollow || record.toWrite != null) unfinished += record.id
         }
     }
 
@@ -251,7 +263,7 @@ class TranscriptionService internal constructor(
                 existing == null -> added += TranscriptionRecord(UUID.randomUUID().toString(), path, now + index, languages = wanted, followSpoken = followSpoken)
                 canQueue(existing, wanted) -> retried += existing.copy(
                     state = TranscriptionState.QUEUED, queuedAt = now + index, attempts = 0, error = null, client = null,
-                    language = null, finishedAt = null, languages = wanted, followSpoken = followSpoken, pending = null,
+                    language = null, finishedAt = null, languages = wanted, followSpoken = followSpoken, isToFollow = false,
                 )
                 existing.state == TranscriptionState.QUEUED && (!wanted(existing).containsAll(wanted) || followSpoken && !existing.followSpoken) ->
                     update(existing.copy(languages = (wanted(existing) + wanted).distinct(), followSpoken = followSpoken || existing.followSpoken))
@@ -326,36 +338,80 @@ class TranscriptionService internal constructor(
             val next = records.values.firstOrNull { it.state == TranscriptionState.QUEUED } ?: return null
             val spoken = library()?.let { spokenLanguages?.speaksOther(File(it, next.relativePath), wanted(next)) } ?: return next
             logger.info("transcription of {} skipped, it is known to speak {}", next.relativePath, spoken)
-            finishHeard(skippedRecord(next, spoken, skipReason(next, spoken)), HeardLanguage(isSure = false))
+            finishHeard(skippedRecord(next, spoken, skipReason(next, spoken)), null)
         }
     }
 
     /**
-     * Whether the client is sure of the language ([probability], null from a client which doesn't tell it): a wrong
+     * What was heard if the client is sure of it ([probability], null from a client which doesn't tell it): a wrong
      * language in the file would be worse than none.
      */
-    private fun heardWith(probability: Double?, model: String?) =
-        HeardLanguage(isSure = probability != null && probability * 100 >= SURE_PERCENT, VideoNote.model(model))
+    private fun sure(language: String, probability: Double?, model: String?) =
+        HeardLanguage(language, VideoNote.model(model)).takeIf { probability != null && probability * 100 >= SURE_PERCENT }
 
-    /** Finishes [record], whose language was [heard]: that is noted with it first, so a restart doesn't lose it. */
-    private fun finishHeard(record: TranscriptionRecord, heard: HeardLanguage) {
-        val pending = record.copy(pending = heard).takeIf { heard.isSure || isToFollow(it) }
-        finish(pending ?: record)
-        pending?.let(::workOff)
+    /**
+     * Finishes [record], whose language was [heard] (null: not surely): that is noted with it first, so a restart doesn't
+     * lose it. [then] is called once the language is known of the video, a subtitle put into it takes it along.
+     */
+    private fun finishHeard(record: TranscriptionRecord, heard: HeardLanguage?, then: () -> Unit = {}) {
+        val finished = record.copy(isToFollow = record.followSpoken && record.state == TranscriptionState.SKIPPED, toWrite = heard ?: record.toWrite)
+        finish(finished)
+        workOff(finished, then)
     }
 
-    private fun isToFollow(record: TranscriptionRecord) = record.followSpoken && record.state == TranscriptionState.SKIPPED
-
-    /** Writes the language of [record] into its video, then follows it: writing changes the size the video was looked up with. */
-    private fun workOff(record: TranscriptionRecord) {
-        val heard = record.pending ?: return
-        val language = record.language ?: return
-        val done = { synchronized(lock) { records[record.id]?.takeIf { it.pending != null }?.let { update(it.copy(pending = null)) } ?: Unit } }
-        val follow = { if (isToFollow(record)) onOtherLanguage(record.relativePath, language, done) else done() }
-        val video = (find(record) as? Video.Found)?.file?.takeIf { heard.isSure }
-        if (video == null || spokenLanguages == null) follow()
-        else spokenLanguages.heard(video, language, heard.model, wanted(record), follow)
+    private fun change(id: String, change: (TranscriptionRecord) -> TranscriptionRecord) = synchronized(lock) {
+        records[id]?.let { record -> change(record).takeIf { it != record }?.let(::update) } ?: Unit
     }
+
+    /** Keeps the language of [record] and follows it, see [writeLanguages] for the rest. */
+    private fun workOff(record: TranscriptionRecord, then: () -> Unit = {}) {
+        val next = {
+            then()
+            val language = record.language
+            if (record.isToFollow && language != null) onOtherLanguage(record.relativePath, language) { change(record.id) { it.copy(isToFollow = false) } }
+        }
+        val heard = record.toWrite ?: return next()
+        val video = (find(record) as? Video.Found)?.file
+        if (video == null || spokenLanguages == null) return next()
+        spokenLanguages.heard(video, heard.language, heard.model, wanted(record)) { isKept ->
+            if (!isKept) forget(record.id, heard)
+            next()
+        }
+    }
+
+    private fun forget(id: String, heard: HeardLanguage) = change(id) { if (it.toWrite == heard) it.copy(toWrite = null) else it }
+
+    /**
+     * Writes the languages heard into the videos which get no subtitle: the whole video is copied for it, so the others
+     * wait for theirs, it is written with that.
+     */
+    @Scheduled(fixedDelay = 10 * 60 * 1000, initialDelay = 5 * 60 * 1000)
+    fun writeLanguages() {
+        val languages = spokenLanguages ?: return
+        val isAny = synchronized(lock) { records.values.any { it.toWrite != null } }
+        if (!isAny || !isWritingLanguages.compareAndSet(false, true)) return
+        languages.inBackground {
+            try {
+                val waiting = synchronized(lock) { records.values.filter { it.toWrite != null && it.id !in unfinished }.map { it.id } }
+                for (id in waiting) {
+                    val (record, found) = synchronized(lock) { records[id]?.let { it to find(it) } } ?: continue
+                    val heard = record.toWrite ?: continue
+                    if (found is Video.Unavailable) break
+                    if (isAboutToGetSubtitle(record)) continue
+                    if (found is Video.Found && !languages.write(found.file)) break
+                    forget(id, heard)
+                }
+            } catch (e: Exception) {
+                logger.error("the languages heard can't be written into the videos", e)
+            } finally {
+                isWritingLanguages.set(false)
+            }
+        }
+    }
+
+    private fun isAboutToGetSubtitle(record: TranscriptionRecord): Boolean = takesSubtitles(record.relativePath) &&
+            (record.state == TranscriptionState.QUEUED || record.state == TranscriptionState.WORKING || record.isToFollow ||
+                    isEmbedding(record.relativePath) || isToBeDownloaded(record.relativePath))
 
     /** What was heard before a restart but not worked off, once the library is there. */
     @Scheduled(fixedDelay = 10 * 60 * 1000, initialDelay = 2 * 60 * 1000)
@@ -417,7 +473,7 @@ class TranscriptionService internal constructor(
         val why = reason?.trim()?.ifEmpty { null }?.take(MAX_ERROR_LENGTH) ?: skipReason(record, spoken)
         logger.info("transcription of {} skipped by {}: {}", record.relativePath, client, why)
         val skipped = skippedRecord(record, spoken, why)
-        if (spoken == null) finish(skipped) else finishHeard(skipped, heardWith(probability, model))
+        if (spoken == null) finish(skipped) else finishHeard(skipped, sure(spoken, probability, model))
         true
     }
 
@@ -448,7 +504,7 @@ class TranscriptionService internal constructor(
         // a client which doesn't know the languages (an older one) transcribes whatever it hears
         MissingSubtitles.language(language)?.takeIf { it !in wanted(record) }?.let { spoken ->
             val reason = skipReason(record, spoken)
-            finishHeard(skippedRecord(record, spoken, reason), heardWith(probability, model))
+            finishHeard(skippedRecord(record, spoken, reason), sure(spoken, probability, model))
             return Result.Skipped(reason)
         }
         fun rejected(reason: String): Result {
@@ -475,9 +531,8 @@ class TranscriptionService internal constructor(
             ?: return rejected("the subtitle can't be written next to the video")
         finishHeard(
             record.copy(state = TranscriptionState.DONE, fileName = written.name, language = code, error = null, finishedAt = clock().toEpochMilli()),
-            heardWith(probability, model),
-        )
-        onWritten(record.relativePath, written.name, code)
+            sure(code, probability, model),
+        ) { onWritten(record.relativePath, written.name, code) }
         logger.info("transcription of {} written as {} by {}", record.relativePath, written.name, client)
         Result.Written(written.name)
     }

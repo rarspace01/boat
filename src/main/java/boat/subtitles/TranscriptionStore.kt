@@ -34,12 +34,14 @@ data class TranscriptionRecord(
     val languages: List<String> = emptyList(),
     /** It misses the subtitle in its own language: if it speaks another one, that is wanted ([SubtitleFlow]). */
     val followSpoken: Boolean = false,
-    /** What is still to be done with the [language] heard, null once it is: written into the video, looked up ([followSpoken]). */
-    val pending: HeardLanguage? = null,
+    /** The video speaks another language ([language]) which wasn't looked up yet ([followSpoken]). */
+    val isToFollow: Boolean = false,
+    /** What was heard, until it is in the video: written with its next subtitle, or by itself if it gets none. */
+    val toWrite: HeardLanguage? = null,
 )
 
-/** [isSure]: the client is sure enough for the language to be written into the video, with its [model]. */
-data class HeardLanguage(val isSure: Boolean, val model: String? = null)
+/** The [language] a client was sure of, with its whisper [model]. */
+data class HeardLanguage(val language: String, val model: String? = null)
 
 /** [SKIPPED]: the video speaks none of the languages wanted (or nothing), it isn't transcribed nor offered again in them. */
 enum class TranscriptionState { QUEUED, WORKING, DONE, FAILED, SKIPPED }

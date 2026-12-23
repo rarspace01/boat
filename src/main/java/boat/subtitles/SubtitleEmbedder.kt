@@ -1,24 +1,21 @@
 package boat.subtitles
 
-import boat.core.LoggerDelegate
 import boat.reencode.MissingSubtitles
 import boat.rename.Ffprobe
 import com.google.gson.JsonObject
 import java.io.File
-import java.nio.channels.FileChannel
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 
 /**
  * Puts a srt file into its video as a subtitle track, nothing is encoded again: a mkv with `mkvmerge`, a mp4 with
  * `ffmpeg`, an avi (which can't have one players read) becomes a mkv. The container has to be written as a whole, so it
- * is written next to the video ([PART]) and only takes its place once it was read back and has every track, chapter
+ * is written next to the video ([VideoReplacement]) and only takes its place once it was read back and has every track, chapter
  * and the length of the video and the new subtitle ([difference]).
  */
 class SubtitleEmbedder(
     private val mkvmerge: String = "mkvmerge", private val ffmpeg: String = "ffmpeg", private val ffprobe: String = "ffprobe",
     private val putNote: (File, VideoNote) -> Boolean = VideoNotes()::put,
+    /** Writes the language spoken into the new file, the last argument is its extension. */
+    private val tag: (File, String, String) -> Boolean = AudioLanguageTag()::write,
 ) {
 
     sealed interface Result {
@@ -38,42 +35,19 @@ class SubtitleEmbedder(
     ): Result {
         val extension = video.extension.lowercase()
         if (extension !in EXTENSIONS) return Result.Failed("a $extension can't take a subtitle")
-        val target = target(video)
-        if (target != video && target.exists()) return Result.Failed("${target.name} is there already")
-        val size = video.length()
-        val modified = video.lastModified()
-        if (video.parentFile.usableSpace < size + SPARE_BYTES) return Result.Failed("not enough space for a copy of the video")
         val before = streams(video) ?: return Result.Failed("ffprobe can't read the video")
-        val part = File(video.parentFile, video.name + PART)
-        try {
-            part.delete()
+        return VideoReplacement.replace(video, target(video), beforeSwap) { part ->
             val isMp4 = extension in MP4
             val command = if (isMp4) mp4(video, subtitle, part, language, hearingImpaired, note, before) else mkv(video, subtitle, part, language, hearingImpaired)
-            val answer = MediaTool.run(command) ?: return Result.Failed("${command.first()} is not installed")
-            if (answer.exit in ENDED_BY_SIGNAL) return Result.Interrupted
+            val answer = MediaTool.run(command) ?: return@replace Result.Failed("${command.first()} is not installed")
+            if (answer.exit in ENDED_BY_SIGNAL) return@replace Result.Interrupted
             // mkvmerge: 1 is done with warnings
-            if (answer.exit > (if (isMp4) 0 else 1)) return Result.Failed("${command.first()}: ${answer.output.takeLast(MAX_ERROR_LENGTH)}")
+            if (answer.exit > (if (isMp4) 0 else 1)) return@replace Result.Failed("${command.first()}: ${answer.output.takeLast(MAX_ERROR_LENGTH)}")
             // before it takes the place of the video: the hash of that can't be read any more then, whatever happens
-            if (!isMp4 && note != null && !putNote(part, note)) return Result.Failed("the original hash can't be written into the new file")
-            val after = streams(part) ?: return Result.Failed("the new file can't be read")
-            difference(before, after, language)?.let { return Result.Failed("the new file isn't the same: $it") }
-            if (part.length() < size * SMALLEST) return Result.Failed("the new file is too small")
-            // on the disk before the old one goes
-            FileChannel.open(part.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
-            runCatching { Files.setPosixFilePermissions(part.toPath(), Files.getPosixFilePermissions(video.toPath())) }
-            if (!video.isFile || video.length() != size || video.lastModified() != modified) return Result.Failed("the video changed meanwhile")
-            if (!beforeSwap(part)) return Result.Interrupted
-            if (target == video) Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            else {
-                // fails if a file of that name came meanwhile
-                Files.move(part.toPath(), target.toPath())
-                if (!video.delete()) logger.warn("{} can't be deleted, it is {} now", video, target.name)
-            }
-            return Result.Embedded(target)
-        } catch (e: Exception) {
-            return Result.Failed(e.message ?: e.javaClass.simpleName)
-        } finally {
-            part.delete()
+            if (!isMp4 && note != null && !putNote(part, note)) return@replace Result.Failed("the original hash can't be written into the new file")
+            val spoken = note?.language?.takeIf { tag(part, it, if (isMp4) "mp4" else "mkv") }
+            val after = streams(part) ?: return@replace Result.Failed("the new file can't be read")
+            difference(if (spoken == null) before else before.speaking(spoken), after, language)?.let { Result.Failed("the new file isn't the same: $it") }
         }
     }
 
@@ -97,7 +71,13 @@ class SubtitleEmbedder(
     }
 
     internal data class Track(val type: String, val codec: String?, val width: Int?, val height: Int?, val channels: Int?, val language: String?, val dolbyVision: Boolean)
-    internal data class Streams(val tracks: List<Track>, val chapters: Int, val seconds: Double?, val comment: String?)
+    internal data class Streams(val tracks: List<Track>, val chapters: Int, val seconds: Double?, val comment: String?) {
+        /** The same with [language] at the first audio track. */
+        fun speaking(language: String): Streams {
+            val first = tracks.indexOfFirst { it.type == "audio" }
+            return copy(tracks = tracks.mapIndexed { index, track -> if (index == first) track.copy(language = language) else track })
+        }
+    }
 
     internal fun streams(video: File): Streams? {
         val root = (Ffprobe.run(ffprobe, PROBE_SECONDS, video, listOf("-show_streams", "-show_chapters", "-show_format")) as? Ffprobe.Answer.Json)?.root ?: return null
@@ -115,8 +95,6 @@ class SubtitleEmbedder(
     }
 
     companion object {
-        private val logger by LoggerDelegate()
-
         /** Where [video] is now: the mkv made of it if it was an avi, else itself. */
         fun current(video: File): File = if (video.isFile) video else target(video).takeIf { it.isFile } ?: video
 
@@ -126,13 +104,8 @@ class SubtitleEmbedder(
 
         private val MP4 = setOf("mp4", "m4v")
         val EXTENSIONS = MP4 + "mkv" + "avi"
-        /** No extension of a video, a player or boat doesn't take the unfinished file for one. */
-        const val PART = ".boat-part"
-        private const val SPARE_BYTES = 512L * 1024 * 1024
         /** SIGINT and SIGTERM: the service manager ends boat and the programs it runs. */
         private val ENDED_BY_SIGNAL = setOf(130, 143)
-        /** The containers differ a bit in size, the tracks don't. */
-        private const val SMALLEST = 0.9
         private const val PROBE_SECONDS = 120L
         private const val MAX_ERROR_LENGTH = 300
 

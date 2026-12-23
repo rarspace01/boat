@@ -7,8 +7,9 @@ import java.util.Locale
 
 /**
  * Writes the spoken language into the first audio track of a video, the one the transcription clients listen to, for
- * Plex, VLC and the like. Only a track without a language gets one, what a file tells is never replaced. The file is
- * changed in place, nothing is copied: a mkv by `mkvpropedit`, a mp4 by the two bytes its track has for the language.
+ * Plex, VLC and the like. Only a track without a language gets one, what a file tells is never replaced. It changes
+ * the file it is given, which has to be a copy of the video ([VideoReplacement]): a mkv by `mkvpropedit`, a mp4 by the two bytes its
+ * track has for the language.
  * An avi has no place for it players read.
  *
  * A mkv track without the language element counts as English (the default of Matroska, ffprobe tells it like that): it
@@ -16,8 +17,15 @@ import java.util.Locale
  */
 class AudioLanguageTag(private val mkvpropedit: String = "mkvpropedit", private val ffprobe: String = "ffprobe") {
 
-    /** Tags [video] as speaking [language] (a two letter code). False if it was left as it is. */
-    fun write(video: File, language: String): Boolean = when (video.extension.lowercase()) {
+    /** Whether the first audio track of [video] has no language and can get one. */
+    fun isMissing(video: File, extension: String = video.extension.lowercase()): Boolean = when (extension) {
+        "mkv" -> isUntaggedMkv(video)
+        "mp4", "m4v", "mov" -> RandomAccessFile(video, "r").use { untaggedLanguage(it) } != null
+        else -> false
+    }
+
+    /** Tags [video] (a copy may have another name than its [extension]) as speaking [language] (a two letter code). False if it was left as it is. */
+    fun write(video: File, language: String, extension: String = video.extension.lowercase()): Boolean = when (extension) {
         "mkv" -> isUntaggedMkv(video) && editMkv(video, language)
         "mp4", "m4v", "mov" -> editMp4(video, language)
         else -> false

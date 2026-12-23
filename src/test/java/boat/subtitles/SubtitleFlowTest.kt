@@ -31,7 +31,7 @@ internal class SubtitleFlowTest {
         every { mock.enqueue(any(), any(), any()) } answers { firstArg<List<String>>().size }
     }
     private val transcriptions by lazy { TranscriptionService(InMemoryTranscriptionStore(), { library }, { true }, Instant::now) }
-    private val spoken = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() }, { _, _ -> false })
+    private val spoken = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() })
     private val originals = mutableMapOf("{tvdb-1}" to "ja", "{tmdb-2}" to "de")
     private val lookedUp = mutableMapOf<String, List<String>>()
     /** What a lookup finds, null: it gets no answer. */
