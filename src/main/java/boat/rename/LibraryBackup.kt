@@ -9,19 +9,19 @@ import java.time.LocalDate
 
 /**
  * The titles of the library as a text file, to queue them again if the library is lost: one line for each movie and for
- * each season of a series, in the way the queue takes them. Titles without an id of TMDB/TVDB are left out.
+ * each series with the seasons the library has. The queue takes each season on its own. Titles without an id of TMDB/TVDB are left out.
  *
  * ```
  * # a comment
  * Movie | {tmdb-1} | Title (2020)
- * Series | {tvdb-2} | S01 | Title
+ * Series | {tvdb-2} | S01-S03, S05 | Title
  * Series | {tvdb-3} | all | Title
  * ```
  *
  * The title is last, so a `|` in it does no harm. The type is needed as the same TMDB number is a movie and a series.
  */
 object LibraryBackup {
-    /** One line of the backup. A series without a [season] is wanted as a whole, no file of it tells its season. */
+    /** What the queue takes as one entry. A series without a [season] is wanted as a whole, no file of it tells its season. */
     data class Entry(val type: MediaType, val mediaId: String, val name: String, val season: Int? = null) {
         /** As the queue takes it. */
         fun toMediaItem(): MediaItem {
@@ -38,9 +38,11 @@ object LibraryBackup {
     /** What a backup file has, [unreadable] are the lines which are no entry. */
     data class Parsed(val entries: List<Entry>, val unreadable: List<String>)
 
+    private const val ALL = "all"
+
     private val movieLinePattern = "Movie\\s*\\|\\s*(\\{(?:tmdb|tvdb)-[0-9]+})\\s*\\|\\s*(.+)".toRegex(RegexOption.IGNORE_CASE)
     private val seriesLinePattern =
-        "Series\\s*\\|\\s*(\\{(?:tmdb|tvdb)-[0-9]+})\\s*\\|\\s*(?:S([0-9]{1,2})|all)\\s*\\|\\s*(.+)".toRegex(RegexOption.IGNORE_CASE)
+        "Series\\s*\\|\\s*(\\{(?:tmdb|tvdb)-[0-9]+})\\s*\\|\\s*(all|S[0-9]{1,2}(?:\\s*[-,]\\s*S[0-9]{1,2})*)\\s*\\|\\s*(.+)".toRegex(RegexOption.IGNORE_CASE)
 
     private val seasonFolderPattern = "Season ([0-9]{1,2})".toRegex(RegexOption.IGNORE_CASE)
     private val lineBreakPattern = "[\\s\\p{Cntrl}]+".toRegex()
@@ -62,32 +64,54 @@ object LibraryBackup {
         val (movies, series) = entries.partition { it.type == MediaType.Movie }
         return buildString {
             append("# boat library backup, $date\n")
-            append("# ${movies.size} movies, ${series.map { it.mediaId }.distinct().size} series with ${series.size} entries\n")
-            entries.forEach { append(lineOf(it)).append('\n') }
+            append("# ${movies.size} movies, ${series.map { it.mediaId }.distinct().size} series with ${series.count { it.season != null }} seasons\n")
+            movies.forEach { append("${it.type} | ${it.mediaId} | ${it.name}\n") }
+            series.groupBy { it.mediaId }.forEach { (id, ofTheSeries) ->
+                append("${MediaType.Series} | $id | ${seasonsText(ofTheSeries.mapNotNull { it.season })} | ${ofTheSeries.first().name}\n")
+            }
         }
+    }
+
+    /** "S01-S03, S05", "all" without a season. */
+    private fun seasonsText(seasons: List<Int>): String {
+        val ranges = mutableListOf<IntRange>()
+        seasons.distinct().sorted().forEach { season ->
+            val last = ranges.lastOrNull()
+            if (last != null && last.last + 1 == season) ranges[ranges.lastIndex] = last.first..season else ranges += season..season
+        }
+        return ranges.joinToString(", ") { "S%02d".format(it.first) + if (it.last > it.first) "-S%02d".format(it.last) else "" }.ifEmpty { ALL }
+    }
+
+    /** Null if there is a range which is none or no season but the specials. */
+    private fun seasonsOfText(text: String): List<Int?>? {
+        if (text.equals(ALL, ignoreCase = true)) return listOf(null)
+        val seasons = text.split(',').flatMap { part ->
+            val ends = part.split('-').map { it.trim().drop(1).toInt() }
+            if (ends.size > 2 || ends.first() > ends.last()) return null
+            ends.first()..ends.last()
+        }
+        return seasons.filter { it > 0 }.distinct().ifEmpty { null }
     }
 
     /** Reads the file [textOf] wrote, which may have been edited meanwhile. Each entry only once. */
     fun parse(text: String): Parsed {
         // some editors write a byte order mark in front
         val lines = text.removePrefix("\uFEFF").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-        val parsed = lines.map { it to entryOf(it) }
-        return Parsed(parsed.mapNotNull { it.second }.distinctBy { Triple(it.type, it.mediaId, it.season) }, parsed.filter { it.second == null }.map { it.first })
+        val parsed = lines.map { it to entriesOfLine(it) }
+        return Parsed(
+            parsed.flatMap { it.second }.distinctBy { Triple(it.type, it.mediaId, it.season) },
+            parsed.filter { it.second.isEmpty() }.map { it.first },
+        )
     }
 
-    /** Null for anything else, also for an entry which has only its id as name ([nameOf]): the queue searches by the title. */
-    private fun entryOf(line: String): Entry? {
-        val entry = movieLinePattern.matchEntire(line)?.destructured?.let { (id, name) -> Entry(MediaType.Movie, id.lowercase(), name) }
-            ?: seriesLinePattern.matchEntire(line)?.destructured?.let { (id, season, name) -> Entry(MediaType.Series, id.lowercase(), name, season.toIntOrNull()) }
-        return entry?.takeIf { it.season != 0 && !it.name.equals(it.mediaId, ignoreCase = true) }
+    /** Empty for anything else, also for a title which has only its id as name ([nameOf]): the queue searches by the title. */
+    private fun entriesOfLine(line: String): List<Entry> {
+        val entries = movieLinePattern.matchEntire(line)?.destructured?.let { (id, name) -> listOf(Entry(MediaType.Movie, id.lowercase(), name)) }
+            ?: seriesLinePattern.matchEntire(line)?.destructured?.let { (id, seasons, name) ->
+                seasonsOfText(seasons)?.map { Entry(MediaType.Series, id.lowercase(), name, it) }
+            }
+        return entries.orEmpty().filterNot { it.name.equals(it.mediaId, ignoreCase = true) }
     }
-
-    private fun lineOf(entry: Entry): String = listOfNotNull(
-        entry.type.name,
-        entry.mediaId,
-        if (entry.type == MediaType.Series) entry.season?.let { "S%02d".format(it) } ?: "all" else null,
-        entry.name,
-    ).joinToString(" | ")
 
     private fun titlesOf(videos: List<String>, type: TorrentType): Map<String, List<String>> =
         videos.filter { it.startsWith("${type.type}/") }

@@ -22,13 +22,13 @@ internal class LibraryBackupTest {
     }
 
     @Test
-    fun `should write the episodes of a season as one entry`() {
+    fun `should write the seasons of a series into one line`() {
         assertThat(
             lines(
                 "Series-Shows/D/Dobi {tvdb-1}/Season 10/Dobi.S10E01.mkv", "Series-Shows/D/Dobi {tvdb-1}/Season 2/Dobi.S02E01.mkv",
-                "Series-Shows/D/Dobi {tvdb-1}/Season 2/Dobi.S02E02.mkv", "Series-Shows/D/Dobi {tvdb-1}/Dobi.S03E01.mkv",
+                "Series-Shows/D/Dobi {tvdb-1}/Season 2/Dobi.S02E02.mkv", "Series-Shows/D/Dobi {tvdb-1}/Dobi.S03E01.mkv", "Series-Shows/D/Dobi {tvdb-1}/Dobi.S04E01.mkv",
             )
-        ).containsExactly("Series | {tvdb-1} | S02 | Dobi", "Series | {tvdb-1} | S03 | Dobi", "Series | {tvdb-1} | S10 | Dobi")
+        ).containsExactly("Series | {tvdb-1} | S02-S04, S10 | Dobi")
     }
 
     @Test
@@ -61,13 +61,13 @@ internal class LibraryBackupTest {
         val entries = LibraryBackup.entriesOf(listOf("Movies/A/Arapef (2009) {tmdb-1}.mkv", "Series-Shows/D/Dobi {tvdb-1}/Season 1/a.mkv", "Series-Shows/D/Dobi {tvdb-1}/Season 2/a.mkv"))
 
         assertThat(LibraryBackup.textOf(entries, LocalDate.of(2026, 1, 2)))
-            .startsWith("# boat library backup, 2026-01-02\n# 1 movies, 1 series with 2 entries\nMovie | ")
+            .startsWith("# boat library backup, 2026-01-02\n# 1 movies, 1 series with 2 seasons\nMovie | ")
     }
 
     @Test
     fun `should read what it wrote`() {
         val entries = LibraryBackup.entriesOf(listOf(
-            "Movies/E/École | 2 (2009) {tmdb-1}.mkv", "Series-Shows/D/Dobi (2017) {tvdb-1}/Season 2/a.mkv", "Series-Shows/K/Kevu {tvdb-2}/a.mkv",
+            "Movies/E/École | 2 (2009) {tmdb-1}.mkv", "Series-Shows/D/Dobi (2017) {tvdb-1}/Season 2/a.mkv", "Series-Shows/D/Dobi (2017) {tvdb-1}/Season 3/a.mkv", "Series-Shows/K/Kevu {tvdb-2}/a.mkv",
         ))
 
         val parsed = LibraryBackup.parse("\uFEFF" + LibraryBackup.textOf(entries, LocalDate.of(2026, 1, 2)).replace("\n", "\r\n"))
@@ -76,17 +76,29 @@ internal class LibraryBackupTest {
         assertThat(parsed.entries.map { it.toMediaItem() }).containsExactly(
             MediaItem("École | 2", year = 2009, type = MediaType.Movie, id = "{tmdb-1}"),
             MediaItem("Dobi (2017)", type = MediaType.Series, id = "{tvdb-1}", season = 2),
+            MediaItem("Dobi (2017)", type = MediaType.Series, id = "{tvdb-1}", season = 3),
             MediaItem("Kevu", type = MediaType.Series, id = "{tvdb-2}"),
         )
     }
 
     @Test
     fun `should tell the lines which are no entry and read each entry once`() {
-        val bad = listOf("Arapef (2009)", "Movie | tmdb-1 | Arapef", "Series | {tvdb-1} | Dobi", "Series | {tvdb-1} | S00 | Dobi", "Movie | {tmdb-1} | {tmdb-1}")
+        val bad = listOf("Arapef (2009)", "Movie | tmdb-1 | Arapef", "Series | {tvdb-1} | Dobi", "Series | {tvdb-1} | S00 | Dobi", "Movie | {tmdb-1} | {tmdb-1}",
+            "Series | {tvdb-1} | S03-S01 | Dobi", "Series | {tvdb-1} | S01-S02-S03 | Dobi")
 
         val parsed = LibraryBackup.parse((bad + listOf("Movie | {tmdb-2} | Opave", "movie|{TMDB-2}|Opave", "")).joinToString("\n"))
 
         assertThat(parsed.unreadable).isEqualTo(bad)
         assertThat(parsed.entries).containsExactly(LibraryBackup.Entry(MediaType.Movie, "{tmdb-2}", "Opave"))
+    }
+
+    @Test
+    fun `should read ranges and lists of seasons`() {
+        fun seasons(text: String) = LibraryBackup.parse("Series | {tvdb-1} | $text | Dobi").entries.map { it.season }
+
+        assertThat(seasons("S01-S03, S05")).containsExactly(1, 2, 3, 5)
+        assertThat(seasons("s00 - s02,s02")).containsExactly(1, 2)
+        assertThat(seasons("S07")).containsExactly(7)
+        assertThat(seasons("all")).containsExactly(null)
     }
 }

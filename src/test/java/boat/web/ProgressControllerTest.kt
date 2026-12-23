@@ -216,4 +216,13 @@ internal class ProgressControllerTest {
 
         assertThat(controller.restartTransfer("t1").headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./progress?message=restarted+t1")
     }
+
+    @Test
+    fun shouldShowOnlyTheNextEntriesOfALongQueue() {
+        val queue = (1..250).map { MediaItem("Osugol $it") }
+
+        val html = ProgressController.Companion.TransfersSection(emptyList(), queue, forAdmin = false).html
+
+        assertThat(html).contains("Queue (250)", "250 in the queue", "Osugol 200", "and 50 more").doesNotContain("Osugol 201")
+    }
 }

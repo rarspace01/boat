@@ -40,6 +40,7 @@ internal class SubscriptionProcessorTest {
     private val queueService = QueueService(mockk<QueueRepository>().also { repo ->
         every { repo.existsById(any()) } answers { storedQueue.containsKey(firstArg()) }
         every { repo.save(any<QueueEntry>()) } answers { firstArg<QueueEntry>().also { storedQueue[it.id] = it } }
+        every { repo.insert(any<Iterable<QueueEntry>>()) } answers { firstArg<Iterable<QueueEntry>>().toList().onEach { storedQueue[it.id] = it } }
         every { repo.deleteById(any()) } answers { storedQueue.remove(firstArg<String>()) }
         every { repo.findAllByOrderBySequenceAsc() } answers { storedQueue.values.sortedBy { it.sequence } }
     })

@@ -165,7 +165,7 @@ already downloaded. A title has to match, lines without a match are listed and n
 queue job drops an entry without such a match instead of searching torrents for its text. An entry is only dropped
 when TMDB/TVDB or the search engines really answered: if they can't be asked (no engine answers, the APIs are down) it
 stays in the queue, the next entries go first and it is tried again after 15 minutes. Entries can be removed one
-by one or all at once on the progress page (`/boat/progress`).
+by one or all at once on the progress page (`/boat/progress`), which lists the next 200.
 
 ## Subscriptions to seasons
 
@@ -235,12 +235,12 @@ deletes the worse versions. Videos without a TMDB/TVDB id in their path and spec
 ## Backup of the titles
 
 *Backup* in the admin panel downloads a text file (`boat-library-<date>.txt`) with the titles of the library, to be able to
-queue them again if the library is lost. Every movie is one line, and every season of a series the library has at least
-one episode of:
+queue them again if the library is lost. Every movie is one line, and every series with the seasons the library has at
+least one episode of:
 
 ```
 Movie | {tmdb-1} | Title (2020)
-Series | {tvdb-2} | S01 | Title
+Series | {tvdb-2} | S01-S03, S05 | Title
 Series | {tvdb-3} | all | Title
 ```
 
@@ -249,10 +249,11 @@ and so are specials next to regular seasons and extras, which the queue can't se
 completely there is an error instead of a file with gaps. Keep
 the file somewhere else than in the library.
 
-*Import a backup* on the same page takes the file (at most 1 MB, about 15000 lines). It lists the library again first, so
+*Import a backup* on the same page takes the file (at most 20 MB, about 300000 lines; nginx
+in front of boat only lets 1 MB through by default, set `client_max_body_size 20m;` there for a bigger one). It lists the library again first, so
 titles deleted a moment ago count as missing, and then shows how many movies and seasons are missing, are there already or
 are queued or downloading. Nothing is queued before one of the buttons is pressed: everything missing, only the movies or only
-the series. To leave out single titles delete their lines from the file. A season comes back as a whole, also if the library only had
+the series. To leave out single titles delete their lines from the file, or a season from its line. A season comes back as a whole, also if the library only had
 some of its episodes. The queue drops a title it finds no torrent for: import the same file again later, only what is still
 missing is queued. A season with at least one episode in the library counts as there, *Missing episodes* finds the rest.
 

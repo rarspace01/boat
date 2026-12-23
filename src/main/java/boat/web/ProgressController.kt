@@ -134,13 +134,16 @@ class ProgressController(
         }
 
         /** The titles of older entries and of releases are not from TMDB/TVDB, kotlinx.html escapes them. */
+        /** Of a longer queue (an imported backup has thousands of titles) the next ones, the page would be megabytes otherwise. */
+        internal const val MAX_QUEUE_ENTRIES_SHOWN = 200
+
         internal fun FlowContent.queue(queue: List<MediaItem>) {
             h2 { +"Queue (${queue.size})" }
             if (queue.isEmpty()) {
                 p(classes = "muted") { +"The queue is empty. Titles are queued when no hoster can take them right now, from a list search and by subscriptions." }
                 return
             }
-            queue.forEach { item ->
+            queue.take(MAX_QUEUE_ENTRIES_SHOWN).forEach { item ->
                 div(classes = "item") {
                     div(classes = "main") {
                         +describe(item, yearInBrackets = true)
@@ -153,6 +156,9 @@ class ProgressController(
                         }
                     }
                 }
+            }
+            if (queue.size > MAX_QUEUE_ENTRIES_SHOWN) {
+                p(classes = "muted") { +"… and ${queue.size - MAX_QUEUE_ENTRIES_SHOWN} more, shown when it is their turn." }
             }
             form(action = "./queueClear", method = FormMethod.post) {
                 onSubmit = CONFIRM_CLEAR_QUEUE_SCRIPT

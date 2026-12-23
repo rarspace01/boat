@@ -1,5 +1,6 @@
 package boat.app
 
+import boat.hoster.HosterGateway
 import boat.library.RcloneClient
 import boat.library.CloudFileService
 import boat.core.HttpHelper
@@ -42,6 +43,9 @@ abstract class BoatSpringTest {
     @Autowired
     lateinit var mongoTemplate: MongoTemplate
 
+    @Autowired
+    lateinit var hosterGateway: HosterGateway
+
     @LocalServerPort
     var port: Int = 0
 
@@ -53,6 +57,9 @@ abstract class BoatSpringTest {
         mongoTemplate.collectionNames.forEach { mongoTemplate.dropCollection(it) }
         web.reset()
         rclone.clear()
+        // the application is shared: without this a test waits for the traffic (none) the one before it was told
+        hosterGateway.forgetRemainingTraffic()
+        hosterGateway.forgetTransfers()
     }
 
     companion object {

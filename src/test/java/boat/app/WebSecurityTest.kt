@@ -244,6 +244,20 @@ internal class WebSecurityTest : BoatSpringTest() {
     }
 
     @Test
+    fun shouldTakeTheBackupOfABigLibrary() {
+        // above the 1 MB of a file and the 2 MB of a form field which are the defaults
+        val backup = (1..60_000).joinToString("\n") { "Movie | {tmdb-$it} | The Osugol of the Long Name $it (2020)" }
+        assertThat(backup.length).isGreaterThan(3 * 1024 * 1024)
+
+        val preview = postMultipart("/boat/admin/importLibrary", "file", backup, asAdmin, isFile = true).body()
+        assertThat(preview).contains("missing: 60000 movie(s), 0 season(s)")
+        // read completely, but all of them are of the type which wasn't chosen
+        val titles = preview.substringAfter("name=\"titles\" value=\"").substringBefore('"')
+        val queued = postMultipart("/boat/admin/queueBackup?type=Series", "titles", titles, asAdmin, isFile = false)
+        assertThat(queued.location()).startsWith("./backup?message=queued+0+movie")
+    }
+
+    @Test
     fun shouldSubscribeAndStopOverTheForms() {
         // the page which asks only shows, the database isn't asked here (FakeWeb answers nothing)
         val ask = get("/boat/subscribe?t=Dobi&y=2017&mid=%7Btvdb-1%7D&s=2", asUser, "Sec-Fetch-Site" to "same-origin")

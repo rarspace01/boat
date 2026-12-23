@@ -75,7 +75,7 @@ class BackupController(
         h3 { +"Backup" }
         p {
             +("A text file with the titles of the library and their TMDB/TVDB ids, to queue them again if the library is lost: " +
-                    "one line for each movie and each season. Titles without an id are left out. " +
+                    "one line for each movie and each series with its seasons. Titles without an id are left out. " +
                     "The library is listed for it, which can take some minutes.")
         }
         form(action = "./exportLibrary", method = FormMethod.get) {
@@ -84,7 +84,7 @@ class BackupController(
         h3 { +"Import a backup" }
         p {
             +("Compares the file with the library, which is listed again for it, and shows what is missing. " +
-                    "Nothing is queued before you confirm it. To leave out a title delete its line from the file.")
+                    "Nothing is queued before you confirm it. To leave out a title delete its line from the file, or a season from its line.")
         }
         form(action = "./importLibrary", method = FormMethod.post, encType = FormEncType.multipartFormData) {
             label { +"Backup file "; fileInput(name = "file") { accept = ".txt,text/plain"; required = true } }
