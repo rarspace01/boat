@@ -34,6 +34,8 @@ import boat.subtitles.MongoSpokenLanguageStore
 import boat.subtitles.MongoSubtitleDownloadStore
 import boat.subtitles.MongoSubtitleFitStore
 import boat.subtitles.MongoSubtitleEmbedStore
+import boat.subtitles.MongoSubtitleFlowStore
+import boat.subtitles.SubtitleFlowRecord
 import boat.subtitles.MongoTranscriptionStore
 import boat.subtitles.SpokenLanguageRecord
 import boat.subtitles.SubtitleEmbedRecord
@@ -201,12 +203,26 @@ internal abstract class RepositoryContractTest {
         val store = MongoSubtitleEmbedStore(template)
         val record = SubtitleEmbedRecord("Movies/Kebi/Kebi.ja.srt", "Movies/Kebi/Kebi.mkv", "Kebi.ja.srt", "ja", 1)
         store.save(record)
-        store.save(record.copy(problem = "no space"))
-        assertThat(store.records()).containsExactly(record.copy(problem = "no space"))
+        val changed = record.copy(problem = "no space", isWritten = false, newHash = "8e245d9679d31e12", isEmbedded = true)
+        store.save(changed)
+        assertThat(store.records()).containsExactly(changed)
 
         store.delete(record.id)
         store.delete(record.id)
         assertThat(store.records()).isEmpty()
+    }
+
+    @Test
+    fun shouldKeepTheRunOfTheMissingSubtitles() {
+        val store = MongoSubtitleFlowStore(template)
+        assertThat(store.unfinished()).isNull()
+        store.save(SubtitleFlowRecord(startedAt = 1))
+        store.save(SubtitleFlowRecord(startedAt = 1, restarts = 1))
+        assertThat(store.unfinished()).isEqualTo(SubtitleFlowRecord(startedAt = 1, restarts = 1))
+
+        store.delete()
+        store.delete()
+        assertThat(store.unfinished()).isNull()
     }
 
     @Test

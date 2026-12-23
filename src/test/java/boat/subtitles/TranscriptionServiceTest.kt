@@ -484,7 +484,7 @@ internal class TranscriptionServiceTest {
     fun `should tell the other language only of a video queued to follow it`() {
         val service = service()
         val other = mutableListOf<String>()
-        service.onOtherLanguage = { path, language -> other += "$path $language" }
+        service.onOtherLanguage = { path, language, done -> other += "$path $language"; done() }
         service.enqueue(listOf("Movies/Kebi/Kebi.mkv"), listOf("ja"))
         service.enqueue(listOf("Movies/Dobi/Dobi.mkv"), listOf("ja"), followSpoken = true)
 
@@ -518,5 +518,45 @@ internal class TranscriptionServiceTest {
 
         val job = service.claim("anna/pc")!!
         assertThat(service.complete(job.id, "anna/pc", srt, "en")).isEqualTo(TranscriptionService.Result.Written("Old.en.srt"))
+    }
+
+    @Test
+    fun `should work off the language heard after a restart, but not twice`() {
+        val video = video("Movies/Dobi/Dobi.mkv")
+        val lost = mutableListOf<Runnable>()
+        fun languages(executor: java.util.concurrent.Executor, tagged: MutableList<String>) =
+            SpokenLanguages(InMemorySpokenLanguageStore(), executor, { file, language -> tagged += "${file.name} $language"; true })
+        val before = TranscriptionService(store, { library }, { true }, { now }, spokenLanguages = languages({ lost += it }, mutableListOf()))
+        before.enqueue(listOf("Movies/Dobi/Dobi.mkv"), listOf("ja"), followSpoken = true)
+        before.skip(before.claim("anna/pc")!!.id, "anna/pc", "de", probability = 0.95)
+        assertThat(lost).hasSize(1)
+
+        repeat(2) { restart ->
+            val tagged = mutableListOf<String>()
+            val other = mutableListOf<String>()
+            var mounted: File? = null
+            val service = TranscriptionService(store, { mounted }, { true }, { now }, spokenLanguages = languages({ it.run() }, tagged))
+            service.onOtherLanguage = { path, language, done -> other += "$path $language"; done() }
+            service.workOffUnfinished()
+            assertThat(tagged + other).isEmpty()
+
+            mounted = library
+            repeat(2) { service.workOffUnfinished() }
+            assertThat(tagged).hasSize(1 - restart)
+            assertThat(other).hasSize(1 - restart)
+        }
+        assertThat(store.records().single().pending).isNull()
+        assertThat(video).exists()
+    }
+
+    @Test
+    fun `should take the same subtitle again if boat was stopped after it wrote it`() {
+        val video = video("Movies/Dobi/Dobi.mkv")
+        val service = service()
+        service.enqueue(listOf("Movies/Dobi/Dobi.mkv"))
+        File(video.parentFile, "Dobi.en.srt").writeBytes(srt)
+
+        assertThat(service.complete(service.claim("anna/pc")!!.id, "anna/pc", srt, "en")).isEqualTo(TranscriptionService.Result.Written("Dobi.en.srt"))
+        assertThat(service.status("Movies/Dobi/Dobi.mkv")!!.state).isEqualTo(TranscriptionState.DONE)
     }
 }

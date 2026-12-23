@@ -2,6 +2,8 @@ package boat.subtitles
 
 import boat.core.BoatSettings
 import boat.core.LoggerDelegate
+import boat.core.ShutdownGuard
+import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import java.io.File
@@ -26,11 +28,12 @@ class SpokenLanguages internal constructor(
     private val readNote: (File) -> VideoNote? = { null },
     /** The audio track listened to for the languages wanted, see [AudioTracks.pick]. */
     private val track: (File, List<String>) -> Int = { _, _ -> 0 },
+    private val guard: ShutdownGuard = ShutdownGuard(),
 ) {
     @Autowired
-    constructor(store: SpokenLanguageStore, settings: BoatSettings) : this(store, AudioLanguageTag(), VideoNotes(), settings)
+    constructor(store: SpokenLanguageStore, settings: BoatSettings, guard: ShutdownGuard) : this(store, AudioLanguageTag(), VideoNotes(), settings, guard)
 
-    private constructor(store: SpokenLanguageStore, tag: AudioLanguageTag, notes: VideoNotes, settings: BoatSettings) : this(
+    private constructor(store: SpokenLanguageStore, tag: AudioLanguageTag, notes: VideoNotes, settings: BoatSettings, guard: ShutdownGuard) : this(
         store,
         Executor { Thread.ofVirtual().start(it) },
         { video, language -> settings.transcriptionTagAudio && tag.write(video, language) },
@@ -38,6 +41,7 @@ class SpokenLanguages internal constructor(
         { video, note -> (settings.transcriptionTagAudio || settings.subtitleEmbed) && notes.write(video, note) },
         notes::read,
         AudioTracks()::pick,
+        guard,
     )
 
     /** The hash and size of a video before boat changed it. */
@@ -61,18 +65,43 @@ class SpokenLanguages internal constructor(
     /**
      * [video] speaks [language] (a two letter code): kept and written into it, in the background, one video at a time.
      * Only for the first audio track: another one was listened to because it is tagged as one of the languages [wanted].
-     * [then] is called once the video is written, or if it can't be.
+     * [then] is called once the video is written, or if it can't be; not if boat is ending.
      */
     fun heard(video: File, language: String, model: String? = null, wanted: List<String> = emptyList(), then: () -> Unit = {}) = executor.execute {
         try {
-            if (track(video, wanted) == 0) keep(video, language, model)
+            if (track(video, wanted) == 0 && !keep(video, language, model)) return@execute
         } catch (e: Exception) {
             logger.warn("the language {} of {} can't be kept: {}", language, video, e.message)
         }
         then()
     }
 
-    private fun keep(video: File, language: String, model: String?) = synchronized(writing) {
+    /** Waits for the videos being written when boat ends. */
+    @PreDestroy
+    fun terminate() {
+        if (!guard.terminate()) logger.warn("a video is still being written while boat ends")
+    }
+
+    /** False if nothing was done as boat is ending. */
+    private fun keep(video: File, language: String, model: String?): Boolean = synchronized(writing) {
+        if (!guard.beginStep()) return false
+        try {
+            write(video, language, model)
+        } finally {
+            guard.endStep()
+        }
+        true
+    }
+
+    /** What the note in [video] tells is known from now on: boat was stopped after it wrote the video. */
+    fun adopt(video: File): Unit = synchronized(writing) {
+        val current = hash(video)
+        val known = current?.let { fromNote(video, it) } ?: return
+        save(known)
+        writeInto(video, known.language)
+    }
+
+    private fun write(video: File, language: String, model: String?) {
         val size = video.length()
         val before = hash(video)
         val original = before?.let { original(video, it) ?: Original(it, size) }

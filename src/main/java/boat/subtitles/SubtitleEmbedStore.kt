@@ -16,6 +16,12 @@ data class SubtitleEmbedRecord(
     val language: String,
     val queuedAt: Long,
     val problem: String? = null,
+    /** False while the subtitle is being written: after a restart it is either there or it isn't. */
+    val isWritten: Boolean = true,
+    /** The hash of the new video which is about to take the place of the old one: after a restart it tells if it did. */
+    val newHash: String? = null,
+    /** The video has it, only the subtitle file and what is known of the video are left to do. */
+    val isEmbedded: Boolean = false,
 )
 
 interface SubtitleEmbedStore {

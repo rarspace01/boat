@@ -182,4 +182,50 @@ internal class SubtitleFlowTest {
         assertThat(lookedUp).isEmpty()
         assertThat(transcriptions.count(TranscriptionState.QUEUED)).isZero()
     }
+
+    private class Store(var record: SubtitleFlowRecord? = null) : SubtitleFlowStore {
+        override fun unfinished() = record
+        override fun save(record: SubtitleFlowRecord) { this.record = record }
+        override fun delete() { record = null }
+    }
+
+    private fun flow(store: Store, executor: java.util.concurrent.Executor = java.util.concurrent.Executor { it.run() }) =
+        SubtitleFlow(analysis, lookups, downloads, transcriptions, spoken, { _, _ -> null }, { library }, executor, { it.run() }, {}, store)
+
+    @Test
+    fun `should go on with a run boat was stopped in`() {
+        library(mapOf("${episode}1.mkv" to emptyList()))
+        val store = Store()
+        // stopped before it got anywhere
+        flow(store) { }.start()
+        assertThat(store.record).isNotNull()
+
+        val next = flow(store)
+        next.resume()
+        assertThat(next.state).isInstanceOf(SubtitleFlow.State.Done::class.java)
+        assertThat(transcriptions.firstQueued(9)).hasSize(1)
+        assertThat(store.record).isNull()
+
+        // nothing to go on with
+        val idle = flow(store)
+        idle.resume()
+        assertThat(idle.state).isEqualTo(SubtitleFlow.State.Idle)
+    }
+
+    @Test
+    fun `should keep a run which fails as boat ends, and give up one which never gets through`() {
+        library(mapOf("${episode}1.mkv" to emptyList()))
+        val store = Store()
+        val ending = flow(store)
+        every { analysis.analyse(any(), any(), any()) } answers { ending.terminate(); error("closed") }
+        ending.start()
+        assertThat(store.record).isNotNull()
+
+        repeat(5) { flow(store) { }.resume() }
+        assertThat(store.record!!.restarts).isEqualTo(5)
+        val last = flow(store)
+        last.resume()
+        assertThat(last.state).isEqualTo(SubtitleFlow.State.Idle)
+        assertThat(store.record).isNull()
+    }
 }

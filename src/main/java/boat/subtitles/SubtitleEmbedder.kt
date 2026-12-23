@@ -27,12 +27,18 @@ class SubtitleEmbedder(
 
         /** The video and the subtitle are as they were. */
         data class Failed(val reason: String) : Result
+
+        /** Nothing changed as boat is ending, it is to be tried again after the restart. */
+        data object Interrupted : Result
     }
 
-    fun embed(video: File, subtitle: File, language: String, hearingImpaired: Boolean, note: VideoNote?): Result {
+    /** [beforeSwap] is called with the checked new file right before it takes the place of [video], false stops it. */
+    fun embed(
+        video: File, subtitle: File, language: String, hearingImpaired: Boolean, note: VideoNote?, beforeSwap: (File) -> Boolean = { true },
+    ): Result {
         val extension = video.extension.lowercase()
         if (extension !in EXTENSIONS) return Result.Failed("a $extension can't take a subtitle")
-        val target = if (extension == "avi") File(video.parentFile, "${video.nameWithoutExtension}.mkv") else video
+        val target = target(video)
         if (target != video && target.exists()) return Result.Failed("${target.name} is there already")
         val size = video.length()
         val modified = video.lastModified()
@@ -44,6 +50,7 @@ class SubtitleEmbedder(
             val isMp4 = extension in MP4
             val command = if (isMp4) mp4(video, subtitle, part, language, hearingImpaired, note, before) else mkv(video, subtitle, part, language, hearingImpaired)
             val answer = MediaTool.run(command) ?: return Result.Failed("${command.first()} is not installed")
+            if (answer.exit in ENDED_BY_SIGNAL) return Result.Interrupted
             // mkvmerge: 1 is done with warnings
             if (answer.exit > (if (isMp4) 0 else 1)) return Result.Failed("${command.first()}: ${answer.output.takeLast(MAX_ERROR_LENGTH)}")
             // before it takes the place of the video: the hash of that can't be read any more then, whatever happens
@@ -55,6 +62,7 @@ class SubtitleEmbedder(
             FileChannel.open(part.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
             runCatching { Files.setPosixFilePermissions(part.toPath(), Files.getPosixFilePermissions(video.toPath())) }
             if (!video.isFile || video.length() != size || video.lastModified() != modified) return Result.Failed("the video changed meanwhile")
+            if (!beforeSwap(part)) return Result.Interrupted
             if (target == video) Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             else {
                 // fails if a file of that name came meanwhile
@@ -110,15 +118,19 @@ class SubtitleEmbedder(
         private val logger by LoggerDelegate()
 
         /** Where [video] is now: the mkv made of it if it was an avi, else itself. */
-        fun current(video: File): File =
-            if (video.extension.equals("avi", ignoreCase = true) && !video.isFile) File(video.parentFile, "${video.nameWithoutExtension}.mkv").takeIf { it.isFile } ?: video
-            else video
+        fun current(video: File): File = if (video.isFile) video else target(video).takeIf { it.isFile } ?: video
+
+        /** Where [video] is once it has a subtitle: an avi becomes a mkv. */
+        fun target(video: File): File =
+            if (video.extension.equals("avi", ignoreCase = true)) File(video.parentFile, "${video.nameWithoutExtension}.mkv") else video
 
         private val MP4 = setOf("mp4", "m4v")
         val EXTENSIONS = MP4 + "mkv" + "avi"
         /** No extension of a video, a player or boat doesn't take the unfinished file for one. */
         const val PART = ".boat-part"
         private const val SPARE_BYTES = 512L * 1024 * 1024
+        /** SIGINT and SIGTERM: the service manager ends boat and the programs it runs. */
+        private val ENDED_BY_SIGNAL = setOf(130, 143)
         /** The containers differ a bit in size, the tracks don't. */
         private const val SMALLEST = 0.9
         private const val PROBE_SECONDS = 120L

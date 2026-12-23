@@ -26,7 +26,7 @@ internal class SubtitleEmbeddingTest {
 
     private fun embedding(
         isEnabled: Boolean = true,
-        embed: (File, File, String, Boolean, VideoNote?) -> SubtitleEmbedder.Result = SubtitleEmbedder()::embed,
+        embed: (File, File, String, Boolean, VideoNote?, (File) -> Boolean) -> SubtitleEmbedder.Result = SubtitleEmbedder()::embed,
     ) = SubtitleEmbedding(store, { library }, { isEnabled }, { it.run() }, spoken, embed)
 
     private fun assumeTools() = assumeTrue(
@@ -122,7 +122,7 @@ internal class SubtitleEmbeddingTest {
     @Test
     fun `should only take what it can and only if it is turned on`() {
         val asked = mutableListOf<String>()
-        val embed = { video: File, _: File, _: String, _: Boolean, _: VideoNote? -> asked += video.name; SubtitleEmbedder.Result.Failed("no") }
+        val embed = { video: File, _: File, _: String, _: Boolean, _: VideoNote?, _: (File) -> Boolean -> asked += video.name; SubtitleEmbedder.Result.Failed("no") }
         File(library, "Movies/Kebi").mkdirs()
         File(library, "Movies/Kebi/Kebi.mkv").writeText("video")
         subtitle("Kebi.ja.srt")
@@ -192,7 +192,7 @@ internal class SubtitleEmbeddingTest {
         listOf("Broken", "Kebi").forEach { File(library, "Movies/Kebi/$it.mkv").apply { parentFile.mkdirs(); writeText("video") }; subtitle("$it.ja.srt") }
         val languages = SpokenLanguages(spokenStore, { it.run() }, { _, _ -> false }, { if (it.name == "Broken.mkv") throw java.io.IOException("Input/output error") else "h" })
         val waiting = mutableListOf<Runnable>()
-        val embedding = SubtitleEmbedding(store, { library }, { true }, { waiting += it }, languages, { video, _, _, _, _ -> SubtitleEmbedder.Result.Embedded(video) })
+        val embedding = SubtitleEmbedding(store, { library }, { true }, { waiting += it }, languages, { video, _, _, _, _, _ -> SubtitleEmbedder.Result.Embedded(video) })
         embedding.written("Movies/Kebi/Broken.mkv", "Broken.ja.srt", "ja")
         embedding.written("Movies/Kebi/Kebi.mkv", "Kebi.ja.srt", "ja")
 

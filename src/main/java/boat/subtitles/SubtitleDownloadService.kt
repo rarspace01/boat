@@ -45,6 +45,8 @@ class SubtitleDownloadService internal constructor(
     private val isTranscribed: (String, String) -> Boolean = { _, _ -> false },
     /** Called with the video, the subtitle file written next to it and its language. */
     private val onWritten: (String, String, String) -> Unit = { _, _, _ -> },
+    /** Writes that file, see [SubtitleEmbedding.writing]. */
+    private val writing: (String, String, String, () -> File?) -> File? = { _, _, _, write -> write() },
 ) {
     @Autowired
     constructor(
@@ -63,7 +65,15 @@ class SubtitleDownloadService internal constructor(
         { relativePath, language -> transcriptions.enqueueRejected(mapOf(relativePath to listOf(language))) },
         transcriptions::isUnderway,
         embedding::written,
-    )
+        embedding::writing,
+    ) {
+        embedding.onRecovered += { recovered(it.video, it.subtitle, it.language) }
+    }
+
+    /** The subtitle was written before a restart, but it is still queued. */
+    internal fun recovered(relativePath: String, fileName: String, language: String) {
+        queue.next { it.relativePath == relativePath && it.language == language }?.let { queue.done(it, fileName, clock()) }
+    }
 
     private val running = AtomicBoolean()
     private val downloadedThisRun = AtomicInteger()
@@ -305,7 +315,8 @@ class SubtitleDownloadService internal constructor(
      */
     private fun keep(video: File, item: SubtitleDownloadQueue.Item, bytes: ByteArray, fileName: String?): String? {
         if (item.sync) return syncAndWrite(video, item, bytes, fileName)
-        val written = write(bytes, target(video, item, fileName))
+        val target = target(video, item, fileName)
+        val written = writing(item.relativePath, target.name, item.language) { write(bytes, target) }
             ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
         queue.done(item, written.name, clock())
         onWritten(item.relativePath, written.name, item.language)
@@ -332,7 +343,8 @@ class SubtitleDownloadService internal constructor(
                     logger.info("the subtitle of {} fits only {} % after syncing, it isn't kept", item.relativePath, percent(result.fit))
                     reject(item, "fits only ${percent(result.fit)} % after syncing", result.fit)
                 } else {
-                    val written = write(output.readBytes(), target(video, item, "synced.srt"))
+                    val target = target(video, item, "synced.srt")
+                    val written = writing(item.relativePath, target.name, item.language) { write(output.readBytes(), target) }
                         ?: return "the subtitle couldn't be written next to ${item.relativePath}, is the library writable?"
                     logger.info("synced the subtitle of {} by {} s, it fits {} %", item.relativePath, result.offsetSeconds, percent(result.fit))
                     queue.done(item, written.name, clock(), result.fit)
@@ -347,8 +359,9 @@ class SubtitleDownloadService internal constructor(
     }
 
     private fun reject(item: SubtitleDownloadQueue.Item, reason: String, fit: Double?) {
-        queue.rejected(item, reason, fit, clock())
+        // first the transcription: if boat is stopped in between the subtitle is tried again instead of forgotten
         onRejected(item.relativePath, item.language)
+        queue.rejected(item, reason, fit, clock())
     }
 
     private fun logIn(): LoginResult {

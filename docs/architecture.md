@@ -16,7 +16,7 @@ boat is a single Spring Boot process (Kotlin, Java 25) with two roles, chosen by
 ```
 
 - **Storage:** MongoDB has the state that must not get lost (transfers, queue, sums per hoster, users, subscriptions, the subtitle and
-  transcription queues, the languages heard in the videos, the subtitles to be put into them). Files in `CACHE_DIR` have what can be looked up again (TMDB/TVDB, `ffprobe`, subtitle lookups).
+  transcription queues, the languages heard in the videos, the subtitles to be put into them, whether a run of the missing subtitles is going on). Files in `CACHE_DIR` have what can be looked up again (TMDB/TVDB, `ffprobe`, subtitle lookups).
   The in-memory caches are listed with their TTLs in `boat.core.Caches`.
 - **External processes:** `rclone`, `ffprobe`, `ffmpeg`, `ffsubsync` and MKVToolNix (`mkvpropedit`, `mkvextract`, `mkvmerge`).
 - **Deployment:** a fat jar which stops itself when a newer release exists. The loop in `runBoat.sh` or the restart

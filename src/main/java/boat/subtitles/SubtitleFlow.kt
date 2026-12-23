@@ -10,7 +10,9 @@ import boat.reencode.MissingSubtitles
 import boat.reencode.ReencodeAnalysisService
 import boat.releases.TorrentType
 import boat.rename.SubtitleLanguageDetector
+import jakarta.annotation.PreDestroy
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import java.io.File
 import java.time.Instant
@@ -45,20 +47,23 @@ class SubtitleFlow internal constructor(
     /** For the requests to TMDB and TVDB, one per title. */
     private val requests: Executor,
     private val pause: () -> Unit = { Thread.sleep(500) },
+    /** Tells after a restart that a run was going on. */
+    private val store: SubtitleFlowStore? = null,
 ) {
     @Autowired
     constructor(
         analysis: ReencodeAnalysisService, lookups: SubtitleLookupService, downloads: SubtitleDownloadService, transcriptions: TranscriptionService,
-        spokenLanguages: SpokenLanguages, media: MediaProxyService, settings: BoatSettings, workers: Workers,
+        spokenLanguages: SpokenLanguages, media: MediaProxyService, settings: BoatSettings, workers: Workers, store: SubtitleFlowStore,
     ) : this(
         analysis, lookups, downloads, transcriptions, spokenLanguages, media::originalLanguageOf,
         { settings.rcloneDir?.let(::File)?.takeIf { it.isAbsolute && it.isDirectory } },
         Executor { Thread.ofVirtual().start(it) },
         workers.mediaLookups,
+        store = store,
     )
 
     init {
-        transcriptions.onOtherLanguage = { relativePath, spoken -> executor.execute { follow(relativePath, spoken) } }
+        transcriptions.onOtherLanguage = { relativePath, spoken, done -> executor.execute { follow(relativePath, spoken); done() } }
     }
 
     enum class Step(val text: String) {
@@ -101,15 +106,55 @@ class SubtitleFlow internal constructor(
 
     private class Ended(reason: String) : Exception(reason, null, false, false)
 
-    /** Starts a run, false if one is running or the library is no local folder. */
+    @Volatile
+    private var isEnding = false
+
+    /** The run which was going on when boat was stopped, until it goes on. */
+    private var interrupted: SubtitleFlowRecord? = stored { it.unfinished() }
+
+    private fun <T> stored(block: (SubtitleFlowStore) -> T): T? = try {
+        store?.let(block)
+    } catch (e: Exception) {
+        logger.warn("the run of the missing subtitles can't be read or written: {}", e.message)
+        null
+    }
+
+    @PreDestroy
+    fun terminate() {
+        isEnding = true
+    }
+
+    /**
+     * Goes on with a run boat was stopped in, once the library is there: from the start, but what it read and looked up is in the
+     * caches and what it queued stays queued. Not again and again, if it is what ends boat.
+     */
+    @Scheduled(fixedDelay = 5 * 60 * 1000, initialDelay = 4 * 60 * 1000)
     @Synchronized
-    fun start(): Boolean {
+    fun resume() {
+        val record = interrupted ?: return
+        if (state is State.Running || record.restarts >= MAX_RESTARTS) {
+            interrupted = null
+            if (state !is State.Running) stored { it.delete() }
+            return
+        }
+        if (library()?.list().isNullOrEmpty()) return
+        logger.info("missing subtitles: going on with the run boat was stopped in")
+        start(record.copy(restarts = record.restarts + 1))
+    }
+
+    /** Starts a run, false if one is running or the library is no local folder. */
+    fun start(): Boolean = start(SubtitleFlowRecord(startedAt = Instant.now().toEpochMilli()))
+
+    @Synchronized
+    private fun start(record: SubtitleFlowRecord): Boolean {
         val root = library() ?: return false
         if (state is State.Running) return false
         val running = State.Running(Instant.now())
         currentState = running
+        interrupted = null
+        stored { it.save(record) }
         executor.execute {
-            currentState = try {
+            val ended = try {
                 State.Done(Instant.now(), run(root, running).also { logger.info("missing subtitles: {}", it) })
             } catch (e: Ended) {
                 logger.info("missing subtitles: {}", e.message)
@@ -118,6 +163,9 @@ class SubtitleFlow internal constructor(
                 logger.error("adding the missing subtitles failed", e)
                 State.Failed("it failed: ${e.message}")
             }
+            // what fails while boat ends isn't the end of the run
+            if (!isEnding) stored { it.delete() }
+            currentState = ended
         }
         return true
     }
@@ -273,5 +321,6 @@ class SubtitleFlow internal constructor(
         private val logger by LoggerDelegate()
         const val DEFAULT_LANGUAGE = "en"
         private const val TITLES_TO_TELL = 5
+        private const val MAX_RESTARTS = 5
     }
 }

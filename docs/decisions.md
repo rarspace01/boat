@@ -8,8 +8,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 
 - The release jar is not signed: the checksum next to `boat.jar` protects against corrupted or tampered downloads, not
   against a compromised GitHub release. Accepted as is.
-- A restart (`/boat/shutdown`, a new release found by the version check) waits until no transfer is uploading, at most
-  60 min, and starts no new upload meanwhile; after that it shuts down anyway, the upload starts again after the restart.
+- A restart (`/boat/shutdown`, a new release found by the version check) waits until no transfer is uploading and no video
+  is being written (`ShutdownGuard`), at most 60 min, and starts none of them meanwhile; after that it shuts down anyway,
+  the upload or the video starts again after the restart. Every other end but a kill (a forced restart, the service manager)
+  still waits up to 30 s for the short steps which must not be cut: a video taking the place of the old one, tags written into it.
 - `/boat/shutdown` and `/` stay unauthenticated (`permitAll`): the deployment/Docker setup restarts the app through
   `/boat/shutdown`. Don't secure it without changing the deployment first. Anyone who knows the endpoint can restart
   boat (a short outage, nothing is lost), it is not published anywhere, so this is accepted for now to keep deployments
@@ -147,6 +149,11 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   in place. The srt is written first and only deleted once the new file was checked. An avi becomes a mkv, players read no
   subtitle in an avi. What else is queued for the avi goes on with the mkv.
   The original hash is written into the new file before it takes the place of the old one, without it nothing is replaced. Only the srt files written since then are taken, not those which were in the library before.
+- The subtitle work survives a kill at any point (`SubtitleEmbeddingRestartTest`): each step is noted in MongoDB before it is
+  done, and the next start looks at the files to tell whether it was. A srt is noted before it is written (`isWritten`), a
+  new video by its hash before it takes the place of the old one (`newHash`), a language heard until it is in the video (`pending`).
+- A run of `SubtitleFlow` starts again by itself after a restart, from the beginning: what it read and looked up is in the
+  caches. At most 5 times, in case the run is what ends boat. One the admin stopped or which failed doesn't.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

@@ -325,7 +325,8 @@ second run is quick, it takes from the caches what they have: what `ffprobe` rea
 the lookups (asked again after 30 days, after 7 if nothing was found). A lookup in another language only asks for that one, and
 stays valid when boat itself changes the video.
 
-A video whose lookup got no answer isn't transcribed, start it again later for those. It only runs when started. `SUBTITLE_LANGUAGES`
+A video whose lookup got no answer isn't transcribed, start it again later for those. It only runs when started; one which was going on
+when boat was restarted goes on by itself a few minutes later. `SUBTITLE_LANGUAGES`
 doesn't matter for it, that is for the subtitles in other languages of the next section.
 
 The srt files boat writes from then on, also those of the next sections, are put into the videos afterwards, one at a time (`SUBTITLE_EMBED=false` leaves
@@ -333,6 +334,7 @@ them as files): a mkv with `mkvmerge` (of [MKVToolNix](https://mkvtoolnix.downlo
 but the whole video is written once more next to the old one, so there has to be space for it. It only takes the
 place of the old one after it was read back with all its tracks and chapters and its length; then the srt is deleted. If
 anything is wrong, the video and the srt stay as they were and the page tells why. A hard link to the video keeps the old file.
+A restart of boat waits for the video being written, the others follow after it.
 
 boat also writes into the video which language whisper heard, the model, and the hash and size the file had before, as the tag
 `BOAT` of a mkv and into the comment of a mp4: `boat: spoken=ja; by=whisper large-v3-turbo; osdb=…; size=…`. So OpenSubtitles can
