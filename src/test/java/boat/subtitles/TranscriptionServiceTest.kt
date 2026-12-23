@@ -397,6 +397,22 @@ internal class TranscriptionServiceTest {
     }
 
     @Test
+    fun `should count the videos which wait, those of silent clients too, without taking one`() {
+        val service = service()
+        service.enqueue(listOf("Movies/Kebi/Kebi.mkv", "Movies/Arapef/Arapef.mkv"))
+        service.claim("anna/pc")
+
+        assertThat(service.waiting()).isEqualTo(1)
+        assertThat(service.waiting()).isEqualTo(1)
+
+        now = now.plus(TranscriptionService.LEASE).plusSeconds(1)
+        assertThat(service.waiting()).isEqualTo(2)
+
+        canExtractAudio = false
+        assertThat(service.waiting()).isZero()
+    }
+
+    @Test
     fun `should list the next videos and the last finished ones, the latest first`() {
         video("Movies/Kebi/Kebi.mkv")
         val service = service()

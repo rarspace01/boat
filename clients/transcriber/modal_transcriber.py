@@ -6,7 +6,8 @@
 
 The script deploys the app and returns: the clients are detached from the terminal. A client ends once boat had no
 video 3 times in a row, or couldn't be reached for 5 minutes, so that no gpu is paid for an empty queue
-(IDLE_EXIT_ATTEMPTS and UNREACHABLE_EXIT_SECONDS in the secret change that, IDLE_EXIT_ATTEMPTS=0 keeps it running). `start_daily` starts the ended ones again once a day, at 03:00 UTC; run the script to start them at once.
+(IDLE_EXIT_ATTEMPTS and UNREACHABLE_EXIT_SECONDS in the secret change that, IDLE_EXIT_ATTEMPTS=0 keeps it running).
+Before a client is started, boat is asked whether a video waits, without a gpu: none is started for an empty queue. `start_daily` starts the ended ones again once a day, at 03:00 UTC; run the script to start them at once.
 A client ends after 24 h at the latest. Running clients keep the code they were
 started with: scale to 0 and up again after a change. `modal app stop boat-transcriber` removes the app.
 
@@ -79,8 +80,27 @@ def is_running(call) -> bool:
     return False
 
 
+def has_work() -> bool:
+    """Whether a video waits in boat, False as well if boat can't be reached. Asked without a gpu."""
+    import os
+    import sys
+
+    sys.path.insert(0, "/app")
+    import transcriber
+
+    boat = transcriber.Boat(os.environ["BOAT_URL"], os.environ["BOAT_USER"], os.environ["BOAT_PASSWORD"], "modal-scale")
+    try:
+        # short of the 5 minutes Modal gives this function
+        waiting = transcriber.with_retries(boat.waiting, seconds=120)
+    except transcriber.BoatUnavailable as error:
+        print(f"boat can't be asked: {error}")
+        return False
+    print(f"{waiting} video(s) waiting")
+    return waiting > 0
+
+
 # one container, so that two runs don't start the same client twice
-@app.function(image=image, max_containers=1)
+@app.function(image=image, secrets=[secret], max_containers=1)
 def scale(clients: int | None = None) -> list[int]:
     """Starts or cancels clients until `clients` run, None keeps the number of the last time."""
     if clients is None:
@@ -93,8 +113,9 @@ def scale(clients: int | None = None) -> list[int]:
         modal.FunctionCall.from_id(calls[index]).cancel(terminate_containers=True)
         del calls[index]
         state["calls"] = calls
-    for index in range(clients):
-        if index not in calls:
+    missing = [index for index in range(clients) if index not in calls]
+    if missing and has_work():
+        for index in missing:
             calls[index] = transcribe.spawn(index).object_id
             # kept at once: a client whose call isn't known can't be stopped anymore
             state["calls"] = calls
@@ -115,8 +136,10 @@ def main():
     clients = parser.parse_args().clients
     with modal.enable_output():
         app.deploy()
-    running = modal.Function.from_name(APP, "scale").remote(clients)
+        running = modal.Function.from_name(APP, "scale").remote(clients)
     print(f"{len(running)} client(s) running")
+    if len(running) < clients:
+        print("the others start once a video waits in boat: run again or wait for the daily run")
 
 
 if __name__ == "__main__":

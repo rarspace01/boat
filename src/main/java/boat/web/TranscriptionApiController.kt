@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController
  *
  * - `POST /boat/api/transcription/claim?client=` → 200 `{"id", "relativePath", "languages"}` (the spoken languages it is
  *   transcribed in, two letter codes), 204 when there is nothing to do
+ * - `GET /boat/api/transcription/queue` → 200 `{"waiting"}`, how many videos a `claim` could get, without taking one
  * - `GET /boat/api/transcription/{id}/audio?client=` → 200 the first audio track as 16 kHz mono FLAC, 409 (also
  *   when the video has no audio track, it failed then, the text tells which), 422 when the video is gone (it failed then too) or ffmpeg can't read it, 429 when boat is extracting as many as it does at once: ask again after `Retry-After` (10 s)
  * - `POST /boat/api/transcription/{id}/heartbeat?client=` → 204, 409 when the video is no longer the client's: stop
@@ -32,7 +33,7 @@ import org.springframework.web.bind.annotation.RestController
  * - `POST /boat/api/transcription/{id}/result?client=&language=en` with the SRT as body → 200 `{"fileName"}`, 409, 422
  * - `POST /boat/api/transcription/{id}/fail?client=&error=` → 204, 409
  *
- * `claim`, `audio` and `result` answer 503 with the reason while the library isn't there (not mounted yet): the video
+ * `claim`, `queue`, `audio` and `result` answer 503 with the reason while the library isn't there (not mounted yet): the video
  * stays the client's, it asks again.
  */
 @RestController
@@ -70,6 +71,12 @@ class TranscriptionApiController(private val transcriptions: TranscriptionServic
         transcriptions.notConfiguredReason?.let { return unavailable(it) }
         val claim = transcriptions.claim(name) ?: return ResponseEntity.noContent().build()
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("id" to claim.id, "relativePath" to claim.relativePath, "languages" to claim.languages))
+    }
+
+    @GetMapping("/queue")
+    fun queue(): ResponseEntity<Any> {
+        transcriptions.notConfiguredReason?.let { return unavailable(it) }
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(mapOf("waiting" to transcriptions.waiting()))
     }
 
     /**
