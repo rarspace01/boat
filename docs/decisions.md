@@ -1,0 +1,116 @@
+# Decisions and known limits
+
+Why boat works the way it does where the code alone doesn't tell, and the limits which are accepted. Check here before
+"fixing" one of them, and change the entry together with the behaviour. How the parts fit together is in
+[architecture.md](architecture.md), the settings and features are in the [README](../README.md).
+
+## Deployment
+
+- The release jar is not signed: the checksum next to `boat.jar` protects against corrupted or tampered downloads, not
+  against a compromised GitHub release. Accepted as is.
+- A restart (`/boat/shutdown`, a new release found by the version check) waits until no transfer is uploading, at most
+  60 min, and starts no new upload meanwhile; after that it shuts down anyway, the upload starts again after the restart.
+- `/boat/shutdown` and `/` stay unauthenticated (`permitAll`): the deployment/Docker setup restarts the app through
+  `/boat/shutdown`. Don't secure it without changing the deployment first. Anyone who knows the endpoint can restart
+  boat (a short outage, nothing is lost), it is not published anywhere, so this is accepted for now to keep deployments
+  fast. If it becomes a problem: a token (`POST` + `X-Shutdown-Token` header, see PR #609) or restricting it
+  in the reverse proxy to the deployment host.
+- Transport: boat runs behind an nginx reverse proxy which terminates https, so boat itself serves plain http and
+  nothing in the repository turns on TLS (no SSL bundle, no certbot setup beyond the README steps). The ports of the
+  Docker image (8080 boat, 8081 and 8082 `rclone serve webdav`) must not be published without that proxy. The webdav of the
+  image is read only (`--read-only`), so a htpasswd user can't change or delete the library through it.
+
+## Security
+
+- All other endpoints need a login. The admin pages need the role `ADMIN`, a user with the role `TRANSCRIBER`
+  only gets the transcription api. Without users or without MongoDB nobody can log in, the first user is inserted by
+  hand (README). A changed or removed user stays valid for up to 10 minutes (auth cache), users change 1-2 times a year.
+- CSRF has no tokens: `CrossSiteRequestFilter` rejects requests the browser marks as `cross-site`/`same-site`
+  (`Sec-Fetch-Site`), and `none` (typed urls, but also links handed over by native apps) for anything but GET/HEAD, so
+  the endpoints changing state only take POST. Clients without the header (curl, scripts) still work.
+- The Premiumize API key travels in query strings, its API requires it; it is redacted in logs. AllDebrid gets its key
+  in the `Authorization` header, TorBox too, except its download links (`requestdl`), which take it as `token`
+  parameter (redacted in logs).
+- TLS is verified. Only torrent search sites fall back to an unverified connection (never hosters, TMDB/TVDB, GitHub or
+  urls with an api key, the host name is still checked). rclone verifies unless `RCLONE_NO_CHECK_CERTIFICATE=true`.
+  Accepted: someone on the network path of the server could make a verification fail and show a certificate of their
+  own, and so feed fake results of a search site. Search results come from sites anyone can upload to anyway, the links
+  from them are limited to the site's host and to public addresses, and many of these sites have broken certificates,
+  which would stop working. If it becomes a problem: an allow-list of hosts (`UNVERIFIED_TLS_HOSTS`, see the closed
+  PR #614) for the fallback, empty by default.
+
+## Downloads and transfers
+
+- Downloads: a transfer whose upload to the drive failed, or whose hoster returned no files, is retried
+  `MAX_UPLOAD_TO_DRIVE_RETRIES` (2) times, then it is `UPLOAD_TO_DRIVE_FAILED` and the files stay on the hoster
+  (restart on the progress page) for 7 days, then the cleanup removes the transfer together with its torrent at the hoster.
+  The torrent is only deleted at the hoster after all files are uploaded. A transfer the hoster
+  rejects (`SERVER_ERROR`) is sent again after 5, 10, 20, 40 and 80 minutes, then it is `ERROR` and the cleanup removes it.
+  A transfer is only saved when the hoster reports a change, so `updated` is its last change: waiting uploads go by it (a
+  failed one after the others), a download at the hoster which didn't change for 3 days is stalled and removed with its
+  torrent, a finished one waits for traffic or space as long as it takes. A transfer waiting to be sent to a hoster
+  (`ADDED`) is removed after 7 days, one whose torrent is gone from the hoster after a day; while a hoster lists no torrents at all (maybe a failure) its transfers are left alone.
+  Torrents at the hoster without any transfer (e.g. added by hand) are never touched.
+- Transfers are versioned (`@Version`, optimistic locking): the status updates, the uploads and the progress page change them
+  from different threads, a save based on an outdated read fails instead of overwriting the other change or bringing a
+  deleted transfer back. Changes which must not get lost (the answer of the hoster to an add, a failed upload, the upload
+  progress) are applied to the transfer as it is now and saved again; a status update of the hoster is just skipped, the
+  next one comes 30 s later. Transfers saved before the version existed get version 0 at the start.
+- rclone `copyurl` skips a file which already exists with the size the hoster reports. The size doesn't prove identical
+  content; a file of another size is replaced.
+
+## Library
+
+- Library listings (`LibraryIndex`): the refresh (every 6 h, and the letters of an upload) lists 4 folders at a time and
+  only replaces a listing once the new one is there, a folder which can't be listed keeps its last listing. A folder is
+  listed only once at a time, the search, the queue and the refresh asking for it at the same time share that listing.
+- Local library: if `RCLONEDIR` is an absolute local folder, the listings (search cache, admin pages) walk it with Java
+  instead of starting rclone, with the same paths rclone would give (files and folders, symbolic links skipped) and
+  the same timeout, in case the folder is a hanging network mount. Remotes (`name:path`) are still listed with rclone,
+  and everything else (moves, deletes, uploads) still goes through rclone for both.
+
+## Search
+
+- The engines return up to `SEARCH_MAX_RESULTS_PER_ENGINE` results. Only Knaben, TorrentsCSV and YTS (`SearchPaging`,
+  stopping at torrents without seeders) and EZTV are paged; Nyaa and LimeTorrents only give their first page, the best
+  seeded torrents, as every further one takes too long.
+- Filtering (explicit content, bad quality, no size or magnet) is in `TorrentSearchEngineService` before the cache and
+  tracker lookups; the list is cut to the best 100 (`MAX_SEARCH_RESULTS`) only after the final rating and sorting.
+- A season search only adds "S02" to the search string of the engines. What they find is not filtered by season
+  afterwards (that could drop good torrents with other names like "Staffel 2"), the rating prefers torrents which match
+  the term. Only EZTV is asked by the IMDb id and filters by season itself. Another series with the same title can show up.
+- AllDebrid never counts as having a torrent cached: it has no cache check, and probing by uploading magnets ran into
+  its limit of magnets and blocked the real uploads.
+- Tracker stats are optional: `TorrentInfoService` only asks the first tracker of the list. Hashes it doesn't know get
+  no seeders from it, asking a second tracker isn't worth the longer search.
+- One scrape request asks for up to 40 torrents, split in halves only if the tracker refuses the url as too long
+  (413/414). The tracker list is cached for a day, three built in trackers are used while it can't be loaded.
+
+## Media lookup and renaming
+
+- The entries of the media cache are refreshed one by one when asked for after their TTL (found 90 days, not found 7,
+  `0` = forever). Failed lookups are never cached. `MediaProxyService.refreshCache` refreshes all of them, it is only
+  used by the manual `refreshLocalMediaProxyCache` test.
+- The renamer skips files which already have a `{tmdb-…}`/`{tvdb-…}` id, so a file whose first name was imperfect is not
+  corrected by a later run. The option of the rename run (`--check-renamed`, `skipFilesWithRemoteId = false`) checks
+  them again.
+- TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
+  releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
+  TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into
+  several, the others are listed as `UNSURE`: their episodes would need other season numbers.
+
+## Duplicates
+
+- How the better version is chosen is described in the [README](../README.md#duplicates-in-the-library) and, with every
+  rule and limit, in the KDoc of `DuplicateCleaner`. When in doubt a group is `UNSURE` and not touched.
+- The files are read with `ffprobe` because the names in the library often have no resolution or codec. More than 8
+  threads (`DUPLICATE_PROBE_THREADS`) don't help on an rclone mount, the mount is the limit (about 5 files/s).
+- Not known to it: the source (remux/web) and the language of the audio, so a German and an English version of an episode
+  are duplicates. The bitrates of different codecs are only comparable roughly (`CODEC_BITRATE_NEEDS` is a rule of thumb).
+
+## Build and tests
+
+- Tests: `./gradlew test` (and the CI build) only runs the offline tests. The ones that need the internet are tagged
+  `@Tag("live")` and run with `./gradlew liveTest`, weekly and on request in `.github/workflows/live-tests.yml`. A broken
+  search engine therefore only shows up there.
+- Build scans were removed (Develocity plugin) for now.

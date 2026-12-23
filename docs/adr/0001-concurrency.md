@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-12
-- Context: architecture review A9 (`ARCHITECTURE-REVIEW-2026-12-12.md`)
+- Context: an architecture review found several separate thread models
 
 ## Context
 
@@ -10,7 +10,7 @@ boat runs several kinds of work at the same time: scheduled jobs (syncing with t
 working through the queue, refreshing the library index, the cleanup), web requests that start some of the same work,
 and parallel lookups inside a single request or job (searches, TMDB/TVDB, rclone listings, video probes).
 
-Today each of these has its own thread model:
+Before this decision each of these had its own thread model (the class names are those of then):
 
 | Where | How |
 |---|---|
@@ -20,8 +20,8 @@ Today each of these has its own thread model:
 | web requests | Tomcat threads; `/boat/download` calls `addTransfersToDownloadQueue()` itself, the info page runs four `Parallel.async` calls |
 | fan-out inside a step | `Parallel` (virtual threads), `ForkJoinPool(SEARCH_PARALLELISM)` in the search, `newFixedThreadPool` in `BoatController`, `LibraryIndex`, `MediaProxyService`, `DuplicateCleaner` and `TorrentInfoService`, readers of process output in `RcloneClient`, `VideoProbe` and `CloudFileService` |
 
-Each of these works. But to tell whether two paths can run at the same time, you have to read all of them. For
-example, the `/boat/download` request and the scheduled sync both call `addTransfersToDownloadQueue`.
+Each of these worked. But to tell whether two paths could run at the same time, you had to read all of them. For
+example, the `/boat/download` request and the scheduled sync both called `addTransfersToDownloadQueue`.
 
 ## Decision
 
@@ -60,18 +60,18 @@ example, the `/boat/download` request and the scheduled sync both call `addTrans
   every caller.
 - `/boat/download` gets a little slower to reach the hoster: the transfer is added by the next run of the sync job,
   which is triggered at once, instead of on the request thread. The page shows the transfer as soon as it is saved.
-- The extra pools (`ForkJoinPool` of the search, `newFixedThreadPool` in the services) are replaced as their classes
-  are touched in steps 4 to 6 of the review. This is not a separate big change.
 - `Parallel` stays for fan-out of short reads, but not for starting pipeline steps.
-- Rule 4 is applied in the workers PR: `core.Workers` has one executor per resource (library listings, media
+- Rule 4 is in `core.Workers`: it has one executor per resource (library listings, media
   lookups, tracker requests, searches) with its limit, Spring creates it once and passes it to the services. The bounded
   ones (`core.BoundedExecutor`) run each task on a virtual thread, a semaphore limits how many run at a time. The
-  duplicate cleanup keeps a pool per run: its size is a setting of the run (`duplicateProbeThreads`).
+  duplicate cleanup and the re-encode analysis keep a pool per run: its size is a setting (`DUPLICATE_PROBE_THREADS`).
 
-## How this is applied in step 4
+## How it is applied
 
-- When `QueueProcessor`, `TransferCleanup` and the parts of `MultifileHosterService` (`TransferSync`, `DriveUploader`,
-  `TransferCommands`) move out, `DownloadMonitor` becomes the job runner: one line per job, each guarded by
-  `runExclusively`.
-- `BoatController.download` stops calling `addTransfersToDownloadQueue()` and triggers the sync job instead.
-- `onTransferReady` triggers the upload job through the same runner, instead of `Parallel.async`.
+- `DownloadMonitor` is the job runner, one function per job. The steps are in `TransferSync`, `DriveUploader`,
+  `QueueProcessor`, `SubscriptionProcessor`, `LibraryIndex` and `TransferCleanup`.
+- `/boat/download` saves the transfer and calls `DownloadMonitor.requestSync()`.
+- The upload is guarded in `DriveUploader` itself (`isDownloadInProgress`) instead of by `runExclusively`, and
+  `onTransferReady` starts it through `Parallel.async`. The cleanup runs on the scheduler thread, it isn't `@Async`.
+- The subtitle downloads, the subtitle fit checks and the transcription came later and have schedules of their own in
+  `boat.subtitles`.

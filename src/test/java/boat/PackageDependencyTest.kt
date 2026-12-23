@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test
 import java.io.File
 
 /**
- * Guards the package structure (review item A4).
+ * Guards the package structure (`docs/architecture.md`).
  *
  * Every dependency between packages of `src/main/java/boat` has to be listed in [ALLOWED].
  * A new edge fails the test, and so does a listed edge that no longer exists: the list
