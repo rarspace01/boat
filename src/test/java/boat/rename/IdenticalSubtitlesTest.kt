@@ -54,6 +54,20 @@ internal class IdenticalSubtitlesTest {
     }
 
     @Test
+    fun shouldCompareALeftoverWithEverySubtitleOfItsLanguage() {
+        file("$episode.mkv")
+        file("$episode.English.srt", text.replace("Bye", "Good bye"))
+        file("$episode.en.srt", text)
+        file("$episode.dup1.en.srt", text)
+        // the order of the files is that of the file system, here the one which says something else comes first
+        val files = listOf("$episode.mkv", "$episode.English.srt", "$episode.en.srt", "$episode.dup1.en.srt")
+
+        val copies = IdenticalSubtitles.find(library, SubtitleDuplicates.find(files))
+
+        assertThat(copies).containsExactly(IdenticalSubtitles.Copy("$episode.dup1.en.srt", "$episode.en.srt"))
+    }
+
+    @Test
     fun shouldKeepASubtitleWhichChangedSinceTheAnalysis() {
         file("$episode.mkv")
         val kept = file("$episode.en.srt", text)

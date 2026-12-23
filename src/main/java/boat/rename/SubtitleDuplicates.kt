@@ -21,14 +21,20 @@ object SubtitleDuplicates {
     /** The [subtitles] of [video] which are the same [variant]. */
     data class Duplicate(val video: String, val variant: Variant, val subtitles: List<String>)
 
-    /** A subtitle not named like a video next to it, [sameAs] is one of the same variant which is named like a video. */
-    data class Leftover(val subtitle: String, val sameAs: String?)
+    /**
+     * A subtitle not named like a video next to it, [sameAs] is one of the same variant which is named like a video,
+     * [others] are the further ones: the files of a variant may say different things.
+     */
+    data class Leftover(val subtitle: String, val sameAs: String?, val others: List<String> = emptyList())
 
     data class Result(val duplicates: List<Duplicate>, val leftovers: List<Leftover>) {
         /** Without the subtitles which are gone since, a subtitle which is the only one left is no duplicate anymore. */
         fun stillThere(exists: (String) -> Boolean): Result = Result(
             duplicates.map { it.copy(subtitles = it.subtitles.filter(exists)) }.filter { isMoreThanOne(it.subtitles) },
-            leftovers.filter { exists(it.subtitle) }.map { leftover -> leftover.copy(sameAs = leftover.sameAs?.takeIf(exists)) },
+            leftovers.filter { exists(it.subtitle) }.map { leftover ->
+                val named = (listOfNotNull(leftover.sameAs) + leftover.others).filter(exists)
+                leftover.copy(sameAs = named.firstOrNull(), others = named.drop(1))
+            },
         )
     }
 
@@ -112,7 +118,9 @@ object SubtitleDuplicates {
         val leftovers = others.mapNotNull { path ->
             val key = DuplicateCleaner.mediaKey(File(path))?.takeIf { it in knownKeys } ?: return@mapNotNull null
             val variant = variantByEnd(nameOf(path))
-            Leftover(path, variant?.let { namedByKey[key].orEmpty().firstOrNull { it.variant == variant }?.path })
+            // sorted: the order of the files is that of the file system
+            val same = variant?.let { namedByKey[key].orEmpty().filter { it.variant == variant }.map { it.path }.sorted() }.orEmpty()
+            Leftover(path, same.firstOrNull(), same.drop(1))
         }.sortedBy { it.subtitle.lowercase() }
         return Result(duplicates, leftovers)
     }

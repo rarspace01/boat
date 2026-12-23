@@ -22,8 +22,9 @@ object IdenticalSubtitles {
 
     /** The copies in [result], those of another release first: what they are the same as may be a copy itself. */
     fun find(libraryFolder: File, result: SubtitleDuplicates.Result): List<Copy> {
-        val leftovers = result.leftovers.mapNotNull { leftover -> leftover.sameAs?.let { Copy(leftover.subtitle, it) } }
-            .filter { isCopy(libraryFolder, it) }
+        val leftovers = result.leftovers.mapNotNull { leftover ->
+            (listOfNotNull(leftover.sameAs) + leftover.others).map { Copy(leftover.subtitle, it) }.firstOrNull { isCopy(libraryFolder, it) }
+        }
         val duplicates = result.duplicates.flatMap { duplicate ->
             val folder = duplicate.video.substringBeforeLast('/', "")
             // the one next to the video with the shortest name stays, "Movie.en.srt" and not "Subs/Movie.eng.srt"
