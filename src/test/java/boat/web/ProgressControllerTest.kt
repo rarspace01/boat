@@ -54,14 +54,36 @@ internal class ProgressControllerTest {
         val page = controller.progress(null)
 
         assertThat(page).contains(
-            "Downloading (1)", "<strong>Kolu Pabi</strong>", "Kolu.Pabi.S01E02.1080p", "Downloading at the hoster · 45% · about 12 min",
+            "Downloading at the hoster (1)", "<strong>Kolu Pabi</strong>", "Kolu.Pabi.S01E02.1080p", "Downloading at the hoster · 45% · about 12 min",
             "<progress max=\"100\" value=\"45.0\">",
-            "Waiting (1)", "Ready at the hoster, waits for the upload to the library",
+            "Uploading to the library (1)", "Ready at the hoster, waits for the upload to the library",
             "Failed or removed (1)", "class=\"warn\">Failed", "no video in the files, a fake: setup.exe",
-            "1 downloading · 1 waiting · 1 failed",
+            "1 ready to upload · 1 downloading · 1 failed",
         )
-        assertThat(page.indexOf("Downloading (1)")).isLessThan(page.indexOf("Waiting (1)"))
-        assertThat(page.indexOf("Waiting (1)")).isLessThan(page.indexOf("Failed or removed (1)"))
+        assertThat(page.indexOf("Uploading to the library (1)")).isLessThan(page.indexOf("Downloading at the hoster (1)"))
+        assertThat(page.indexOf("Downloading at the hoster (1)")).isLessThan(page.indexOf("Failed or removed (1)"))
+        assertThat(page).doesNotContain("Waiting for a hoster")
+    }
+
+    @Test
+    fun shouldShowTheRunningUploadBeforeThoseWaitingForTheirsOldestFirst() {
+        fun transfer(name: String, status: TransferStatus, updated: String) =
+            Transfer(hosterName = name, transferStatus = status, progressInPercentage = 0.5, updated = java.time.Instant.parse(updated))
+        every { transferService.getAll() } returns listOf(
+            transfer("Waiting.Release", TransferStatus.ADDED, "2026-01-01T00:00:00Z"),
+            transfer("Newer.Release", TransferStatus.READY_TO_BE_DOWNLOADED, "2026-01-03T00:00:00Z"),
+            transfer("Older.Release", TransferStatus.READY_TO_BE_DOWNLOADED, "2026-01-02T00:00:00Z"),
+            transfer("Running.Release", TransferStatus.UPLOADING_TO_DRIVE, "2026-01-04T00:00:00Z"),
+        )
+
+        val page = controller.progress(null)
+
+        assertThat(page).contains("1 uploading · 2 ready to upload · 1 waiting")
+        assertThat(page).containsSubsequence(
+            "Uploading to the library (3)", "Running.Release", "Older.Release", "Newer.Release", "Waiting for a hoster (1)", "Waiting.Release",
+        )
+        // only the running upload has a progress
+        assertThat(page).containsOnlyOnce("<progress")
     }
 
     @Test
@@ -116,7 +138,7 @@ internal class ProgressControllerTest {
         val section = controller.transfers().body!!
 
         assertThat(section).startsWith("<div id=\"transfers\" data-etag=\"W/&quot;").endsWith("</div>")
-            .contains("1 downloading · 1 waiting · 1 in the queue", "Downloading (1)", "44%", "Waiting (1)", "Kolu.Pabi.S01E02", "Queue (1)", "The Osugol [2020]")
+            .contains("1 ready to upload · 1 downloading · 1 in the queue", "Downloading at the hoster (1)", "44%", "Uploading to the library (1)", "Kolu.Pabi.S01E02", "Queue (1)", "The Osugol [2020]")
             .doesNotContain("Torbox", "<html", "Subscriptions")
         // the page has the same section, so its first update is answered with 304 already
         assertThat(controller.progress(null)).contains(section)
