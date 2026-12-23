@@ -46,6 +46,15 @@ data class Transfer(
     var season: Int? = null,
     /** Set if it was queued to replace files of a lower quality, null if it was queued because it was missing. */
     var upgrade: QualityUpgrade? = null,
+    /** Whether [source] had the torrent cached when it was picked, as far as known. */
+    var cachedAtHoster: Boolean = false,
+    /** The hosters which had the torrent before [source] and got nowhere with it, see [boat.download.StalledTransfers]. */
+    var triedHosters: List<String> = emptyList(),
+    /**
+     * When the download at the hoster last got further. Unlike [updated], which also changes with the speed and the eta.
+     * Null before the hoster has it.
+     */
+    var progressedAt: Instant? = null,
     /**
      * Optimistic locking: a save of a transfer which was changed or deleted since it was read fails with an
      * [org.springframework.dao.OptimisticLockingFailureException] instead of overwriting the change (or bringing a
@@ -57,6 +66,10 @@ data class Transfer(
     /** Whether it is meant to replace this [episode] in the library, see [QualityUpgrade]. */
     fun replacesEpisode(season: Int, episode: Int): Boolean =
         upgrade?.let { this.season == season && (it.episodes == null || episode in it.episodes) } ?: false
+
+    /** [progressedAt], or the last change of a transfer saved before that was kept. */
+    internal val lastProgress: Instant
+        get() = progressedAt ?: updated
 
     /** For the logs, plain text. The progress page shows it as html. */
     override fun toString(): String =

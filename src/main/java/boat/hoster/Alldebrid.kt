@@ -155,7 +155,7 @@ class Alldebrid(
         }
     }
 
-    /** After [Torbox]: both have unlimited traffic, the same torrent goes to TorBox if both can take it. */
+    /** After [Premiumize] and [Torbox], see [HosterGateway.selectHoster]. */
     override fun getPrio(): Int {
         return 3
     }

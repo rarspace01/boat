@@ -94,6 +94,7 @@ class TransferCommands(
                 sizeInBytes = torrent.sizeInBytes,
                 season = season,
                 upgrade = upgrade,
+                cachedAtHoster = torrent.cached.contains(selectedMultiFileHosterSource.getName()),
         )
         transferService.save(transfer)
     }
@@ -136,7 +137,7 @@ class TransferCommands(
         } else {
             remoteTorrent?.let { hosters.delete(it) }
             val previousSource = transfer.source
-            transfer.source = selectHosterForRestart(transfer).getName()
+            selectHosterForRestart(transfer)
             if (transfer.source == previousSource) {
                 "restarted ${transfer.name}, adding to ${transfer.source} again"
             } else {
@@ -155,19 +156,17 @@ class TransferCommands(
     /**
      * Nothing is left at the old hoster, so the transfer may go elsewhere: to the hoster [HosterGateway.selectHoster]
      * picks for it. Its seeders are unknown, so if no hoster which has it cached can take it, it is picked as one which
-     * isn't cached; if none takes it at all, it stays at its hoster. The cache check is a request to the hosters, if it
-     * fails the torrent counts as not cached.
+     * isn't cached; if none takes it at all, it stays at its hoster.
      */
-    private fun selectHosterForRestart(transfer: Transfer): MultifileHoster {
-        val hit = SearchHit(source = transfer.source, name = transfer.hosterName, magnetUri = transfer.uri, sizeInMB = transfer.sizeInBytes / 1024.0 / 1024.0)
-        val torrent = runCatching { hosters.getCachedStateOfTorrents(listOf(hit)).single() }
-                .onFailure { log.warn("could not check the cache state of {}: {}", transfer.name, it.message) }
-                .getOrDefault(hit)
+    private fun selectHosterForRestart(transfer: Transfer) {
+        val torrent = hosters.withCacheState(transfer)
         val transfers = transferService.getAll().filter { it.id != transfer.id }
-        return hosters.selectHoster(torrent, transfers)
-                ?: hosters.selectHoster(hit, transfers)
+        val hoster = hosters.selectHoster(torrent, transfers)
+                ?: hosters.selectHoster(torrent.copy(cached = emptyList()), transfers)
                 ?: hosters.multifileHosterList.firstOrNull { it.getName() == transfer.source }
                 ?: hosters.multifileHosterList.first()
+        transfer.source = hoster.getName()
+        transfer.cachedAtHoster = torrent.cached.contains(hoster.getName())
     }
 
     companion object {

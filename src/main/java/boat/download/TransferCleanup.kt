@@ -2,7 +2,9 @@ package boat.download
 
 import boat.transfer.Transfer
 import boat.transfer.TransferStatus
+import boat.hoster.HosterEvent
 import boat.hoster.HosterGateway
+import boat.hoster.HosterStatistics
 import boat.hoster.HosterTransfer
 import boat.core.LoggerDelegate
 import org.springframework.stereotype.Component
@@ -20,8 +22,12 @@ import boat.transfer.TransferService
 class TransferCleanup(
     private val transferService: TransferService,
     private val hosters: HosterGateway,
+    private val stalledTransfers: StalledTransfers,
+    private val statistics: HosterStatistics = HosterStatistics.NONE,
 ) {
     fun cleanUp() {
+        // first, so a transfer another hoster can still try isn't removed
+        stalledTransfers.moveToNextHoster()
         val transfers = transferService.getAll()
         val hosterTransfers = hosters.hosterTransfers
         hosterTransfers
@@ -42,6 +48,9 @@ class TransferCleanup(
                 // the files of a failed upload or a stalled download go with it, torrents in error are deleted above
                 if (torrent != null && !isTorrentStuckOnError(torrent)) hosters.delete(torrent)
                 transferService.delete(transfer)
+                if (torrent != null && !transfer.cachedAtHoster && transfer.transferStatus in HosterTransfer.ACTIVE_STATUSES) {
+                    statistics.count(transfer.source, HosterEvent.STALLED, transfer.triedHosters.isNotEmpty())
+                }
             }
         }
     }
@@ -59,7 +68,7 @@ class TransferCleanup(
         /** How long a transfer whose upload to the drive failed for good is kept (with its files at the hoster) for a restart. */
         internal val FAILED_UPLOAD_KEPT: Duration = Duration.ofDays(7)
 
-        /** A download at the hoster which didn't change for this long is stalled (e.g. no seeders), it is removed. */
+        /** A download without progress for this long, which no other hoster could take ([StalledTransfers]), is removed. */
         internal val STALLED_AT_HOSTER: Duration = Duration.ofDays(3)
 
         /**
@@ -69,7 +78,7 @@ class TransferCleanup(
          * - a failed upload for [FAILED_UPLOAD_KEPT], so it can be restarted (its files at the hoster go with it),
          * - a transfer waiting in [TransferStatus.ADDED] for traffic or a free active slot at its hoster for 7 days,
          * - a finished one at the hoster waits for traffic or space as long as it takes, a download at the hoster which
-         *   didn't change for [STALLED_AT_HOSTER] is stalled,
+         *   made no progress ([Transfer.lastProgress]) for [STALLED_AT_HOSTER] is stalled,
          * - one whose torrent is gone from the hoster for a day.
          */
         internal fun isTransferObsolete(transfer: Transfer, atHoster: Boolean? = null, now: Instant = Instant.now()): Boolean {
@@ -82,7 +91,11 @@ class TransferCleanup(
                 // saved every few seconds while the upload runs, the hoster isn't asked for these
                 TransferStatus.SERVER_ERROR, TransferStatus.UPLOADING_TO_DRIVE -> unchangedFor(Duration.ofDays(1))
                 else -> when (atHoster) {
-                    true -> transfer.transferStatus != TransferStatus.READY_TO_BE_DOWNLOADED && unchangedFor(STALLED_AT_HOSTER)
+                    true -> when (transfer.transferStatus) {
+                        TransferStatus.READY_TO_BE_DOWNLOADED -> false
+                        in HosterTransfer.ACTIVE_STATUSES -> transfer.lastProgress.isBefore(now.minus(STALLED_AT_HOSTER))
+                        else -> unchangedFor(STALLED_AT_HOSTER)
+                    }
                     false -> unchangedFor(Duration.ofDays(1))
                     null -> false
                 }

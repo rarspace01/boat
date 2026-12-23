@@ -19,6 +19,10 @@ interface MultifileHoster {
     fun getPrio(): Int
     fun getRemainingTrafficInMB(): Double
     fun getMaximumActiveTransfers(): Int
+    /** Whether a torrent the hoster has cached starts even if all its active slots are taken. */
+    fun startsCachedWithoutSlot(): Boolean = false
+    /** The active slots boat leaves free of torrents the hoster doesn't have cached. */
+    fun getSlotsKeptForCached(): Int = 0
     /** The largest torrent the hoster takes in bytes, 0 for no limit. A larger one is refused when it is added. */
     fun getMaximumTorrentSizeInBytes(): Long = 0
     fun getName(): String

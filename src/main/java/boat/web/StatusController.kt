@@ -7,7 +7,9 @@ import boat.core.Formatting.humanReadableByteCountBinary
 import boat.core.Parallel
 import boat.core.Parallel.await
 import boat.core.PropertiesHelper
+import boat.hoster.HosterCounts
 import boat.hoster.HosterGateway
+import boat.hoster.HosterStatistics
 import boat.library.CloudService
 import boat.library.LibraryIndex
 import boat.media.MediaCache
@@ -47,6 +49,7 @@ class StatusController(
     private val libraryIndex: LibraryIndex,
     private val configurationService: ConfigurationService,
     private val mediaProxyService: MediaProxyService,
+    private val hosterStatistics: HosterStatistics,
     private val externalTools: ExternalTools = ExternalTools(),
 ) {
 
@@ -90,6 +93,7 @@ class StatusController(
                 +"hosters: ${hosterGateway.multifileHosterList}"; br()
                 +"hosters for downloads: ${hosterGateway.multifileHosterListForDownloads}"; br()
                 atTheHosters?.takeIf { it.isNotEmpty() }?.let { transfers -> ul { transfers.forEach { li { +it.toString() } } } }
+                hosterCounts(runCatching { hosterStatistics.all() }.getOrDefault(emptyList()))
             }
             h3 { +"Media cache" }
             cacheStatistics(mediaProxyService.cacheStatistics())
@@ -112,6 +116,20 @@ class StatusController(
                 +"${check.tool.command}: "
                 if (check.version != null) +"✅ ${check.version}" else +"❌ not installed, needed for ${check.tool.neededFor}"
                 br()
+            }
+        }
+
+        /** What became of the torrents each hoster didn't have cached, see [HosterStatistics]. */
+        internal fun FlowContent.hosterCounts(counts: List<HosterCounts>) {
+            if (counts.isEmpty()) return
+            +"torrents which weren't cached, since they are counted:"
+            ul {
+                counts.forEach {
+                    li {
+                        +"${it.hoster}: ${it.added} added, ${it.finished} finished, ${it.stalled} stalled, ${it.failed} failed at the hoster"
+                        if (it.takenOver > 0) +" (${it.takenOver} taken over from another hoster, ${it.takenOverFinished} of them finished)"
+                    }
+                }
             }
         }
 

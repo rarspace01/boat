@@ -12,8 +12,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata
 /**
  * The multifilehosters, [HosterGateway] gets all of them: Premiumize, AllDebrid if `ALLDEBRID_APIKEY` is set and
  * TorBox if `TORBOX_APIKEY` is set. A transfer goes to a hoster with traffic and a free active slot, one which has it
- * cached first, otherwise the one with the most traffic left ([HosterGateway.selectHoster]); with equal traffic the
- * lowest [MultifileHoster.getPrio]. Without a subscription a hoster has no traffic and gets none.
+ * cached first, otherwise by [MultifileHoster.getPrio] ([HosterGateway.selectHoster]). Without a subscription a hoster has no traffic and gets none.
  */
 @Configuration
 class HosterConfiguration {

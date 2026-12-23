@@ -66,4 +66,12 @@ internal class DownloadMonitorCleanupTest {
         assertThat(isObsolete(transfer(TransferStatus.UPLOAD_TO_DRIVE_FAILED, 6), atHoster = true)).isFalse
         assertThat(isObsolete(transfer(TransferStatus.UPLOAD_TO_DRIVE_FAILED, 7), atHoster = true)).isTrue
     }
+
+    @Test
+    fun shouldDeleteADownloadWithoutProgressEvenIfItsSpeedChanges() {
+        val stalled = Transfer(transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER, updated = now, progressedAt = now.minusSeconds(4 * 24 * 3600))
+        assertThat(isObsolete(stalled, atHoster = true)).isTrue
+        // finished long after it was added, the hoster doesn't tell its status for once
+        assertThat(isObsolete(stalled.copy(transferStatus = TransferStatus.UNKNOWN), atHoster = true)).isFalse
+    }
 }

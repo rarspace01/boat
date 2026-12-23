@@ -42,17 +42,64 @@ internal class HosterGatewayTest {
     }
 
     @Test
-    fun shouldPreferTheCachingHosterThenTheOneWithTheMostTraffic() {
+    fun shouldPreferTheCachingHosterThenTheOneWithTheLowestPrio() {
         val first = hoster("First", 1, 200_000.0)
         val second = hoster("Second", 2, 500_000.0)
         val third = hoster("Third", 3, 300_000.0)
         val gateway = HosterGateway(listOf(first, second, third))
 
-        assertThat(gateway.selectHoster(small.copy(seeder = 5), emptyList())).isSameAs(second)
+        assertThat(gateway.selectHoster(small.copy(seeder = 5), emptyList())).isSameAs(first)
         assertThat(gateway.selectHoster(small.copy(seeder = 5, cached = listOf("First")), emptyList())).isSameAs(first)
         assertThat(gateway.selectHoster(small.copy(seeder = 0, cached = listOf("First", "Third")), emptyList())).isSameAs(third)
         // equal traffic: the lowest prio
         assertThat(HosterGateway(listOf(hoster("B", 2, 1000.0), hoster("A", 1, 1000.0))).selectHoster(small, emptyList())!!.getName()).isEqualTo("A")
+    }
+
+    @Test
+    fun shouldSendUncachedTorrentsToPremiumizeThenTorboxThenAlldebrid() {
+        val uncached = small.copy(seeder = 5)
+        fun select(premiumizeGB: Int, premiumizeActive: Int = 0, torboxActive: Int = 0, torrent: SearchHit = uncached): String {
+            val premiumize = hoster("Premiumize", TestHosters.premiumize(mockk()).getPrio(), premiumizeGB * 1024.0, active("Premiumize", premiumizeActive))
+            val torbox = hoster("Torbox", Torbox(mockk(), { "key" }).getPrio(), Torbox.UNLIMITED_TRAFFIC_MB, active("Torbox", torboxActive))
+            val alldebrid = hoster("Alldebrid", TestHosters.alldebrid(mockk()).getPrio(), Alldebrid.UNLIMITED_TRAFFIC_MB)
+            every { premiumize.getMaximumActiveTransfers() } returns 25
+            every { torbox.getMaximumActiveTransfers() } returns 3
+            every { torbox.startsCachedWithoutSlot() } returns true
+            every { torbox.getSlotsKeptForCached() } returns 1
+            every { alldebrid.getMaximumActiveTransfers() } returns 30
+            return HosterGateway(listOf(alldebrid, torbox, premiumize)).selectHoster(torrent, emptyList())!!.getName()
+        }
+
+        assertThat(select(premiumizeGB = 101)).isEqualTo("Premiumize")
+        assertThat(select(premiumizeGB = 100)).isEqualTo("Torbox")
+        assertThat(select(premiumizeGB = 100, torboxActive = 3)).isEqualTo("Alldebrid")
+        assertThat(select(premiumizeGB = 500, premiumizeActive = 25)).isEqualTo("Torbox")
+        // larger than what Premiumize has left
+        assertThat(select(premiumizeGB = 101, torrent = uncached.copy(sizeInMB = 110 * 1024.0))).isEqualTo("Torbox")
+        // one slot of TorBox stays free for cached ones
+        assertThat(select(premiumizeGB = 100, torboxActive = 1)).isEqualTo("Torbox")
+        assertThat(select(premiumizeGB = 100, torboxActive = 2)).isEqualTo("Alldebrid")
+        // which it takes even without a free slot
+        assertThat(select(premiumizeGB = 500, torboxActive = 3, torrent = uncached.copy(cached = listOf("Torbox")))).isEqualTo("Torbox")
+        // a cached one still goes to the hoster which has it
+        assertThat(select(premiumizeGB = 500, torrent = uncached.copy(cached = listOf("Torbox")))).isEqualTo("Torbox")
+    }
+
+    @Test
+    fun shouldSelectTheNextHosterOnlyIfItCanStartNow() {
+        val first = hoster("First", 1, 500_000.0)
+        val second = hoster("Second", 2, 500_000.0, transfers = active("Second", 2))
+        val third = hoster("Third", 3, 500_000.0)
+        listOf(first, second, third).forEach { every { it.getMaximumActiveTransfers() } returns 2 }
+        fun next(vararg tried: String, torrent: SearchHit = small) = HosterGateway(listOf(first, second, third)).selectNextHoster(torrent, emptyList(), tried.toList())
+
+        assertThat(next("First")).isSameAs(third)
+        assertThat(next("First", "Third")).isNull()
+        assertThat(next("First", "Second", "Third")).isNull()
+        // cached elsewhere by now
+        assertThat(next("Second", torrent = small.copy(cached = listOf("Third")))).isSameAs(third)
+        // without enough traffic
+        assertThat(next("First", torrent = small.copy(sizeInMB = 600_000.0))).isNull()
     }
 
     @Test

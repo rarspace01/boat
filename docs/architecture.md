@@ -15,7 +15,7 @@ boat is a single Spring Boot process (Kotlin, Java 25) with two roles, chosen by
   on the library: rename run (admin page and CLI), duplicate cleaner, re-encode estimate, subtitles, transcription
 ```
 
-- **Storage:** MongoDB has the state that must not get lost (transfers, queue, users, subscriptions, the subtitle and
+- **Storage:** MongoDB has the state that must not get lost (transfers, queue, sums per hoster, users, subscriptions, the subtitle and
   transcription queues). Files in `CACHE_DIR` have what can be looked up again (TMDB/TVDB, `ffprobe`, subtitle lookups).
   The in-memory caches are listed with their TTLs in `boat.core.Caches`.
 - **External processes:** `rclone`, `ffprobe`, `ffmpeg` and `ffsubsync`.
@@ -41,9 +41,9 @@ it is added there on purpose, one that is gone has to be removed.
 | 4 | `search.engines` | one class per search engine |
 | 4 | `library` | `RcloneClient`, `LibraryIndex` (listings and their refresh), `LibraryLayout` (folders), `RcloneUploader` |
 | 4 | `transfer` | the saved `Transfer`, `TransferStatus`, `TransferLifecycle` |
-| 5 | `hoster` | `MultifileHoster` and its implementations, `HosterGateway`, `HosterTransfer` |
+| 5 | `hoster` | `MultifileHoster` and its implementations, `HosterGateway`, `HosterTransfer`, `HosterStatistics` |
 | 5 | `rename` | `ContentRenamer`, the parsers of names, `DuplicateCleaner`, the rename run |
-| 6 | `download` | `TransferSync`, `TransferCommands`, `DriveUploader`, `TransferCleanup` |
+| 6 | `download` | `TransferSync`, `TransferCommands`, `DriveUploader`, `TransferCleanup`, `StalledTransfers` |
 | 6 | `reencode` | what `ffprobe` read of the videos, the re-encode estimate, the missing subtitles |
 | 7 | `queue` | `QueueEntry`, `QueueService`, `QueueProcessor` |
 | 7 | `subtitles` | the subtitle providers, downloads, syncing, fit, transcription |

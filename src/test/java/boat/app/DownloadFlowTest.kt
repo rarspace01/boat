@@ -125,7 +125,7 @@ internal class DownloadFlowTest : BoatSpringTest() {
     fun shouldBringAQueuedMovieToTheDrive() {
         queueService.add(MediaItem("The Osugol", year = 2020, type = MediaType.Movie, id = "{tmdb-8}"))
 
-        // the queue: searched, the torrent goes to the hoster with the most traffic
+        // the queue: searched, the torrent goes to a hoster with traffic
         runUntil("the queue entry to be searched", downloadMonitor::checkForQueueEntries) { queueService.getQueue().isEmpty() }
         val added = transferService.getAll().single()
         // the title of TMDB in front of the release

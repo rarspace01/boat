@@ -3,7 +3,9 @@ package boat.web
 import boat.core.ConfigurationService
 import boat.core.ExternalTools
 import boat.core.Mode
+import boat.hoster.HosterCounts
 import boat.hoster.HosterGateway
+import boat.hoster.HosterStatistics
 import boat.hoster.HosterTransfer
 import boat.library.CloudService
 import boat.library.LibraryIndex
@@ -41,6 +43,7 @@ internal class StatusControllerTest {
     private val mediaProxyService: MediaProxyService = mockk {
         every { cacheStatistics() } returns MediaCache.Statistics(5, 100, 2, 17, Instant.parse("2026-01-02T03:04:05Z").toEpochMilli())
     }
+    private val hosterStatistics: HosterStatistics = mockk { every { all() } returns emptyList() }
     private val externalTools: ExternalTools = mockk {
         every { checks() } returns listOf(
             ExternalTools.Check(ExternalTools.Tool("ffprobe", listOf("-version"), "duplicates"), "ffprobe version 9.1"),
@@ -48,7 +51,7 @@ internal class StatusControllerTest {
         )
     }
     private val controller = StatusController(
-        torrentSearchEngineService, cloudService, hosterGateway, libraryIndex, configurationService, mediaProxyService, externalTools,
+        torrentSearchEngineService, cloudService, hosterGateway, libraryIndex, configurationService, mediaProxyService, hosterStatistics, externalTools,
     )
     private val admin = UsernamePasswordAuthenticationToken("dobi", null, listOf(SimpleGrantedAuthority("ROLE_ADMIN")))
     private val user = UsernamePasswordAuthenticationToken("kevu", null, listOf(SimpleGrantedAuthority("ROLE_USER")))
@@ -94,6 +97,24 @@ internal class StatusControllerTest {
         every { hosterGateway.hosterTransfers } returns listOf(HosterTransfer("HosterA", "Dobi.Fana.2020", remoteId = "r-7"))
         assertThat(controller.status(admin)).contains("<li>HosterTransfer[Dobi.Fana.2020, HosterA, remote r-7]</li>").doesNotContain("<!--")
         assertThat(controller.status(user)).contains("torrents at the hosters: 1").doesNotContain("Dobi.Fana")
+    }
+
+    @Test
+    fun shouldShowTheAdminsHowTheHostersDownload() {
+        givenRunningServices()
+        assertThat(controller.status(admin)).doesNotContain("weren't cached")
+        every { hosterStatistics.all() } returns listOf(
+            HosterCounts("HosterA", added = 9, finished = 6, stalled = 2, failed = 1), HosterCounts("HosterB", added = 3, finished = 1, takenOver = 2, takenOverFinished = 1),
+        )
+
+        assertThat(controller.status(admin)).contains(
+            "<li>HosterA: 9 added, 6 finished, 2 stalled, 1 failed at the hoster</li>",
+            "<li>HosterB: 3 added, 1 finished, 0 stalled, 0 failed at the hoster (2 taken over from another hoster, 1 of them finished)</li>",
+        )
+        assertThat(controller.status(user)).doesNotContain("HosterA")
+        // the page doesn't fail without the counts
+        every { hosterStatistics.all() } throws IllegalStateException("no database")
+        assertThat(controller.status(admin)).contains("hosters for downloads")
     }
 
     @Test

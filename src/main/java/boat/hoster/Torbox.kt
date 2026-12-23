@@ -177,7 +177,7 @@ class Torbox(
         }
     }
 
-    /** Before [Alldebrid], see there. */
+    /** After [Premiumize], before [Alldebrid], see [HosterGateway.selectHoster]. */
     override fun getPrio(): Int {
         return 2
     }
@@ -205,6 +205,12 @@ class Torbox(
     override fun getMaximumActiveTransfers(): Int {
         return maximumActiveTransfers
     }
+
+    /** Cached torrents don't count as active (TorBox changelog, January and October 2024), except on the free plan. */
+    override fun startsCachedWithoutSlot(): Boolean = true
+
+    /** It has few slots; one stays free in case a cached torrent needs one after all. */
+    override fun getSlotsKeptForCached(): Int = 1
 
     /** The plan's size limit, as of the last [getRemainingTrafficInMB]. */
     @Volatile
