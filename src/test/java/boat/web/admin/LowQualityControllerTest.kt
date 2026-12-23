@@ -117,6 +117,24 @@ internal class LowQualityControllerTest {
     }
 
     @Test
+    fun `should list and queue only what is below the chosen resolution`() {
+        analysed()
+
+        val page = controller.lowQualityPage(select = "all", below = 720)
+        assertThat(page).contains("0 movies and 1 episodes are only there below 720p", "S01E02: 480p", "<b>below 720p</b>")
+            .contains("select=all&amp;below=480", "select=none&amp;below=720").doesNotContain("Arapef", "S02E01")
+        assertThat(checkbox(page, "series-tvdb-1-S1E2")).contains("checked")
+        assertThat(checkbox(page, "720")).contains("name=\"below\"")
+        // the limit can be changed again if nothing is below it
+        assertThat(controller.lowQualityPage(below = 360)).contains("below=1080").doesNotContain("queueLowQuality")
+        assertThat(controller.lowQualityPage(below = 5)).contains("Arapef")
+
+        val response = controller.queueLowQuality(listOf("series-tvdb-1-S1E2", "movie-tmdb-5"), below = 720)
+        verify(exactly = 1) { queueService.addAll(listOf(season.copy(episode = 2))) }
+        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).contains("below=720")
+    }
+
+    @Test
     fun `should not queue again what is queued or downloading`() {
         analysed()
         // no pack of the season was found, its episodes are queued one by one

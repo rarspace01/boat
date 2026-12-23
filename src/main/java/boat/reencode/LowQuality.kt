@@ -19,7 +19,7 @@ object LowQuality {
 
     /**
      * What is downloaded again as one entry of the queue: a movie, an episode, or a whole [season] ([episode] is null) if
-     * all of its episodes in the library are of low quality.
+     * all of its episodes in the library are of low quality (below the height asked for).
      */
     data class Wanted(
         /** With the brackets, "{tvdb-1}". */
@@ -51,12 +51,16 @@ object LowQuality {
     }
 
     private class Video(val file: AnalysedFile, val height: Int?) {
-        val isLow: Boolean get() = height != null && height < ReleaseResolution.FULL_HD
+        fun isBelow(limit: Int): Boolean = height != null && height < limit
     }
 
     private val yearPattern = "^(.+?) \\(((?:19|20)[0-9]{2})\\)$".toRegex()
 
-    fun of(files: Collection<AnalysedFile>): Result {
+    /**
+     * What is only there [below] this resolution class. With a lower one than Full HD a season is only one entry if all of
+     * its episodes are below that, otherwise just the episodes which are.
+     */
+    fun of(files: Collection<AnalysedFile>, below: Int = ReleaseResolution.FULL_HD): Result {
         val videos = files.filterNot { isExtra(it.relativePath) }.map { file ->
             Video(file, file.streams?.let { DuplicateCleaner.resolutionClassOf(it.toVideoInfo()) }?.takeIf { it > 0 })
         }
@@ -64,14 +68,14 @@ object LowQuality {
         val groups = videos.groupBy { it.file.relativePath.substringBefore('/') to idOf(it.file.relativePath) }.flatMap { (key, ofTheId) ->
             val (category, mediaId) = key
             if (mediaId == null) {
-                unidentified += ofTheId.filter { it.isLow }.map { it.file.relativePath }
+                unidentified += ofTheId.filter { it.isBelow(below) }.map { it.file.relativePath }
                 emptyList()
             } else if (category == TorrentType.SERIES_SHOWS.type) {
                 val (named, others) = ofTheId.partition { episodesOf(it).isNotEmpty() }
-                unidentified += others.filter { it.isLow }.map { it.file.relativePath }
-                listOfNotNull(series(mediaId, named))
+                unidentified += others.filter { it.isBelow(below) }.map { it.file.relativePath }
+                listOfNotNull(series(mediaId, named, below))
             } else {
-                listOfNotNull(movie(mediaId, ofTheId))
+                listOfNotNull(movie(mediaId, ofTheId, below))
             }
         }
         return Result(
@@ -81,9 +85,9 @@ object LowQuality {
         )
     }
 
-    private fun movie(mediaId: String, videos: List<Video>): Group? {
+    private fun movie(mediaId: String, videos: List<Video>, below: Int): Group? {
         // a file which couldn't be read may be the better version, one part of a movie is as good as the other
-        val height = bestHeight(videos)?.takeIf { it < ReleaseResolution.FULL_HD } ?: return null
+        val height = bestHeight(videos)?.takeIf { it < below } ?: return null
         val path = videos.first().file.relativePath
         val (title, year) = titleOf(path)
         if (title.isEmpty()) return null
@@ -91,13 +95,13 @@ object LowQuality {
         return Group(path.substringBefore('/'), nameOf(title, year), ReencodeEstimate.groupFolder(path), listOf(movie))
     }
 
-    private fun series(mediaId: String, videos: List<Video>): Group? {
+    private fun series(mediaId: String, videos: List<Video>, below: Int): Group? {
         // a double episode holds both
         val versions = videos.flatMap { video -> episodesOf(video).map { it to video } }.groupBy({ it.first }, { it.second })
         val path = videos.firstOrNull()?.file?.relativePath ?: return null
         val title = remoteMediaIdPattern.replace(segmentWithId(path), "").trim().ifEmpty { return null }
         val wanted = versions.entries.groupBy { it.key.first }.toSortedMap().flatMap { (season, episodes) ->
-            val low = episodes.mapNotNull { (key, files) -> bestHeight(files)?.takeIf { it < ReleaseResolution.FULL_HD }?.let { key.second to it } }
+            val low = episodes.mapNotNull { (key, files) -> bestHeight(files)?.takeIf { it < below }?.let { key.second to it } }
                 .sortedBy { it.first }
             fun item(episode: Int?, heights: List<Int>) =
                 Wanted(mediaId, title, null, isSeries = true, season, episode, heights.min()..heights.max(), heights.size)
