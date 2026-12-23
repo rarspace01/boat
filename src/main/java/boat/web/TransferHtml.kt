@@ -102,14 +102,15 @@ object TransferHtml {
     }
 
     /**
-     * "id t-1 · remote r-1 · media tmdb-1 (Movie) · updated 2026-01-02 03:04 UTC · message: …", what is known of it. The
-     * message only if [transferEntry] doesn't show it anyway, for a failed transfer.
+     * "id t-1 · hoster Torbox · remote r-1 · media tmdb-1 (Movie) · updated 2026-01-02 03:04 UTC · message: …", what is
+     * known of it. The message only if [transferEntry] doesn't show it anyway, for a failed transfer.
      */
     fun adminDetailsText(transfer: Transfer): String = with(transfer) {
         val message = feedbackMessage?.takeIf { it.isNotBlank() && !showsMessage(transfer) }
             ?.let { if (it.length > MAX_MESSAGE_LENGTH) it.take(MAX_MESSAGE_LENGTH) + "…" else it }
         listOfNotNull(
             "id $id",
+            hosterOf(transfer)?.let { "hoster $it" },
             remoteId?.takeIf { it.isNotBlank() }?.let { "remote $it" },
             remoteMediaId?.takeIf { it.isNotBlank() }?.let { "media $it" + (mediaType?.let { type -> " ($type)" } ?: "") },
             "updated ${TIME_FORMAT.format(updated)}",
@@ -137,7 +138,7 @@ object TransferHtml {
                     if (group == Group.FAILED) classes = setOf("warn")
                     +statusText(transfer)
                     // for the admins, which hoster it is
-                    hosterOf(transfer)?.takeIf { forAdmin && transferStatus != TransferStatus.UPLOADING_TO_DRIVE }?.let { +" ($it)" }
+                    hosterOf(transfer)?.takeIf { forAdmin }?.let { +" ($it)" }
                     detailsText(transfer).takeIf { it.isNotEmpty() }?.let { span -> +" · $span" }
                 }
                 if (transferStatus in IN_PROGRESS && progressInPercentage > 0) {

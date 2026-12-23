@@ -91,13 +91,16 @@ internal class ProgressControllerTest {
         every { transferService.getAll() } returns listOf(
             Transfer(hosterName = "Daca.2021.1080p", source = "Torbox", transferStatus = TransferStatus.ADDED),
             Transfer(hosterName = "Kolu.Pabi.S01E02", source = "Premiumize", transferStatus = TransferStatus.SERVER_ERROR),
+            Transfer(hosterName = "Osugol.2020.1080p", source = "Alldebrid", transferStatus = TransferStatus.UPLOADING_TO_DRIVE),
         )
         val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
 
         val page = controller.progress(null)
 
-        assertThat(page).contains("Waiting for the hoster<", "The hoster didn't take it, it is tried again<").doesNotContain("Torbox", "Premiumize")
-        assertThat(controller.progress(null, admin)).contains("Waiting for the hoster (Torbox)", "The hoster didn't take it, it is tried again (Premiumize)")
+        assertThat(page).contains("Waiting for the hoster<", "The hoster didn't take it, it is tried again<")
+            .doesNotContain("Torbox", "Premiumize", "Alldebrid")
+        assertThat(controller.progress(null, admin)).contains("Waiting for the hoster (Torbox)", "The hoster didn't take it, it is tried again (Premiumize)",
+            "Uploading to the library (Alldebrid)", "· hoster Alldebrid ·")
     }
 
     @Test
