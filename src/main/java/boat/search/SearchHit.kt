@@ -64,7 +64,8 @@ data class SearchHit(
             (if (cached.isNotEmpty()) ", cached at $cached" else "") + "]"
 
     companion object {
-        /** A download link the user gave, without anything a search would know. */
-        fun of(uri: String): SearchHit = SearchHit(source = "🖥", magnetUri = uri)
+        /** A download link the user gave or picked, without anything a search would know but its size (0 if unknown). */
+        fun of(uri: String, sizeInBytes: Long = 0): SearchHit =
+            SearchHit(source = "🖥", magnetUri = uri, sizeInMB = sizeInBytes.coerceAtLeast(0) / 1024.0 / 1024.0)
     }
 }

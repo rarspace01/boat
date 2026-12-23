@@ -114,6 +114,20 @@ internal class WebControllerTest {
     }
 
     @Test
+    fun shouldKeepTheSizeOfThePickedSearchResult() {
+        val added = mutableListOf<boat.search.SearchHit>()
+        every { transferCommands.addTorrentToTransfer(capture(added), any(), any()) } returns true
+        every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } answers { firstArg() }
+        val magnet = Base64.getUrlEncoder().encodeToString("magnet:?xt=urn:btih:10e93389d579ba4538c68b8d297268a81620fae2".toByteArray())
+
+        searchController.downloadTorrentToMultifileHoster(magnet, null, null, null, 1_503_238_553)
+        searchController.downloadTorrentToMultifileHoster(magnet, null, null, null, -5)
+        searchController.downloadTorrentToMultifileHoster(magnet, null, null, null)
+
+        assertThat(added.map { it.sizeInBytes }).containsExactly(1_503_238_553L, 0L, 0L)
+    }
+
+    @Test
     fun shouldQueueTheTitleIfTheTorrentCanNotBeAdded() {
         val queued = slot<MediaItem>()
         every { torrentSearchEngineService.refreshCacheStateAndStats(any()) } answers { firstArg() }

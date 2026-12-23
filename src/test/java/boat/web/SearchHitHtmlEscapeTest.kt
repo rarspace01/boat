@@ -35,6 +35,15 @@ internal class SearchHitHtmlEscapeTest {
     }
 
     @Test
+    fun shouldSendTheSizeWithTheDownloadIfItIsKnown() {
+        val magnetUri = "magnet:?xt=urn:btih:" + "a".repeat(40)
+
+        assertThat(html { searchHitEntry(SearchHit("name", magnetUri = magnetUri, sizeInMB = 2.0)) })
+            .contains("<input type=\"hidden\" name=\"size\" value=\"2097152\">")
+        assertThat(html { searchHitEntry(SearchHit("name", magnetUri = magnetUri)) }).doesNotContain("name=\"size\"")
+    }
+
+    @Test
     fun shouldShowThatTheTorrentIsCachedAndTheHostersUnderMore() {
         val html = html { searchHitEntry(SearchHit("name", cached = listOf("Premiumize", "Alldebrid"))) }
 
