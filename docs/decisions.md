@@ -51,6 +51,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   torrent, a finished one waits for traffic or space as long as it takes. A transfer waiting to be sent to a hoster
   (`ADDED`) is removed after 7 days, one whose torrent is gone from the hoster after a day; while a hoster lists no torrents at all (maybe a failure) its transfers are left alone.
   Torrents at the hoster without any transfer (e.g. added by hand) are never touched.
+- A torrent no hoster has cached goes to Premiumize while it has more than 100 GB of traffic left, then to TorBox, then
+  to AllDebrid (`HosterGateway.selectHoster`), not to the one with the most traffic: TorBox has only 3 active slots
+  (Essential plan), a few slow torrents would block them for those only TorBox has cached, which then go to a hoster
+  without them. Below 100 GB, or with all slots of Premiumize taken, uncached torrents can still fill TorBox.
 - Transfers are versioned (`@Version`, optimistic locking): the status updates, the uploads and the progress page change them
   from different threads, a save based on an outdated read fails instead of overwriting the other change or bringing a
   deleted transfer back. Changes which must not get lost (the answer of the hoster to an add, a failed upload, the upload

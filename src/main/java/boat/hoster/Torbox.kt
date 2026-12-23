@@ -177,7 +177,7 @@ class Torbox(
         }
     }
 
-    /** Before [Alldebrid], see there. */
+    /** After [Premiumize], before [Alldebrid], see [HosterGateway.selectHoster]. */
     override fun getPrio(): Int {
         return 2
     }

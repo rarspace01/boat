@@ -70,8 +70,11 @@ class HosterGateway(
      * The hoster a torrent goes to, the same for one the user picks, one of the queue and a restart. Of the hosters
      * which take its size and have more traffic left than it needs (if none has, those which take its size):
      * 1. those with a free active slot ([freeSlotsFor]), if any has one; otherwise the transfer waits for a slot,
-     * 2. of these, those which have it cached, if any has,
-     * 3. of these, the one with the most traffic left, the lowest [MultifileHoster.getPrio] if equal.
+     * 2. of these, those which have it cached, if any has: the one with the most traffic left,
+     * 3. otherwise the one with the lowest [MultifileHoster.getPrio] of those with more than [MIN_GB_FOR_UNCACHED] of
+     *    traffic left, so slow torrents don't take the few active slots of TorBox, which those only it has cached need,
+     * 4. if none has that much, the one with the most traffic left.
+     * With equal traffic the lowest [MultifileHoster.getPrio] is taken.
      * A cached torrent without seeders can only come from a hoster which has it cached and the traffic for it. Null if
      * no hoster can take it. [transfers] are boat's transfers, those of a hoster count for its slots.
      */
@@ -86,8 +89,11 @@ class HosterGateway(
         }
         val freeSlots = freeSlotsFor(transfers)
         val withAFreeSlot = candidates.filter { (freeSlots[it.getName()] ?: 1) > 0 }.ifEmpty { candidates }
-        return withAFreeSlot.filter { isCachedAt(torrent, it) }.ifEmpty { withAFreeSlot }
-                .maxByOrNull { trafficByHoster[it.getName()] ?: 0.0 }
+        val traffic = { hoster: MultifileHoster -> trafficByHoster[hoster.getName()] ?: 0.0 }
+        // multifileHosterList is sorted by the prio, so the first one is the one with the lowest
+        return withAFreeSlot.filter { isCachedAt(torrent, it) }.maxByOrNull(traffic)
+                ?: withAFreeSlot.firstOrNull { traffic(it) > MIN_GB_FOR_UNCACHED * 1024 }
+                ?: withAFreeSlot.maxByOrNull(traffic)
     }
 
     /**
@@ -187,5 +193,8 @@ class HosterGateway(
 
     companion object {
         private val log by LoggerDelegate()
+
+        /** A hoster with less traffic left gets uncached torrents only if no other has more, the rest is for cached ones. */
+        const val MIN_GB_FOR_UNCACHED = 100
     }
 }

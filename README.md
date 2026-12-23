@@ -30,7 +30,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 |---|---|---|
 | `MONGO_URI` | | **required**, boat doesn't start without it |
 | `RCLONEDIR` | | **required**, the rclone path of the library, e.g. `remote:Library`, or an absolute local folder (e.g. `/mnt/library`), which boat then lists itself without rclone |
-| `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY`, `TORBOX_APIKEY` | | at least one multifilehoster, a warning is logged if none is set. AllDebrid and TorBox are only used with a key; TorBox (key from torbox.app/settings) gets new transfers after Premiumize and AllDebrid run out of traffic, and those it has cached. Its free plan counts as without traffic |
+| `PREMIUMIZE_APIKEY`, `ALLDEBRID_APIKEY`, `TORBOX_APIKEY` | | at least one multifilehoster, a warning is logged if none is set. AllDebrid and TorBox are only used with a key; TorBox (key from torbox.app/settings) gets those it has cached. A torrent no hoster has cached goes to Premiumize while it has more than 100 GB of traffic left, then to TorBox, then to AllDebrid (each if it has a free active slot). The free plan of TorBox counts as without traffic |
 | `TMDB_APIKEY`, `TVDB_APIKEY` | | media lookup, a warning is logged if missing |
 | `OPENSUBTITLES_APIKEY` | | an api key of [opensubtitles.com](https://www.opensubtitles.com/consumers), to look the videos without subtitles up by their hash (admin panel, *Missing subtitles*) |
 | `OPENSUBTITLES_USER`, `OPENSUBTITLES_PASSWORD` | | the account of opensubtitles.com whose daily download limit the downloads of subtitles use (VIP: 1000 a day) |

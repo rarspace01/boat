@@ -177,7 +177,18 @@ internal class DownloadTwoHostersTest {
     }
 
     @Test
-    fun shouldRestartAtTheHosterWithTheMostTrafficIfTheTorrentIsNotCached() {
+    fun shouldRestartAtPremiumizeIfTheTorrentIsNotCached() {
+        premiumizeCacheCheck(false)
+        val transfer = failedAt("Alldebrid")
+
+        restartWithNothingAtTheHosters(transfer)
+
+        assertThat(transfer.source).isEqualTo("Premiumize")
+    }
+
+    @Test
+    fun shouldRestartAtAnotherHosterIfPremiumizeHasLittleTrafficLeft() {
+        premiumizeTrafficLeftInGB(50.0)
         premiumizeCacheCheck(false)
         val transfer = failedAt("Premiumize")
 
@@ -200,6 +211,7 @@ internal class DownloadTwoHostersTest {
 
     @Test
     fun shouldRestartAtTheSameHosterIfItIsStillTheBestOne() {
+        premiumizeTrafficLeftInGB(50.0)
         premiumizeCacheCheck(false)
         val transfer = failedAt("Alldebrid")
 
@@ -274,7 +286,7 @@ internal class DownloadTwoHostersTest {
         val saved = slot<Transfer>()
         every { transferService.save(capture(saved)) } returns Unit
 
-        // the most traffic left
+        // AllDebrid has less traffic left
         download.commands.addTorrentToTransfer(alive("Ivakisaka.2010"))
         assertThat(saved.captured.source).isEqualTo("Premiumize")
         // cached first, though with less traffic
