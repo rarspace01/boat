@@ -47,8 +47,8 @@ import org.springframework.web.bind.annotation.RestController
 /**
  * The movies and episodes the library only has below 1080p ([LowQuality]), to queue them again in a better quality. The
  * videos are read by the run of the re-encode estimate ([ReencodeAnalysisService]) with its cache. The queue takes only
- * releases of at least 1080p for them ([MediaItem.minimumHeight]), and the old files stay: the check for duplicates
- * deletes the worse version once the better one is there.
+ * releases of at least the chosen quality for them ([MediaItem.minimumHeight]), and the old files stay: the check for
+ * duplicates deletes the worse version once the better one is there.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -86,14 +86,22 @@ class LowQualityController(
         /** The resolutions the list can be limited to be below of, the first one (everything of low quality) is the default. */
         internal val LIMITS = listOf(ReleaseResolution.FULL_HD, 720, 576, 480, 360)
 
-        private fun limitOf(below: Int?): Int = below?.takeIf { it in LIMITS } ?: LIMITS.first()
+        /** The qualities they can be downloaded in, the first one is the default. */
+        internal val TARGETS = listOf(ReleaseResolution.FULL_HD, 720)
+
+        private fun targetOf(target: Int?): Int = target?.takeIf { it in TARGETS } ?: TARGETS.first()
+
+        /** What has the [target] already isn't downloaded in it again, so the limit is never above it. */
+        private fun limitOf(below: Int?, target: Int): Int = minOf(below?.takeIf { it in LIMITS } ?: LIMITS.first(), target)
+
+        private fun describeTarget(target: Int) = if (target < ReleaseResolution.FULL_HD) "${target}p, better only without it" else "${target}p or better"
 
         /** Transfers which don't bring their files any more unless they are restarted by hand. */
         internal val FAILED = setOf(TransferStatus.ERROR, TransferStatus.UPLOAD_TO_DRIVE_FAILED, TransferStatus.DELETED)
 
-        internal fun mediaItemOf(wanted: LowQuality.Wanted) = MediaItem(
+        internal fun mediaItemOf(wanted: LowQuality.Wanted, target: Int) = MediaItem(
             title = wanted.title, year = wanted.year, type = if (wanted.isSeries) MediaType.Series else MediaType.Movie, id = wanted.mediaId,
-            season = wanted.season, episode = wanted.episode, minimumHeight = ReleaseResolution.FULL_HD,
+            season = wanted.season, episode = wanted.episode, minimumHeight = target,
         )
 
         internal fun describe(wanted: LowQuality.Wanted): String {
@@ -124,6 +132,7 @@ class LowQualityController(
         @RequestParam(value = "message", required = false) message: String? = null,
         @RequestParam(value = "select", required = false) select: String? = null,
         @RequestParam(value = "below", required = false) below: Int? = null,
+        @RequestParam(value = "target", required = false) target: Int? = null,
     ): String = adminPage(message = message) {
         h3 { +"Low quality videos" }
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
@@ -164,7 +173,7 @@ class LowQualityController(
                             ", ${state.scopeText}.")
                     if (state.stopped) { +" "; b { +"Stopped before the end, only the videos read so far are checked." } }
                 }
-                result(state.files, Selection.entries.firstOrNull { it.parameter == select } ?: Selection.MOVIES, limitOf(below))
+                result(state.files, Selection.entries.firstOrNull { it.parameter == select } ?: Selection.MOVIES, limitOf(below, targetOf(target)), targetOf(target))
             }
         }
     }
@@ -192,17 +201,24 @@ class LowQualityController(
         }
     }
 
-    private fun FlowContent.result(files: List<AnalysedFile>, selection: Selection, below: Int) {
+    private fun FlowContent.result(files: List<AnalysedFile>, selection: Selection, below: Int, target: Int) {
         val result = LowQuality.of(files, below)
+        fun link(select: Selection = selection, limit: Int = below, quality: Int = target) =
+            "./lowQuality?select=${select.parameter}&below=$limit&target=$quality"
         p {
+            +"Download in: "
+            choices(TARGETS, target, ::describeTarget) { link(limit = minOf(below, it), quality = it) }
+            br()
             +"Show: "
-            choices(LIMITS, below, { "below ${it}p" }) { "./lowQuality?select=${selection.parameter}&below=$it" }
+            choices(LIMITS.filter { it <= target }, below, { "below ${it}p" }) { link(limit = it) }
         }
         summaryOf(result, below)
         if (result.groups.isNotEmpty()) {
             val pending = pending()
             p {
-                +("The queue takes only releases of 1080p or better for the selected ones, without one the title leaves the queue. A season " +
+                +("The queue takes only releases of ${target}p or better for the selected ones" +
+                        (if (target < ReleaseResolution.FULL_HD) ", a better one only if there is none of ${target}p" else "") +
+                        ", without one the title leaves the queue. A season " +
                         "whose episodes in the library are all below ${below}p is queued as one season pack, which also brings the episodes " +
                         "the library doesn't have. The old files stay, ")
                 a(href = "./duplicates") { +"Check for duplicates" }
@@ -210,16 +226,17 @@ class LowQualityController(
             }
             p {
                 +"Select: "
-                choices(Selection.entries, selection, { it.label }) { "./lowQuality?select=${it.parameter}&below=$below" }
+                choices(Selection.entries, selection, { it.label }) { link(select = it) }
             }
             form(action = "./queueLowQuality", method = FormMethod.post) {
                 hiddenInput(name = "below") { value = below.toString() }
-                p { button(type = ButtonType.submit) { +"Queue the selected in better quality" } }
+                hiddenInput(name = "target") { value = target.toString() }
+                p { button(type = ButtonType.submit) { +"Queue the selected in ${target}p or better" } }
                 result.groups.groupBy { it.category }.forEach { (category, groups) ->
                     h4 { +"$category [${groups.size}]" }
                     groups.forEach { group -> group(group, pending, selection) }
                 }
-                p { button(type = ButtonType.submit) { +"Queue the selected in better quality" } }
+                p { button(type = ButtonType.submit) { +"Queue the selected in ${target}p or better" } }
             }
         }
         if (result.unidentified.isNotEmpty()) {
@@ -258,31 +275,34 @@ class LowQualityController(
     /**
      * Queues the [selected] ones ([LowQuality.Wanted.key]) in a better quality. They are looked up in the last analysis:
      * what isn't of low quality any more, or is queued or downloaded for it already, is left out. [below] is the limit of the
-     * page they were selected on: it decides whether a season is one entry or its episodes are.
+     * page they were selected on: it decides whether a season is one entry or its episodes are. [target] is the quality
+     * they are wanted in ([MediaItem.minimumHeight]).
      */
     @PostMapping("/queueLowQuality")
     fun queueLowQuality(
         @RequestParam(value = "item", required = false) selected: List<String>?,
         @RequestParam(value = "below", required = false) below: Int? = null,
+        @RequestParam(value = "target", required = false) target: Int? = null,
         authentication: Authentication? = null,
     ): ResponseEntity<Void> {
         val analysed = analysis.state as? ReencodeAnalysisService.State.Analysed
             ?: return redirect("the videos are not read or read again right now, nothing was queued")
-        val limit = limitOf(below)
+        val quality = targetOf(target)
+        val limit = limitOf(below, quality)
         val keys = selected.orEmpty().toSet()
         val pending = pending()
         val items = LowQuality.of(analysed.files, limit).wanted.filter { it.key in keys }
-            .filter { wanted -> pending.none { it.covers(wanted) } }.map(::mediaItemOf)
+            .filter { wanted -> pending.none { it.covers(wanted) } }.map { mediaItemOf(it, quality) }
         queueService.addAll(items)
         val movies = items.count { it.type == MediaType.Movie }
         val seasons = items.count { it.season != null && it.episode == null }
-        val queued = "$movies movie(s), $seasons season(s) and ${items.size - movies - seasons} episode(s) in better quality"
+        val queued = "$movies movie(s), $seasons season(s) and ${items.size - movies - seasons} episode(s) in ${quality}p or better"
         logger.info("queued {} (admin {})", queued, authentication?.name)
-        return redirect("queued $queued", limit)
+        return redirect("queued $queued", limit, quality)
     }
 
-    private fun redirect(message: String, below: Int = LIMITS.first()): ResponseEntity<Void> =
-        seeOther("./lowQuality?below=$below&message=" + urlEncode(message))
+    private fun redirect(message: String, below: Int = LIMITS.first(), target: Int = TARGETS.first()): ResponseEntity<Void> =
+        seeOther("./lowQuality?below=$below&target=$target&message=" + urlEncode(message))
 
     /** Starts reading the videos, nothing changes. */
     @PostMapping("/analyseLowQuality")
