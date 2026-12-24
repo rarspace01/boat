@@ -10,7 +10,7 @@ plugins {
     id("eclipse")
     jacoco
     id("idea")
-    id("org.springframework.boot") version "4.2.0"
+    id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
     id("com.github.kt3k.coveralls") version "2.12.2"
     id("com.palantir.git-version") version "5.2.0"
