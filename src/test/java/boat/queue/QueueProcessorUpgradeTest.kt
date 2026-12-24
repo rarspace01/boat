@@ -58,6 +58,33 @@ internal class QueueProcessorUpgradeTest {
     }
 
     @Test
+    fun `should take 720p before anything better if that is wanted`() {
+        val wanted = movie.copy(minimumHeight = 720)
+        queueHas(wanted)
+        val hits = searchFinds(
+            "Arapef 2009", "Arapef 2009 2160p", "Arapef 2009 1080p", "Arapef 1990 720p", "Arapef 2009 720p x265", "Arapef 2009 480p", "Arapef 2009 720p",
+        )
+
+        processor.processNext()
+
+        // the one of another year is another movie, it comes last although it is 720p
+        val expected = listOf(hits[3], hits[5], hits[1], hits[0], hits[2])
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(expected, "{tmdb-5}", MediaType.Movie, null, QualityUpgrade(720)) }
+    }
+
+    @Test
+    fun `should take a real better release before a fake in 720p`() {
+        queueHas(movie.copy(minimumHeight = 720))
+        val fake = SearchHit(name = "Arapef 2009 720p", sizeInMB = 3.0)
+        val real = SearchHit(name = "Arapef 2009 1080p", sizeInMB = 5000.0)
+        every { search.search("Arapef 2009", any()) } returns SearchResult(listOf(real, fake), couldSearch = true)
+
+        processor.processNext()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(real, fake), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `should still drop a missing title the library has`() {
         val plain = movie.copy(minimumHeight = null)
         queueHas(plain)

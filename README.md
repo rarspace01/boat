@@ -223,19 +223,22 @@ median, 95th percentile and maximum per file). Look at the log, then run `delete
 
 *Low quality videos* in the admin panel lists the movies and episodes the library only has below 1080p, if `RCLONEDIR`
 is a local folder (e.g. a mounted library) and `ffprobe` is there. The resolution is the one of the video, not of the
-file name (a cropped 1920x800 is 1080p), and of several versions the best one counts. The videos are read by the same run
-as the re-encode estimate, a file read before is only read again if it changed; it can look at only the movies or only the
-series. When it is done the movies are selected and the series are not, as all series at once would be a lot to download
-(the links above the list select the series, all or none). The links after *Show* limit the list to what is only there
-below 720p, 576p, 480p or 360p, e.g. to select everything below 480p first. *Queue the selected in better quality* queues
-them. A season whose episodes in the library are all below 1080p, or below the chosen limit, (at least two) is one entry
-for a season pack, which also brings the episodes the library doesn't have; without a pack its episodes are queued one by
-one.
+file name (a cropped 1920x800 is 1080p), and of several versions the best one counts. The videos are read by the same
+run as the re-encode estimate, a file read before is only read again if it changed; it can look at only the movies or
+only the series. When it is done the movies are selected and the series are not, as all series at once would be a lot to
+download (the links above the list select the series, all or none). The links after *Show* limit the list to what is
+only there below 720p, 576p, 480p or 360p, e.g. to select everything below 480p first. The links after *Download in*
+choose the quality: 1080p or better (the default), or 720p, which takes a better release only if none of 720p can be
+downloaded. With 720p only what is below 720p is listed. *Queue the selected in …* queues them. A season whose episodes
+in the library are all below 1080p, or below the chosen limit, (at least two) is one entry for a season pack, which also
+brings the episodes the library doesn't have; without a pack its episodes are queued one by one.
 
-For these entries the queue takes only releases whose name says 1080p or more, no AI upscales, although the library has
-the title. If there is none, the entry leaves the queue and the library stays as it is. Of a season pack taken for single
-episodes only these (and missing ones) are downloaded. The old files stay next to the new ones: *Check for duplicates*
-deletes the worse versions. Videos without a TMDB/TVDB id in their path and specials are listed, but can't be queued.
+For these entries the queue takes only releases whose name says the chosen quality or more, no AI upscales, although the
+library has the title. If there is none, the entry leaves the queue and the library stays as it is. An episode or
+a whole season is looked for first: a better release of it is taken before the episode out of a season pack in 720p, or
+the season as single episodes in 720p. Of a season pack taken for single episodes only these (and missing ones) are
+downloaded. The old files stay next to the new ones: *Check for duplicates* deletes the worse versions. Videos without a
+TMDB/TVDB id in their path and specials are listed, but can't be queued.
 
 ## Backup of the titles
 

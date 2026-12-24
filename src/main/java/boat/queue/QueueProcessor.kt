@@ -153,7 +153,7 @@ class QueueProcessor(
                 defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                 return false
             }
-            val found = goodEnough(search.torrents, minimumHeight, torrentSearchString)
+            val found = goodEnough(search.torrents, minimumHeight, torrentSearchString, selectedYear)
             val torrents = if (season == null) {
                 // a series is named in many ways ("Title: Season 1" and "Title S01"), only the name of a movie is checked
                 if (mediaType == MediaType.Movie) ofTheTitle(found, cleanedTitle, matchedMediaItem.originalTitle) else found
@@ -221,15 +221,23 @@ class QueueProcessor(
     /**
      * The [torrents] whose name tells a height of at least [minimumHeight], all of them without one. A release which
      * tells none could be the quality the library has already, and an AI upscale of an old source is no better quality.
+     * Below Full HD the lowest height comes first: who wants 720p only wants 1080p without it. The releases the rating
+     * takes for a fake, a disc or another title (of another [year]) stay behind the others whatever their height is.
      */
-    private fun goodEnough(torrents: List<SearchHit>, minimumHeight: Int?, searchString: String): List<SearchHit> {
+    private fun goodEnough(torrents: List<SearchHit>, minimumHeight: Int?, searchString: String, year: Int?): List<SearchHit> {
         if (minimumHeight == null) return torrents
         val (good, others) = torrents.partition { torrent ->
             (ReleaseResolution.heightOf(torrent.releaseName) ?: 0) >= minimumHeight && !TorrentRating.isAiUpscale(torrent.releaseName, searchString)
         }
         if (others.isNotEmpty()) logger.info("left out {} releases for [{}] which aren't {}p or better: {}", others.size, searchString, minimumHeight, others.take(5).map { it.releaseName })
-        return good
+        if (minimumHeight >= ReleaseResolution.FULL_HD) return good
+        // stable, the rating decides between releases of the same height
+        return good.sortedWith(compareBy({ isDoubtful(it, year) }, { ReleaseResolution.heightOf(it.releaseName) }))
     }
+
+    private fun isDoubtful(torrent: SearchHit, year: Int?): Boolean =
+        TorrentRating.isTooSmall(torrent.releaseName, torrent.sizeInMB) || TorrentRating.isFullDisc(torrent.releaseName) ||
+            TorrentRating.yearMatchOf(torrent.releaseName, year) == TorrentRating.YearMatch.MISMATCH
 
     /**
      * The [torrents] whose name names the [title] or the [originalTitle] ([SeasonRelease.namesTitle]): the search also
@@ -257,7 +265,7 @@ class QueueProcessor(
     ): List<SearchHit>? {
         val search = torrentSearchEngineService.search(searchString, imdbId)
         if (!search.couldSearch) return null
-        return seriesReleases.ofTheEntry(goodEnough(search.torrents, minimumHeight, searchString), title, remoteMediaId, season, null).orNullIfUnknown()
+        return seriesReleases.ofTheEntry(goodEnough(search.torrents, minimumHeight, searchString, year = null), title, remoteMediaId, season, null).orNullIfUnknown()
     }
 
     /** The aired episodes of [season] of the series [remoteMediaId], null if TMDB/TVDB don't know them or can't be asked. */

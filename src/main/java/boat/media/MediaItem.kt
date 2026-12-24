@@ -11,8 +11,9 @@ data class MediaItem(
     /** Only this episode of [season] is wanted, null for the whole season. */
     val episode: Int? = null,
     /**
-     * Wanted again in a better quality: only releases of at least this height (1080) are taken, and the files the
-     * library has don't count as downloaded. Null for a title which is wanted because it is missing.
+     * Wanted again in a better quality: only releases of at least this height are taken (1080, or 720 which comes
+     * before any better one), and the files the library has don't count as downloaded. Null for a title which is
+     * wanted because it is missing.
      */
     val minimumHeight: Int? = null,
 ) {
