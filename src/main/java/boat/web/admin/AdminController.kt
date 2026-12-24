@@ -49,6 +49,7 @@ class AdminController(private val mediaProxyService: MediaProxyService) {
                 "duplicates" to "Check for duplicates",
                 "episodeCheck" to "Missing episodes",
                 "emptyFolders" to "Empty folders",
+                "unwantedFiles" to "Unwanted files",
                 "largeFiles" to "Large files",
                 "reencode" to "Re-encode estimate",
                 "lowQuality" to "Low quality videos",

@@ -95,6 +95,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - Deleting a folder with its files is only possible for the series folders without an id which *Check for missing IDs*
   lists (`/deleteSeriesFolder` checks the path again). The letter folders, the folders of a show, shows with an id and
   the movie folders are refused. It is an `rclone purge`, so what the remote has as trash decides whether it can be undone.
+- *Unwanted files* (`UnwantedFiles`) goes by a list of known types, a file of another type is never touched: it may be a video
+  boat doesn't know or something still being written. `vob`, `iso` and archives are on it on purpose, although they can be
+  the only copy of a title.
 - The backup of the titles (`LibraryBackup`) has a line per series with its seasons, not its episodes: each season is queued on
   its own, as a season pack or else its episodes. It names the seasons also if the library has all of them: for a whole
   series the queue takes any torrent of it and is done, even if that is only one season. It lists the library itself instead of using `LibraryIndex`, whose listing may lack a

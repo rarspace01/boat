@@ -47,8 +47,8 @@ internal class AdminPagesWithoutLibraryTest {
         libraryRoot = root
         listOf(
             fileBrowser.files(null, null), fileBrowser.reidentify("Movies/A/Arapef.mkv"), streamed(fileBrowser::missingIds),
-            libraryCleanup.emptyFoldersPage(), libraryCleanup.orphanSubtitlesPage(), libraryCleanup.largeFilesPage(),
-            streamed(renameRunController::renameRunPage),
+            libraryCleanup.emptyFoldersPage(), libraryCleanup.orphanSubtitlesPage(), libraryCleanup.unwantedFilesPage(), libraryCleanup.largeFilesPage(),
+            streamed(renameRunController::renameRunPage), streamed { libraryCleanup.deleteUnwantedFiles(it, admin, listOf("clpi")) },
         ).forEach { assertThat(it).contains("RCLONEDIR is not set") }
     }
 
