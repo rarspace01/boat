@@ -2,6 +2,7 @@ package boat.web.admin
 
 import boat.web.admin.AdminPages.CONFIRM_DELETE_AND_QUEUE_SCRIPT
 import boat.web.admin.AdminPages.CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT
+import boat.web.admin.AdminPages.CONFIRM_DELETE_UNWANTED_FILES_SCRIPT
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.deleteFileForm
 import boat.web.admin.AdminPages.folderLink
@@ -20,9 +21,11 @@ import boat.library.CloudFileService
 import boat.library.LibraryIndex
 import boat.rename.MovieNameParser
 import boat.rename.OrphanSubtitles
+import boat.rename.UnwantedFiles
 import boat.rename.remoteMediaIdPattern
 import boat.search.TorrentComparator
 import boat.core.LoggerDelegate
+import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
@@ -36,16 +39,20 @@ import kotlinx.html.FormMethod
 import kotlinx.html.b
 import kotlinx.html.br
 import kotlinx.html.button
+import kotlinx.html.checkBoxInput
+import kotlinx.html.details
 import kotlinx.html.form
 import kotlinx.html.h3
 import kotlinx.html.h4
 import kotlinx.html.hiddenInput
+import kotlinx.html.label
 import kotlinx.html.onSubmit
 import kotlinx.html.p
 import kotlinx.html.style
+import kotlinx.html.summary
 import kotlinx.html.title
 
-/** Cleaning up the library: empty folders, subtitles without a video and files above 40 GB (delete, or delete and queue again). */
+/** Cleaning up the library: empty folders, subtitles without a video, files which are no media and files above 40 GB (delete, or delete and queue again). */
 @RestController
 @RequestMapping("/boat/admin")
 class LibraryCleanupController(
@@ -137,15 +144,93 @@ class LibraryCleanupController(
         return redirectToAdmin("deleted $deleted empty folder(s)" + if (failed.isEmpty()) "" else ", ${failed.size} failed, first: [${failed.first()}]")
     }
 
-    /** The orphans of the listed folders and the folders which can't be listed. */
-    private fun findOrphanSubtitles(root: String): Pair<List<OrphanSubtitles.Orphan>, List<String>> {
+    /** The files of the [MEDIA_FOLDERS], relative to the library, and the folders which can't be listed. */
+    private fun listMediaFolders(root: String): Pair<List<String>, List<String>> {
         val files = mutableListOf<String>()
         val failed = mutableListOf<String>()
         MEDIA_FOLDERS.forEach { folder ->
             cloudFileService.listFilesRecursively(remotePath(root, folder))?.let { listing -> files += listing.map { "$folder/$it" } }
                 ?: failed.add(folder)
         }
-        return OrphanSubtitles.find(files) to failed
+        return files to failed
+    }
+
+    /** The orphans of the listed folders and the folders which can't be listed. */
+    private fun findOrphanSubtitles(root: String): Pair<List<OrphanSubtitles.Orphan>, List<String>> =
+        listMediaFolders(root).let { (files, failed) -> OrphanSubtitles.find(files) to failed }
+
+    /** The files which are neither videos nor subtitles, by their type. Nothing is deleted before the button is pressed. */
+    @GetMapping("/unwantedFiles")
+    fun unwantedFilesPage(): String = adminPage {
+        h3 { +"Unwanted files" }
+        val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
+        val (files, failed) = listMediaFolders(root)
+        failed.forEach { b { +"$it can't be listed, not checked" }; br() }
+        val unwanted = UnwantedFiles.find(files)
+        if (unwanted.isEmpty()) return@adminPage run { +"No unwanted files found." }
+        +"What is left of discs, images, texts, archives and the like. Untick the types to keep."
+        form(action = "./deleteUnwantedFiles", method = FormMethod.post) {
+            onSubmit = CONFIRM_DELETE_UNWANTED_FILES_SCRIPT
+            p { button(type = ButtonType.submit) { +"delete the ticked types (${unwanted.size} file(s) in all)" } }
+            unwanted.groupBy { it.kind }.toSortedMap().forEach { (kind, filesOfKind) ->
+                label {
+                    checkBoxInput(name = "kind") { value = kind; checked = true }
+                    +" "
+                    b { +"$kind [${filesOfKind.size}]" }
+                }
+                details {
+                    // what is deleted is seen before the button is pressed, it can be folded
+                    open = true
+                    summary { +"files" }
+                    filesOfKind.forEach { +it.path; br() }
+                }
+            }
+        }
+    }
+
+    /**
+     * Deletes the unwanted files of the ticked types ([kinds]), searched again. There can be thousands of them, so the
+     * page is written while they are deleted, else a proxy gives up on it. It stops when the browser is gone.
+     */
+    @PostMapping("/deleteUnwantedFiles")
+    fun deleteUnwantedFiles(
+        response: HttpServletResponse,
+        authentication: Authentication?,
+        @RequestParam(value = "kind", required = false) kinds: List<String>? = null,
+    ) {
+        response.contentType = "text/html;charset=UTF-8"
+        // nginx collects an answer before it passes it on unless told otherwise
+        response.setHeader("X-Accel-Buffering", "no")
+        val output = response.writer
+        output.adminPage {
+            h3 { +"Deleting unwanted files" }
+            val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return@adminPage run { +"RCLONEDIR is not set" }
+            if (output.checkError()) return@adminPage
+            val (files, unlisted) = listMediaFolders(root)
+            unlisted.forEach { b { +"$it can't be listed, not checked" }; br() }
+            var deleted = 0
+            var failed = 0
+            for (file in UnwantedFiles.find(files).filter { it.kind in kinds.orEmpty() }) {
+                if (output.checkError()) {
+                    logger.info("the browser is gone, stopped after {} deleted unwanted files", deleted)
+                    break
+                }
+                val remote = remotePath(root, file.path)
+                val error = cloudFileService.deleteFile(remote)
+                if (error == null) {
+                    logger.info("deleted the unwanted file [{}] (admin {})", remote, authentication?.name)
+                    libraryIndex.forgetListingOf(root, file.path)
+                    deleted++
+                    +"deleted ${file.path}"
+                } else {
+                    logger.warn("deleting the unwanted file [{}] failed: {}", remote, error)
+                    failed++
+                    b { +"could not delete ${file.path}: $error" }
+                }
+                br()
+            }
+            b { +("Done, deleted $deleted file(s)" + if (failed > 0) ", $failed failed" else "") }
+        }
     }
 
     /**

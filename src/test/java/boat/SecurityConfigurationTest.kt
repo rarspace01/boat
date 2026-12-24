@@ -80,4 +80,10 @@ internal class SecurityConfigurationTest {
         // the sha256 of AdminPages.CONFIRM_DELETE_FOLDER_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-LeNbE42Hh06QkZKC0rY9/IbIgXsfWz6PRGOON4whAAM='")
     }
+
+    @Test
+    fun shouldAllowTheConfirmationOfDeletingTheUnwantedFiles() {
+        // the sha256 of AdminPages.CONFIRM_DELETE_UNWANTED_FILES_SCRIPT, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-RsUzsu/nROqLYuSR2dLbPO035U4W9ugKT4EZi3bkxJc='")
+    }
 }

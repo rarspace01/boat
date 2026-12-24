@@ -161,6 +161,42 @@ internal class AdminLibraryActionsTest {
         assertThat(location(libraryCleanup.deleteOrphanSubtitles(null))).contains("deleted 1 subtitle(s) without a video, 1 failed")
     }
 
+    private fun givenUnwantedFiles() {
+        every { cloudFileService.listFilesRecursively("remote:Library/Movies") } returns listOf("A/00000.clpi", "A/00001.clpi", "A/cover.jpg", "A/Arapef (2009) {tmdb-1}.mkv")
+        every { cloudFileService.listFilesRecursively("remote:Library/Series-Shows") } returns null
+    }
+
+    private fun deleteUnwantedFiles(vararg kinds: String): String =
+        MockHttpServletResponse().also { libraryCleanup.deleteUnwantedFiles(it, null, kinds.toList()) }.contentAsString
+
+    @Test
+    fun shouldListTheUnwantedFilesByTheirType() {
+        givenUnwantedFiles()
+
+        assertThat(libraryCleanup.unwantedFilesPage())
+            .contains("Series-Shows can't be listed, not checked", "clpi [2]", "<details open=\"open\">", "Movies/A/00001.clpi", "jpg [1]", "onsubmit=\"${AdminPages.CONFIRM_DELETE_UNWANTED_FILES_SCRIPT}\"")
+            .doesNotContain("Arapef")
+    }
+
+    @Test
+    fun shouldDeleteOnlyTheUnwantedFilesOfTheTickedTypes() {
+        givenUnwantedFiles()
+        every { cloudFileService.deleteFile("remote:Library/Movies/A/00000.clpi") } returns null
+        every { cloudFileService.deleteFile("remote:Library/Movies/A/00001.clpi") } returns "locked"
+
+        // a type which isn't unwanted deletes nothing, whatever the form says
+        assertThat(deleteUnwantedFiles("clpi", "mkv")).contains("could not delete Movies/A/00001.clpi: locked", "deleted 1 file(s), 1 failed")
+        verify(exactly = 2) { cloudFileService.deleteFile(any()) }
+    }
+
+    @Test
+    fun shouldDeleteNoUnwantedFilesWithoutATickedType() {
+        givenUnwantedFiles()
+
+        assertThat(deleteUnwantedFiles()).contains("deleted 0 file(s)")
+        verify(exactly = 0) { cloudFileService.deleteFile(any()) }
+    }
+
     @Test
     fun shouldListTheLargeFilesOrTellThereAreNone() {
         every { cloudFileService.listFilesWithSizeRecursively("remote:Library") } returns null
