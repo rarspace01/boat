@@ -135,6 +135,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   named before its file is there. In doubt it stays unknown, a wrong language would be worse: the subtitle of a movie keeps
   its name then, the one of an episode is named like the episode, without a language. Any language word in the path is only
   taken for an episode and after the text, a title may have one.
+- The detector also has the words of languages it never tells (`SubtitleWords.neighbours`, e.g. Croatian and Slovak): without them
+  their texts would be taken for Bosnian or Czech. Related languages are compared by the words only one of them has, so a short
+  text in Danish or Indonesian may stay unknown, and a Bosnian one often does, it hardly differs from Croatian and Serbian.
 - A subtitle is named like the video of its movie or episode (`SubtitlePlacement`), even if its own name tells another
   resolution: players don't link it otherwise, and *Subtitle fit* finds those which don't fit. With several videos the
   one of its release, of its name or of its resolution is taken; if none stands out or the video has a subtitle in that
