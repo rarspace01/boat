@@ -144,8 +144,9 @@ Every page is a single request without stylesheets, fonts or script files to fet
 on a slow mobile connection, and it follows the light or dark mode of the device. The header links the sections:
 
 - *Search* (`/boat/search`): a movie or series, then its releases, the best first and the recommended one marked. A
-  season pack whose files miss aired episodes is flagged and, on the search for a season, rated down. A download leads
-  to the progress page.
+  season pack whose files miss aired episodes is flagged and, on the search for a season, rated down. Releases filmed
+  in a cinema (cam, telesync) are left out, screeners come after the real releases. A download leads to the progress
+  page.
 - *List* (`/boat/searchList`): many titles at once, see below.
 - *Progress* (`/boat/progress`): the transfers of all users with a button to restart or delete each (not while it is
   uploaded), the queue and the subscriptions. The transfers are grouped by their step: uploading to the library (the

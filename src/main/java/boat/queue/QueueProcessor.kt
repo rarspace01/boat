@@ -222,7 +222,7 @@ class QueueProcessor(
      * The [torrents] whose name tells a height of at least [minimumHeight], all of them without one. A release which
      * tells none could be the quality the library has already, and an AI upscale of an old source is no better quality.
      * Below Full HD the lowest height comes first: who wants 720p only wants 1080p without it. The releases the rating
-     * takes for a fake, a disc or another title (of another [year]) stay behind the others whatever their height is.
+     * takes for a fake, a disc, a screener or another title (of another [year]) stay behind the others whatever their height is.
      */
     private fun goodEnough(torrents: List<SearchHit>, minimumHeight: Int?, searchString: String, year: Int?): List<SearchHit> {
         if (minimumHeight == null) return torrents
@@ -237,6 +237,7 @@ class QueueProcessor(
 
     private fun isDoubtful(torrent: SearchHit, year: Int?): Boolean =
         TorrentRating.isTooSmall(torrent.releaseName, torrent.sizeInMB) || TorrentRating.isFullDisc(torrent.releaseName) ||
+            TorrentRating.isEarlyRelease(torrent.releaseName) ||
             TorrentRating.yearMatchOf(torrent.releaseName, year) == TorrentRating.YearMatch.MISMATCH
 
     /**

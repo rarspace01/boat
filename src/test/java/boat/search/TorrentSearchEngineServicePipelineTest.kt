@@ -89,6 +89,18 @@ internal class TorrentSearchEngineServicePipelineTest {
     }
 
     @Test
+    fun shouldKeepAScreenerBehindTheRealRelease() {
+        val screener = torrent(1, name = "Daca.2021.1080p.DVDSCR.x264", seeders = 50)
+        val real = torrent(2, name = "Daca.2021.1080p.BluRay.x264", seeders = 5)
+        val service = service(engine { listOf(screener, real) })
+        every { cacheStateLookup.getCachedStateOfTorrents(any()) } answers { firstArg() }
+
+        val results = service.searchTorrents("Daca 2021")
+
+        assertThat(results.map { it.name }).containsExactly(real.name, screener.name)
+    }
+
+    @Test
     fun shouldDropTorrentsWithoutSeedersAtTheEndButKeepCachedOnes() {
         val dead = torrent(1, seeders = 0)
         val alive = torrent(2, seeders = 5)
