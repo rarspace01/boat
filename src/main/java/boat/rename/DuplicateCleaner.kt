@@ -54,7 +54,8 @@ import kotlin.math.pow
  * of it, abbreviations (also with a digit for a number word, "DS9"), a country behind the title ("Bogabo US"), words in
  * front of the title of the show in whose folder the files are (the creator or the franchise, "Nuk Bogabo" in the folder
  * "Bogabo") and left over placeholders of a naming template ("}{serie}{ Bogabo") don't count as different, nor do
- * numerals ("III", "the Third", "3rd"), a title cut off at a dash in its last word ("Nuk" of "Nuk-0") and two titles
+ * numerals ("III", "the Third", "3rd"), a number from 5 on which is left out at the end of the title of the show
+ * ("Bogabo" in the folder "Bogabo 5", a lower one may be a sequel), a title cut off at a dash in its last word ("Nuk" of "Nuk-0") and two titles
  * which are both official names of the show ([ShowNames], TVDB aliases, TMDB alternative titles: "Bogabo" and "Bogabo
  * MD"); a name which is a sequel or a part of the show ("Bogabo III", "Bogabo OVA") doesn't count as one of them.
  *
@@ -892,14 +893,24 @@ class DuplicateCleaner(
         /**
          * Whether [title] is the show with its last words left out ("Bogabo Nuk" for "Bogabo Nuk Dobi") and [other] is
          * the show. Not if what is left out is a sequel or a season ("Final", "OVA", a number): that is another work.
+         * Only a high number at the end ([MIN_NUMBER_OF_A_NAME]) is part of the name, "Bogabo" is "Bogabo 5" then.
          */
         private fun isShowTitleCutShort(title: String, other: String, show: String?): Boolean {
             if (show == null || !isSameTitle(other, show)) return false
             val showWords = titleWords(show)
             val words = titleWords(title)
+            val numberOfName = numberAtEnd.find(show)?.value?.toIntOrNull()?.takeIf { it >= MIN_NUMBER_OF_A_NAME }
+            if (numberOfName != null && words == showWords.dropLast(1)) return true
             return words.size >= 2 && words.size < showWords.size && showWords.take(words.size) == words &&
                     showWords.drop(words.size).none { it in numerals || it in sequelWords }
         }
+
+        /**
+         * A show whose title ends with this number or a higher one, in digits, is named that way. A lower one or a
+         * roman one ("Bogabo 2", "Bogabo III") may be a sequel, whose folder can hold files of the first show.
+         */
+        private const val MIN_NUMBER_OF_A_NAME = 5
+        private val numberAtEnd = "(?<=\\s)\\d+$".toRegex()
 
         // "ou" and "uu" of a Japanese title romanized with long vowels ("Tankoufu", "Uchuu") are the short ones in another spelling ("Tankofu", "Uchu")
         private fun withLongVowelsShortened(title: String): String = title.replace("ou", "o").replace("uu", "u").replace("oo", "o")

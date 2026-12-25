@@ -46,6 +46,19 @@ internal class DuplicateCleanerTitlesTest {
     }
 
     @Test
+    fun shouldTakeAHighNumberLeftOutOfTheShowAsTheSame() {
+        assertThat(differ("Bogabo 5 {tvdb-2}", emptyList(), "Bogabo", "Bogabo 5")).isFalse()
+        assertThat(differ("Bogabo 5 (1994) {tvdb-2}", emptyList(), "Bogabo 5", "Bogabo")).isFalse()
+        assertThat(differ("Bogabo 13 {tvdb-2}", emptyList(), "Bogabo.13", "Bogabo")).isFalse()
+        // a low or a roman number may be a sequel, and the show without a number has none left out
+        assertThat(differ("Bogabo 2 {tvdb-2}", emptyList(), "Bogabo", "Bogabo 2")).isTrue()
+        assertThat(differ("Bogabo VI {tvdb-2}", emptyList(), "Bogabo", "Bogabo VI")).isTrue()
+        assertThat(differ("Bogabo {tvdb-2}", emptyList(), "Bogabo", "Bogabo 5")).isTrue()
+        assertThat(differ("Bogabo 5 {tvdb-2}", emptyList(), "Dobi", "Bogabo 5")).isTrue()
+        assertThat(differ("Bogabo 5 {tvdb-2}", emptyList(), "Bogabo 6", "Bogabo 5")).isTrue()
+    }
+
+    @Test
     fun shouldTakeNumeralsAsTheSame() {
         assertThat(differ("Dobi {tvdb-1}", emptyList(), "Dobi Third Nuk", "Dobi 3 Nuk")).isFalse()
         assertThat(differ("Dobi {tvdb-1}", emptyList(), "The Third Dobi", "3 Dobi")).isFalse()

@@ -205,8 +205,8 @@ plain bitrate, the most material for a later re-encode). A file which can't be r
 `UNSURE`. In a group left undecided because of the lengths, the versions which are equally long among each other (1%)
 are still the same content: the worse of them are deleted, the others stay undecided. Episodes whose file names carry
 different titles may not be the same episode and are left alone too; spellings, a country behind the title (`US`), an
-abbreviation (`DS9`) and words in front of the title of the show (the creator or the franchise) don't count as
-different. The subtitles of a deleted version move to the version which stays, unless it has one of the same language
+abbreviation (`DS9`), words in front of the title of the show (the creator or the franchise) and a number from 5 on left
+out at the end of it (a lower one may be a sequel) don't count as different. The subtitles of a deleted version move to the version which stays, unless it has one of the same language
 and kind (`en` and `eng` are the same, forced and SDH subtitles are others), then they are deleted with it.
 
 The analysis also shows videos with more than one subtitle of the same language, and subtitles of another
