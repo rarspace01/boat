@@ -85,6 +85,18 @@ internal class QueueProcessorUpgradeTest {
     }
 
     @Test
+    fun `should take a real better release before a screener in 720p`() {
+        queueHas(movie.copy(minimumHeight = 720))
+        val screener = SearchHit(name = "Arapef 2009 720p DVDSCR", sizeInMB = 3000.0)
+        val real = SearchHit(name = "Arapef 2009 1080p", sizeInMB = 5000.0)
+        every { search.search("Arapef 2009", any()) } returns SearchResult(listOf(real, screener), couldSearch = true)
+
+        processor.processNext()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(real, screener), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `should still drop a missing title the library has`() {
         val plain = movie.copy(minimumHeight = null)
         queueHas(plain)

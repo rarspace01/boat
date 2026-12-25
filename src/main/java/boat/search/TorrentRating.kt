@@ -10,8 +10,42 @@ import boat.releases.TorrentType
 
 /** How well a release fits a search, and the releases which are filtered out or rated down. */
 object TorrentRating {
-    private val badQualityRegex: Regex =
-        Regex("(telesync|telecine|hdcam|tscam|\\.cam\\.| cam |cam-rip|camrip|tsrip|hqcam|hdts|hd-ts|\\.hdtc\\.|\\.ts\\.|\\[ts\\]|pdvd|predvdrip|workprint|hd ts)")
+    /**
+     * Filmed in a cinema (cam, telesync), copied from the film reel (telecine) or an unfinished cut (workprint, PreDVD):
+     * the tags which are hardly a word of a title, wherever they are in the name.
+     */
+    private val filmedTagRegex = Regex(
+        "tele[ ._-]?(?:sync|cine)|(?:hd|hq)cam|camrip|workprint|\\.ts\\.|[\\[(](?:cam|ts|tc)[\\])]|" +
+            "(?<![a-z0-9])(?:(?:(?:hd|hq)[ ._-]?(?:cam|ts|tc)|tscam)(?:[ ._-]?rip)?|camhd|(?:cam|ts|tc)[ ._-]?rip|" +
+            "(?:p|pre[ ._-]?)dvd(?:[ ._-]?rip)?)(?:v?[0-9])?(?![a-z0-9])|" +
+            // without a year the codec behind it tells the tag from the title
+            "(?<=[a-z0-9][ ._-]{1,3})cam(?=[ ._-]+(?:[xh][ .]?26[45]|hevc|xvid|divx)(?![a-z0-9]))"
+    )
+
+    /** The short tags, which a title can have as a word: see [hasTag]. Not the VIDEO_TS of a disc. */
+    private val filmedShortTagRegex = Regex("(?<![a-z0-9])(?<!(?:video|audio)[ ._-])(?:cam|ts)(?:v?[0-9])?(?![a-z0-9])")
+
+    /** Telecine and workprint, but "TC" is also the theatrical cut of a Blu-ray: only without a [regularSourceRegex]. */
+    private val filmedAmbiguousTagRegex = Regex("(?<![a-z0-9])(?:tc|wp)(?![a-z0-9])")
+    private val regularSourceRegex = Regex(
+        "(?<![a-z0-9])(?:blu-?ray|b[dr]-?rip|(?:bd)?remux|web(?:-?dl|-?rip)?|dvd-?rip|hdtv(?:rip)?|dvb(?:rip)?|1080i)(?![a-z0-9])"
+    )
+
+    /**
+     * Screeners, region 5 and pay-per-view copies, hardcoded subtitles (HC) and a sound from the cinema (LiNE/LD, MD):
+     * out before the real release, but not filmed. They come after the real releases but are not filtered, they might be
+     * all there is.
+     */
+    private val screenerRegex = Regex("(?<![a-z0-9])(?:dvd|bd|br|web|hd)[ ._-]?(?:scr|screener)(?:rip)?(?![a-z0-9])")
+    private val earlyShortTagRegex = Regex("(?<![a-z0-9])(?:scr|screener|r5|ppv[ ._-]?rip|hc|(?:ac3[ ._-]?)?(?:line|ld|md))(?![a-z0-9])")
+    const val EARLY_RELEASE_RATING_FACTOR = 0.1
+
+    // the year or the resolution with something in front of it, a name can start with a year as its title
+    private val titleEndRegex = Regex("[a-z0-9].*?(?<![a-z0-9])(?:(?:19|20)[0-9]{2}|[0-9]{3,4}[pi]|4k|uhd)(?![a-z0-9])")
+    private val nonAlphanumericRegex = Regex("[^\\p{L}\\p{N}]+")
+    // "www.site.cam - Movie 2025"
+    private val siteRegex = Regex("www\\.[^ \\])_]+\\.[a-z]{2,6}(?=[ \\])_]|$)")
+    private val seriesRegex = Regex("(?<![a-z0-9])s[0-9]{1,2}(?:[ ._-]?e[0-9]{1,4})?(?![a-z0-9])")
 
     /**
      * AI upscales of old releases ("Kiru Fu Hgamot 2004 4K.Ai.mkv"): a bootleg of a lower quality source, so they come
@@ -193,6 +227,10 @@ object TorrentRating {
             searchRating *= FULL_DISC_RATING_FACTOR
             debugAdditional += "💿"
         }
+        if (isEarlyRelease(torrentName, searchName)) {
+            searchRating *= EARLY_RELEASE_RATING_FACTOR
+            debugAdditional += "📼"
+        }
         if (isTooSmall(torrentName, torrent.sizeInMB)) {
             searchRating *= TOO_SMALL_RATING_FACTOR
             debugAdditional += "🪶"
@@ -331,13 +369,51 @@ object TorrentRating {
         return minimumSizeInMB(torrentName)?.let { sizeInMB < it } ?: false
     }
 
-    private fun isBadQualityName(torrentNameLowerCased: String) =
-        torrentNameLowerCased.contains(badQualityRegex)
+    /**
+     * What a lowercase name says behind the title, from its year or resolution on. Empty if it has neither, or for a
+     * series: those aren't filmed in a cinema, and the title of an episode is behind the year.
+     */
+    private fun releaseDetailsOf(lowerCased: String): String {
+        if (seriesRegex.containsMatchIn(lowerCased)) return ""
+        return titleEndRegex.find(lowerCased)?.let { lowerCased.substring(it.range.last + 1) } ?: ""
+    }
+
+    /**
+     * Whether the [tag] is in the lowercase name as a tag, not as a word of the title: behind the title
+     * ([releaseDetailsOf]) it is one, in front of that only if [searchName] (the title of the movie) doesn't have it.
+     * A tag which could be a word of any title ([isTitleWord]) needs a [searchName] for that, and isn't looked for in the
+     * title of an episode, which no search has.
+     */
+    private fun hasTag(tag: Regex, lowerCased: String, searchName: String, isTitleWord: Boolean): Boolean {
+        if (tag.containsMatchIn(releaseDetailsOf(lowerCased))) return true
+        val searchWords = wordsOf(searchName.lowercase(Locale.ROOT)).toSet()
+        if (isTitleWord && (searchWords.isEmpty() || seriesRegex.containsMatchIn(lowerCased))) return false
+        return tag.findAll(lowerCased.replace(siteRegex, " ")).any { match -> wordsOf(match.value).any { it !in searchWords } }
+    }
+
+    private fun wordsOf(text: String): List<String> = text.split(nonAlphanumericRegex).filter { it.isNotEmpty() }
+
+    /** Filmed in a cinema or the like, see [filmedTagRegex] and [hasTag]. */
+    internal fun isFilmed(torrentName: String, searchName: String = ""): Boolean {
+        val isRegularSource = regularSourceRegex.containsMatchIn(torrentName.lowercase(Locale.ROOT))
+        // ".ts" at the end is the extension of a transport stream (a recording), ".TS" mostly the tag
+        val lowerCased = torrentName.removeSuffix(".ts").let { if (isRegularSource) it.removeSuffix(".TS") else it }.lowercase(Locale.ROOT)
+        return hasTag(filmedTagRegex, lowerCased, searchName, isTitleWord = false) ||
+            hasTag(filmedShortTagRegex, lowerCased, searchName, isTitleWord = true) ||
+            (!isRegularSource && hasTag(filmedAmbiguousTagRegex, lowerCased, searchName, isTitleWord = true))
+    }
+
+    /** A screener or another early release which isn't filmed, see [EARLY_RELEASE_RATING_FACTOR] and [hasTag]. */
+    internal fun isEarlyRelease(torrentName: String, searchName: String = ""): Boolean {
+        val lowerCased = torrentName.lowercase(Locale.ROOT)
+        return hasTag(screenerRegex, lowerCased, searchName, isTitleWord = false) ||
+            hasTag(earlyShortTagRegex, lowerCased, searchName, isTitleWord = true)
+    }
 
     /**
      * Explicit content depends on the search, it is filtered by [TorrentSearchEngineService] with [isExplicitContent].
      */
-    fun isValidTorrent(torrent: SearchHit): Boolean {
-        return !isBadQualityName(torrent.name.lowercase(Locale.getDefault())) && torrent.sizeInMB > 0 && torrent.magnetUri.isNotBlank()
+    fun isValidTorrent(torrent: SearchHit, searchName: String = ""): Boolean {
+        return !isFilmed(torrent.name, searchName) && torrent.sizeInMB > 0 && torrent.magnetUri.isNotBlank()
     }
 }

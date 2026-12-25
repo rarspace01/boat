@@ -424,6 +424,175 @@ internal class ReleaseNamesAndRatingTest {
     }
 
     @Test
+    fun shouldDropFilmedReleases() {
+        listOf(
+            "Movie.2025.CAM.x264", "Movie 2025 CAM", "Movie.2025.CAM", "Movie.2025.CAM-GRP",
+            "Movie 2025 [CAM]", "Movie (2025) (CAM) 1080p", "Movie.2025.1080p.CAM-Rip", "Movie 2025 CAM Rip",
+            "Movie.CAM.x264", "Movie 1080p CAM", "Movie.2025.HD-CAM.x264", "Movie.2025.HD.CAM-GRP",
+            "Movie 2025 HD CAM", "Movie_2025_CAM_x264", "Movie.2025.CAMHD.x264", "Movie.2025.CAMV2.x264",
+            "Movie.2025.HQ-CAM", "Movie.2025.NEWHDCAM.x264", "Movie.2025.HDCAMRip", "Movie.2025.TS.x264",
+            "Movie 2025 TS x264", "Movie 2025 1080p TS", "Movie.2025.TS-GRP", "Movie.2025.1080p.TS",
+            "Movie 2025 (TS)", "[TS] Movie 2025", "Movie.2025.HDTS", "Movie.2025.HD.TS-GRP",
+            "Movie.2025.TS-Rip", "Movie.2025.HDTSRip", "Movie.2025.HQTS.x264", "Movie.2025.TELE-SYNC",
+            "Movie.2025.TELECINE", "Movie.2025.TC.x264", "Movie 2025 TC 1080p", "Movie 2025 HDTC 1080p",
+            "Movie.2025.HD-TC.x264", "Movie.2025.TCRip", "Movie.2025.PDVD", "Movie.2025.PreDVD",
+            "Movie.2025.PreDVDRip", "Movie.2025.PRE-DVD", "Movie.2025.WORKPRINT", "Movie.2025.WP.x264",
+            "Movie.2025.German.MD.TS.x264", "Movie.2025.HDCAM.ts",
+        ).forEach { Assertions.assertFalse(TorrentRating.isValidTorrent(withName(it)), it) }
+    }
+
+    /** The [tags] behind the year or the resolution, in every way the releases separate them, at the end or not. */
+    private fun namesWith(tags: List<String>): List<String> = tags.flatMap { tag ->
+        listOf(tag, tag.lowercase(), tag.uppercase()).distinct().flatMap {
+            listOf(
+                "Movie.2025.$it.x264-GRP", "Movie 2025 $it x264", "Movie_2025_${it}_x264", "Movie-2025-$it-x264", "Movie 2025 $it",
+                "Movie (2025) ($it) 1080p", "Movie (2025) [$it] [1080p]", "Movie.2025.$it-GRP", "Movie.2025.1080p.$it.AAC", "Movie 1080p $it AAC",
+                "Movie.2025.German.$it.720p.x265", "www.site.org - Movie 2025 $it x264", "1917.2025.$it.x264", "Movie.2025.$it.mkv",
+            )
+        }
+    }
+
+    @Test
+    fun shouldDropEveryFilmedTagWithEverySeparator() {
+        val compounds = listOf("HD" to "CAM", "HQ" to "CAM", "HD" to "TS", "HQ" to "TS", "HD" to "TC", "CAM" to "Rip", "TS" to "Rip", "TC" to "Rip", "Tele" to "Sync", "Tele" to "Cine", "Pre" to "DVD")
+            .flatMap { (first, second) -> listOf("", ".", " ", "-", "_").map { first + it + second } }
+        val tags = listOf("CAM", "CAMHD", "CAMV2", "TS", "TSV2", "TSCAM", "TC", "WP", "WORKPRINT", "PDVD", "PDVDRip", "PreDVDRip", "HDCAMRip", "HDTSRip", "HDTSv2") + compounds
+
+        // "hd.ts" at the end is a file extension
+        assertThat(namesWith(tags).filterNot { it.endsWith(".ts") }.filterNot { TorrentRating.isFilmed(it) }).isEmpty()
+    }
+
+    @Test
+    fun shouldTakeAShortTagWhichIsNotInTheSearchedTitleAsFilmed() {
+        val names = listOf("CAM", "TS", "TC", "WP", "CAMV2").flatMap { tag ->
+            listOf(
+                "Movie $tag", "Movie.$tag", "Movie-$tag", "Movie_$tag", "Movie.$tag-GRP", "Movie $tag 2025", "Movie.$tag.2025.x264", "$tag Movie 2025",
+                "Movie ${tag.lowercase()}", "Movie $tag German AAC", "www.site.org - Movie $tag",
+            )
+        }
+        for (search in listOf("Movie", "Movie 2025", "movie")) assertThat(names.filterNot { TorrentRating.isFilmed(it, search) }).isEmpty()
+        assertThat(TorrentRating.isValidTorrent(withName("Movie CAM"), "Movie")).isFalse()
+
+        // the title has the word: only behind the year it is the tag
+        for (word in listOf("Cam", "TS", "TC", "WP")) {
+            for (search in listOf("The $word 2018", "the ${word.lowercase()}", "The: $word!")) {
+                assertThat(TorrentRating.isFilmed("The $word 2018 1080p", search)).isFalse()
+                assertThat(TorrentRating.isFilmed("The $word", search)).isFalse()
+                assertThat(TorrentRating.isFilmed("The $word 2018 $word x264", search)).isTrue()
+            }
+            assertThat(TorrentRating.isFilmed("Show.S01E03.The $word 1080p", "Show S01")).isFalse()
+        }
+        // only a whole word of the search is the one of the title
+        assertThat(TorrentRating.isFilmed("Camera CAM", "Camera")).isTrue()
+        for (name in listOf("www.site.cam - Movie 2025 1080p", "[www.site.tc] Movie", "Movie VIDEO_TS", "Movie.ts", "Movie BluRay TC", "Camp Movie 1080p", "Movie 1080p WEB")) {
+            assertThat(TorrentRating.isFilmed(name, "Movie")).describedAs(name).isFalse()
+        }
+    }
+
+    @Test
+    fun shouldTakeAShortEarlyTagWhichIsNotInTheSearchedTitleAsEarly() {
+        for (tag in listOf("SCR", "SCREENER", "R5", "PPVRip", "PPV-Rip", "HC", "LiNE", "LD", "MD", "AC3MD", "AC3.LD")) {
+            val names = listOf("Movie $tag", "Movie.$tag.x264", "Movie-$tag", "Movie_$tag", "Movie $tag 2025", "Movie ${tag.lowercase()} German", "www.site.org - Movie $tag")
+            assertThat(names.filterNot { TorrentRating.isEarlyRelease(it, "Movie 2025") }).isEmpty()
+        }
+        for (word in listOf("Screener", "Line", "MD", "R5", "HC")) {
+            assertThat(TorrentRating.isEarlyRelease("The $word 2018 1080p", "The $word 2018")).isFalse()
+            assertThat(TorrentRating.isEarlyRelease("The $word", "the ${word.lowercase()}")).isFalse()
+            assertThat(TorrentRating.isEarlyRelease("The $word 2018 DVDSCR", "The $word")).isTrue()
+            assertThat(TorrentRating.isEarlyRelease("The $word 2018 $word x264", "The $word")).isTrue()
+            assertThat(TorrentRating.isEarlyRelease("Show S01E03 The $word 1080p", "Show S01")).isFalse()
+        }
+        assertThat(evaluateRating(SearchHit("Test", name = "Movie LiNE", seeder = 5, sizeInMB = 900.0), "Movie").debugRating).contains("📼")
+        assertThat(evaluateRating(SearchHit("Test", name = "The Line", seeder = 5, sizeInMB = 900.0), "The Line").debugRating).doesNotContain("📼")
+    }
+
+    @Test
+    fun shouldKeepAMovieWhoseTitleIsALongTag() {
+        for (title in listOf("Workprint", "Telecine", "Telesync", "Tele Sync", "HDCAM", "PreDVD", "HD TS")) {
+            assertThat(TorrentRating.isFilmed("$title 2018 1080p WEB", "$title 2018")).describedAs(title).isFalse()
+            assertThat(TorrentRating.isFilmed("$title 2018 HDCAM", title)).describedAs(title).isTrue()
+            assertThat(TorrentRating.isFilmed("Movie $title", "Movie")).describedAs(title).isTrue()
+        }
+        assertThat(TorrentRating.isFilmed("The Cam x264", "The Cam")).isFalse()
+        assertThat(TorrentRating.isFilmed("www.site.org Movie.CAM.x264", "Movie")).isTrue()
+    }
+
+    @Test
+    fun shouldRateDownEveryEarlyReleaseTagWithEverySeparator() {
+        val tags = listOf(
+            "SCR", "SCREENER", "DVDSCR", "DVD-SCR", "DVD.SCREENER", "DVDSCREENER", "BDSCR", "BRSCR", "WEBSCR", "WEB-SCREENER", "HDSCR", "R5", "PPVRip", "PPV-Rip", "HC",
+            "LiNE", "LD", "MD", "AC3LD", "AC3MD", "AC3.MD",
+        )
+
+        assertThat(namesWith(tags).filterNot { TorrentRating.isEarlyRelease(it) }).isEmpty()
+        // they are kept
+        assertThat(namesWith(tags).filter { TorrentRating.isFilmed(it) }).isEmpty()
+    }
+
+    @Test
+    fun shouldTakeRegularReleasesAsNeitherFilmedNorEarly() {
+        val sources = listOf(
+            "BluRay", "Blu-ray", "BDRip", "BRRip", "BDRemux", "REMUX", "WEB", "WEB-DL", "WEBDL", "WEBRip", "WEB-Rip", "HDRip", "HDTV", "HDTVRip", "DVDRip", "DVD-Rip", "DVD9",
+            "BluRay.TC", "WEB-DL.DTS-HD.MA.5.1", "BluRay.DTS", "BluRay.DTS-HD", "UHD.BluRay.TrueHD.Atmos", "AMZN.WEB-DL.DDP5.1", "PROPER.REPACK.WEB", "German.DL.BluRay", "PPV.WEB",
+        )
+        val titles = listOf("The Cam", "Cam", "TS", "The TC", "The Line", "Screener", "Camera", "Online", "Tcam", "Artscam")
+        val names = namesWith(sources) + titles.flatMap { listOf("$it 2020 1080p WEB x264", "[Grp] $it (2020) 1080p BluRay", "${it.replace(' ', '.')}.2020.1080p.BluRay.x264-GRP") }
+
+        assertThat(names.filter { TorrentRating.isFilmed(it) }).isEmpty()
+        assertThat(names.filter { TorrentRating.isEarlyRelease(it) }).isEmpty()
+    }
+
+    @Test
+    fun shouldNotTakeTheTitlesOfEpisodesAsTags() {
+        // not "TS", which is taken as the tag between dots wherever it is
+        val names = listOf("Cam", "TC", "WP", "Line", "MD", "HC", "R5", "Screener").flatMap {
+            listOf("Show.2019.S01E03.The.$it.1080p.WEB", "Show 2019 S01 E03 The $it 1080p", "Show.2019.1080p.S02.$it.WEB")
+        }
+
+        assertThat(names.filter { TorrentRating.isFilmed(it) || TorrentRating.isEarlyRelease(it) }).isEmpty()
+        // but the tags which are no word of a title
+        assertThat(TorrentRating.isFilmed("Show.2019.S01E03.HDCAM.x264")).isTrue()
+    }
+
+    @Test
+    fun shouldKeepReleasesWhichOnlyLookFilmed() {
+        listOf(
+            "Cam.2018.1080p.WEB", "[Grp] Cam 2018 1080p WEB", "www.site.org - Cam 2018 1080p", "Camp.Kevus.2020.1080p",
+            "HD.Camp.2020.1080p.WEB", "Movie.2020.1080p.BluRay.DTS-HD TSG", "Movie.2020.DTS-HDTSG", "Movie.2020.1080i.HDTV.ts",
+            "Movie.2020.1080i.HDTV.TS", "Movie.2020.HD.ts", "Movie.2020.1080pDVDRip.x264", "Movie.2020.1080p.BluRay.TC.x264",
+            "Movie 2004 VIDEO_TS", "Show.2019.S01E03.The.Cam.1080p.WEB", "Movie.2025.DVDSCR.x264",
+        ).forEach { Assertions.assertTrue(TorrentRating.isValidTorrent(withName(it)), it) }
+    }
+
+    @Test
+    fun shouldDetectEarlyReleases() {
+        listOf(
+            "Movie.2025.DVDSCR.x264", "Movie.DVDScr", "Movie.2025.SCREENER", "Movie.2025.WEBSCREENER",
+            "Movie.2025.WEB-SCR", "Movie.2025.SCR.x264", "Movie.2025.BDSCR", "Movie.2025.R5.x264",
+            "Movie.2025.PPVRip", "Movie.2025.HC.HDRip", "Movie.2025.LiNE.DUBBED.1080p.WEB", "Movie.2025.German.AC3MD.1080p.WEB",
+            "Movie.2025.German.LD.1080p.WEB",
+        ).forEach { Assertions.assertTrue(TorrentRating.isEarlyRelease(it), it) }
+        listOf(
+            "The.Line.2020.1080p.WEB", "The Screener 2020 1080p", "MD.2020.1080p.WEB", "Movie.2020.1080p.BluRay.x264",
+            "Show.2019.S01E03.The.Line.1080p.WEB", "Movie.2020.Online.1080p",
+        ).forEach { Assertions.assertFalse(TorrentRating.isEarlyRelease(it), it) }
+    }
+
+    @Test
+    fun shouldRateScreenersBehindReleases() {
+        val screener = evaluateRating(
+            SearchHit("Test", name = "Kiru.Fu.Hgamot.2004.1080p.DVDSCR.x264-GRP", seeder = 50, leecher = 1, sizeInMB = 9000.0), "Kiru Fu Hgamot 2004"
+        )
+        val release = evaluateRating(
+            SearchHit("Test", name = "Kiru.Fu.Hgamot.2004.1080p.BluRay.x264-GRP", seeder = 10, leecher = 1, sizeInMB = 2000.0), "Kiru Fu Hgamot 2004"
+        )
+
+        Assertions.assertTrue(screener.searchRating < release.searchRating)
+        Assertions.assertTrue(screener.debugRating.contains("📼"))
+        Assertions.assertFalse(release.debugRating.contains("📼"))
+    }
+
+    @Test
     fun shouldKeepGoodTorrentsContainingBadQualityLetters() {
         Assertions.assertTrue(TorrentRating.isValidTorrent(withName("Movie.2020.1080p.BluRay.x264")))
         Assertions.assertTrue(TorrentRating.isValidTorrent(withName("Sika.2020.1080p.WEB")))
