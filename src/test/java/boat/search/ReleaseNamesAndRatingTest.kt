@@ -463,6 +463,61 @@ internal class ReleaseNamesAndRatingTest {
     }
 
     @Test
+    fun shouldTakeAShortTagWhichIsNotInTheSearchedTitleAsFilmed() {
+        val names = listOf("CAM", "TS", "TC", "WP", "CAMV2").flatMap { tag ->
+            listOf(
+                "Movie $tag", "Movie.$tag", "Movie-$tag", "Movie_$tag", "Movie.$tag-GRP", "Movie $tag 2025", "Movie.$tag.2025.x264", "$tag Movie 2025",
+                "Movie ${tag.lowercase()}", "Movie $tag German AAC", "www.site.org - Movie $tag",
+            )
+        }
+        for (search in listOf("Movie", "Movie 2025", "movie")) assertThat(names.filterNot { TorrentRating.isFilmed(it, search) }).isEmpty()
+        assertThat(TorrentRating.isValidTorrent(withName("Movie CAM"), "Movie")).isFalse()
+
+        // the title has the word: only behind the year it is the tag
+        for (word in listOf("Cam", "TS", "TC", "WP")) {
+            for (search in listOf("The $word 2018", "the ${word.lowercase()}", "The: $word!")) {
+                assertThat(TorrentRating.isFilmed("The $word 2018 1080p", search)).isFalse()
+                assertThat(TorrentRating.isFilmed("The $word", search)).isFalse()
+                assertThat(TorrentRating.isFilmed("The $word 2018 $word x264", search)).isTrue()
+            }
+            assertThat(TorrentRating.isFilmed("Show.S01E03.The $word 1080p", "Show S01")).isFalse()
+        }
+        // only a whole word of the search is the one of the title
+        assertThat(TorrentRating.isFilmed("Camera CAM", "Camera")).isTrue()
+        for (name in listOf("www.site.cam - Movie 2025 1080p", "[www.site.tc] Movie", "Movie VIDEO_TS", "Movie.ts", "Movie BluRay TC", "Camp Movie 1080p", "Movie 1080p WEB")) {
+            assertThat(TorrentRating.isFilmed(name, "Movie")).describedAs(name).isFalse()
+        }
+    }
+
+    @Test
+    fun shouldTakeAShortEarlyTagWhichIsNotInTheSearchedTitleAsEarly() {
+        for (tag in listOf("SCR", "SCREENER", "R5", "PPVRip", "PPV-Rip", "HC", "LiNE", "LD", "MD", "AC3MD", "AC3.LD")) {
+            val names = listOf("Movie $tag", "Movie.$tag.x264", "Movie-$tag", "Movie_$tag", "Movie $tag 2025", "Movie ${tag.lowercase()} German", "www.site.org - Movie $tag")
+            assertThat(names.filterNot { TorrentRating.isEarlyRelease(it, "Movie 2025") }).isEmpty()
+        }
+        for (word in listOf("Screener", "Line", "MD", "R5", "HC")) {
+            assertThat(TorrentRating.isEarlyRelease("The $word 2018 1080p", "The $word 2018")).isFalse()
+            assertThat(TorrentRating.isEarlyRelease("The $word", "the ${word.lowercase()}")).isFalse()
+            assertThat(TorrentRating.isEarlyRelease("The $word 2018 DVDSCR", "The $word")).isTrue()
+            assertThat(TorrentRating.isEarlyRelease("The $word 2018 $word x264", "The $word")).isTrue()
+            assertThat(TorrentRating.isEarlyRelease("Show S01E03 The $word 1080p", "Show S01")).isFalse()
+        }
+        assertThat(evaluateRating(SearchHit("Test", name = "Movie LiNE", seeder = 5, sizeInMB = 900.0), "Movie").debugRating).contains("📼")
+        assertThat(evaluateRating(SearchHit("Test", name = "The Line", seeder = 5, sizeInMB = 900.0), "The Line").debugRating).doesNotContain("📼")
+    }
+
+    @Test
+    fun shouldKeepAMovieWhoseTitleIsALongTag() {
+        for (title in listOf("Workprint", "Telecine", "Telesync", "Tele Sync", "HDCAM", "PreDVD", "HD TS")) {
+            assertThat(TorrentRating.isFilmed("$title 2018 1080p WEB", "$title 2018")).describedAs(title).isFalse()
+            assertThat(TorrentRating.isFilmed("$title 2018 HDCAM", title)).describedAs(title).isTrue()
+            assertThat(TorrentRating.isFilmed("Movie $title", "Movie")).describedAs(title).isTrue()
+        }
+        assertThat(TorrentRating.isFilmed("The Cam x264", "The Cam")).isFalse()
+        assertThat(TorrentRating.isFilmed("www.site.org Movie.CAM.x264", "Movie")).isTrue()
+    }
+
+    @Test
     fun shouldRateDownEveryEarlyReleaseTagWithEverySeparator() {
         val tags = listOf(
             "SCR", "SCREENER", "DVDSCR", "DVD-SCR", "DVD.SCREENER", "DVDSCREENER", "BDSCR", "BRSCR", "WEBSCR", "WEB-SCREENER", "HDSCR", "R5", "PPVRip", "PPV-Rip", "HC",

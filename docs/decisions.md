@@ -114,8 +114,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - Filtering (explicit content, bad quality, no size or magnet) is in `TorrentSearchEngineService` before the cache and
   tracker lookups; the list is cut to the best 100 (`MAX_SEARCH_RESULTS`) only after the final rating and sorting.
 - Filmed releases (cam, telesync, telecine, workprint, PreDVD) are dropped. Screeners, R5, PPVRip, HC and a cinema sound
-  (LiNE/LD, MD) are only rated down, they might be all there is. The short tags (`CAM`, `TS`, `TC`, `WP`, `MD`, ...) only
-  count behind the year or resolution and not for a series, a title can have them as a word (only `.TS.` between dots counts everywhere). `TC` next to a source like
+  (LiNE/LD, MD) are only rated down, they might be all there is. Behind the year or resolution every tag counts, in front
+  of it only if the search (the title) doesn't have the word: a search for a part of a title ("Spy" for "Spy Cam")
+  doesn't find it. The short tags (`CAM`, `TS`, `TC`, `WP`, `MD`, ...) don't count for a series, the title of an episode
+  can have them (only `.TS.` between dots does). `TC` next to a source like
   BluRay is the theatrical cut, and a `.ts` at the end is a file extension.
 - A season search only adds "S02" to the search string of the engines. What they find is not filtered by season
   afterwards (that could drop good torrents with other names like "Staffel 2"), the rating prefers torrents which match

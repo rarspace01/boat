@@ -192,7 +192,7 @@ class TorrentSearchEngineService(
     internal fun prepareCandidates(torrents: List<SearchHit>, searchString: String, mediaYear: Int? = null): List<SearchHit> =
         torrents
             .filterNot { TorrentRating.isExplicitContent(it, searchString) }
-            .filter { TorrentRating.isValidTorrent(it) }
+            .filter { TorrentRating.isValidTorrent(it, searchString) }
             .map { TorrentRating.evaluateRating(it, searchString, mediaYear = mediaYear) }
 
     /**
