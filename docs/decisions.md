@@ -95,7 +95,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   duplicate cleaner deletes the dubbed version once a complete original is there, whatever its quality. Nothing else is marked:
   a dubbed torrent, or a title whose original language isn't known, is treated like an original.
 - The hits are in one list with the torrents and count as cached and trusted ones (`MediathekHits`, `TorrentRating.bestFirst`), so they
-  come before every torrent which isn't cached, as any cached one does. Three differences: they are never "far too small"
+  come before every torrent which isn't cached, as any cached one does. Four differences: a version known to be dubbed
+  comes after the other cached ones and is only recommended if there is nothing else (the names of torrents don't tell it), they are never "far too small"
   (a broadcaster has no fakes, and the size of an HD file is an estimate), single episodes come after the packs in the search for
   a season (which hides the single episodes of the torrents), and those whose episode isn't known are last.
 - It is picked by hand only. `MediathekSearch` is no `TorrentSearchEngine`, so the queue and the subscriptions never use it.

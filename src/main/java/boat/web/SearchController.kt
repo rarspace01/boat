@@ -103,7 +103,6 @@ class SearchController(
         internal fun posterUrl(mediaItem: MediaItem): String? =
             mediaItem.posterUrl?.takeIf { url -> POSTER_HOSTS.any { url.startsWith("$it/") } }
 
-        /** The one to recommend of the [torrents], in their order: the first without a warning, null if all have one. */
         /**
          * The aired episodes a season pack doesn't have by its files ([SeasonRelease.missingEpisodes]), null if it is no
          * season pack or that can't be told.
@@ -114,11 +113,18 @@ class SearchController(
             return SeasonRelease.missingEpisodes(hit.fileNames, season, aired)
         }
 
-        internal fun recommendedIndex(torrents: List<SearchHit>, mediaYear: Int?, airedEpisodes: Map<Int, List<Int>>? = null): Int? =
-            torrents.indexOfFirst { hit ->
+        /**
+         * The one to recommend of the [torrents], in their order: the first without a warning, a dubbed one only if there
+         * is no other, null if all have a warning.
+         */
+        internal fun recommendedIndex(torrents: List<SearchHit>, mediaYear: Int?, airedEpisodes: Map<Int, List<Int>>? = null): Int? {
+            val withoutWarning = torrents.indices.filter { index ->
+                val hit = torrents[index]
                 TorrentRating.yearMatchOf(hit.name, mediaYear) != TorrentRating.YearMatch.MISMATCH && !TorrentRating.isTooSmall(hit) &&
                     missingEpisodesOf(hit, airedEpisodes).isNullOrEmpty()
-            }.takeIf { it >= 0 }
+            }
+            return withoutWarning.firstOrNull { !torrents[it].isDubbed } ?: withoutWarning.firstOrNull()
+        }
     }
 
     /**

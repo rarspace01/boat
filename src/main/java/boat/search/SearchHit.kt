@@ -1,5 +1,6 @@
 package boat.search
 
+import boat.releases.DubbedVersion
 import boat.releases.MagnetUris
 import boat.releases.MediaExtensions
 import boat.releases.MediathekLinks
@@ -46,6 +47,10 @@ data class SearchHit(
     /** A file of a public broadcaster: always there like a cached torrent, and what its name says. */
     val isFromBroadcaster: Boolean
         get() = MediathekLinks.isVideoFile(magnetUri)
+
+    /** Known not to be in the original language. Only broadcasters tell that, the name of a torrent isn't reliable. */
+    val isDubbed: Boolean
+        get() = isFromBroadcaster && DubbedVersion.isDubbed(name)
 
     /** A hoster listed the files of the torrent and none is a video: a fake named like a release. */
     val hasNoVideo: Boolean

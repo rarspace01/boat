@@ -455,6 +455,28 @@ internal class SearchControllerTest {
     }
 
     @Test
+    fun shouldSortADubbedVersionAfterTheCachedOnesAndOnlyRecommendItAlone() {
+        val search = "Kolu Pabi 2010"
+        val small = torrent("Kolu.Pabi.2010.720p.WEB.x264", 900.0, cached = true, search)
+        val notCached = torrent("Kolu.Pabi.2010.1080p.BluRay.x264", 9000.0, cached = false, search)
+        val dubbed = MediathekSearch.Result(
+            listOf(MediathekSearch.Hit(MediathekEntry("ZDF", "Der Kolu", file.format("a"), sizeInMB = 4000.0), isDubbed = true)), names = listOf("Kolu Pabi"),
+        )
+        fun page(vararg torrents: SearchHit) = pageWithMediathek(torrents.toList(), dubbed, MediaType.Movie, null, search)
+        fun recommended(html: String) = html.substringBefore("Recommended").substringAfterLast("<strong>").substringBefore("<")
+
+        val html = page(small, notCached)
+        assertOrder(html, "Kolu.Pabi.2010.720p.WEB.x264", "Der Kolu", "Kolu.Pabi.2010.1080p.BluRay.x264")
+        assertThat(recommended(html)).isEqualTo("Kolu.Pabi.2010.720p.WEB.x264")
+        val withoutCached = page(notCached)
+        assertOrder(withoutCached, "Der Kolu", "Kolu.Pabi.2010.1080p.BluRay.x264")
+        assertThat(recommended(withoutCached)).isEqualTo("Kolu.Pabi.2010.1080p.BluRay.x264")
+        assertThat(recommended(page())).isEqualTo("Der Kolu")
+        // the name of a torrent doesn't count
+        assertThat(small.copy(name = "Kolu.Pabi.2010.dub-de").isDubbed).isFalse()
+    }
+
+    @Test
     fun shouldRateTheMediathekByTheNameWhichWasSearchedAndNeverAsTooSmall() {
         val search = "Der Kolu 2010"
         val hit = MediathekSearch.Hit(MediathekEntry("ZDF", "Der Kolu", file.format("a"), sizeInMB = 300.0))

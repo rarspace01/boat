@@ -374,11 +374,11 @@ object TorrentRating {
 
     /**
      * The rated [torrents] in the order of the search results: releases of another year than the selected title last, even
-     * the cached ones, then the cached ones first, each group by its rating.
+     * the cached ones, then the cached ones first, of those the dubbed ones ([SearchHit.isDubbed]) last, each group by its rating.
      */
     fun bestFirst(torrents: List<SearchHit>, mediaYear: Int?): List<SearchHit> = torrents.sortedWith(
         compareBy<SearchHit> { yearMatchOf(it.name, mediaYear) == YearMatch.MISMATCH }
-            .thenByDescending { it.cached.isNotEmpty() }.then(TorrentComparator)
+            .thenByDescending { it.cached.isNotEmpty() }.thenBy { it.isDubbed }.then(TorrentComparator)
     )
 
     /**
