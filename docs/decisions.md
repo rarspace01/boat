@@ -93,7 +93,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - The files are numbered like TVDB, for Plex, not like the broadcaster. Within a season of the broadcaster the episodes of TVDB go
   on without a gap, so its titles tell where the season starts (`MediathekEpisodes`). Nothing is guessed: without a
   certain episode the user has to enter it.
-- The subtitles (EBU-TT-D) are converted to srt, the colours which tell the speakers apart are lost. A video whose subtitles
+- The subtitles (EBU-TT-D) are converted to srt, the colours which tell the speakers apart are kept as font tags. Not ass: many Plex
+  clients can't show it, the server would burn it into the picture, and boat reads only srt itself. A video whose subtitles
   can't be read or written is uploaded without them, it isn't downloaded again for them.
 - Many programmes can only be downloaded from Germany, the server needs a German address for them.
 

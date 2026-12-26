@@ -59,6 +59,29 @@ internal class MediathekTest {
     }
 
     @Test
+    fun shouldKeepTheColoursOfTheSpeakers() {
+        val xml = """<tt:tt xmlns:tt="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling"><tt:head><tt:styling>
+              <tt:style xml:id="center" tts:textAlign="center" /><tt:style xml:id="white" tts:color="#ffffff" />
+              <tt:style xml:id="yellow" tts:color="#FFFF00" /><tt:style xml:id="cyan" tts:color="#00ffffff" />
+            </tt:styling></tt:head><tt:body>
+              <tt:p style="center" begin="1s" end="2s">
+                <tt:span style="yellow">Ja,</tt:span>
+                <tt:br />
+                <tt:span style="yellow">gut.</tt:span>
+                <tt:br />
+                <tt:span style="cyan">Nein!</tt:span>
+                <tt:span style="white">Doch.</tt:span>
+              </tt:p>
+              <tt:p style="yellow" begin="3s" end="4s">Oh <tt:span style="center">je</tt:span></tt:p>
+            </tt:body></tt:tt>"""
+
+        assertThat(EbuTtSubtitles.toSrt(xml)).isEqualTo(
+            "1\n00:00:01,000 --> 00:00:02,000\n<font color=\"#FFFF00\">Ja,\ngut.</font>\n<font color=\"#00FFFF\">Nein!</font> Doch.\n\n" +
+                "2\n00:00:03,000 --> 00:00:04,000\n<font color=\"#FFFF00\">Oh je</font>\n"
+        )
+    }
+
+    @Test
     fun shouldConvertTheSubtitles() {
         val xml = """<?xml version="1.0" encoding="UTF-8"?>
             <tt:tt xmlns:tt="http://www.w3.org/ns/ttml"><tt:body><tt:div>

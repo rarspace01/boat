@@ -178,7 +178,7 @@ by one or all at once on the progress page (`/boat/progress`), which lists the n
 Below the releases of a selected movie or series the search lists what the German public broadcasters (ARD, ZDF, the regional
 ones, 3sat, KiKA, ...) have of it, from [MediathekViewWeb](https://mediathekviewweb.de). *Download* uploads the file straight
 from the broadcaster to the library, without a multifilehoster and its traffic. The subtitles of the broadcaster are
-converted to srt and put next to the video.
+converted to srt and put next to the video, with the colours of the speakers as far as the player shows them.
 
 Broadcasters number their episodes differently from TVDB. boat works out the episode of TVDB from the titles and names the file
 like it. If it isn't sure, it says so and the episode has to be entered (`S01E05`, the field suggests those of TVDB). Versions
