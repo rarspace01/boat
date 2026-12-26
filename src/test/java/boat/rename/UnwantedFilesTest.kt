@@ -14,6 +14,16 @@ class UnwantedFilesTest {
     }
 
     @Test
+    fun shouldFindTheCopyProtectionOfADisc() {
+        assertThat(
+            kinds(
+                "Movies/C/Content000.cer", "Movies/C/ContentHash000.tbl", "Movies/C/ContentRevocation.lst", "Movies/C/CPSUnit00001.cci",
+                "Movies/M/MKB_RO.inf", "Movies/M/app.discroot.crt", "Movies/M/online.crl", "Movies/M/online.sig"
+            ).map { it.second }
+        ).containsExactlyInAnyOrder("cer", "tbl", "lst", "cci", "inf", "crt", "crl", "sig")
+    }
+
+    @Test
     fun shouldFindImagesTextsAndThePartsOfArchives() {
         assertThat(kinds("Movies/M/a.jpg", "Movies/M/b.nfo", "Movies/M/c.r00", "Movies/M/d.z01", "Movies/M/_____padding_file_0_if you see this").map { it.second })
             .containsExactlyInAnyOrder("jpg", "nfo", "rar", "zip", "padding file")
