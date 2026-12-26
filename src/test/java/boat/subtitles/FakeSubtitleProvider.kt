@@ -1,6 +1,7 @@
 package boat.subtitles
 
 import boat.core.HttpHelper
+import java.util.Collections
 
 /** A provider which answers with [byHash] and [byId] and keeps what it was asked, its files are [files] by their url. */
 internal class FakeSubtitleProvider(
@@ -10,8 +11,8 @@ internal class FakeSubtitleProvider(
     var files: (String) -> Fetched = { Fetched.File("1\n00:00:01,000 --> 00:00:02,000\nHello\n".toByteArray()) },
 ) : SubtitleProvider {
     /** "hash:en,de" and "id:en" in turn. */
-    val asked: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-    val fetched = mutableListOf<String>()
+    val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val fetched: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     override fun searchByHash(hash: String, size: Long, languages: Collection<String>): SubtitleSearch {
         asked += "hash:" + languages.joinToString(",")
@@ -30,13 +31,13 @@ internal class FakeSubtitleProvider(
         SubtitleMatch(language, release, false, false, downloads, hashMatch, fileId = null, feature = null, provider = name, url = "https://$name/$id")
 }
 
-/** Answers the GETs and POSTs of a provider with [answer] and the files with [file], and keeps what was sent. */
+/** Answers the GETs and POSTs of a provider with [answer] and the files with [file], and keeps what was sent, also by several threads. */
 internal class FakeProviderTransport(
     private val answer: (SentRequest) -> HttpHelper.PageResponse,
     private val file: (String) -> HttpHelper.BinaryResponse? = { null },
 ) : ProviderTransport {
-    val sent = mutableListOf<SentRequest>()
-    val fetched = mutableListOf<String>()
+    val sent: MutableList<SentRequest> = Collections.synchronizedList(mutableListOf())
+    val fetched: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     override fun get(url: String, headers: Map<String, String>) = SentRequest(url, null, headers).also { sent += it }.let(answer)
     override fun post(url: String, body: String, headers: Map<String, String>) = SentRequest(url, body, headers).also { sent += it }.let(answer)
