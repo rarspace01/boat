@@ -51,6 +51,11 @@ internal class LowQualityTest {
     }
 
     @Test
+    fun `should not count a dubbed version next to the original`() {
+        assertThat(keys(hd(episode(1, 1)), fullHd(episode(1, 1, ".1080p.dub-de")), fullHd(episode(1, 2, ".1080p.dub-de")))).containsExactly("series-tvdb-1-S1E1")
+    }
+
+    @Test
     fun `should not take the season if an episode of it could not be read`() {
         assertThat(keys(hd(episode(1, 1)), hd(episode(1, 2)), unread(episode(1, 3)))).containsExactly("series-tvdb-1-S1E1", "series-tvdb-1-S1E2")
         assertThat(keys(hd(episode(1, 1)), unread(episode(1, 1, ".1080p")))).isEmpty()

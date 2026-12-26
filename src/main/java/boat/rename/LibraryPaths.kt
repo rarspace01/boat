@@ -1,6 +1,7 @@
 package boat.rename
 
 import boat.library.LibraryLayout
+import boat.releases.DubbedVersion
 import boat.releases.TorrentType
 import boat.media.MediaItem
 import boat.media.MediaType
@@ -88,7 +89,7 @@ object LibraryPaths {
                 ?: ""
             // a title like "hak5" in "Hak5 {tvdb-79008}" counts as junk, the name must not start with a dot
             val episodeTitle = extractedName.ifBlank { getSafeTitle(mediaResult) }
-            "/${episodeTitle}.S${seasonStr}E${episodeStr}$partSuffix$extraSuffix$languageSuffix"
+            "/${episodeTitle}.S${seasonStr}E${episodeStr}$partSuffix$extraSuffix${dubbedSuffix(file)}$languageSuffix"
         } else if (season != null || mediaResult.type == MediaType.Series) {
             "/${file.nameWithoutExtension}"
         } else {
@@ -99,7 +100,8 @@ object LibraryPaths {
     }
 
     /**
-     * Movies are stored flat in their letter folder as "Title (Year) {id}.resolution.codec.ext". Subtitles with a
+     * Movies are stored flat in their letter folder as "Title (Year) {id}.resolution.codec.ext", a dubbed version
+     * with its mark in front of the extension ([DubbedVersion]). Subtitles with a
      * language code follow the movie name, extras/samples keep their original name so they don't overwrite the movie.
      */
     private fun getMovieTargetFile(file: File, mediaResult: MediaItem, base: String, idPart: String, knownLanguage: String?): String {
@@ -117,8 +119,11 @@ object LibraryPaths {
         val partSuffix = moviePartOf(file.nameWithoutExtension, mediaResult.title)?.let { " - pt$it" } ?: ""
         val languageSuffix = subtitleLanguage?.let { ".$it" } ?: ""
         val fileExtension = if (file.extension.isNotEmpty()) ".${file.extension}" else ""
-        return "$folder/$safeTitle$yearPart$idPart$mediaInfoSuffix$partSuffix$languageSuffix$fileExtension"
+        return "$folder/$safeTitle$yearPart$idPart$mediaInfoSuffix$partSuffix${dubbedSuffix(file)}$languageSuffix$fileExtension"
     }
+
+    /** A dubbed version stays marked, and its subtitles with it, see [DubbedVersion]. */
+    private fun dubbedSuffix(file: File): String = DubbedVersion.markOf(DubbedVersion.languageOf(file.name))
 
     fun getSafeTitle(mediaResult: MediaItem): String {
         return getSafeTitle(mediaResult.title)

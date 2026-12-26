@@ -50,6 +50,8 @@ data class Transfer(
     var cachedAtHoster: Boolean = false,
     /** The hosters which had the torrent before [source] and got nowhere with it, see [boat.download.StalledTransfers]. */
     var triedHosters: List<String> = emptyList(),
+    /** The subtitles of a file of a Mediathek, which are uploaded with it, null for none. */
+    var subtitleUri: String? = null,
     /**
      * When the download at the hoster last got further. Unlike [updated], which also changes with the speed and the eta.
      * Null before the hoster has it.

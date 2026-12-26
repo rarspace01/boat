@@ -61,6 +61,7 @@ internal class ApplicationStartupTest : BoatSpringTest() {
         assertThat(context.getBeansOfType(DownloadMonitor::class.java)).hasSize(1)
         assertThat(context).isInstanceOf(WebServerApplicationContext::class.java)
         assertThat(hosters.multifileHosterList.map { it.getName() }).containsExactly("Premiumize", "Alldebrid")
+        assertThat(hosters.multifileHosterListForDownloads.map { it.getName() }).containsExactly("Premiumize", "Alldebrid", "Mediathek")
         // the engines are components, all of them are found
         val engines = context.getBean(TorrentSearchEngineService::class.java).getActiveSearchEngines().map { it.javaClass.simpleName }
         assertThat(engines).containsExactly("EZTV", "FileMood", "Knaben", "LimeTorrents", "NekoBT", "NyaaSi", "PirateBay", "TorrentsCSV", "YTS")

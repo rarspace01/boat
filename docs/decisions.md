@@ -83,6 +83,33 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - rclone `copyurl` skips a file which already exists with the size the hoster reports. The size doesn't prove identical
   content; a file of another size is replaced.
 
+## Mediathek
+
+- The programmes come from MediathekViewWeb, which lists all public broadcasters. Only plain mp4 files at the servers in
+  `MediathekLinks` are taken. ORF, SRF and most of ARTE only have streams (m3u8), which `rclone copyurl` can't copy.
+- The titles of TMDB are the English ones, the broadcasters use the German one, so that is asked for too (`germanTitles`). The title
+  has to be the same, words around it aren't guessed. The year in it, if there is one, rules out remakes.
+- One version of a title is enough, best in its original language (`originalLanguageOf`). If a programme is there in it ("(Englisch)"),
+  the dubbed one isn't listed. A dubbed download is marked: `Title (2010) {id}.1080p.dub-de.mp4` (`DubbedVersion`). Not `.de`, that
+  is how the German subtitles of the original are named. The queue and the subscriptions still look for the original then, and the
+  duplicate cleaner deletes the dubbed version once a complete original is there, whatever its quality. Nothing else is marked:
+  a dubbed torrent, or a title whose original language isn't known, is treated like an original.
+- The hits are in one list with the torrents and count as cached and trusted ones (`MediathekHits`, `TorrentRating.bestFirst`), so they
+  come before every torrent which isn't cached, as any cached one does. Four differences: a version known to be dubbed
+  comes after the other cached ones and is only recommended if there is nothing else (the names of torrents don't tell it), they are never "far too small"
+  (a broadcaster has no fakes, and the size of an HD file is an estimate), single episodes come after the packs in the search for
+  a season (which hides the single episodes of the torrents), and those whose episode isn't known are last.
+- It is picked by hand only. `MediathekSearch` is no `TorrentSearchEngine`, so the queue and the subscriptions never use it.
+- The `Mediathek` hoster is a `DirectLinkHoster`: it gets the links it takes and no torrents, and its traffic and slots don't
+  count for the queue. What it lists are boat's own transfers, there is nothing to delete at the broadcaster.
+- The files are numbered like TVDB, for Plex, not like the broadcaster. Within a season of the broadcaster the episodes of TVDB go
+  on without a gap, so its titles tell where the season starts (`MediathekEpisodes`). Nothing is guessed: without a
+  certain episode the user has to enter it.
+- The subtitles (EBU-TT-D) are converted to srt, the colours which tell the speakers apart are kept as font tags. Not ass: many Plex
+  clients can't show it, the server would burn it into the picture, and boat reads only srt itself. A video whose subtitles
+  can't be read or written is uploaded without them, it isn't downloaded again for them.
+- Many programmes can only be downloaded from Germany, the server needs a German address for them.
+
 ## Library
 
 - Library listings (`LibraryIndex`): the refresh (every 6 h, and the letters of an upload) lists 4 folders at a time and

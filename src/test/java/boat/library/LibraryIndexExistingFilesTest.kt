@@ -19,6 +19,8 @@ internal class LibraryIndexExistingFilesTest {
         "Ivakisaka {tmdb-27205}.mkv",
         "Im Sitak Hzec {tmdb-1}.mkv",
         "Igi Suri Menopul {tmdb-2}.mkv",
+        "Iko Dubu (2010) {tmdb-4}.1080p.dub-de.mp4",
+        "Iko Dubu (2010) {tmdb-4}.1080p.dub-de.de.srt",
     )
 
     @BeforeEach
@@ -41,6 +43,12 @@ internal class LibraryIndexExistingFilesTest {
         assertThat(libraryIndex.findExistingFiles(listOf("It 2017"))).hasSize(1)
         assertThat(libraryIndex.findExistingFiles(listOf("Job"))).hasSize(1)
         assertThat(libraryIndex.findExistingFiles(listOf("Itali"))).isEmpty()
+    }
+
+    @Test
+    fun shouldStillWantTheOriginalOfADubbedVersion() {
+        assertThat(libraryIndex.findExistingFilesOf("Iko Dubu", "{tmdb-4}")).isEmpty()
+        assertThat(libraryIndex.findExistingFilesOf("Iko Dubu", "{tmdb-4}", withDubbed = true)).hasSize(2)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package boat.rename
 
+import boat.releases.DubbedVersion
 import boat.rename.FileAttributes.isMovieExtra
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.FileAttributes.videoExtensions
@@ -36,7 +37,9 @@ import kotlin.math.pow
  * not the size: a bigger file of a longer video is not better. With [codecWeightPercent] below 100 the efficiency of
  * the codec counts less and the plain bitrate more (0: only the bitrate, which keeps the most material for a later
  * re-encode). The source (remux, web) and the language of the audio are not known, a German and an English version
- * of the same episode are duplicates to it.
+ * of the same episode are duplicates to it. Only a version marked as dubbed ([DubbedVersion]) is known not to be in the
+ * original language: it is worse than any complete version without the mark, whatever its quality. Its subtitles only
+ * move to a version which is equally long.
  *
  * If the versions differ in length, the official runtime of TMDB/TVDB ([RuntimeLookup]) decides: the versions from 15% shorter
  * to 30% longer than it compete (whatever their differences among each other), shorter ones are incomplete and deleted, a longer one
@@ -96,6 +99,9 @@ class DuplicateCleaner(
         val resolutionClass: Int = resolutionClassOf(info)
         val bitrate: Long = info.bitrate ?: 0
         val size: Long = file.length()
+
+        /** The language of a dubbed version, null for the original, see [DubbedVersion]. */
+        val dubbedIn: String? = DubbedVersion.languageOf(file.name)
 
         /**
          * The bitrate in H.264 terms (what an H.264 file would need for the quality of this one, [codecWeightPercent]
@@ -316,9 +322,11 @@ class DuplicateCleaner(
                 unsure.add(UnsureGroup(key, files - removed, lengthReason, versions.filterNot { it.file in removed }))
             } else {
                 val ranked = complete.sortedWith(bestFirst)
+                val dubbed = if (ranked.first().dubbedIn != null) emptyList() else ranked.filter { it.dubbedIn != null }
                 val brokenVersions = broken.map { Version(it, VideoInfo(null, null, null, null, null)) }
                 val reasons = broken.associateWith { "broken file, not readable (${results[it]?.let(::probeProblem)})" } +
-                        incomplete.associate { it.file to if (byRuntime) "shorter than the official runtime of ${formatDuration(official!!)}" else "incomplete, shorter than ${((if (isEpisodeKey(key)) MIN_COMPLETE_EPISODE_LENGTH else MIN_COMPLETE_LENGTH) * 100).toInt()}% of the longest version" }
+                        incomplete.associate { it.file to if (byRuntime) "shorter than the official runtime of ${formatDuration(official!!)}" else "incomplete, shorter than ${((if (isEpisodeKey(key)) MIN_COMPLETE_EPISODE_LENGTH else MIN_COMPLETE_LENGTH) * 100).toInt()}% of the longest version" } +
+                        dubbed.associate { it.file to "dubbed (${it.dubbedIn}), the original version is there" }
                 groups.add(DuplicateGroup(key, ranked.first(), ranked.drop(1) + incomplete + brokenVersions, reasons))
             }
         }
@@ -376,12 +384,14 @@ class DuplicateCleaner(
             val partsLength = parts.sumOf { length(it)!! }
             val partsResolution = parts.minOf { it.resolutionClass }
             val partsScore = parts.sumOf { it.score(codecWeightPercent, betterCodecMarginPercent) * length(it)!! } / partsLength
-            val partsAreBetter = partsResolution > whole.resolutionClass ||
+            val partsAreDubbed = parts.any { it.dubbedIn != null }
+            val partsAreBetter = if (partsAreDubbed != (whole.dubbedIn != null)) !partsAreDubbed
+            else partsResolution > whole.resolutionClass ||
                     (partsResolution == whole.resolutionClass && partsScore > whole.score(codecWeightPercent, betterCodecMarginPercent))
             groups.add(
                 if (partsAreBetter) DuplicateGroup(
                     movie.key, parts.first(), listOf(whole),
-                    mapOf(whole.file to "the movie is also there in ${parts.size} parts of better quality, they stay"),
+                    mapOf(whole.file to "the movie is also there in ${parts.size} parts${if (whole.dubbedIn != null && !partsAreDubbed) " in the original language" else " of better quality"}, they stay"),
                     alsoKeep = parts.drop(1), moveSubtitles = false,
                 ) else DuplicateGroup(
                     movie.key, whole, parts, parts.associate { it.file to "a part of the movie, which is also there whole" }, moveSubtitles = false,
@@ -390,7 +400,8 @@ class DuplicateCleaner(
         }
     }
 
-    private val bestFirst: Comparator<Version> = compareByDescending<Version> { it.resolutionClass }
+    private val bestFirst: Comparator<Version> = compareBy<Version> { it.dubbedIn != null }
+        .thenByDescending { it.resolutionClass }
         .thenByDescending { it.score(codecWeightPercent, betterCodecMarginPercent) }
         .thenByDescending { it.size }
         // identical versions: the one under the plain name stays, a copy the rename run marked as "name.dupN.ext" goes
@@ -597,6 +608,9 @@ class DuplicateCleaner(
         val loserBaseName = loser.file.nameWithoutExtension
         // versions with the same name and another extension (X.mkv, X.avi) share their subtitles, they stay
         val sidecars = if (loserBaseName == keepBaseName && loser.file.parentFile == keep.file.parentFile) emptyList() else sidecarsOf(loser.file)
+        // the dubbed version is often a broadcast, which runs faster: its subtitles only fit a version which is equally long
+        val lengths = listOf(loser, keep).mapNotNull { it.info.durationSeconds }
+        val fitsBoth = (loser.dubbedIn == null) == (keep.dubbedIn == null) || lengths.size < 2 || lengths.max() - lengths.min() <= SAME_LENGTH_TOLERANCE_SECONDS
         // looked up before anything is deleted: without its video a subtitle may look like one of the version which stays
         val keptVariants = sidecarsOf(keep.file).filter { it.extension.lowercase() in subtitleExtensions }
             .mapNotNull { SubtitleDuplicates.variantOf(it.name.removePrefix(keepBaseName)) }.toSet()
@@ -613,7 +627,7 @@ class DuplicateCleaner(
             val isSubtitle = sidecar.extension.lowercase() in subtitleExtensions
             // "en" and "eng" are the same language, the version which stays needs only one of them
             val isThereAlready = target.exists() || SubtitleDuplicates.variantOf(rest)?.let { it in keptVariants } == true
-            if (isSubtitle && group.moveSubtitles && !isThereAlready) {
+            if (isSubtitle && group.moveSubtitles && fitsBoth && !isThereAlready) {
                 writer?.write("MOVE '${sidecar.path}' -> '${target.path}'${if (isTestRun) " [test run]" else ""}\n")
                 if (!isTestRun && !sidecar.renameTo(target)) {
                     logger.warn("could not move {} to {}", sidecar, target)

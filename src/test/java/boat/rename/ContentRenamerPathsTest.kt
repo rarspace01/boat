@@ -50,6 +50,20 @@ internal class ContentRenamerPathsTest {
     }
 
     @Test
+    fun shouldKeepTheMarkOfADubbedVersion() {
+        found(movie)
+        assertThat(contentRenamer.suggestRename("Movies/T/Tabopi.Dedu.2004.German.1080p.WEB.dub-de.mp4").targetPath)
+            .isEqualTo("Movies/T/Tabopi Dedu (2004) {tmdb-7}.1080p.dub-de.mp4")
+        assertThat(contentRenamer.suggestRename("Movies/T/Tabopi Dedu (2004) {tmdb-7}.1080p.dub-de.mp4").targetPath)
+            .isEqualTo("Movies/T/Tabopi Dedu (2004) {tmdb-7}.1080p.dub-de.mp4")
+        assertThat(contentRenamer.suggestRename("Movies/T/Tabopi Dedu (2004) {tmdb-7}.1080p.dub-de.de.srt").targetPath)
+            .isEqualTo("Movies/T/Tabopi Dedu (2004) {tmdb-7}.1080p.dub-de.de.srt")
+        found(show)
+        assertThat(contentRenamer.suggestRename("Series/Kolu Pabi/Kolu.Pabi.S01E02.German.1080p.WEB.dub-de.mp4").targetPath)
+            .isEqualTo("Series-Shows/K/Kolu Pabi {tvdb-5}/Season 1/Kolu Pabi.S01E02.1080p.dub-de.mp4")
+    }
+
+    @Test
     fun shouldRenameAMovieWhoseTitleHoldsTheWordOfAnExtra() {
         found(MediaItem("The Bogabo Interview", year = 2014, type = MediaType.Movie, id = "{tmdb-3}"))
 

@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.springframework.stereotype.Component
 import boat.hoster.HosterGateway
 import boat.hoster.HosterTransfer
+import boat.hoster.Mediathek
 
 /**
  * Uploads the files of the transfers which are ready at their hoster to the library on the drive, one transfer at a
@@ -535,6 +536,8 @@ class DriveUploader(
      * size needs any traffic at all. Without a known hoster (null, e.g. its key was removed) the status stays as it is.
      */
     private fun withStatusForTraffic(transfer: Transfer, trafficInMB: Double?): Transfer? {
+        // the broadcasters have no limit
+        if (transfer.source == Mediathek.NAME) return transfer.takeIf { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
         if (trafficInMB == null) return transfer.takeIf { it.sizeInBytes == 0L && it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }
         val isEnough = trafficInMB > transfer.sizeInBytes / 1024.0 / 1024.0
         val isWaiting = transfer.transferStatus == TransferStatus.WAITING_FOR_TRAFFIC
@@ -587,7 +590,8 @@ class DriveUploader(
             // the name at the hoster, the target alone doesn't tell which file of the torrent it was
             log.info("[{}] -> [{}]", torrentFile.name, targetFilePath)
             var skipped = false
-            val succeeded = rcloneUploader.copyUrl(torrentFile.url, targetFilePath, torrentFile.filesize) { progress ->
+            val content = torrentFile.content
+            val succeeded = if (content != null) rcloneUploader.copyText(content, targetFilePath) else rcloneUploader.copyUrl(torrentFile.url, targetFilePath, torrentFile.filesize) { progress ->
                 if (progress.skipped) {
                     skipped = true
                     return@copyUrl
@@ -599,7 +603,10 @@ class DriveUploader(
                     updateUploadStatus(transferToBeDownloaded, remoteTorrent, tracker)
                 }
             }
-            if (!succeeded) {
+            if (!succeeded && content != null) {
+                // the video isn't downloaded again for its subtitles
+                log.warn("could not write [{}], the transfer goes on without it", targetFilePath)
+            } else if (!succeeded) {
                 failedUploads++
             }
             tracker.finishFile(index, skipped = skipped || !succeeded)

@@ -1,5 +1,6 @@
 package boat.reencode
 
+import boat.releases.DubbedVersion
 import boat.releases.ReleaseResolution
 import boat.releases.SeasonRelease
 import boat.releases.TorrentType
@@ -113,9 +114,14 @@ object LowQuality {
         return Group(path.substringBefore('/'), title, ReencodeEstimate.groupFolder(path), wanted)
     }
 
-    /** The height of the best version, null if one couldn't be read: that one may be better. */
-    private fun bestHeight(versions: List<Video>): Int? =
-        if (versions.any { it.height == null }) null else versions.maxOfOrNull { it.height!! }
+    /**
+     * The height of the best version, null if one couldn't be read: that one may be better. A dubbed version only counts
+     * without an original one, the duplicate cleaner deletes it then.
+     */
+    private fun bestHeight(all: List<Video>): Int? {
+        val versions = all.filterNot { DubbedVersion.isDubbed(it.file.relativePath) }.ifEmpty { all }
+        return if (versions.any { it.height == null }) null else versions.maxOfOrNull { it.height!! }
+    }
 
     private fun episodesOf(video: Video): List<Pair<Int, Int>> = SeasonRelease.episodesOf(video.file.relativePath.substringAfterLast('/'))
 

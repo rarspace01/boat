@@ -23,8 +23,11 @@ class HosterGateway(
     /** See [HosterConfiguration], the one with the lowest [MultifileHoster.getPrio] first. */
     multifileHosters: List<MultifileHoster>,
 ) : CacheStateLookup {
-    val multifileHosterList: List<MultifileHoster> = multifileHosters.sortedBy { it.getPrio() }
-    val multifileHosterListForDownloads: List<MultifileHoster> = multifileHosterList
+    val multifileHosterList: List<MultifileHoster> = multifileHosters.filter { it !is DirectLinkHoster }.sortedBy { it.getPrio() }
+    private val directLinkHosters: List<DirectLinkHoster> = multifileHosters.filterIsInstance<DirectLinkHoster>()
+
+    /** Also those which only take direct links. They get no torrents, so they are left out of the traffic and the slots. */
+    val multifileHosterListForDownloads: List<MultifileHoster> = multifileHosterList + directLinkHosters
 
     /** How long [hosterTransfers] reuses the list of the hosters, shorter in tests. */
     internal var transfersTtl: Duration = Caches.HOSTER_TRANSFERS
@@ -72,9 +75,11 @@ class HosterGateway(
      * 1. those where it can start now ([canStartAt]), if there is one; otherwise the transfer waits for a slot,
      * 2. of these, the best one ([bestOf]).
      * A cached torrent without seeders can only come from a hoster which has it cached and the traffic for it. Null if
-     * no hoster can take it. [transfers] are boat's transfers, those of a hoster count for its slots.
+     * no hoster can take it. A link a [DirectLinkHoster] takes always goes there. [transfers] are boat's transfers,
+     * those of a hoster count for its slots.
      */
     fun selectHoster(torrent: SearchHit, transfers: List<Transfer>): MultifileHoster? {
+        directLinkHosters.firstOrNull { it.takes(torrent.magnetUri) }?.let { return it }
         val trafficByHoster = getRemainingTrafficInMBByHoster()
         val takingTheSize = multifileHosterList.filter { takesTheSizeOf(torrent, it) }
         val withTraffic = takingTheSize.filter { hasTrafficFor(torrent, it, trafficByHoster) }
@@ -210,7 +215,7 @@ class HosterGateway(
     }
 
     fun getFiles(transfer: HosterTransfer): List<TorrentFile> {
-        val hoster = multifileHosterList.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == transfer.source }
+        val hoster = multifileHosterListForDownloads.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == transfer.source }
         return if (hoster != null) {
             hoster.getFiles(transfer)
         } else {
@@ -220,7 +225,7 @@ class HosterGateway(
     }
 
     fun delete(transfer: HosterTransfer) {
-        val hoster = multifileHosterList.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == transfer.source }
+        val hoster = multifileHosterListForDownloads.firstOrNull { multifileHoster: MultifileHoster -> multifileHoster.getName() == transfer.source }
         if (hoster != null) {
             log.info("Deleting torrent: {}", transfer)
             hoster.delete(transfer)
@@ -232,7 +237,7 @@ class HosterGateway(
 
     /** What the hoster of the [transfer] lists for it, by its remote id or its info hash. */
     fun findHosterTransfer(transfer: Transfer): HosterTransfer? {
-        val hoster = multifileHosterList.firstOrNull { it.getName() == transfer.source } ?: return null
+        val hoster = multifileHosterListForDownloads.firstOrNull { it.getName() == transfer.source } ?: return null
         val infoHash = MagnetUris.infoHash(transfer.uri)
         return hoster.getTransfers().firstOrNull { listed ->
             (!transfer.remoteId.isNullOrEmpty() && listed.remoteId == transfer.remoteId) ||

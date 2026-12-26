@@ -173,6 +173,23 @@ when TMDB/TVDB or the search engines really answered: if they can't be asked (no
 stays in the queue, the next entries go first and it is tried again after 15 minutes. Entries can be removed one
 by one or all at once on the progress page (`/boat/progress`), which lists the next 200.
 
+## Mediathek
+
+Among the releases of a selected movie or series the search lists what the German public broadcasters (ARD, ZDF, the regional
+ones, 3sat, KiKA, ...) have of it, rated and sorted like a cached torrent. A dubbed
+version comes after the other cached releases and is only recommended if there is nothing else. In the search for a season their single episodes
+come after the season packs. The programmes are from [MediathekViewWeb](https://mediathekviewweb.de). *Download* uploads the file straight
+from the broadcaster to the library, without a multifilehoster and its traffic. The subtitles of the broadcaster are
+converted to srt and put next to the video, with the colours of the speakers as far as the player shows them.
+
+Broadcasters number their episodes differently from TVDB. boat works out the episode of TVDB from the titles and names the file
+like it. If it isn't sure, it says so and the episode has to be entered (`S01E05`, the field suggests those of TVDB). Versions
+with audio description or sign language and trailers are left out, as are programmes which are only there as a stream (ORF, SRF, most of ARTE).
+A programme is listed in its original language if the broadcaster has it, else in German. A German version of a foreign title gets
+`.dub-de` in its file name: the queue and the subscriptions still look for the original, and the duplicate cleaner deletes the dubbed
+version once the original is there.
+The queue and the subscriptions don't use the Mediatheken. Many programmes can only be downloaded with a German address.
+
 ## Subscriptions to seasons
 
 The page of a season of a series (the `S2` link of a search result) has a *Subscribe* link. It opens a page which
@@ -195,7 +212,7 @@ of the ticked ones after a confirmation.
 
 `boat.rename.DuplicateCleaner` finds the same movie or episode more than once in the renamed library (same
 `{tmdb-…}`/`{tvdb-…}` id, same season and episode) and deletes the worse versions. It needs `ffprobe` (see
-requirements): the version with the higher resolution wins. At the same resolution the version with the higher quality
+requirements): a version marked as dubbed (`.dub-de`, see [Mediathek](#mediathek)) loses against a complete one without the mark. Then the version with the higher resolution wins. At the same resolution the version with the higher quality
 bitrate wins: its bitrate divided by what its codec needs for the same picture quality compared with H.264 (HEVC about
 55%, AV1 45%, VP9 60%, xvid/DivX 190%, MPEG-2 230%, ...), so a HEVC file with 2.2 Mbit/s is worth an H.264 file with
 4 Mbit/s. The values are rules of thumb (`DuplicateCleaner.CODEC_BITRATE_NEEDS`). The better codec has a head start of 20%

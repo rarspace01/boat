@@ -231,7 +231,7 @@ object TorrentRating {
             searchRating *= EARLY_RELEASE_RATING_FACTOR
             debugAdditional += "📼"
         }
-        if (isTooSmall(torrentName, torrent.sizeInMB)) {
+        if (isTooSmall(torrent)) {
             searchRating *= TOO_SMALL_RATING_FACTOR
             debugAdditional += "🪶"
         }
@@ -368,6 +368,18 @@ object TorrentRating {
         if (sizeInMB <= 0) return false
         return minimumSizeInMB(torrentName)?.let { sizeInMB < it } ?: false
     }
+
+    /** Not a file of a broadcaster: that is no fake, and its size is only an estimate. */
+    fun isTooSmall(hit: SearchHit): Boolean = !hit.isFromBroadcaster && isTooSmall(hit.name, hit.sizeInMB)
+
+    /**
+     * The rated [torrents] in the order of the search results: releases of another year than the selected title last, even
+     * the cached ones, then the cached ones first, of those the dubbed ones ([SearchHit.isDubbed]) last, each group by its rating.
+     */
+    fun bestFirst(torrents: List<SearchHit>, mediaYear: Int?): List<SearchHit> = torrents.sortedWith(
+        compareBy<SearchHit> { yearMatchOf(it.name, mediaYear) == YearMatch.MISMATCH }
+            .thenByDescending { it.cached.isNotEmpty() }.thenBy { it.isDubbed }.then(TorrentComparator)
+    )
 
     /**
      * What a lowercase name says behind the title, from its year or resolution on. Empty if it has neither, or for a

@@ -33,7 +33,7 @@ internal class SearchControllerFormParametersTest {
     @BeforeEach
     fun setUp() {
         every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns emptyList()
-        every { libraryIndex.findExistingFilesOf(any(), any(), any(), any(), any()) } returns emptyList()
+        every { libraryIndex.findExistingFilesOf(any(), any(), any(), any(), any(), withDubbed = any()) } returns emptyList()
     }
 
     @Test
@@ -91,7 +91,7 @@ internal class SearchControllerFormParametersTest {
 
     @Test
     fun shouldOfferTheSearchWithTheMediaOfTheFilesFound() {
-        every { libraryIndex.findExistingFilesOf("Kolu Pabi", "{tvdb-5}", 2, 3, TorrentType.SERIES_SHOWS) } returns listOf("Series-Shows/K/Kolu Pabi/Season 2/Kolu Pabi.S02E03.mkv")
+        every { libraryIndex.findExistingFilesOf("Kolu Pabi", "{tvdb-5}", 2, 3, TorrentType.SERIES_SHOWS, withDubbed = true) } returns listOf("Series-Shows/K/Kolu Pabi/Season 2/Kolu Pabi.S02E03.mkv")
 
         val html = searchController.queryPage(null, "Kolu Pabi", null, null, "{tvdb-5}", "Series", 2, 2001, 3)
 
@@ -101,7 +101,7 @@ internal class SearchControllerFormParametersTest {
 
     @Test
     fun shouldOfferTheSearchWithoutMediaOfTheFilesFound() {
-        every { libraryIndex.findExistingFilesOf("Kuvelo", null, null, null) } returns listOf("Movies/K/Kuvelo.mkv")
+        every { libraryIndex.findExistingFilesOf("Kuvelo", null, null, null, withDubbed = true) } returns listOf("Movies/K/Kuvelo.mkv")
 
         assertThat(searchController.queryPage(null, "Kuvelo", null, null, null, null, null)).contains("<a href=\"?q=Kuvelo\" class=\"button\">Search anyway</a>")
     }

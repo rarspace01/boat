@@ -17,6 +17,10 @@ import boat.download.TransferCommands
 import boat.core.ConfigurationService
 import boat.transfer.TransferService
 import boat.search.SearchHit
+import boat.mediathek.MediathekEntry
+import boat.mediathek.MediathekSearch
+import boat.media.TheTVDBService.EpisodeTitle
+import boat.search.TorrentRating
 import boat.search.TorrentSearchEngineService
 import io.mockk.every
 import io.mockk.mockk
@@ -403,5 +407,96 @@ internal class SearchControllerTest {
         assertThat(SearchController.missingEpisodesOf(SearchHit("Kn", name = "Dobi S04E01", fileNames = files), aired)).isNull()
         assertThat(SearchController.recommendedIndex(listOf(incomplete, complete), null, aired)).isEqualTo(1)
         assertThat(SearchController.recommendedIndex(listOf(incomplete, complete), null)).isEqualTo(0)
+    }
+
+    // ---- the Mediatheken
+
+    private val file = "https://nrodlzdf-a.akamaihd.net/%s_p37v17.mp4"
+
+    /** The page of a search which finds [torrents] and [result], the position of each name in it tells the order. */
+    private fun pageWithMediathek(
+        torrents: List<SearchHit>, result: MediathekSearch.Result, type: MediaType, title: String?, searchString: String?, season: Int? = null, year: Int? = 2010,
+    ): String {
+        val mediathek = mockk<MediathekSearch> { every { search(any(), any(), any(), any(), any(), any()) } returns result }
+        every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns torrents
+        every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns MediaItem("Kolu Pabi", "Kolu Pabi", year, type, "{tvdb-5}")
+        every { mediaProxyService.seriesNames(any()) } returns emptyList()
+        every { mediaProxyService.airedEpisodes(any()) } returns null
+        every { libraryIndex.findExistingFilesOf(any(), any(), any(), any(), any(), any()) } returns emptyList()
+        return SearchController(
+            torrentSearchEngineService, mediaProxyService, libraryIndex, mockk<TransferCommands>(), mockk<QueueService>(), mockk<DownloadMonitor>(),
+            mediathekSearch = mediathek,
+        ).queryPage(null, title, null, searchString, "{tvdb-5}", type.name, season, year)
+    }
+
+    private fun torrent(name: String, sizeInMB: Double, cached: Boolean, search: String) = TorrentRating.evaluateRating(
+        SearchHit(name = name, sizeInMB = sizeInMB, seeder = 50, leecher = 5, magnetUri = "magnet:?xt=urn:btih:" + "%040x".format(name.hashCode()), cached = if (cached) listOf("Premiumize") else emptyList()),
+        search, mediaYear = 2010,
+    )
+
+    private fun assertOrder(html: String, vararg names: String) {
+        assertThat(html).contains(*names)
+        assertThat(names.map { html.indexOf(">$it<") }).isSorted().doesNotContain(-1)
+    }
+
+    @Test
+    fun shouldSortTheMediathekLikeCachedTorrents() {
+        val search = "Kolu Pabi 2010"
+        val torrents = listOf(
+            torrent("Kolu.Pabi.2010.2160p.WEB.x265", 14000.0, cached = true, search), torrent("Kolu.Pabi.2010.720p.WEB.x264", 900.0, cached = true, search),
+            torrent("Kolu.Pabi.2010.1080p.BluRay.x264", 9000.0, cached = false, search),
+        )
+        val hit = MediathekSearch.Hit(MediathekEntry("ZDF", "Der Kolu", file.format("a"), sizeInMB = 4000.0))
+        val html = pageWithMediathek(torrents, MediathekSearch.Result(listOf(hit), names = listOf("Kolu Pabi", "Der Kolu")), MediaType.Movie, null, search)
+
+        assertThat(html).contains("4 releases", "⚡ Mediathek", "✅ trusted")
+        assertOrder(html, "Kolu.Pabi.2010.2160p.WEB.x265", "Der Kolu", "Kolu.Pabi.2010.720p.WEB.x264", "Kolu.Pabi.2010.1080p.BluRay.x264")
+        assertThat(html.split("Recommended")).hasSize(2)
+    }
+
+    @Test
+    fun shouldSortADubbedVersionAfterTheCachedOnesAndOnlyRecommendItAlone() {
+        val search = "Kolu Pabi 2010"
+        val small = torrent("Kolu.Pabi.2010.720p.WEB.x264", 900.0, cached = true, search)
+        val notCached = torrent("Kolu.Pabi.2010.1080p.BluRay.x264", 9000.0, cached = false, search)
+        val dubbed = MediathekSearch.Result(
+            listOf(MediathekSearch.Hit(MediathekEntry("ZDF", "Der Kolu", file.format("a"), sizeInMB = 4000.0), isDubbed = true)), names = listOf("Kolu Pabi"),
+        )
+        fun page(vararg torrents: SearchHit) = pageWithMediathek(torrents.toList(), dubbed, MediaType.Movie, null, search)
+        fun recommended(html: String) = html.substringBefore("Recommended").substringAfterLast("<strong>").substringBefore("<")
+
+        val html = page(small, notCached)
+        assertOrder(html, "Kolu.Pabi.2010.720p.WEB.x264", "Der Kolu", "Kolu.Pabi.2010.1080p.BluRay.x264")
+        assertThat(recommended(html)).isEqualTo("Kolu.Pabi.2010.720p.WEB.x264")
+        val withoutCached = page(notCached)
+        assertOrder(withoutCached, "Der Kolu", "Kolu.Pabi.2010.1080p.BluRay.x264")
+        assertThat(recommended(withoutCached)).isEqualTo("Kolu.Pabi.2010.1080p.BluRay.x264")
+        assertThat(recommended(page())).isEqualTo("Der Kolu")
+        // the name of a torrent doesn't count
+        assertThat(small.copy(name = "Kolu.Pabi.2010.dub-de").isDubbed).isFalse()
+    }
+
+    @Test
+    fun shouldRateTheMediathekByTheNameWhichWasSearchedAndNeverAsTooSmall() {
+        val search = "Der Kolu 2010"
+        val hit = MediathekSearch.Hit(MediathekEntry("ZDF", "Der Kolu", file.format("a"), sizeInMB = 300.0))
+        val result = MediathekSearch.Result(listOf(hit), names = listOf("Kolu Pabi", "Der Kolu"))
+        val rated = MediathekHits(result, "Kolu Pabi", "{tmdb-1}", MediaType.Movie, 2010, search).rated.single()
+
+        assertThat(rated.name).isEqualTo("Der.Kolu.2010.German.1080p.WEB")
+        assertThat(rated.debugRating).doesNotContain("🪶")
+        assertThat(pageWithMediathek(emptyList(), result, MediaType.Movie, null, search)).contains("1 releases", "Recommended").doesNotContain("Far too small")
+    }
+
+    @Test
+    fun shouldShowTheEpisodesOfTheMediathekAfterTheSeasonPacksAndTheUncertainOnesLast() {
+        val search = "Kolu Pabi S02"
+        fun hit(name: String, episode: Int?) =
+            MediathekSearch.Hit(MediathekEntry("ZDF", name, file.format(name), sizeInMB = 1000.0), episode?.let { EpisodeTitle(2, it, listOf(name)) })
+        val result = MediathekSearch.Result(listOf(hit("Unklar", null), hit("Daca", 3)), listOf(EpisodeTitle(2, 3, listOf("Daca"))), names = listOf("Kolu Pabi"))
+        val html = pageWithMediathek(listOf(torrent("Kolu.Pabi.S02.1080p.WEB.x264", 9000.0, cached = false, search)), result, MediaType.Series, "Kolu Pabi", null, season = 2)
+
+        assertOrder(html, "Kolu.Pabi.S02.1080p.WEB.x264", "S02E03 Daca", "Unklar")
+        assertThat(html).contains("3 releases", "id=\"mediathekEpisodes\"", "Not sure which episode")
     }
 }
