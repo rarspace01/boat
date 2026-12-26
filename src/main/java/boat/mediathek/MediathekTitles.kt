@@ -10,24 +10,34 @@ internal object MediathekTitles {
 
     /** Versions with another sound or picture than the programme itself, and what is only about it. */
     private val otherVersion = Regex(
-        "audiodeskription|hörfassung|hörfilm|gebärdensprache|klare sprache|\\btrailer\\b|\\bteaser\\b|originalversion|\\(ov\\)|\\bomu\\b|\\bmaking[ -]of\\b",
+        "audiodeskription|hörfassung|hörfilm|gebärdensprache|klare sprache|\\btrailer\\b|\\bteaser\\b|originalversion|\\(ov\\)|\\bomu\\b|\\bmaking[ -]of\\b|\\((?:AD|OV|OmU|Englisch|Französisch|mit Untertiteln?)\\)",
         RegexOption.IGNORE_CASE,
     )
 
-    data class Parsed(val title: String, val season: Int?, val episode: Int?, val firstShown: Int?)
+    /** What it is, where from and when, behind the title of a movie: "- Spielfilm, Frankreich/Italien 1990". Some are cut off. */
+    private val origin = Regex("\\s+[-–]\\s+(?:Spiel|Fernseh|Dokumentar|Kinder|Animations|Zeichentrick|Trick|Märchen|Kurz)film(?:,| von ).*$")
+    private val year = Regex("(?<!\\d)(?:19|20)\\d{2}(?!\\d)")
+    private val yearInBrackets = Regex("\\s*\\(((?:19|20)\\d{2})\\)$")
+
+    /** [fullTitle] is the title with the name of the topic, "Some Agent - The Job" of the topic "Some Agent". */
+    data class Parsed(
+        val title: String, val season: Int?, val episode: Int?, val firstShown: Int?, val fullTitle: String = title, val madeIn: List<Int> = emptyList(),
+    )
 
     fun isOtherVersion(title: String): Boolean = otherVersion.containsMatchIn(title)
 
     fun parse(rawTitle: String, topic: String): Parsed {
         val number = numbers.find(rawTitle)
-        val withoutNumbers = rawTitle.replace(numbers, "").trim()
+        val allOfTheTitle = rawTitle.replace(numbers, "").trim()
+        val madeIn = (origin.find(allOfTheTitle) ?: yearInBrackets.find(allOfTheTitle))?.let { found -> year.findAll(found.value).map { it.value.toInt() }.toList() }.orEmpty()
+        val withoutNumbers = allOfTheTitle.replace(origin, "").replace(yearInBrackets, "").trim().ifEmpty { allOfTheTitle }
         val firstShown = retro.find(withoutNumbers)?.groupValues?.get(1)?.toInt()
         val topicPattern = Regex.escape(topic.trim())
         val title = withoutNumbers.replace(retro, "")
             .replace(Regex("^$topicPattern\\s*[:–-]\\s+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\s+[:–-]\\s+$topicPattern$", RegexOption.IGNORE_CASE), "")
             .replace(episodePrefix, "").trim()
-        return Parsed(title.ifEmpty { withoutNumbers }, number?.groupValues?.get(1)?.toInt(), number?.groupValues?.get(2)?.toInt(), firstShown)
+        return Parsed(title.ifEmpty { withoutNumbers }, number?.groupValues?.get(1)?.toInt(), number?.groupValues?.get(2)?.toInt(), firstShown, withoutNumbers, madeIn)
     }
 
     /** The same title, written apart or together, without accents and punctuation. */

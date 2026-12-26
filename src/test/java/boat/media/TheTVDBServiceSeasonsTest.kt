@@ -71,6 +71,22 @@ internal class TheTVDBServiceSeasonsTest {
     }
 
     @Test
+    fun shouldReadTheGermanNames() {
+        assertThat(service.parseTranslation("""{"data":{"name":"Kolu","aliases":["Pabi","Kolu"],"language":"deu"}}""")).containsExactly("Kolu", "Pabi")
+        assertThat(service.parseTranslation("""{"data":{"name":null}}""")).isEmpty()
+        assertThat(service.parseTranslation("""{"status":"failure","data":null}""")).isEmpty()
+    }
+
+    @Test
+    fun shouldReadTheGermanTitlesOfTmdb() {
+        val tmdb = TheMovieDataBaseService(boat.core.HttpHelper())
+        assertThat(tmdb.parseGermanTitles("""{"title":"Der Pabi","alternative_titles":{"titles":[{"iso_3166_1":"DE","title":"Kolu"},{"iso_3166_1":"US","title":"The Pabi"}]}}"""))
+            .containsExactly("Der Pabi", "Kolu")
+        assertThat(tmdb.parseGermanTitles("""{"name":"Pabi","alternative_titles":{"results":[{"iso_3166_1":"AT","title":"Kolu"}]}}""")).containsExactly("Pabi", "Kolu")
+        assertThat(tmdb.parseGermanTitles("""{"success":false}""")).isEmpty()
+    }
+
+    @Test
     fun shouldReadTheNamesOfTheEpisodes() {
         val page = """{"data":{"episodes":[{"seasonNumber":1,"number":1,"name":"Alu","aired":"2009-03-01"},{"seasonNumber":1,"number":2,"name":null},
             {"seasonNumber":0,"number":1,"name":"Special"}]},"links":{"next":null}}"""

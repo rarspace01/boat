@@ -343,7 +343,7 @@ class SearchController(
         p(classes = "searching muted") { +"Searching the torrent sites for “$searchString”…" }
         flush()
         val mediathek = if (mediathekSearch == null || mediaId == null || mediaType == null) null
-        else Parallel.async { searchMediathek(mediathekSearch, title, mediaId, mediaType, filter) }
+        else Parallel.async { searchMediathek(mediathekSearch, title, mediaId, mediaType, filter, mediaYear) }
         val allFound = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
         val filtered = filter?.let { seriesReleases.ofTheEntry(allFound, it.title, it.remoteMediaId, it.season, it.episode) }
         val shown = filtered?.releases ?: allFound
@@ -396,10 +396,10 @@ class SearchController(
 
     /** What the Mediatheken have of the title with its name, null if it is unknown. A failure doesn't take the releases with it. */
     private fun searchMediathek(
-        search: MediathekSearch, title: String?, mediaId: String, mediaType: boat.media.MediaType, filter: ReleaseFilter?,
+        search: MediathekSearch, title: String?, mediaId: String, mediaType: boat.media.MediaType, filter: ReleaseFilter?, year: Int?,
     ): Pair<String, MediathekSearch.Result>? = runCatching {
         val name = title ?: mediaProxyService.findByRemoteMediaId(mediaId, mediaType = mediaType)?.title ?: return null
-        name to search.search(name, mediaType, mediaId, filter?.season, filter?.episode)
+        name to search.search(name, mediaType, mediaId, filter?.season, filter?.episode, year)
     }.onFailure { logger.warn("the search of the Mediatheken failed: {}", it.toString()) }.getOrNull()
 
     /** The releases of a season ([episode] if not null) of a series to show, see [SeriesReleases]. */

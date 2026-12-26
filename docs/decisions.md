@@ -87,6 +87,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 
 - The programmes come from MediathekViewWeb, which lists all public broadcasters. Only plain mp4 files at the servers in
   `MediathekLinks` are taken. ORF, SRF and most of ARTE only have streams (m3u8), which `rclone copyurl` can't copy.
+- The titles of TMDB are the English ones, the broadcasters use the German one, so that is asked for too (`germanTitles`). The title
+  has to be the same, words around it aren't guessed. The year in it, if there is one, rules out remakes.
 - It is picked by hand only. `MediathekSearch` is no `TorrentSearchEngine`, so the queue and the subscriptions never use it.
 - The `Mediathek` hoster is a `DirectLinkHoster`: it gets the links it takes and no torrents, and its traffic and slots don't
   count for the queue. What it lists are boat's own transfers, there is nothing to delete at the broadcaster.

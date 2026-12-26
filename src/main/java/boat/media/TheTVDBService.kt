@@ -214,6 +214,23 @@ class TheTVDBService internal constructor(
         return result
     }
 
+    /** The German name of a series and its German aliases, empty if TVDB has none. */
+    fun germanNames(id: String): List<String> {
+        val jwtToken = getToken() ?: return emptyList()
+        return parseTranslation(httpHelper.getPage("$baseUrl/series/${urlEncode(id)}/translations/deu", null, mapOf("Authorization" to "Bearer $jwtToken")))
+    }
+
+    fun parseTranslation(pageContent: String?): List<String> {
+        if (pageContent.isNullOrBlank()) return emptyList()
+        return try {
+            val data = JsonParser.parseString(pageContent).asJsonObject["data"].asJsonObject
+            val aliases = data["aliases"]?.takeIf { it.isJsonArray }?.asJsonArray?.toList().orEmpty()
+            (listOf(data["name"]) + aliases).filter { it != null && it.isJsonPrimitive }.map { it.asString }.filter { it.isNotBlank() }.distinct()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     /** An episode of the aired order with its [names], the German one first if TVDB has it, then the original one. */
     data class EpisodeTitle(val season: Int, val episode: Int, val names: List<String>, val aired: LocalDate? = null)
 

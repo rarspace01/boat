@@ -13,6 +13,7 @@ import com.google.gson.JsonParser
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.abs
 
 /**
  * Searches the Mediatheken of the public broadcasters at MediathekViewWeb, which lists all of them. It is no
@@ -28,13 +29,18 @@ class MediathekSearch(private val httpHelper: HttpHelper, private val mediaProxy
     /** [couldSearch] is false if the Mediatheken couldn't be asked. [episodes] are all of the series, to pick one of them. */
     data class Result(val hits: List<Hit>, val episodes: List<EpisodeTitle> = emptyList(), val couldSearch: Boolean = true)
 
-    /** The programmes of the movie or series [title], of a series only those of the [season] and [episode] and the uncertain ones. */
-    fun search(title: String, type: MediaType, remoteMediaId: String?, season: Int? = null, episode: Int? = null): Result {
+    /**
+     * The programmes of the movie or series [title], also under its German titles, which the broadcasters use. Of a series
+     * only those of the [season] and [episode] and the uncertain ones, not a movie which was made in another [year].
+     */
+    fun search(title: String, type: MediaType, remoteMediaId: String?, season: Int? = null, episode: Int? = null, year: Int? = null): Result {
         val isSeries = type == MediaType.Series
-        val name = title.replace(YEAR_SUFFIX, "").trim()
-        if (name.isEmpty()) return Result(emptyList())
-        val page = httpHelper.getPage(API_URL, query(name, isSeries), null, HttpHelper.SHORT_TIMEOUT)
-        val programmes = parse(page, name, isSeries) ?: return Result(emptyList(), couldSearch = false)
+        val names = (listOf(title) + remoteMediaId?.let { mediaProxyService.germanTitles(it, type) }.orEmpty())
+            .map { it.replace(YEAR_SUFFIX, "").trim() }.filter { MediathekTitles.key(it).isNotEmpty() }.distinctBy(MediathekTitles::key)
+        if (names.isEmpty()) return Result(emptyList())
+        val page = httpHelper.getPage(API_URL, query(names, isSeries), null, HttpHelper.SHORT_TIMEOUT)
+        val programmes = parse(page, names, isSeries)?.filter { isSeries || year == null || it.madeIn.isEmpty() || it.madeIn.any { made -> abs(made - year) <= MAX_YEARS_APART } }
+            ?: return Result(emptyList(), couldSearch = false)
         if (!isSeries || programmes.isEmpty()) return Result(programmes.sortedByDescending { it.sizeInMB }.map { Hit(it) })
         val episodes = remoteMediaId?.let { mediaProxyService.episodeTitles(it) }.orEmpty()
         val hits = MediathekEpisodes.assign(programmes, episodes).map { (entry, found) -> Hit(entry, found) }
@@ -43,9 +49,13 @@ class MediathekSearch(private val httpHelper: HttpHelper, private val mediaProxy
         return Result(hits, episodes)
     }
 
-    private fun query(name: String, isSeries: Boolean): String {
-        val field = JsonArray().apply { add(if (isSeries) "topic" else "title") }
-        val queries = JsonArray().apply { add(JsonObject().apply { add("fields", field); addProperty("query", name) }) }
+    /** Several names in the same field: one of them has to match. */
+    private fun query(names: List<String>, isSeries: Boolean): String {
+        val queries = JsonArray()
+        names.forEach { name ->
+            val field = JsonArray().apply { add(if (isSeries) "topic" else "title") }
+            queries.add(JsonObject().apply { add("fields", field); addProperty("query", name) })
+        }
         return JsonObject().apply {
             add("queries", queries)
             addProperty("sortBy", "timestamp")
@@ -57,21 +67,25 @@ class MediathekSearch(private val httpHelper: HttpHelper, private val mediaProxy
         }.toString()
     }
 
-    /** The programmes of a page which are the series or movie [name] and can be downloaded, null for no usable answer. */
-    internal fun parse(page: String, name: String, isSeries: Boolean): List<MediathekEntry>? {
+    /** The programmes of a page which are the series or movie of one of the [names] and can be downloaded, null for no usable answer. */
+    internal fun parse(page: String, names: List<String>, isSeries: Boolean): List<MediathekEntry>? {
         val results = try {
             JsonParser.parseString(page).asJsonObject["result"].asJsonObject["results"].asJsonArray
         } catch (e: Exception) {
             logger.warn("no usable answer of the Mediathek search: {}", e.javaClass.simpleName)
             return null
         }
-        return results.mapNotNull { element -> runCatching { entryOf(element.asJsonObject, name, isSeries) }.getOrNull() }
+        return results.mapNotNull { element -> runCatching { entryOf(element.asJsonObject, names, isSeries) }.getOrNull() }
             // the same programme is listed for several channels
-            .groupBy { listOf(MediathekTitles.key(it.title), it.season, it.episode, it.firstShown) + if (isSeries && it.season != null) emptyList() else listOf(it.minutes) }
+            .groupBy {
+                // the title of a movie is the same here, with or without the name of the series of movies
+                if (isSeries) listOf(MediathekTitles.key(it.title), it.season, it.episode, it.firstShown, if (it.season == null) it.minutes else null)
+                else listOf(it.madeIn, it.minutes)
+            }
             .values.map { same -> same.maxWith(compareBy({ it.height ?: 0 }, { if (it.subtitleUrl != null) 1 else 0 }, { it.sizeInMB })) }
     }
 
-    private fun entryOf(json: JsonObject, name: String, isSeries: Boolean): MediathekEntry? {
+    private fun entryOf(json: JsonObject, names: List<String>, isSeries: Boolean): MediathekEntry? {
         fun text(field: String) = json[field]?.takeIf { !it.isJsonNull }?.asString.orEmpty()
         val channel = text("channel")
         val topic = text("topic")
@@ -81,7 +95,8 @@ class MediathekSearch(private val httpHelper: HttpHelper, private val mediaProxy
         if (MediathekTitles.isOtherVersion(rawTitle)) return null
         val parsed = MediathekTitles.parse(rawTitle, topic)
         // the search also finds titles which only share words with the name
-        if (!MediathekTitles.isSame(if (isSeries) topic else parsed.title, name)) return null
+        val titles = if (isSeries) listOf(topic) else listOf(parsed.title, parsed.fullTitle)
+        if (names.none { name -> titles.any { MediathekTitles.isSame(it, name) } }) return null
         val hd = text("url_video_hd").takeIf(MediathekLinks::isVideoFile)
         val url = hd ?: text("url_video").takeIf(MediathekLinks::isVideoFile) ?: return null
         val normalSize = (json["size"]?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0) / 1024 / 1024
@@ -91,6 +106,7 @@ class MediathekSearch(private val httpHelper: HttpHelper, private val mediaProxy
             minutes = (json["duration"]?.takeIf { !it.isJsonNull }?.asInt ?: 0) / 60,
             // only the size of the normal file is listed
             sizeInMB = if (hd != null && hd != text("url_video")) normalSize * HD_SIZE_FACTOR else normalSize,
+            madeIn = parsed.madeIn,
             description = text("description"),
             subtitleUrl = text("url_subtitle").takeIf(MediathekLinks::isSubtitle),
         )
@@ -100,6 +116,9 @@ class MediathekSearch(private val httpHelper: HttpHelper, private val mediaProxy
         const val API_URL = "https://mediathekviewweb.de/api/query"
         private const val MAX_RESULTS = 500
         private const val MIN_EPISODE_SECONDS = 5 * 60
+
+        /** The year of a movie is the one it was made in or the one it came out in. */
+        private const val MAX_YEARS_APART = 2
         private const val MIN_MOVIE_SECONDS = 60 * 60
 
         /** An HD file has up to twice the size of the normal one. */

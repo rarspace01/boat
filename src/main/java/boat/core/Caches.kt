@@ -30,7 +30,7 @@ object Caches {
 
     /**
      * The details of a title which are asked for one by one (`MediaProxyService`): the season count and the season
-     * names of a series, the names of its episodes, the IMDb id of a series, the theatrical years of a movie.
+     * names of a series, the names of its episodes, the German titles, the IMDb id of a series, the theatrical years of a movie.
      */
     val MEDIA_DETAILS: Duration = Duration.ofDays(1)
 

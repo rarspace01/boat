@@ -248,6 +248,27 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
         }.getOrNull()
     }
 
+    /** The German titles of a movie or series, the one of TMDB first, then the others of the German speaking countries. */
+    fun germanTitles(id: String, mediaType: MediaType): List<String> {
+        val path = if (mediaType == MediaType.Series) "tv" else "movie"
+        return parseGermanTitles(getPage("$apiRootUrl/$path/${urlEncode(id)}?language=de-DE&append_to_response=alternative_titles&api_key=$apiKey"))
+    }
+
+    fun parseGermanTitles(pageContent: String?): List<String> {
+        if (pageContent.isNullOrBlank()) return emptyList()
+        fun JsonObject.text(field: String) = this[field]?.takeIf { it.isJsonPrimitive }?.asString
+        return try {
+            val details = JsonParser.parseString(pageContent).asJsonObject
+            // a movie has them as "titles", a series as "results"
+            val others = details["alternative_titles"]?.takeIf { it.isJsonObject }?.asJsonObject?.let { it["titles"] ?: it["results"] }
+                ?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { title -> title.isJsonObject }?.asJsonObject }.orEmpty()
+                .filter { it.text("iso_3166_1") in GERMAN_SPEAKING_COUNTRIES }.map { it.text("title") }
+            (listOf(details.text("title") ?: details.text("name")) + others).filterNotNull().filter { it.isNotBlank() }.distinct()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     fun parseDetailsPage(pageContent: String?, mediaType: MediaType): MediaItem? {
         if (pageContent.isNullOrBlank()) return null
         return try {
@@ -329,6 +350,8 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
 
 
     companion object {
+        private val GERMAN_SPEAKING_COUNTRIES = setOf("DE", "AT", "CH")
+
         const val REQUESTS_PER_SECOND = 40
         private val MAX_WAIT_FOR_TURN: Duration = Duration.ofMinutes(2)
         private const val TOO_MANY_REQUESTS = 429

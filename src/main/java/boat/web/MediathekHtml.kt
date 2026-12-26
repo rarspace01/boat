@@ -65,6 +65,7 @@ private fun FlowContent.mediathekHit(hit: MediathekSearch.Hit, title: String, me
                 if (entry.subtitleUrl != null) span(classes = "chip") { +"subtitles" }
                 +listOfNotNull(
                     entry.channel,
+                    entry.madeIn.takeIf { it.isNotEmpty() }?.joinToString("/"),
                     if (entry.season != null && entry.episode != null) "there ${number(entry.season, entry.episode)}" else null,
                     entry.minutes.takeIf { it > 0 }?.let { "$it min" },
                     entry.date?.let { "online since $it" },

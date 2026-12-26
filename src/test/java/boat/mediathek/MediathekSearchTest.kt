@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test
 internal class MediathekSearchTest {
 
     private val httpHelper: HttpHelper = mockk()
-    private val media: MediaProxyService = mockk()
+    private val media: MediaProxyService = mockk { every { germanTitles(any(), any()) } returns emptyList() }
     private val search = MediathekSearch(httpHelper, media)
 
     private fun result(title: String, topic: String = "Kolu Pabi", channel: String = "ZDF", url: String = "https://nrodlzdf-a.akamaihd.net/a_3360k_p36v17.mp4", hd: String = "", subtitle: String = "") =
@@ -54,6 +54,28 @@ internal class MediathekSearchTest {
     }
 
     @Test
+    fun shouldFindAMovieByItsGermanTitle() {
+        every { media.germanTitles("{tmdb-1}", MediaType.Movie) } returns listOf("Agent Kolu - Der Pabi", "Der Pabi")
+        val body = io.mockk.slot<String>()
+        every { httpHelper.getPage(MediathekSearch.API_URL, capture(body), null, any()) } returns """{"result":{"results":[${listOf(
+            result("Agent Kolu - Der Pabi", topic = "Agent Kolu"), result("Agent Kolu - Der Pabi (Englisch)", topic = "Agent Kolu"),
+            result("Agent Kolu - Der Pabi", topic = "Movies", channel = "3Sat"),
+            result("Agent Kolu - Der andere", topic = "Agent Kolu"),
+        ).joinToString(",")}]}}"""
+
+        assertThat(search.search("The Pabi", MediaType.Movie, "{tmdb-1}").hits.map { it.entry.title }).containsExactly("Der Pabi")
+        assertThat(body.captured).contains("\"The Pabi\"", "\"Der Pabi\"", "\"Agent Kolu - Der Pabi\"")
+    }
+
+    @Test
+    fun shouldLeaveOutARemakeOfAnotherYear() {
+        answers(result("Kolu - Spielfilm, Frankreich/Italien 1990"), result("Kolu - Spielfilm, USA 2019"), result("Kolu - Spielfilm, Irland/"))
+
+        assertThat(search.search("Kolu", MediaType.Movie, null, year = 1991).hits.map { it.entry.madeIn }).containsExactlyInAnyOrder(listOf(1990), emptyList())
+        assertThat(search.search("Kolu", MediaType.Movie, null).hits).hasSize(3)
+    }
+
+    @Test
     fun shouldTellAFailureFromNothingFound() {
         answers()
         assertThat(search.search("Kolu", MediaType.Movie, null).couldSearch).isTrue()
@@ -63,7 +85,10 @@ internal class MediathekSearchTest {
 
     @Test
     fun shouldReadTheTitles() {
-        assertThat(MediathekTitles.parse("Alu - Retro-Folge von 1997 (S10/E02)", "Kolu Pabi")).isEqualTo(MediathekTitles.Parsed("Alu", 10, 2, 1997))
+        assertThat(MediathekTitles.parse("Alu - Retro-Folge von 1997 (S10/E02)", "Kolu Pabi")).isEqualTo(MediathekTitles.Parsed("Alu", 10, 2, 1997, "Alu - Retro-Folge von 1997"))
+        assertThat(MediathekTitles.parse("Kolu - Final Cut - Spielfilm, USA 1979/2019", "Films")).isEqualTo(MediathekTitles.Parsed("Kolu - Final Cut", null, null, null, madeIn = listOf(1979, 2019)))
+        assertThat(MediathekTitles.parse("Kolu (2019)", "Films").madeIn).containsExactly(2019)
+        listOf("Kolu (AD)", "Kolu (Englisch)", "Kolu (mit Untertitel)").forEach { assertThat(MediathekTitles.isOtherVersion(it)).describedAs(it).isTrue() }
         assertThat(MediathekTitles.parse("Kolu Pabi: Folge 12: Alu", "Kolu Pabi").title).isEqualTo("Alu")
         assertThat(MediathekTitles.parse("Alu - Kolu Pabi", "Kolu Pabi").title).isEqualTo("Alu")
         assertThat(MediathekTitles.parse("Kolu Pabi", "Kolu Pabi").title).isEqualTo("Kolu Pabi")

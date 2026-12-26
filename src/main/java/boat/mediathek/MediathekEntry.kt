@@ -17,6 +17,8 @@ data class MediathekEntry(
     val minutes: Int = 0,
     /** About, 0 if unknown. */
     val sizeInMB: Double = 0.0,
+    /** The years a movie was made in as far as its title tells them ("Spielfilm, USA 1979/2019"). */
+    val madeIn: List<Int> = emptyList(),
     val description: String = "",
     /** The subtitles of the broadcaster, null if there are none boat can convert. */
     val subtitleUrl: String? = null,
