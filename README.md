@@ -240,7 +240,7 @@ median, 95th percentile and maximum per file). Look at the log, then run `delete
 ## Unwanted files
 
 *Unwanted files* in the admin panel lists every file among the movies and series which are neither videos nor subtitles, by
-their type: what is left of discs (`clpi`, `mpls`, `bdmv`, `ifo`, `vob`, ...), images, `nfo` and other texts, archives and disc
+their type: what is left of discs (`clpi`, `mpls`, `bdmv`, `ifo`, `vob`, ...) and of their copy protection (`cer`, `tbl`, `lst`, `cci`, ...), images, `nfo` and other texts, archives and disc
 images, leftovers of downloads. The button deletes all files of the ticked types after a confirmation, also those of a
 disc or an archive which is the only copy of a movie: untick `vob`, `iso`, `rar` or `zip` to keep them. Files of unknown types are neither listed nor
 deleted. The page shows each file as it is deleted, closing it stops the deletion. *Empty folders* removes the

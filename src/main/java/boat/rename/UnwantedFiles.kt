@@ -14,6 +14,9 @@ object UnwantedFiles {
     // the files of Blu-rays, AVCHD and DVDs which are neither a stream nor a subtitle, and the streams of DVDs
     private val discExtensions = setOf("clpi", "mpls", "bdmv", "bdjo", "jar", "cpi", "mpl", "bdm", "vob", "ifo", "bup")
 
+    // the copy protection and the certificates of Blu-rays (AACS, CERTIFICATE), e.g. "ContentHash000.tbl" or "MKB_RO.inf"
+    private val discProtectionExtensions = setOf("cer", "tbl", "lst", "cci", "inf", "crt", "crl", "sig")
+
     private val splitRarExtensionPattern = "r[0-9]{2,3}".toRegex()
 
     fun find(files: List<String>): List<Unwanted> =
@@ -30,7 +33,7 @@ object UnwantedFiles {
             extension == "!qb" -> extension.takeIf { remoteMediaIdPattern.containsMatchIn(path) }
             splitArchiveExtensionPattern.matches(extension) -> "zip"
             splitRarExtensionPattern.matches(extension) -> "rar"
-            extension in discExtensions || extension in nonMediaExtensions -> extension
+            extension in discExtensions || extension in discProtectionExtensions || extension in nonMediaExtensions -> extension
             else -> null
         }
     }
