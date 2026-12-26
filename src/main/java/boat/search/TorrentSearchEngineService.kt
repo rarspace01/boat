@@ -209,11 +209,7 @@ class TorrentSearchEngineService(
             .map { torrent: SearchHit ->
                 TorrentRating.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && cacheStateLookup.canTakeCached(torrent), mediaYear)
             }
-            // releases of another year than the selected title last, even the cached ones
-            .sortedWith(
-                compareBy<SearchHit> { TorrentRating.yearMatchOf(it.name, mediaYear) == TorrentRating.YearMatch.MISMATCH }
-                    .thenByDescending { it.cached.isNotEmpty() }.then(TorrentComparator)
-            )
+            .let { TorrentRating.bestFirst(it, mediaYear) }
 
     /**
      * The cache state at the multifilehosters and the seeders from the tracker, both at the same time: they don't

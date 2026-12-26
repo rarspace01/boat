@@ -94,6 +94,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   is how the German subtitles of the original are named. The queue and the subscriptions still look for the original then, and the
   duplicate cleaner deletes the dubbed version once a complete original is there, whatever its quality. Nothing else is marked:
   a dubbed torrent, or a title whose original language isn't known, is treated like an original.
+- The hits are in one list with the torrents and count as cached and trusted ones (`MediathekHits`, `TorrentRating.bestFirst`), so they
+  come before every torrent which isn't cached, as any cached one does. Three differences: they are never "far too small"
+  (a broadcaster has no fakes, and the size of an HD file is an estimate), single episodes come after the packs in the search for
+  a season (which hides the single episodes of the torrents), and those whose episode isn't known are last.
 - It is picked by hand only. `MediathekSearch` is no `TorrentSearchEngine`, so the queue and the subscriptions never use it.
 - The `Mediathek` hoster is a `DirectLinkHoster`: it gets the links it takes and no torrents, and its traffic and slots don't
   count for the queue. What it lists are boat's own transfers, there is nothing to delete at the broadcaster.

@@ -71,7 +71,7 @@ fun FlowContent.searchHitEntry(
     missingEpisodes: List<Int>? = null, blockSearch: String? = null,
 ) = with(hit) {
     val otherYear = TorrentRating.yearMatchOf(name, mediaYear) == TorrentRating.YearMatch.MISMATCH
-    val tooSmall = TorrentRating.isTooSmall(name, sizeInMB)
+    val tooSmall = TorrentRating.isTooSmall(hit)
     div(classes = "item") {
         div(classes = "main") {
             strong { +name }

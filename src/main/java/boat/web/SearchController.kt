@@ -83,7 +83,7 @@ class SearchController(
     private val workers: Workers = Workers.SHARED,
     /** For the summary of the progress on the search page, none without it. */
     private val transferService: TransferService? = null,
-    /** What the public broadcasters have, shown below the releases, nothing without it. */
+    /** What the public broadcasters have, shown among the releases, nothing without it. */
     private val mediathekSearch: MediathekSearch? = null,
 ) {
     private val seriesReleases = SeriesReleases(mediaProxyService)
@@ -116,7 +116,7 @@ class SearchController(
 
         internal fun recommendedIndex(torrents: List<SearchHit>, mediaYear: Int?, airedEpisodes: Map<Int, List<Int>>? = null): Int? =
             torrents.indexOfFirst { hit ->
-                TorrentRating.yearMatchOf(hit.name, mediaYear) != TorrentRating.YearMatch.MISMATCH && !TorrentRating.isTooSmall(hit.name, hit.sizeInMB) &&
+                TorrentRating.yearMatchOf(hit.name, mediaYear) != TorrentRating.YearMatch.MISMATCH && !TorrentRating.isTooSmall(hit) &&
                     missingEpisodesOf(hit, airedEpisodes).isNullOrEmpty()
             }.takeIf { it >= 0 }
     }
@@ -327,7 +327,7 @@ class SearchController(
             ?.groupBy({ it.first }, { it.second })
     }
 
-    /** The torrents [searchString] finds, below [header] and the search form to change it. */
+    /** The torrents and the files of the Mediatheken [searchString] finds in one list, below [header] and the search form to change it. */
     private fun Appendable.torrentResults(
         flush: () -> Unit, searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?, startTime: Long,
         header: FlowContent.() -> Unit = {},
@@ -344,7 +344,7 @@ class SearchController(
         p(classes = "searching muted") { +"Searching the torrent sites for “$searchString”…" }
         flush()
         val mediathek = if (mediathekSearch == null || mediaId == null || mediaType == null) null
-        else Parallel.async { searchMediathek(mediathekSearch, title, mediaId, mediaType, filter, mediaYear) }
+        else Parallel.async { searchMediathek(mediathekSearch, title, mediaId, mediaType, filter, mediaYear, searchString) }
         val allFound = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
         val filtered = filter?.let { seriesReleases.ofTheEntry(allFound, it.title, it.remoteMediaId, it.season, it.episode) }
         val shown = filtered?.releases ?: allFound
@@ -352,7 +352,17 @@ class SearchController(
         val aired = airedEpisodesForPacks(shown, mediaId, mediaType)
         // a search for a whole season wants all of its episodes, an incomplete pack is rated down
         val isSeasonSearch = filter != null && filter.episode == null
-        val torrentList = if (isSeasonSearch) TorrentRating.withIncompleteSeasonPenalty(shown) { missingEpisodesOf(it, aired) } else shown
+        val torrents = if (isSeasonSearch) TorrentRating.withIncompleteSeasonPenalty(shown) { missingEpisodesOf(it, aired) } else shown
+        val fromBroadcasters = mediathek?.await()
+        val rated = fromBroadcasters?.rated.orEmpty()
+        val torrentList = when {
+            rated.isEmpty() -> torrents
+            // the single episodes of the Mediatheken don't bury the packs of the season
+            isSeasonSearch -> torrents + TorrentRating.bestFirst(rated, mediaYear)
+            else -> TorrentRating.bestFirst(torrents + rated, mediaYear)
+        }
+        val uncertain = fromBroadcasters?.uncertain.orEmpty()
+        val count = torrentList.size + uncertain.size
         val millis = System.currentTimeMillis() - startTime
         logger.info("Took: [{}]ms for [{}]{} found [{}], hid [{}]", millis, searchString, mediaId ?: "", allFound.size, hidden)
         div(classes = "results") {
@@ -366,7 +376,8 @@ class SearchController(
                     if (filtered?.namesUnknown == true) +". TMDB/TVDB couldn't tell the names of the series, releases with a longer title are among the hidden ones"
                 }
             }
-            if (torrentList.isEmpty()) {
+            if (fromBroadcasters?.couldSearch == false) p(classes = "muted") { +"The Mediatheken couldn't be searched right now." }
+            if (count == 0) {
                 p {
                     +"No releases found for “$searchString”. A shorter search, without the year or the episode, may find more."
                     showAll()
@@ -374,33 +385,39 @@ class SearchController(
                 return@div
             }
             p(classes = "muted") {
-                +("${torrentList.size} releases in %.1f s, the best first".format(Locale.ROOT, millis / 1000.0))
+                +("$count releases in %.1f s, the best first".format(Locale.ROOT, millis / 1000.0))
                 if (filter != null) +"."
                 showAll()
             }
             val recommended = recommendedIndex(torrentList, mediaYear, aired)
-            torrentList.take(FIRST_RESULTS).forEachIndexed { index, hit ->
-                searchHitEntry(
+            fun FlowContent.show(index: Int) {
+                val hit = torrentList.getOrNull(index)
+                if (hit == null) fromBroadcasters?.showUncertain(this, uncertain[index - torrentList.size])
+                else if (fromBroadcasters?.show(this, hit, index == recommended) != true) searchHitEntry(
                     hit, mediaId, mediaType, mediaYear, recommended = index == recommended, missingEpisodes = missingEpisodesOf(hit, aired),
                     blockSearch = blockSearch,
                 )
             }
-            if (torrentList.size > FIRST_RESULTS) {
+            fromBroadcasters?.episodeSuggestions(this)
+            (0 until minOf(count, FIRST_RESULTS)).forEach { show(it) }
+            if (count > FIRST_RESULTS) {
                 details {
-                    summary { +"Show all ${torrentList.size} releases" }
-                    torrentList.drop(FIRST_RESULTS).forEach { searchHitEntry(it, mediaId, mediaType, mediaYear, missingEpisodes = missingEpisodesOf(it, aired), blockSearch = blockSearch) }
+                    summary { +"Show all $count releases" }
+                    (FIRST_RESULTS until count).forEach { show(it) }
                 }
             }
         }
-        mediathek?.await()?.let { (name, result) -> mediathekHits(result, name, mediaId!!, mediaType!!, mediaYear) }
     }
 
-    /** What the Mediatheken have of the title with its name, null if it is unknown. A failure doesn't take the releases with it. */
+    /** What the Mediatheken have of the title, null if its name is unknown. A failure doesn't take the releases with it. */
     private fun searchMediathek(
-        search: MediathekSearch, title: String?, mediaId: String, mediaType: boat.media.MediaType, filter: ReleaseFilter?, year: Int?,
-    ): Pair<String, MediathekSearch.Result>? = runCatching {
+        search: MediathekSearch, title: String?, mediaId: String, mediaType: boat.media.MediaType, filter: ReleaseFilter?, year: Int?, searchString: String,
+    ): MediathekHits? = runCatching {
         val name = title ?: mediaProxyService.findByRemoteMediaId(mediaId, mediaType = mediaType)?.title ?: return null
-        name to search.search(name, mediaType, mediaId, filter?.season, filter?.episode, year)
+        // a search by hand tells the season in its words
+        val (season, episode) = filter?.let { it.season to it.episode }
+            ?: splitSeasonEpisode(searchString)?.takeIf { mediaType == boat.media.MediaType.Series }?.let { it.second to it.third } ?: (null to null)
+        MediathekHits(search.search(name, mediaType, mediaId, season, episode, year), name, mediaId, mediaType, year, searchString)
     }.onFailure { logger.warn("the search of the Mediatheken failed: {}", it.toString()) }.getOrNull()
 
     /** The releases of a season ([episode] if not null) of a series to show, see [SeriesReleases]. */

@@ -3,6 +3,8 @@ package boat.web
 import boat.media.MediaType
 import boat.mediathek.MediathekLanguage
 import boat.mediathek.MediathekSearch
+import boat.search.SearchHit
+import boat.search.TorrentRating
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.FormMethod
@@ -12,42 +14,56 @@ import kotlinx.html.dataList
 import kotlinx.html.details
 import kotlinx.html.div
 import kotlinx.html.form
-import kotlinx.html.h2
 import kotlinx.html.hiddenInput
 import kotlinx.html.id
 import kotlinx.html.input
 import kotlinx.html.option
-import kotlinx.html.p
 import kotlinx.html.span
 import kotlinx.html.strong
 import kotlinx.html.summary
+import java.util.Locale
 
-private const val FIRST_HITS = 10
 private const val EPISODE_LIST = "mediathekEpisodes"
 
-/** What the public broadcasters have of the title, each with a button which uploads it without a hoster. Nothing if they have nothing. */
-internal fun FlowContent.mediathekHits(result: MediathekSearch.Result, title: String, mediaId: String, mediaType: MediaType, mediaYear: Int?) {
-    if (result.couldSearch && result.hits.isEmpty()) return
-    h2 { +"Mediathek" }
-    if (!result.couldSearch) {
-        p(classes = "muted") { +"The Mediatheken couldn't be searched right now." }
-        return
+/**
+ * What the public broadcasters have of the selected title, for the list of the releases. [rated] are the hits rated like
+ * a cached torrent, with the uri of the file. [uncertain] are those whose episode isn't known: they can't be downloaded
+ * without entering it, so they come last.
+ */
+internal class MediathekHits(private val result: MediathekSearch.Result, private val title: String, private val mediaId: String, private val mediaType: MediaType, private val mediaYear: Int?, searchString: String) {
+    private val hitByUri = result.hits.associateBy { it.entry.url }
+    val uncertain: List<MediathekSearch.Hit> = result.hits.filter { isUncertain(it) }
+    val rated: List<SearchHit> = result.hits.filterNot { isUncertain(it) }.map { rate(it, searchString) }
+    val couldSearch: Boolean get() = result.couldSearch
+
+    private fun isUncertain(hit: MediathekSearch.Hit) = mediaType == MediaType.Series && hit.episode == null
+
+    /** The search may be by the German title or by the one of the database, the name which fits better counts. */
+    private fun rate(hit: MediathekSearch.Hit, searchString: String): SearchHit = (result.names + title).map { name ->
+        val entry = hit.entry
+        val releaseName = MediathekSearch.releaseName(
+            name, mediaYear ?: entry.madeIn.firstOrNull(), hit.episode?.season, hit.episode?.episode, entry.height, entry.language, hit.isDubbed,
+        )
+        val found = SearchHit(source = "Mediathek", name = releaseName, sizeInMB = entry.sizeInMB, magnetUri = entry.url, isVerified = true, cached = listOf("Mediathek"))
+        TorrentRating.evaluateRating(found, searchString, isCachedUsable = true, mediaYear = mediaYear)
+    }.maxBy { it.searchRating }
+
+    /** Shows [hit] if it is one of the [rated], false if it is a torrent. */
+    fun show(flow: FlowContent, hit: SearchHit, recommended: Boolean): Boolean {
+        val found = hitByUri[hit.magnetUri] ?: return false
+        flow.mediathekHit(found, title, mediaId, mediaType, mediaYear, hit, recommended)
+        return true
     }
-    p(classes = "muted") { +"${result.hits.size} from the public broadcasters, straight from their servers" }
-    if (mediaType == MediaType.Series && result.hits.any { it.episode == null }) {
-        dataList {
+
+    fun showUncertain(flow: FlowContent, hit: MediathekSearch.Hit) = flow.mediathekHit(hit, title, mediaId, mediaType, mediaYear, null, false)
+
+    /** The episodes the [uncertain] suggest, once for the page. */
+    fun episodeSuggestions(flow: FlowContent) {
+        if (uncertain.isEmpty()) return
+        flow.dataList {
             id = EPISODE_LIST
             result.episodes.forEach { episode ->
                 option { value = number(episode.season, episode.episode); +listOfNotNull(episode.names.firstOrNull(), episode.aired?.year?.toString()).joinToString(", ") }
-            }
-        }
-    }
-    div(classes = "results") {
-        result.hits.take(FIRST_HITS).forEach { mediathekHit(it, title, mediaId, mediaType, mediaYear) }
-        if (result.hits.size > FIRST_HITS) {
-            details {
-                summary { +"Show all ${result.hits.size} of the Mediathek" }
-                result.hits.drop(FIRST_HITS).forEach { mediathekHit(it, title, mediaId, mediaType, mediaYear) }
             }
         }
     }
@@ -55,13 +71,15 @@ internal fun FlowContent.mediathekHits(result: MediathekSearch.Result, title: St
 
 private fun number(season: Int, episode: Int) = "S%02dE%02d".format(season, episode)
 
-private fun FlowContent.mediathekHit(hit: MediathekSearch.Hit, title: String, mediaId: String, mediaType: MediaType, mediaYear: Int?) {
+private fun FlowContent.mediathekHit(hit: MediathekSearch.Hit, title: String, mediaId: String, mediaType: MediaType, mediaYear: Int?, rated: SearchHit?, recommended: Boolean) {
     val entry = hit.entry
     val isUncertain = mediaType == MediaType.Series && hit.episode == null
     div(classes = "item") {
         div(classes = "main") {
             strong { +listOfNotNull(hit.episode?.let { number(it.season, it.episode) }, entry.title).joinToString(" ") }
             div(classes = "meta") {
+                if (recommended) span(classes = "chip ok") { +"Recommended" }
+                span(classes = "chip ok") { +"⚡ Mediathek" }
                 entry.height?.let { span(classes = "chip") { +"${it}p" } }
                 val language = MediathekLanguage.NAMES[entry.language] ?: "Original language"
                 span(classes = "chip") { +(if (hit.isDubbed) "$language, dubbed" else language) }
@@ -78,7 +96,11 @@ private fun FlowContent.mediathekHit(hit: MediathekSearch.Hit, title: String, me
                 ).joinToString(" · ")
             }
             if (isUncertain) div(classes = "warn") { +"⚠ Not sure which episode of TVDB this is, please enter it" }
-            if (entry.description.isNotBlank()) details { summary { +"More" }; div(classes = "meta") { +entry.description } }
+            if (entry.description.isNotBlank() || rated != null) details {
+                summary { +"More" }
+                if (entry.description.isNotBlank()) div(classes = "meta") { +entry.description }
+                rated?.let { div(classes = "meta") { +"Rating %.2f %s".format(Locale.ROOT, it.searchRating, it.debugRating) } }
+            }
         }
         div(classes = "actions") {
             form(action = "./mediathek", method = FormMethod.post) {
@@ -96,7 +118,7 @@ private fun FlowContent.mediathekHit(hit: MediathekSearch.Hit, title: String, me
                         attributes["list"] = EPISODE_LIST; attributes["aria-label"] = "Episode of ${entry.title}"
                     }
                 } else hit.episode?.let { hiddenInput(name = "e") { value = number(it.season, it.episode) } }
-                button(type = ButtonType.submit) { +"Download" }
+                button(type = ButtonType.submit, classes = if (recommended) "primary" else null) { +"Download" }
             }
         }
     }

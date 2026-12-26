@@ -175,8 +175,9 @@ by one or all at once on the progress page (`/boat/progress`), which lists the n
 
 ## Mediathek
 
-Below the releases of a selected movie or series the search lists what the German public broadcasters (ARD, ZDF, the regional
-ones, 3sat, KiKA, ...) have of it, from [MediathekViewWeb](https://mediathekviewweb.de). *Download* uploads the file straight
+Among the releases of a selected movie or series the search lists what the German public broadcasters (ARD, ZDF, the regional
+ones, 3sat, KiKA, ...) have of it, rated and sorted like a cached torrent. In the search for a season their single episodes
+come after the season packs. The programmes are from [MediathekViewWeb](https://mediathekviewweb.de). *Download* uploads the file straight
 from the broadcaster to the library, without a multifilehoster and its traffic. The subtitles of the broadcaster are
 converted to srt and put next to the video, with the colours of the speakers as far as the player shows them.
 

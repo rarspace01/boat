@@ -30,8 +30,13 @@ class MediathekSearch(private val httpHelper: HttpHelper, private val mediaProxy
      */
     data class Hit(val entry: MediathekEntry, val episode: EpisodeTitle? = null, val isDubbed: Boolean = false)
 
-    /** [couldSearch] is false if the Mediatheken couldn't be asked. [episodes] are all of the series, to pick one of them. */
-    data class Result(val hits: List<Hit>, val episodes: List<EpisodeTitle> = emptyList(), val couldSearch: Boolean = true)
+    /**
+     * [couldSearch] is false if the Mediatheken couldn't be asked. [episodes] are all of the series, to pick one of them,
+     * [names] the names it was searched by.
+     */
+    data class Result(
+        val hits: List<Hit>, val episodes: List<EpisodeTitle> = emptyList(), val couldSearch: Boolean = true, val names: List<String> = emptyList(),
+    )
 
     /**
      * The programmes of the movie or series [title], also under its German titles, which the broadcasters use. Of a series
@@ -49,12 +54,12 @@ class MediathekSearch(private val httpHelper: HttpHelper, private val mediaProxy
         val original = remoteMediaId?.let { mediaProxyService.originalLanguageOf(it, type) }
         fun isDubbed(entry: MediathekEntry) = original != null && entry.language != MediathekLanguage.ORIGINAL && entry.language != original
         val versions = inTheirOriginalLanguage(programmes, original, isSeries)
-        if (!isSeries) return Result(versions.sortedByDescending { it.sizeInMB }.map { Hit(it, isDubbed = isDubbed(it)) })
+        if (!isSeries) return Result(versions.sortedByDescending { it.sizeInMB }.map { Hit(it, isDubbed = isDubbed(it)) }, names = names)
         val episodes = remoteMediaId?.let { mediaProxyService.episodeTitles(it) }.orEmpty()
         val hits = MediathekEpisodes.assign(versions, episodes).map { (entry, found) -> Hit(entry, found, isDubbed(entry)) }
             .filter { hit -> hit.episode == null || ((season == null || hit.episode.season == season) && (episode == null || hit.episode.episode == episode)) }
             .sortedWith(compareByDescending<Hit> { it.episode != null }.thenByDescending { it.episode?.season }.thenByDescending { it.episode?.episode })
-        return Result(hits, episodes)
+        return Result(hits, episodes, names = names)
     }
 
     /**
