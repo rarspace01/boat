@@ -69,4 +69,15 @@ internal class TheTVDBServiceSeasonsTest {
 
         assertThat(episodes.map { it.aired }).containsExactly(java.time.LocalDate.of(2009, 3, 1), null, null)
     }
+
+    @Test
+    fun shouldReadTheNamesOfTheEpisodes() {
+        val page = """{"data":{"episodes":[{"seasonNumber":1,"number":1,"name":"Alu","aired":"2009-03-01"},{"seasonNumber":1,"number":2,"name":null},
+            {"seasonNumber":0,"number":1,"name":"Special"}]},"links":{"next":null}}"""
+
+        assertThat(service.parseEpisodeTitles(page)!!.first).containsExactly(
+            TheTVDBService.EpisodeTitle(1, 1, listOf("Alu"), java.time.LocalDate.of(2009, 3, 1)), TheTVDBService.EpisodeTitle(1, 2, emptyList())
+        )
+        assertThat(service.parseEpisodeTitles("")).isNull()
+    }
 }

@@ -13,6 +13,7 @@ import boat.search.SearchHit
 import boat.core.LoggerDelegate
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Component
+import boat.hoster.DirectLinkHoster
 import boat.hoster.HosterGateway
 import boat.hoster.MultifileHoster
 
@@ -38,13 +39,13 @@ class TransferCommands(
      * one without seeders and no hoster which has it cached has the traffic for it, or none takes its size) it isn't
      * added (false), the caller can queue its title instead.
      */
-    fun addTorrentToTransfer(torrent: SearchHit, remoteMediaId: String? = null, mediaType: MediaType? = null): Boolean {
+    fun addTorrentToTransfer(torrent: SearchHit, remoteMediaId: String? = null, mediaType: MediaType? = null, subtitleUri: String? = null): Boolean {
         val hoster = hosters.selectHoster(torrent, transferService.getAll()) ?: run {
             log.info("[{}] can't be added now, cached at {}, seeders {}, traffic left: {}",
                     torrent.name, torrent.cached, torrent.seeder, hosters.getRemainingTrafficInMBByHoster())
             return false
         }
-        saveTransfer(torrent, hoster, remoteMediaId, mediaType)
+        saveTransfer(torrent, hoster, remoteMediaId, mediaType, subtitleUri = subtitleUri)
         return true
     }
 
@@ -78,7 +79,7 @@ class TransferCommands(
 
     private fun saveTransfer(
         torrent: SearchHit, selectedMultiFileHosterSource: MultifileHoster, remoteMediaId: String?, mediaType: MediaType?,
-        season: Int? = null, upgrade: QualityUpgrade? = null,
+        season: Int? = null, upgrade: QualityUpgrade? = null, subtitleUri: String? = null,
     ) {
         val hosterName = torrent.releaseName
         val mediaItem = remoteMediaId?.let { mediaProxyService.findByRemoteMediaId(it, hosterName, mediaType) }
@@ -94,7 +95,8 @@ class TransferCommands(
                 sizeInBytes = torrent.sizeInBytes,
                 season = season,
                 upgrade = upgrade,
-                cachedAtHoster = torrent.cached.contains(selectedMultiFileHosterSource.getName()),
+                cachedAtHoster = isReadyAt(selectedMultiFileHosterSource, torrent),
+                subtitleUri = subtitleUri,
         )
         transferService.save(transfer)
     }
@@ -166,8 +168,12 @@ class TransferCommands(
                 ?: hosters.multifileHosterList.firstOrNull { it.getName() == transfer.source }
                 ?: hosters.multifileHosterList.first()
         transfer.source = hoster.getName()
-        transfer.cachedAtHoster = torrent.cached.contains(hoster.getName())
+        transfer.cachedAtHoster = isReadyAt(hoster, torrent)
     }
+
+    /** Cached there, or a direct link, which nobody has to download first. */
+    private fun isReadyAt(hoster: MultifileHoster, torrent: SearchHit): Boolean =
+        hoster is DirectLinkHoster || torrent.cached.contains(hoster.getName())
 
     companion object {
         private val log by LoggerDelegate()

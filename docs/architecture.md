@@ -36,14 +36,15 @@ it is added there on purpose, one that is gone has to be removed.
 |---|---|---|
 | 1 | `core` | settings (`BoatSettings`), `Caches`, `StoredCache`, `HttpHelper`, executors (`Workers`), `Expiring`, `Formatting` |
 | 1 | `web.html` | the frame of every page, depends on nothing of boat |
-| 2 | `releases` | release names: `ReleaseNames`, `ReleaseTags`, `MagnetUris` |
+| 2 | `releases` | release names: `ReleaseNames`, `ReleaseTags`, `MagnetUris`, and `MediathekLinks` |
 | 3 | `media` | TMDB, TVDB, `MediaProxyService` with its cache and ranking |
 | 3 | `search` | `TorrentSearchEngineService`, `TorrentRating`, `TorrentInfoService`, `SearchHit`, `CacheStateLookup` |
 | 3 | `security` | users, login, `CrossSiteRequestFilter`, htpasswd |
 | 4 | `search.engines` | one class per search engine |
+| 4 | `mediathek` | `MediathekSearch` (what the public broadcasters have), `MediathekEpisodes` (which episodes of TVDB that is) |
 | 4 | `library` | `RcloneClient`, `LibraryIndex` (listings and their refresh), `LibraryLayout` (folders), `RcloneUploader` |
 | 4 | `transfer` | the saved `Transfer`, `TransferStatus`, `TransferLifecycle` |
-| 5 | `hoster` | `MultifileHoster` and its implementations, `HosterGateway`, `HosterTransfer`, `HosterStatistics` |
+| 5 | `hoster` | `MultifileHoster` and its implementations, `DirectLinkHoster` (the Mediathek, for links which need no hoster), `HosterGateway`, `HosterTransfer`, `HosterStatistics` |
 | 5 | `rename` | `ContentRenamer`, the parsers of names, `DuplicateCleaner`, the rename run |
 | 6 | `download` | `TransferSync`, `TransferCommands`, `DriveUploader`, `TransferCleanup`, `StalledTransfers` |
 | 6 | `reencode` | what `ffprobe` read of the videos, the re-encode estimate, the missing subtitles |

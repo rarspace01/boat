@@ -83,6 +83,20 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - rclone `copyurl` skips a file which already exists with the size the hoster reports. The size doesn't prove identical
   content; a file of another size is replaced.
 
+## Mediathek
+
+- The programmes come from MediathekViewWeb, which lists all public broadcasters. Only plain mp4 files at the servers in
+  `MediathekLinks` are taken. ORF, SRF and most of ARTE only have streams (m3u8), which `rclone copyurl` can't copy.
+- It is picked by hand only. `MediathekSearch` is no `TorrentSearchEngine`, so the queue and the subscriptions never use it.
+- The `Mediathek` hoster is a `DirectLinkHoster`: it gets the links it takes and no torrents, and its traffic and slots don't
+  count for the queue. What it lists are boat's own transfers, there is nothing to delete at the broadcaster.
+- The files are numbered like TVDB, for Plex, not like the broadcaster. Within a season of the broadcaster the episodes of TVDB go
+  on without a gap, so its titles tell where the season starts (`MediathekEpisodes`). Nothing is guessed: without a
+  certain episode the user has to enter it.
+- The subtitles (EBU-TT-D) are converted to srt, the colours which tell the speakers apart are lost. A video whose subtitles
+  can't be read or written is uploaded without them, it isn't downloaded again for them.
+- Many programmes can only be downloaded from Germany, the server needs a German address for them.
+
 ## Library
 
 - Library listings (`LibraryIndex`): the refresh (every 6 h, and the letters of an upload) lists 4 folders at a time and

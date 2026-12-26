@@ -264,6 +264,20 @@ class MediaProxyService(
         if (candidates.size > 1 && !nameHint.isNullOrBlank()) MediaRanking.rankResults(nameHint, candidates).firstOrNull() ?: candidates.first()
         else candidates.first()
 
+    private val episodeTitles = details<List<TheTVDBService.EpisodeTitle>>()
+
+    /**
+     * The episodes of the series [remoteMediaId] with their names in the aired order of TVDB (see [Companion.airedEpisodes]),
+     * empty if they are unknown or couldn't be asked for.
+     */
+    fun episodeTitles(remoteMediaId: String): List<TheTVDBService.EpisodeTitle> {
+        val (provider, id) = REMOTE_MEDIA_ID_PATTERN.matchEntire(remoteMediaId.trim())?.destructured ?: return emptyList()
+        return episodeTitles.get("${provider.lowercase()}-$id") {
+            val tvdbId = if (provider.lowercase() == "tvdb") id else theMovieDataBaseService.tvdbIdOfSeries(id)
+            tvdbId?.let { theTVDBService.episodeTitles(it) }?.takeIf { it.isNotEmpty() }
+        } ?: emptyList()
+    }
+
     private val seriesNames = details<List<String>>()
 
     /**

@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import java.io.IOException
+import java.nio.file.Files
 import java.net.URI
 import java.time.Duration
 import kotlin.math.roundToLong
@@ -93,6 +94,21 @@ class RcloneUploader internal constructor(
         }
     }
 
+    /** Writes [text] as the file [destinationPath], replacing one which is there. */
+    fun copyText(text: String, destinationPath: String): Boolean {
+        val file = Files.createTempFile("boat", ".txt")
+        return try {
+            Files.writeString(file, text)
+            val result = rclone.run(listOf("--retries", "1", "copyto", file.toString(), destinationPath.replace("'", "")), COPY_TEXT_TIMEOUT_SECONDS)
+            (result?.exitCode == 0).also { if (!it) log.error("could not write [{}]: {}", destinationPath, result?.error ?: "timeout") }
+        } catch (e: IOException) {
+            log.error("could not write [{}]: {}", destinationPath, e.message)
+            false
+        } finally {
+            Files.deleteIfExists(file)
+        }
+    }
+
     /** Whether the rclone program can be run, by its version output. */
     fun isInstalled(): Boolean = rclone.isInstalled()
 
@@ -111,6 +127,7 @@ class RcloneUploader internal constructor(
 
     companion object {
         private const val STAT_TIMEOUT_SECONDS = 30L
+        private const val COPY_TEXT_TIMEOUT_SECONDS = 120L
         private const val DEFAULT_STATS_INTERVAL = "5s"
         private val log by LoggerDelegate()
         // rclone log lines look like "2026/10/21 07:08:55 ERROR : Attempt 1/3 failed ..."

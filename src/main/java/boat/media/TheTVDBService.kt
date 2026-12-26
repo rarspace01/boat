@@ -214,6 +214,40 @@ class TheTVDBService internal constructor(
         return result
     }
 
+    /** An episode of the aired order with its [names], the German one first if TVDB has it, then the original one. */
+    data class EpisodeTitle(val season: Int, val episode: Int, val names: List<String>, val aired: LocalDate? = null)
+
+    /** All episodes of the aired order (no specials) of a series with their names, empty if TVDB doesn't know them. */
+    fun episodeTitles(id: String): List<EpisodeTitle> {
+        val german = episodeTitles(id, "/deu").associateBy { it.season to it.episode }
+        val original = episodeTitles(id, "")
+        return original.map { it.copy(names = (german[it.season to it.episode]?.names.orEmpty() + it.names).distinct()) }.ifEmpty { german.values.toList() }
+    }
+
+    private fun episodeTitles(id: String, language: String): List<EpisodeTitle> {
+        val jwtToken = getToken() ?: return emptyList()
+        val headers = mapOf("Authorization" to "Bearer $jwtToken")
+        val result = mutableListOf<EpisodeTitle>()
+        for (page in 0 until MAX_EPISODE_PAGES) {
+            // not every series is translated, an empty answer here is no expired token
+            val content = httpHelper.getPage("$baseUrl/series/${urlEncode(id)}/episodes/default$language?page=$page", null, headers)
+            val (titles, hasNext) = parseEpisodeTitles(content) ?: break
+            result += titles
+            if (!hasNext) break
+        }
+        return result
+    }
+
+    fun parseEpisodeTitles(pageContent: String?): Pair<List<EpisodeTitle>, Boolean>? {
+        val (numbers, hasNext) = parseEpisodeTable(pageContent) ?: return null
+        val names = JsonParser.parseString(pageContent).asJsonObject["data"].asJsonObject["episodes"].asJsonArray.map { it.asJsonObject }
+            .associate { episode ->
+                fun number(field: String) = episode[field]?.takeIf { !it.isJsonNull }?.asInt
+                (number("seasonNumber") to number("number")) to episode["name"]?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+            }
+        return numbers.map { EpisodeTitle(it.season, it.episode, listOfNotNull(names[it.season to it.episode]), it.aired) } to hasNext
+    }
+
     /** The episodes of a page and whether another page follows, null if the page is no usable answer. */
     fun parseEpisodeTable(pageContent: String?): Pair<List<EpisodeNumbers>, Boolean>? {
         if (pageContent.isNullOrBlank()) return null

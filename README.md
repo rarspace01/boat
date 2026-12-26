@@ -173,6 +173,18 @@ when TMDB/TVDB or the search engines really answered: if they can't be asked (no
 stays in the queue, the next entries go first and it is tried again after 15 minutes. Entries can be removed one
 by one or all at once on the progress page (`/boat/progress`), which lists the next 200.
 
+## Mediathek
+
+Below the releases of a selected movie or series the search lists what the German public broadcasters (ARD, ZDF, the regional
+ones, 3sat, KiKA, ...) have of it, from [MediathekViewWeb](https://mediathekviewweb.de). *Download* uploads the file straight
+from the broadcaster to the library, without a multifilehoster and its traffic. The subtitles of the broadcaster are
+converted to srt and put next to the video.
+
+Broadcasters number their episodes differently from TVDB. boat works out the episode of TVDB from the titles and names the file
+like it. If it isn't sure, it says so and the episode has to be entered (`S01E05`, the field suggests those of TVDB). Versions
+with audio description or sign language and trailers are left out, as are programmes which are only there as a stream (ORF, SRF, most of ARTE).
+The queue and the subscriptions don't use the Mediatheken. Many programmes can only be downloaded with a German address.
+
 ## Subscriptions to seasons
 
 The page of a season of a series (the `S2` link of a search result) has a *Subscribe* link. It opens a page which

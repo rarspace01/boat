@@ -6,7 +6,7 @@ import java.io.File
  * A shell script standing in for rclone: the remote is the folder [drive], every path is taken relative to it (the
  * tests use `RCLONEDIR = .`). It knows the commands boat runs: `version`, `about`, `lsjson` (`--stat`, listings with
  * `--max-depth 1`, `--recursive`, `--files-only`, `--dirs-only`), `copyurl` (writes the url into the file instead of
- * downloading it), `moveto`, `deletefile` and `rmdir`. The arguments of every call are added to [calls]. With
+ * downloading it), `copyto`, `moveto`, `deletefile` and `rmdir`. The arguments of every call are added to [calls]. With
  * [failUploads] every `copyurl` fails.
  */
 class FakeRclone(val drive: File, dir: File) {
@@ -45,7 +45,7 @@ class FakeRclone(val drive: File, dir: File) {
         |    --recursive) recursive=yes ;;
         |    --files-only) only=f ;;
         |    --dirs-only) only=d ;;
-        |    version|about|lsjson|copyurl|moveto|deletefile|rmdir) [ -z "${'$'}command" ] && command=${'$'}argument ;;
+        |    version|about|lsjson|copyurl|copyto|moveto|deletefile|rmdir) [ -z "${'$'}command" ] && command=${'$'}argument ;;
         |  esac
         |done
         |for argument in "$@"; do previous=${'$'}last; last=${'$'}argument; done
@@ -73,6 +73,7 @@ class FakeRclone(val drive: File, dir: File) {
         |  copyurl)
         |    [ -e '${failUploadsMarker.path}' ] && { echo "ERROR : failed to copy url" >&2; exit 1; }
         |    mkdir -p "${'$'}(dirname "${'$'}last")" && printf '%s' "${'$'}previous" > "${'$'}last" ;;
+        |  copyto) mkdir -p "${'$'}(dirname "${'$'}last")" && cp "${'$'}previous" "${'$'}last" ;;
         |  moveto) mkdir -p "${'$'}(dirname "${'$'}last")" && mv "${'$'}previous" "${'$'}last" ;;
         |  deletefile) rm "${'$'}last" ;;
         |  rmdir) rmdir "${'$'}last" ;;

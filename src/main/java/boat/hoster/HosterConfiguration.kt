@@ -1,6 +1,7 @@
 package boat.hoster
 
 import boat.core.HttpHelper
+import boat.transfer.TransferService
 import boat.core.BoatSettings
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Condition
@@ -27,6 +28,10 @@ class HosterConfiguration {
     @Bean
     @Conditional(TorboxKeyIsSet::class)
     fun torbox(httpHelper: HttpHelper, settings: BoatSettings): MultifileHoster = Torbox(httpHelper, { settings.torboxApiKey })
+
+    /** The files of the public broadcasters, needs no account. */
+    @Bean
+    fun mediathek(httpHelper: HttpHelper, transferService: TransferService): MultifileHoster = Mediathek(httpHelper) { transferService.getAll() }
 
     /**
      * The key is a setting of boat.cfg or the environment, which Spring's own conditions don't read. The condition is
