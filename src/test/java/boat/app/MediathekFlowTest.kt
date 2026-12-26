@@ -39,7 +39,7 @@ internal class MediathekFlowTest : BoatSpringTest() {
         hosterGateway.transfersTtl = Duration.ZERO
         mediaProxyService.clearCache()
         libraryIndex.letterFolders(TorrentType.entries).forEach(libraryIndex::forget)
-        web.on("api.themoviedb.org/3/movie/8?") { """{"id":8,"title":"The Osugol","original_title":"The Osugol","release_date":"2020-05-01"}""" }
+        web.on("api.themoviedb.org/3/movie/8?") { """{"id":8,"title":"The Osugol","original_title":"The Osugol","release_date":"2020-05-01","original_language":"en"}""" }
         web.on("mediathekviewweb.de/api/query") {
             """{"err":null,"result":{"results":[{"channel":"ZDF","topic":"Movies","title":"The Osugol","description":"","timestamp":1700000000,"duration":5400,
                 "size":1000000,"url_subtitle":"$subtitle","url_video":"$video","url_video_hd":"","id":"1"}]}}"""
@@ -47,9 +47,9 @@ internal class MediathekFlowTest : BoatSpringTest() {
         web.on(subtitle) { """<tt xmlns="http://www.w3.org/ns/ttml"><body><p begin="00:00:01.000" end="00:00:02.000">Schön</p></body></tt>""" }
 
         val page = searchController.queryPage(null, null, null, "The Osugol 2020", "{tmdb-8}", "Movie", null)
-        assertThat(page).contains("Mediathek", "action=\"./mediathek\"", video, "1080p")
+        assertThat(page).contains("German, dubbed", "trusted", "Mediathek", "action=\"./mediathek\"", video, "1080p")
 
-        val answer = searchController.downloadFromMediathek(video, "The Osugol", "{tmdb-8}", "Movie", 2020, null, subtitle, 1000000)
+        val answer = searchController.downloadFromMediathek(video, "The Osugol", "{tmdb-8}", "Movie", 2020, null, subtitle, 1000000, "de")
         assertThat(answer.statusCode.value()).isEqualTo(303)
 
         upload()
@@ -59,6 +59,7 @@ internal class MediathekFlowTest : BoatSpringTest() {
         assertThat(files.entries.single { it.key.endsWith(".mp4") }.value).isEqualTo(video)
         val srt = files.entries.single { it.key.endsWith(".srt") }
         assertThat(srt.value).contains("Schön")
+        assertThat(files.keys.single { it.endsWith(".mp4") }).isEqualTo("Movies/O/The Osugol (2020) {tmdb-8}.1080p.dub-de.mp4")
         // next to the video, named like it
         assertThat(srt.key).isEqualTo(files.keys.single { it.endsWith(".mp4") }.removeSuffix(".mp4") + ".de.srt")
         assertThat(web.requestsTo("premiumize.me/api/transfer/create")).isEmpty()

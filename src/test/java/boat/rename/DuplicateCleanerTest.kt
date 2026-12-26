@@ -87,6 +87,72 @@ internal class DuplicateCleanerTest {
         assertThat(DuplicateCleaner.duplicateMarkOf(File("Dupont.S01E01.mkv"))).isEqualTo(0)
     }
 
+    // ---- dubbed versions
+
+    @Test
+    fun `should keep the original instead of a better dubbed version`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val original = file(base, "Movies/O/Opave (2010) {tmdb-2}.480p.mkv", video(height = 480))
+        val originalSubtitle = File(original.parentFile, "Opave (2010) {tmdb-2}.480p.de.srt").apply { writeText("original") }
+        val dubbed = file(base, "Movies/O/Opave (2010) {tmdb-2}.1080p.dub-de.mp4", video(height = 1080))
+        val episode = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.mkv", video(height = 480))
+        val dubbedEpisode = file(base, "Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi.S01E01.1080p.dub-de.mp4", video(height = 1080))
+
+        val result = run(base)
+
+        assertThat(result.groups.map { it.keep.file }).containsExactlyInAnyOrder(original, episode)
+        assertThat(result.groups.flatMap { it.reasons.values }).hasSize(2).allMatch { it.startsWith("dubbed (de)") }
+        assertThat(dubbed).doesNotExist()
+        assertThat(dubbedEpisode).doesNotExist()
+        assertThat(originalSubtitle).hasContent("original")
+    }
+
+    @Test
+    fun `should keep the dubbed version if the original is broken or cut off`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val broken = file(base, "Movies/O/Opave (2010) {tmdb-2}.1080p.mkv", info = null)
+        val dubbed = file(base, "Movies/O/Opave (2010) {tmdb-2}.720p.dub-de.mp4", video(height = 720))
+        val cutOff = file(base, "Movies/K/Kolu (2011) {tmdb-3}.1080p.mkv", video(seconds = 1000.0))
+        val whole = file(base, "Movies/K/Kolu (2011) {tmdb-3}.720p.dub-de.mp4", video(height = 720, seconds = 6000.0))
+
+        run(base)
+
+        assertThat(dubbed).exists()
+        assertThat(whole).exists()
+        assertThat(broken).doesNotExist()
+        assertThat(cutOff).doesNotExist()
+    }
+
+    @Test
+    fun `should only move the subtitles of a dubbed version which is equally long`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        fun movie(id: Int, dubbedSeconds: Double): Pair<File, File> {
+            val original = file(base, "Movies/O/Opave (2010) {tmdb-$id}.1080p.mkv", video(seconds = 6000.0))
+            val dubbed = file(base, "Movies/O/Opave (2010) {tmdb-$id}.1080p.dub-de.mp4", video(seconds = dubbedSeconds))
+            val subtitle = File(dubbed.parentFile, dubbed.nameWithoutExtension + ".de.srt").apply { writeText("dubbed") }
+            return subtitle to File(original.parentFile, original.nameWithoutExtension + ".de.srt")
+        }
+        val (same, sameTarget) = movie(2, 6001.0)
+        // a broadcast runs 4% faster
+        val (faster, fasterTarget) = movie(3, 5760.0)
+
+        run(base)
+
+        assertThat(sameTarget).hasContent("dubbed")
+        assertThat(fasterTarget).doesNotExist()
+        assertThat(same).doesNotExist()
+        assertThat(faster).doesNotExist()
+    }
+
+    @Test
+    fun `should keep the better one of two dubbed versions`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        file(base, "Movies/O/Opave (2010) {tmdb-2}.720p.dub-de.mp4", video(height = 720))
+        val better = file(base, "Movies/O/Opave (2010) {tmdb-2}.1080p.dub-de.mp4", video(height = 1080))
+
+        assertThat(run(base).groups.single().keep.file).isEqualTo(better)
+    }
+
     // ---- ranking by what the video really is
 
     @Test

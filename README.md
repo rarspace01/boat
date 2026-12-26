@@ -183,6 +183,9 @@ converted to srt and put next to the video, with the colours of the speakers as 
 Broadcasters number their episodes differently from TVDB. boat works out the episode of TVDB from the titles and names the file
 like it. If it isn't sure, it says so and the episode has to be entered (`S01E05`, the field suggests those of TVDB). Versions
 with audio description or sign language and trailers are left out, as are programmes which are only there as a stream (ORF, SRF, most of ARTE).
+A programme is listed in its original language if the broadcaster has it, else in German. A German version of a foreign title gets
+`.dub-de` in its file name: the queue and the subscriptions still look for the original, and the duplicate cleaner deletes the dubbed
+version once the original is there.
 The queue and the subscriptions don't use the Mediatheken. Many programmes can only be downloaded with a German address.
 
 ## Subscriptions to seasons
@@ -207,7 +210,7 @@ of the ticked ones after a confirmation.
 
 `boat.rename.DuplicateCleaner` finds the same movie or episode more than once in the renamed library (same
 `{tmdb-…}`/`{tvdb-…}` id, same season and episode) and deletes the worse versions. It needs `ffprobe` (see
-requirements): the version with the higher resolution wins. At the same resolution the version with the higher quality
+requirements): a version marked as dubbed (`.dub-de`, see [Mediathek](#mediathek)) loses against a complete one without the mark. Then the version with the higher resolution wins. At the same resolution the version with the higher quality
 bitrate wins: its bitrate divided by what its codec needs for the same picture quality compared with H.264 (HEVC about
 55%, AV1 45%, VP9 60%, xvid/DivX 190%, MPEG-2 230%, ...), so a HEVC file with 2.2 Mbit/s is worth an H.264 file with
 4 Mbit/s. The values are rules of thumb (`DuplicateCleaner.CODEC_BITRATE_NEEDS`). The better codec has a head start of 20%

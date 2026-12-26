@@ -1,6 +1,7 @@
 package boat.web
 
 import boat.media.MediaType
+import boat.mediathek.MediathekLanguage
 import boat.mediathek.MediathekSearch
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
@@ -62,7 +63,11 @@ private fun FlowContent.mediathekHit(hit: MediathekSearch.Hit, title: String, me
             strong { +listOfNotNull(hit.episode?.let { number(it.season, it.episode) }, entry.title).joinToString(" ") }
             div(classes = "meta") {
                 entry.height?.let { span(classes = "chip") { +"${it}p" } }
-                if (entry.subtitleUrl != null) span(classes = "chip") { +"subtitles" }
+                val language = MediathekLanguage.NAMES[entry.language] ?: "Original language"
+                span(classes = "chip") { +(if (hit.isDubbed) "$language, dubbed" else language) }
+                if (entry.subtitleUrl != null) span(classes = "chip") { +"German subtitles" }
+                // straight from the broadcaster, it can't be a fake
+                span(classes = "chip") { +"✅ trusted" }
                 +listOfNotNull(
                     entry.channel,
                     entry.madeIn.takeIf { it.isNotEmpty() }?.joinToString("/"),
@@ -82,6 +87,7 @@ private fun FlowContent.mediathekHit(hit: MediathekSearch.Hit, title: String, me
                 hiddenInput(name = "mid") { value = mediaId }
                 hiddenInput(name = "mt") { value = mediaType.name }
                 mediaYear?.let { hiddenInput(name = "my") { value = "$it" } }
+                hiddenInput(name = "l") { value = entry.language }
                 entry.subtitleUrl?.let { hiddenInput(name = "sub") { value = it } }
                 entry.sizeInMB.takeIf { it > 0 }?.let { hiddenInput(name = "size") { value = (it * 1024 * 1024).toLong().toString() } }
                 if (isUncertain) {

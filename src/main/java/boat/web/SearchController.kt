@@ -4,6 +4,7 @@ import boat.core.Workers
 import boat.jobs.DownloadMonitor
 import boat.media.MediaItem
 import boat.media.MediaProxyService
+import boat.mediathek.MediathekLanguage
 import boat.mediathek.MediathekSearch
 import boat.queue.QueueService
 import boat.queue.SeriesReleases
@@ -262,7 +263,7 @@ class SearchController(
                 boat.media.MediaType.Series -> TorrentType.SERIES_SHOWS
                 else -> null
             }
-            val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode, libraryType)
+            val existingFiles = libraryIndex.findExistingFilesOf(cleanedTitle, mediaId, season, episode, libraryType, withDubbed = true)
             if (existingFiles.isNotEmpty()) {
                 page.webPage("Already in the library", Section.SEARCH) {
                     subscribe()
@@ -518,14 +519,21 @@ class SearchController(
         @RequestParam(value = "e", required = false) episodeNumber: String? = null,
         @RequestParam(value = "sub", required = false) subtitleUri: String? = null,
         @RequestParam(value = "size", required = false) sizeInBytes: Long? = null,
+        /** The language of the sound, two letters. */
+        @RequestParam(value = "l", required = false) language: String? = null,
     ): ResponseEntity<String> {
         fun refused(reason: String) = ResponseEntity.badRequest().contentType(MediaType.TEXT_PLAIN).body(reason)
         if (!MediathekLinks.isVideoFile(uri)) return refused("u is no file of a public broadcaster")
         val mediaType = parseMediaType(mediaTypeString) ?: return refused("mt is no media type")
         val numbers = episodeNumber?.let { EPISODE_NUMBER.matchEntire(it.trim()) }?.destructured?.let { (season, episode) -> season.toInt() to episode.toInt() }
         if (mediaType == boat.media.MediaType.Series && numbers == null) return refused("e is no episode like S01E05")
-        val name = MediathekSearch.releaseName(title, mediaYear, numbers?.first, numbers?.second, MediathekLinks.heightOf(uri))
-        val file = SearchHit.of(uri, sizeInBytes ?: 0).copy(source = "Mediathek", name = name)
+        val spoken = language?.takeIf { it in MediathekLanguage.NAMES }
+        // marked only if the original language is known and another one
+        val original = spoken?.let { mediaProxyService.originalLanguageOf(remoteMediaId, mediaType) }
+        val name = MediathekSearch.releaseName(
+            title, mediaYear, numbers?.first, numbers?.second, MediathekLinks.heightOf(uri), spoken, isDubbed = original != null && original != spoken,
+        )
+        val file = SearchHit.of(uri, sizeInBytes ?: 0).copy(source = "Mediathek", name = name, isVerified = true)
         val added = transferCommands.addTorrentToTransfer(file, remoteMediaId, mediaType, subtitleUri?.takeIf(MediathekLinks::isSubtitle))
         jobs.requestSync()
         val message = if (added) "Added $name" else "$name can't be added"

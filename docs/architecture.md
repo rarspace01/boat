@@ -36,7 +36,7 @@ it is added there on purpose, one that is gone has to be removed.
 |---|---|---|
 | 1 | `core` | settings (`BoatSettings`), `Caches`, `StoredCache`, `HttpHelper`, executors (`Workers`), `Expiring`, `Formatting` |
 | 1 | `web.html` | the frame of every page, depends on nothing of boat |
-| 2 | `releases` | release names: `ReleaseNames`, `ReleaseTags`, `MagnetUris`, and `MediathekLinks` |
+| 2 | `releases` | release names: `ReleaseNames`, `ReleaseTags`, `MagnetUris`, `DubbedVersion`, and `MediathekLinks` |
 | 3 | `media` | TMDB, TVDB, `MediaProxyService` with its cache and ranking |
 | 3 | `search` | `TorrentSearchEngineService`, `TorrentRating`, `TorrentInfoService`, `SearchHit`, `CacheStateLookup` |
 | 3 | `security` | users, login, `CrossSiteRequestFilter`, htpasswd |

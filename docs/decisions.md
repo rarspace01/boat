@@ -89,6 +89,11 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   `MediathekLinks` are taken. ORF, SRF and most of ARTE only have streams (m3u8), which `rclone copyurl` can't copy.
 - The titles of TMDB are the English ones, the broadcasters use the German one, so that is asked for too (`germanTitles`). The title
   has to be the same, words around it aren't guessed. The year in it, if there is one, rules out remakes.
+- One version of a title is enough, best in its original language (`originalLanguageOf`). If a programme is there in it ("(Englisch)"),
+  the dubbed one isn't listed. A dubbed download is marked: `Title (2010) {id}.1080p.dub-de.mp4` (`DubbedVersion`). Not `.de`, that
+  is how the German subtitles of the original are named. The queue and the subscriptions still look for the original then, and the
+  duplicate cleaner deletes the dubbed version once a complete original is there, whatever its quality. Nothing else is marked:
+  a dubbed torrent, or a title whose original language isn't known, is treated like an original.
 - It is picked by hand only. `MediathekSearch` is no `TorrentSearchEngine`, so the queue and the subscriptions never use it.
 - The `Mediathek` hoster is a `DirectLinkHoster`: it gets the links it takes and no torrents, and its traffic and slots don't
   count for the queue. What it lists are boat's own transfers, there is nothing to delete at the broadcaster.

@@ -3,6 +3,7 @@ package boat.library
 import boat.core.Workers
 import boat.core.Caches
 import boat.core.BoatSettings
+import boat.releases.DubbedVersion
 import boat.releases.SeasonRelease
 import boat.releases.TorrentType
 import boat.core.LoggerDelegate
@@ -206,10 +207,10 @@ class LibraryIndex internal constructor(
      *
      * A file found by the title which is of another title ([isOfAnotherTitle]) doesn't count: one with another id,
      * like the remake of another year, or of the other [type], a show of the same name for a movie. One without an id
-     * can't be told apart and counts.
+     * can't be told apart and counts. A dubbed version ([DubbedVersion]) only counts [withDubbed]: the original is still wanted.
      */
     fun findExistingFilesOf(
-        title: String, remoteMediaId: String?, season: Int? = null, episode: Int? = null, type: TorrentType? = null,
+        title: String, remoteMediaId: String?, season: Int? = null, episode: Int? = null, type: TorrentType? = null, withDubbed: Boolean = false,
     ): List<String> =
         when {
             season == null -> findExistingFiles(listOfNotNull(title, remoteMediaId)).filterNot { isOfAnotherTitle(it, remoteMediaId, type) }
@@ -217,7 +218,7 @@ class LibraryIndex internal constructor(
             episode != null -> findExistingFiles(listOf(remoteMediaId ?: title))
                 .filter { SeasonRelease.holdsEpisode(it.substringAfterLast('/'), season, episode) }
             else -> findExistingFiles(listOf(remoteMediaId ?: title)).filter { it.contains("/Season $season/") }
-        }
+        }.filter { withDubbed || !DubbedVersion.isDubbed(it) }
 
     /** All files of the library. */
     fun getAllFiles(): List<String> = letterFolders(TorrentType.entries).flatMap { listing(it).orEmpty() }

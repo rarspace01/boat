@@ -10,7 +10,7 @@ internal object MediathekTitles {
 
     /** Versions with another sound or picture than the programme itself, and what is only about it. */
     private val otherVersion = Regex(
-        "audiodeskription|hörfassung|hörfilm|gebärdensprache|klare sprache|\\btrailer\\b|\\bteaser\\b|originalversion|\\(ov\\)|\\bomu\\b|\\bmaking[ -]of\\b|\\((?:AD|OV|OmU|Englisch|Französisch|mit Untertiteln?)\\)",
+        "audiodeskription|hörfassung|hörfilm|gebärdensprache|klare sprache|\\btrailer\\b|\\bteaser\\b|\\bomu\\b|\\bmaking[ -]of\\b|\\(AD\\)|mit (?:\\p{L}+ )?untertiteln?\\)",
         RegexOption.IGNORE_CASE,
     )
 
@@ -26,7 +26,9 @@ internal object MediathekTitles {
 
     fun isOtherVersion(title: String): Boolean = otherVersion.containsMatchIn(title)
 
-    fun parse(rawTitle: String, topic: String): Parsed {
+    /** The [MediathekLanguage] is no part of the title. */
+    fun parse(titleWithLanguage: String, topic: String): Parsed {
+        val rawTitle = MediathekLanguage.withoutLanguage(titleWithLanguage)
         val number = numbers.find(rawTitle)
         val allOfTheTitle = rawTitle.replace(numbers, "").trim()
         val madeIn = (origin.find(allOfTheTitle) ?: yearInBrackets.find(allOfTheTitle))?.let { found -> year.findAll(found.value).map { it.value.toInt() }.toList() }.orEmpty()
