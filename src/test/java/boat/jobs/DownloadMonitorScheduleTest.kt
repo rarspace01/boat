@@ -124,7 +124,7 @@ internal class DownloadMonitorScheduleTest {
     }
 
     @Test
-    fun shouldSyncOnRequestInEveryModeButNotWhileTheSyncRuns() {
+    fun shouldSyncOnRequestInEveryModeAndOnceMoreIfOneWasRunning() {
         mode(search = true, download = false)
         val running = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
@@ -135,13 +135,51 @@ internal class DownloadMonitorScheduleTest {
 
         val first = Thread { downloadMonitor.requestSync() }.apply { start() }
         running.await()
-        // a second request while the first sync runs is skipped, nothing waits for it
+        // requests while a sync runs don't wait, that sync runs once more for all of them
+        downloadMonitor.requestSync()
         downloadMonitor.requestSync()
         release.countDown()
         first.join()
 
-        verify(exactly = 1) { transferSync.addTransfersToDownloadQueue() }
+        verify(exactly = 2) { transferSync.addTransfersToDownloadQueue() }
+        verify(exactly = 2) { transferSync.updateTransferStatus() }
+    }
+
+    @Test
+    fun shouldOnlyAskTheHostersInBetweenWhileTheyWork() {
+        mode(search = false, download = true)
+        every { transferSync.isHosterWorking() } returnsMany listOf(false, true)
+
+        downloadMonitor.followTransfers()
+        verify(exactly = 0) { transferSync.updateTransferStatus() }
+        downloadMonitor.followTransfers()
+
         verify(exactly = 1) { transferSync.updateTransferStatus() }
+        verify(exactly = 0) { transferSync.addTransfersToDownloadQueue() }
+        verify(exactly = 0) { driveUploader.checkForDownloadableTorrentsAndDownload() }
+    }
+
+    @Test
+    fun shouldGiveAFreedSlotToAWaitingTransferRightAway() {
+        mode(search = false, download = true)
+        every { transferSync.isHosterWorking() } returns true
+        every { transferSync.updateTransferStatus() } returns true
+
+        downloadMonitor.followTransfers()
+
+        verify(exactly = 1) { transferSync.addTransfersToDownloadQueue() }
+    }
+
+    @Test
+    fun shouldUploadATransferAnotherInstanceMadeReady() {
+        mode(search = false, download = true)
+        every { transferSync.isUploadDue() } returns true
+
+        downloadMonitor.followTransfers()
+        mode(search = true, download = false)
+        downloadMonitor.followTransfers()
+
+        verify(exactly = 1) { driveUploader.checkForDownloadableTorrentsAndDownload() }
     }
 
     @Test

@@ -58,6 +58,11 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   TorBox that is an hour after a refusal at the earliest. A failed upload doesn't count as a retry if the hoster has no
   traffic left afterwards: that is why it failed, and it would otherwise be given up on before the traffic is back. A
   hoster which doesn't answer has no traffic either, so its transfers wait too.
+- The hosters don't tell when a torrent is finished, so boat asks them every 5 s while they work on a transfer, else every
+  30 s. Everything after that follows at once: the upload starts, a freed active slot goes to a waiting transfer, a
+  transfer of the queue or a restarted one is sent to its hoster. Two pauses of 30 s are kept on purpose: a failed upload is
+  tried again by the next upload job (not right away, a broken remote would use up the retries), and the queue searches one
+  entry per pass, to go easy on the search engines.
 - A torrent goes to a hoster which has it cached. At TorBox it goes there even if all active slots are taken: cached
   torrents don't count as active there (its changelog). Whether Premiumize takes them beyond its limit isn't known, so
   there they need a slot like the others.
@@ -79,7 +84,7 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   from different threads, a save based on an outdated read fails instead of overwriting the other change or bringing a
   deleted transfer back. Changes which must not get lost (the answer of the hoster to an add, a failed upload, the upload
   progress) are applied to the transfer as it is now and saved again; a status update of the hoster is just skipped, the
-  next one comes 30 s later. Transfers saved before the version existed get version 0 at the start.
+  next one comes a few seconds later. Transfers saved before the version existed get version 0 at the start.
 - rclone `copyurl` skips a file which already exists with the size the hoster reports. The size doesn't prove identical
   content; a file of another size is replaced.
 

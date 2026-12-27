@@ -132,10 +132,9 @@ internal class DownloadFlowTest : BoatSpringTest() {
         assertThat(added.name).isEqualTo("The Osugol | $releaseName")
         assertThat(added.source).isEqualTo("Premiumize")
         assertThat(added.remoteMediaId).isEqualTo("{tmdb-8}")
-        assertThat(added.transferStatus).isEqualTo(TransferStatus.ADDED)
 
-        // the hoster gets it and downloads it
-        runUntil("the hoster to download it", downloadMonitor::addTransfersToDownloadQueueAndUpdateTransferStatus) {
+        // the hoster gets it right away, without waiting for the scheduled sync, and downloads it
+        waitFor("the hoster to download it") {
             transferService.getAll().single().transferStatus == TransferStatus.DOWNLOADING_TO_MULTIHOSTER
         }
         assertThat(web.requestsTo("transfer/create")).hasSize(1)
@@ -146,7 +145,7 @@ internal class DownloadFlowTest : BoatSpringTest() {
 
         // finished at the hoster: uploaded to the drive right away, then the torrent and the transfer are done
         hosterStatus = "finished"
-        runUntil("the upload", downloadMonitor::addTransfersToDownloadQueueAndUpdateTransferStatus) {
+        runUntil("the upload", downloadMonitor::followTransfers) {
             transferService.getAll().isEmpty()
         }
         val uploaded = rclone.drive.walkTopDown().filter { it.isFile }.map { it.relativeTo(rclone.drive).path }.toList()

@@ -54,7 +54,7 @@ internal class WebControllerTest {
 
     private val searchController = SearchController(torrentSearchEngineService, mediaProxyService, libraryIndex, transferCommands, queueService, jobs)
     private val queueController = QueueController(mediaProxyService, queueService)
-    private val progressController = ProgressController(transferCommands, queueService, transferService, shutdownService, subscriptionService)
+    private val progressController = ProgressController(transferCommands, queueService, transferService, shutdownService, subscriptionService, jobs)
 
     @Test
     fun shouldParseTrailingYearOfSearchListEntry() {

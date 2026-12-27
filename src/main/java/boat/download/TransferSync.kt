@@ -37,6 +37,16 @@ class TransferSync(
     /** Called when [updateTransferStatus] finds a transfer which just became ready, so its upload can start right away. */
     var onTransferReady: () -> Unit = {}
 
+    /** The torrents and transfers without a counterpart as logged last, so they are only logged when they change. */
+    private var lastUnmatched = ""
+
+    /** Whether a hoster works on a transfer, so its status can change any moment. */
+    fun isHosterWorking(): Boolean = transferService.getAll().any { it.transferStatus in HosterTransfer.ACTIVE_STATUSES }
+
+    /** Whether a transfer is ready for its first upload. A failed one isn't retried right away, but by the upload job. */
+    fun isUploadDue(): Boolean =
+        transferService.getAll().any { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED && it.failedUploadsToDrive == 0 }
+
     @Synchronized
     fun addTransfersToDownloadQueue() {
         val allTransfers = transferService.getAll()
@@ -103,7 +113,13 @@ class TransferSync(
         return null
     }
 
-    fun updateTransferStatus() {
+    /**
+     * Takes over what the hosters say about the transfers. True if a hoster is done with one it worked on (finished or
+     * failed), so its active slot is free for another.
+     */
+    fun updateTransferStatus(): Boolean {
+        // what e.g. the queue asked for a few seconds ago would delay the news
+        hosters.forgetTransfers()
         // read once per check, also for the log of the torrents without a transfer
         val allTransfers = transferService.getAll()
         val transfers = allTransfers
@@ -111,6 +127,7 @@ class TransferSync(
                 // the multifilehoster still reports these as ready, which would start the download again
                 .filter { transfer -> transfer.transferStatus !in listOf(TransferStatus.UPLOADING_TO_DRIVE, TransferStatus.UPLOAD_TO_DRIVE_FAILED) }
         val readyBefore = transfers.filter { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED }.map { it.id }.toSet()
+        val activeBefore = transfers.filter { it.transferStatus in HosterTransfer.ACTIVE_STATUSES }.map { it.id }.toSet()
         val matchedTransfers = mutableListOf<Transfer>()
         val matchedTorrents = mutableListOf<HosterTransfer>()
         val torrentsForDownload = hosters.hosterTransfers
@@ -125,19 +142,24 @@ class TransferSync(
             return torrentsForDownload.filter { it.torrentId !in matchedIds }
         }
 
-        unmatchedTorrents().forEach { torrent ->
-            // the transfers which are left out on purpose, so the log tells why a torrent has none
-            allTransfers.filter { it !in transfers && it.remoteId != null && it.remoteId == torrent.remoteId && TransferMatching.isAtTheHosterOf(it, torrent) }.forEach {
-                log.warn("torrent {} belongs to transfer {} in status {}", torrent.name, it.name, it.transferStatus)
+        val unmatched = (unmatchedTransfers().map { "${it.id} ${it.transferStatus}" } + unmatchedTorrents().map { it.torrentId }).sorted().joinToString()
+        if (unmatched != lastUnmatched) {
+            lastUnmatched = unmatched
+            unmatchedTorrents().forEach { torrent ->
+                // the transfers which are left out on purpose, so the log tells why a torrent has none
+                allTransfers.filter { it !in transfers && it.remoteId != null && it.remoteId == torrent.remoteId && TransferMatching.isAtTheHosterOf(it, torrent) }.forEach {
+                    log.warn("torrent {} belongs to transfer {} in status {}", torrent.name, it.name, it.transferStatus)
+                }
             }
-        }
-        if (unmatchedTransfers().isNotEmpty() || unmatchedTorrents().isNotEmpty()) {
-            log.warn("listOfUnmatchedTransfers: [{}]", unmatchedTransfers())
-            log.warn("listOfUnmatchedTorrents: [{}]", unmatchedTorrents())
+            if (unmatched.isNotEmpty()) {
+                log.warn("listOfUnmatchedTransfers: [{}]", unmatchedTransfers())
+                log.warn("listOfUnmatchedTorrents: [{}]", unmatchedTorrents())
+            }
         }
         if (matchedTransfers.any { it.transferStatus == TransferStatus.READY_TO_BE_DOWNLOADED && it.id !in readyBefore }) {
             onTransferReady()
         }
+        return matchedTransfers.any { it.id in activeBefore && it.transferStatus !in HosterTransfer.ACTIVE_STATUSES }
     }
 
     /**
@@ -183,9 +205,7 @@ class TransferSync(
                         updateTransferFromTorrent(transfer, torrent)
                         matchedTransfers.add(transfer)
                         matchedTorrents.add(torrent)
-                    } ?: also {
-                log.warn("no transfer for torrent found: {}", torrent)
-            }
+                    }
         }
     }
 

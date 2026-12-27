@@ -17,6 +17,7 @@ import org.springframework.scheduling.annotation.EnableAsync
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import boat.core.ConfigurationService
 import boat.download.TransferCleanup
 import boat.queue.QueueProcessor
@@ -48,6 +49,9 @@ class DownloadMonitor(
      */
     private val runningJobs: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** A sync was asked for ([requestSync]), maybe while one was running which had read the transfers already. */
+    private val isSyncRequested = AtomicBoolean(false)
+
     private inline fun runExclusively(job: String, block: () -> Unit) {
         if (!runningJobs.add(job)) {
             logger.debug("{} is still running, skipped", job)
@@ -68,6 +72,13 @@ class DownloadMonitor(
             Parallel.async {
                 runCatching { checkForDownloadableTorrents() }
                     .onFailure { logger.error("download of a ready transfer failed", it) }
+            }
+        }
+        // the queue goes on meanwhile, sending a transfer to its hoster can take a few seconds
+        queueProcessor.onTransferAdded = {
+            Parallel.async {
+                runCatching { requestSync() }
+                    .onFailure { logger.error("sending a transfer of the queue to its hoster failed", it) }
             }
         }
     }
@@ -101,15 +112,53 @@ class DownloadMonitor(
     }
 
     /**
-     * Sends the new transfers to their hoster right away, in every mode (a search instance adds the transfers its
-     * users picked): `/boat/download` triggers it instead of doing it on the request.
+     * Follows the transfers closely while there is something to follow, so none waits for the next [sync] or upload
+     * check: the hosters don't tell when a torrent is finished, they have to be asked. They are only asked while they
+     * work on a transfer. A ready transfer can also come from another instance or have been missed by an upload job
+     * which was just ending.
      */
     @Async
-    fun requestSync() = sync()
+    @Scheduled(fixedRate = (SECONDS_BETWEEN_FOLLOWING_TRANSFERS * 1000).toLong())
+    fun followTransfers() {
+        if (!configurationService.isDownloadMode()) return
+        if (transferSync.isHosterWorking()) {
+            runExclusively(SYNC_JOB) { updateStatusAndFillFreedSlots() }
+            syncIfRequested()
+        }
+        if (transferSync.isUploadDue()) checkForDownloadableTorrents()
+    }
 
-    private fun sync() = runExclusively("addTransfersToDownloadQueueAndUpdateTransferStatus") {
+    /**
+     * Sends the new transfers to their hoster right away, in every mode (a search instance adds the transfers its
+     * users picked): `/boat/download`, a restart and the queue trigger it. If a sync is running it is run again
+     * afterwards, by the thread of that one: it may have read the transfers before the new one was saved.
+     */
+    @Async
+    fun requestSync() {
+        isSyncRequested.set(true)
+        syncIfRequested()
+    }
+
+    private fun sync() {
+        runExclusively(SYNC_JOB) { addAndUpdate() }
+        syncIfRequested()
+    }
+
+    /** A request made while another sync runs is seen by that one here, after it let go of the job. */
+    private fun syncIfRequested() {
+        while (isSyncRequested.get() && SYNC_JOB !in runningJobs) {
+            runExclusively(SYNC_JOB) { if (isSyncRequested.getAndSet(false)) addAndUpdate() }
+        }
+    }
+
+    private fun addAndUpdate() {
         transferSync.addTransfersToDownloadQueue()
-        transferSync.updateTransferStatus()
+        updateStatusAndFillFreedSlots()
+    }
+
+    private fun updateStatusAndFillFreedSlots() {
+        // a transfer waiting for an active slot takes the one of a finished torrent right away
+        if (transferSync.updateTransferStatus()) transferSync.addTransfersToDownloadQueue()
     }
 
     @Async
@@ -173,6 +222,9 @@ class DownloadMonitor(
         internal fun isVersionUpToDate(localVersion: String?, githubVersion: String): Boolean =
             localVersion != null && Regex("(?<![0-9.])" + Regex.escape(githubVersion) + "(?![0-9.])").containsMatchIn(localVersion)
 
+        private const val SYNC_JOB = "addTransfersToDownloadQueueAndUpdateTransferStatus"
+        /** One request per hoster, far below their limits (TorBox: 300 a minute). */
+        private const val SECONDS_BETWEEN_FOLLOWING_TRANSFERS = 5
         private const val SECONDS_BETWEEN_DOWNLOAD_POLLING = 30
         private const val SECONDS_BETWEEN_TRANSFER_POLLING = 30
         private const val SECONDS_BETWEEN_VERSION_CHECK = 60 * 60

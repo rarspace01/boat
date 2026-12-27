@@ -73,6 +73,17 @@ internal class DownloadMonitorTest {
     }
 
     @Test
+    fun shouldSendATransferOfTheQueueToItsHosterRightAway() {
+        every { queueService.getQueue() } returns listOf(MediaItem("Dobi", id = "tmdb-1", type = MediaType.Movie, year = 2010))
+        every { commands.addQueuedTorrentToTransfer(any(), any(), any(), any(), any()) } returns
+            QueuedTorrentResult.Added(SearchHit(source = "test", name = "Dobi 2010"), "Premiumize")
+
+        downloadMonitor.checkForQueueEntries()
+
+        verify(timeout = 5_000, exactly = 1) { transferSync.addTransfersToDownloadQueue() }
+    }
+
+    @Test
     fun shouldNotAskTheHosterIfTheQueueIsEmpty() {
         every { queueService.getQueue() } returns emptyList()
 
