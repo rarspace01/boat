@@ -2,6 +2,7 @@ package boat.web
 
 import boat.core.LoggerDelegate
 import boat.download.TransferCommands
+import boat.jobs.DownloadMonitor
 import boat.jobs.ShutdownService
 import boat.media.MediaItem
 import boat.queue.QueueEntry
@@ -63,6 +64,7 @@ class ProgressController(
     private val transferService: TransferService,
     private val shutdownService: ShutdownService,
     private val subscriptionService: SubscriptionService,
+    private val jobs: DownloadMonitor,
 ) {
 
     companion object {
@@ -261,7 +263,9 @@ class ProgressController(
     @PostMapping("/boat/transferRestart")
     fun restartTransfer(@RequestParam(value = "id") transferId: String): ResponseEntity<Void> {
         logger.info("restart transfer request received: {}", transferId)
-        return redirectToProgress(transferCommands.restartTransfer(transferId))
+        val message = transferCommands.restartTransfer(transferId)
+        jobs.requestSync()
+        return redirectToProgress(message)
     }
 
     @GetMapping("/boat/shutdown")

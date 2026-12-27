@@ -49,7 +49,7 @@ internal class WebPageSizeTest {
     private val searchController = SearchController(
         torrentSearchEngineService, mediaProxyService, libraryIndex, mockk<TransferCommands>(), queueService, mockk<DownloadMonitor>(), transferService = transferService,
     )
-    private val progressController = ProgressController(mockk(), queueService, transferService, mockk<ShutdownService>(), subscriptionService)
+    private val progressController = ProgressController(mockk(), queueService, transferService, mockk<ShutdownService>(), subscriptionService, mockk<DownloadMonitor>())
 
     private val hits = (1..100).map { i ->
         SearchHit(

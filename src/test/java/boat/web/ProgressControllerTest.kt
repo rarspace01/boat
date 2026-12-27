@@ -1,6 +1,7 @@
 package boat.web
 
 import boat.download.TransferCommands
+import boat.jobs.DownloadMonitor
 import boat.jobs.ShutdownService
 import boat.media.MediaItem
 import boat.media.MediaType
@@ -13,6 +14,7 @@ import boat.transfer.TransferStatus
 import boat.web.admin.AdminController
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -32,7 +34,8 @@ internal class ProgressControllerTest {
     private val queueService: QueueService = mockk(relaxed = true)
     private val transferService: TransferService = mockk(relaxed = true)
     private val subscriptionService: SubscriptionService = mockk(relaxed = true)
-    private val controller = ProgressController(transferCommands, queueService, transferService, mockk<ShutdownService>(relaxed = true), subscriptionService)
+    private val jobs: DownloadMonitor = mockk(relaxed = true)
+    private val controller = ProgressController(transferCommands, queueService, transferService, mockk<ShutdownService>(relaxed = true), subscriptionService, jobs)
 
     @BeforeEach
     fun setUp() {
@@ -249,6 +252,7 @@ internal class ProgressControllerTest {
         every { transferCommands.restartTransfer("t1") } returns "restarted t1"
 
         assertThat(controller.restartTransfer("t1").headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("./progress?message=restarted+t1")
+        verify(exactly = 1) { jobs.requestSync() }
     }
 
     @Test

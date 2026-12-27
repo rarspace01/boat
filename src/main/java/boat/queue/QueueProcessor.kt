@@ -40,6 +40,10 @@ class QueueProcessor(
      */
     private val deferredEntries = ConcurrentHashMap<String, Instant>()
 
+    /** Called when an entry left the queue as a transfer, so it is sent to its hoster right away. */
+    @Volatile
+    var onTransferAdded: () -> Unit = {}
+
     private val seriesReleases = SeriesReleases(mediaProxyService)
 
     private fun defer(mediaItem: MediaItem, until: Instant) {
@@ -199,7 +203,10 @@ class QueueProcessor(
             }
             if (result is QueuedTorrentResult.Added && season != null && episode == null) removeOtherEpisodesOfTheSeason(mediaItem, season, result.torrent)
             when (result) {
-                is QueuedTorrentResult.Added -> logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
+                is QueuedTorrentResult.Added -> {
+                    logger.info("added [{}] for [{}] to {}", result.torrent.name, torrentSearchString, result.hoster)
+                    onTransferAdded()
+                }
                 QueuedTorrentResult.WaitsForTrafficOfCachedHoster -> {
                     logger.info("[{}] is only cached without seeders, at hosters without enough traffic, it stays in the queue for {}h",
                             torrentSearchString, WAIT_FOR_CACHED_HOSTER.toHours())

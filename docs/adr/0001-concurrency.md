@@ -34,7 +34,8 @@ example, the `/boat/download` request and the scheduled sync both called `addTra
 
    Each step has exactly one entry point, a job of `DownloadMonitor` (later its own job runner). The job runs on its
    own thread from `taskExecutor` and is guarded by `runExclusively`. **At most one run of a job is going at any time.**
-   A job that is still running skips the next call. Nobody waits for it.
+   A job that is still running skips the next call. Nobody waits for it. A sync that was *requested* meanwhile isn't
+   lost: the running one runs once more afterwards, it may have read the transfers before the new one was saved.
 2. **Web requests and events only trigger jobs.** A request does not run a step on its own thread. It changes the data
    (for example, it saves a new transfer or a queue entry), and then asks for the job (`jobs.requestSync()`,
    `jobs.requestUpload()`), which returns at once. `onTransferReady` is such a trigger. The exceptions are reads, such
@@ -70,7 +71,10 @@ example, the `/boat/download` request and the scheduled sync both called `addTra
 
 - `DownloadMonitor` is the job runner, one function per job. The steps are in `TransferSync`, `DriveUploader`,
   `QueueProcessor`, `SubscriptionProcessor`, `LibraryIndex` and `TransferCleanup`.
-- `/boat/download` saves the transfer and calls `DownloadMonitor.requestSync()`.
+- `/boat/download` and a restart save the transfer and call `DownloadMonitor.requestSync()`, the queue does so through
+  `onTransferAdded`.
+- `followTransfers` (every 5 s) runs the status part of the sync under the same guard as the sync, while a hoster works on
+  a transfer, and triggers the upload of a ready transfer (e.g. made ready by another instance).
 - The upload is guarded in `DriveUploader` itself (`isDownloadInProgress`) instead of by `runExclusively`, and
   `onTransferReady` starts it through `Parallel.async`. The cleanup runs on the scheduler thread, it isn't `@Async`.
 - The subtitle downloads, the subtitle fit checks and the transcription came later and have schedules of their own in

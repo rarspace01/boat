@@ -761,11 +761,19 @@ internal class DownloadTest {
         var calls = 0
         download.sync.onTransferReady = { calls++ }
 
-        download.sync.updateTransferStatus()
-        download.sync.updateTransferStatus()
+        assertThat(download.sync.isHosterWorking()).isTrue
+        assertThat(download.sync.isUploadDue()).isFalse
+        // the active slot is only freed once
+        assertThat(download.sync.updateTransferStatus()).isTrue
+        assertThat(download.sync.updateTransferStatus()).isFalse
 
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
         assertThat(calls).isEqualTo(1)
+        assertThat(download.sync.isHosterWorking()).isFalse
+        assertThat(download.sync.isUploadDue()).isTrue
+        // a failed upload is left to the upload job
+        transfer.failedUploadsToDrive = 1
+        assertThat(download.sync.isUploadDue()).isFalse
     }
 
     @Test
