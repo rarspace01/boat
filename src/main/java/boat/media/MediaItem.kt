@@ -34,6 +34,9 @@ data class MediaItem(
     /** The url of the poster (cover picture) at TMDB or TVDB, null if the search had none or for an older cache entry. */
     var posterUrl: String? = null
 
+    /** How many users of TMDB rated a movie, null for a series, a title of TVDB or an older cache entry. */
+    var voteCount: Int? = null
+
     /** The page of the title at TMDB or TVDB, by its id, e.g. "{tmdb-12}". Null for another or no id. */
     fun databaseUrl(): String? {
         val match = DATABASE_ID.find(id ?: return null) ?: return null

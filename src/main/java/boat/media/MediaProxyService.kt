@@ -156,12 +156,18 @@ class MediaProxyService(
 
     fun search(name: String?): List<MediaItem> = rankedSearch(name).items
 
-    /** The ranked results of [search], incomplete if the services couldn't be asked. */
-    private fun rankedSearch(name: String?): FetchResult {
+    /**
+     * The ranked results of [search], incomplete if the services couldn't be asked. [forSelection] ranks them for a
+     * user who picks one ([MediaRanking.rankForSelection]), not for a caller which takes the first one.
+     */
+    private fun rankedSearch(name: String?, forSelection: Boolean = false): FetchResult {
         if (name.isNullOrBlank()) return FetchResult(emptyList())
         val result = mediaCache.lookUp(MediaCacheKey.Search(name)) { fetch(name) }
-        return FetchResult(MediaRanking.rankResults(name, result.items), result.complete)
+        return FetchResult(rank(name, result.items, null, forSelection), result.complete)
     }
+
+    private fun rank(name: String, items: List<MediaItem>, year: Int?, forSelection: Boolean): List<MediaItem> =
+        if (forSelection) MediaRanking.rankForSelection(name, items, year) else MediaRanking.rankResults(name, items, year)
 
     /**
      * The results of both, a title is kept once (same title, year and type). For a series both know TVDB is preferred,
@@ -187,15 +193,16 @@ class MediaProxyService(
     /**
      * Searches user input like "Pevusizas 2025". TMDB and TVDB treat a year in the query as part of the title, so a
      * trailing year is also searched as release year of the name before it. The input as typed is still searched, for
-     * titles like "Bubes Rutepe 2049".
+     * titles like "Bubes Rutepe 2049". The results are ranked for a user who selects one of them.
      */
     fun searchWithTrailingYear(query: String?): List<MediaItem> {
         if (query.isNullOrBlank()) return emptyList()
-        val match = TRAILING_YEAR_PATTERN.find(query.trim()) ?: return search(query)
+        val match = TRAILING_YEAR_PATTERN.find(query.trim()) ?: return rankedSearch(query, forSelection = true).items
         val name = match.groupValues[1]
         val year = match.groupValues[2].toInt()
         val results = Parallel.all(
-            listOf({ search(name, year, MediaType.Movie) }, { search(name, year, MediaType.Series) }, { search(query) })
+            listOf({ search(name, year, MediaType.Movie, forSelection = true) }, { search(name, year, MediaType.Series, forSelection = true) },
+                { rankedSearch(query, forSelection = true).items })
         )
         return results.flatten().distinctBy(::distinctKey)
     }
@@ -499,13 +506,15 @@ class MediaProxyService(
         else -> fetch(name)
     }
 
-    fun search(name: String?, year: Int, type: MediaType?): List<MediaItem> {
+    fun search(name: String?, year: Int, type: MediaType?): List<MediaItem> = search(name, year, type, forSelection = false)
+
+    private fun search(name: String?, year: Int, type: MediaType?, forSelection: Boolean): List<MediaItem> {
         if (name.isNullOrBlank()) return emptyList()
         // typed TMDB searches filter by year, they don't share cache entries with the former search/multi results nor
         // with the former typed searches, which were cached after ranking and so missed titles like "Self/less"
         val cacheKey = MediaCacheKey.YearSearch(name, year, type)
         val results = mediaCache.lookUp(cacheKey) { fetchByYear(name, year, type) }.items
-        val ranked = MediaRanking.rankResults(name, results, year)
+        val ranked = rank(name, results, year, forSelection)
         // TMDB also finds movies by alternative titles ("I Spit on Your Grave" is "Dar of the Wzeki"), they come after the
         // ranked ones. Short names like "Daca" or "nde" match too many unrelated titles.
         val isDistinctiveName = name.count { it.isLetter() } >= 8
