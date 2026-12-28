@@ -214,6 +214,16 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   once, its language waits for a subtitle which is on its way, and one whose audio has a language isn't copied only for the note.
 - A run of `SubtitleFlow` starts again by itself after a restart, from the beginning: what it read and looked up is in the
   caches in MongoDB. At most 5 times, in case the run is what ends boat. One the admin stopped or which failed doesn't.
+- On the search page movies which fit the query equally well are sorted by their number of ratings at TMDB
+  (`MediaRanking.rankForSelection`), not by `popularity`: that changes daily and the results are cached for months. A better
+  matching title always comes first. Series keep the order of the databases, TVDB's search tells no number of ratings. Results
+  cached before the number was kept stay in the old order until they expire or the media cache is cleared.
+- On the search page an article at the start makes no difference ("Kuvelo" and "The Kuvelo" fit equally well), and a title
+  which only shares words like "the", "of" or "in" with the query is left out (`FILLER_WORDS`, English only: "die" is also a
+  word of English titles). Exception: with a year in the query, the movies TMDB finds for a longer name (8 letters or more) are
+  all listed after the matching ones, it also knows them by alternative titles.
+- Two movies with the same title and year are both listed on the search page, their TMDB ids tell them apart.
+- The renamer, the search list and the queue take the first result unattended and don't use any of these rules, of two such movies they only know the first.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

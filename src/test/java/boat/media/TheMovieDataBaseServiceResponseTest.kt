@@ -36,6 +36,19 @@ internal class TheMovieDataBaseServiceResponseTest {
     }
 
     @Test
+    fun shouldReadTheNumberOfRatingsOfMoviesOnly() {
+        val items = service.parseResponsePage(
+            """{"page":1,"results":[
+            {"id":1,"media_type":"movie","title":"Daca","release_date":"2021-09-15","vote_count":512},
+            {"id":2,"media_type":"movie","title":"Lufi","release_date":"1999-01-01","vote_count":null},
+            {"id":3,"media_type":"movie","title":"Pabi","release_date":"1999-01-01"},
+            {"id":4,"media_type":"tv","name":"Dobi","original_name":"Dobi","first_air_date":"2017-12-01","vote_count":900}]}"""
+        )!!
+
+        assertThat(items.map { it.voteCount }).containsExactly(512, null, null, null)
+    }
+
+    @Test
     fun shouldReadTheTvdbIdOfASeries() {
         assertThat(service.parseTvdbId("""{"id":34549,"imdb_id":"tt1","tvdb_id":184871,"tvrage_id":null}""")).isEqualTo("184871")
         assertThat(service.parseTvdbId("""{"id":34549,"tvdb_id":null}""")).isNull()

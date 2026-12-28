@@ -329,6 +329,10 @@ class TheMovieDataBaseService @Autowired constructor(private val httpHelper: Htt
             mediaItem.originalLanguage = OriginalLanguage.code(jsonMediaObject["original_language"]?.takeIf { !it.isJsonNull }?.asString)
             mediaItem.posterUrl = jsonMediaObject["poster_path"]?.takeIf { !it.isJsonNull }?.asString
                 ?.takeIf { it.startsWith("/") }?.let { "$POSTER_URL_PREFIX$it" }
+            // only for movies: most series come from TVDB, which has no such number to compare it with
+            if (mediaType == MediaType.Movie) {
+                mediaItem.voteCount = jsonMediaObject["vote_count"]?.takeIf { !it.isJsonNull }?.asInt
+            }
             if (jsonMediaObject.has("id")) {
                 mediaItem.id = "{tmdb-${jsonMediaObject["id"].asInt}}"
             }
