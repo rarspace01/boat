@@ -154,6 +154,10 @@ class MediaProxyService(
 
     private fun distinctKey(item: MediaItem): String = item.title + item.year + item.type
 
+    /** Two movies can have the same title and year, only their id tells them apart. For a series see [combine]. */
+    private fun distinctKeyWithMovieId(item: MediaItem): String =
+        item.id?.takeIf { item.type == MediaType.Movie } ?: distinctKey(item)
+
     fun search(name: String?): List<MediaItem> = rankedSearch(name).items
 
     /**
@@ -167,17 +171,18 @@ class MediaProxyService(
     }
 
     private fun rank(name: String, items: List<MediaItem>, year: Int?, forSelection: Boolean): List<MediaItem> =
-        if (forSelection) MediaRanking.rankForSelection(name, items, year) else MediaRanking.rankResults(name, items, year)
+        if (forSelection) MediaRanking.rankForSelection(name, items, year)
+        else MediaRanking.rankResults(name, items.distinctBy(::distinctKey), year)
 
     /**
-     * The results of both, a title is kept once (same title, year and type). For a series both know TVDB is preferred,
+     * The results of both, a series is kept once (same title and year), a movie by its id. For a series both know TVDB is preferred,
      * its seasons are like the releases name them (TMDB splits some series into two with their own seasons, TVDB has
      * one with all of them). The TVDB series takes the place of the TMDB one, so the order of the rest doesn't change.
      */
     private fun combine(tmdbResults: List<MediaItem>?, tvdbResults: List<MediaItem>?): FetchResult {
         val tvdbSeries = (tvdbResults ?: emptyList()).filter { it.type == MediaType.Series }.associateBy(::distinctKey)
         val items = (tmdbResults ?: emptyList()).map { item -> tvdbSeries[distinctKey(item)].takeIf { item.type == MediaType.Series } ?: item }
-            .plus(tvdbResults ?: emptyList()).distinctBy(::distinctKey)
+            .plus(tvdbResults ?: emptyList()).distinctBy(::distinctKeyWithMovieId)
         return FetchResult(items, complete = tmdbResults != null && tvdbResults != null)
     }
 
@@ -204,7 +209,7 @@ class MediaProxyService(
             listOf({ search(name, year, MediaType.Movie, forSelection = true) }, { search(name, year, MediaType.Series, forSelection = true) },
                 { rankedSearch(query, forSelection = true).items })
         )
-        return results.flatten().distinctBy(::distinctKey)
+        return results.flatten().distinctBy(::distinctKeyWithMovieId)
     }
 
     /** The details asked for one by one, each kept for [Caches.MEDIA_DETAILS]. */
@@ -485,7 +490,7 @@ class MediaProxyService(
     private fun rankedSearch(name: String?, year: Int): FetchResult {
         if (name.isNullOrBlank()) return FetchResult(emptyList())
         val result = mediaCache.lookUp(MediaCacheKey.SearchWithYear(name, year)) { fetch(name, year) }
-        return FetchResult(MediaRanking.rankResults(name, result.items, year), result.complete)
+        return FetchResult(rank(name, result.items, year, forSelection = false), result.complete)
     }
 
     private fun fetch(name: String, year: Int): FetchResult =
@@ -495,7 +500,7 @@ class MediaProxyService(
         if (name.isNullOrBlank()) return emptyList()
         val cacheKey = MediaCacheKey.SearchWithType(name, type)
         val results = mediaCache.lookUp(cacheKey) { fetch(name, type) }.items
-        return MediaRanking.rankResults(name, results)
+        return rank(name, results, null, forSelection = false)
     }
 
     private fun fetch(name: String, type: MediaType?): FetchResult = when (type) {
@@ -514,6 +519,7 @@ class MediaProxyService(
         // with the former typed searches, which were cached after ranking and so missed titles like "Self/less"
         val cacheKey = MediaCacheKey.YearSearch(name, year, type)
         val results = mediaCache.lookUp(cacheKey) { fetchByYear(name, year, type) }.items
+            .let { items -> if (forSelection) items else items.distinctBy(::distinctKey) }
         val ranked = rank(name, results, year, forSelection)
         // TMDB also finds movies by alternative titles ("I Spit on Your Grave" is "Dar of the Wzeki"), they come after the
         // ranked ones. Short names like "Daca" or "nde" match too many unrelated titles.

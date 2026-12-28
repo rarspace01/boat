@@ -218,10 +218,12 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   (`MediaRanking.rankForSelection`), not by `popularity`: that changes daily and the results are cached for months. A better
   matching title always comes first. Series keep the order of the databases, TVDB's search tells no number of ratings. Results
   cached before the number was kept stay in the old order until they expire or the media cache is cleared.
-- On the search page a title which only shares an article ("the", "a", "an") with the query is left out. Exception: with a year
-  in the query, the movies TMDB finds for a longer name (8 letters or more) are all listed after the matching ones, it also knows
-  them by alternative titles.
-- The renamer, the search list and the queue take the first result unattended and don't use either of the two rules.
+- On the search page an article at the start makes no difference ("Kuvelo" and "The Kuvelo" fit equally well), and a title
+  which only shares words like "the", "of" or "in" with the query is left out (`FILLER_WORDS`, English only: "die" is also a
+  word of English titles). Exception: with a year in the query, the movies TMDB finds for a longer name (8 letters or more) are
+  all listed after the matching ones, it also knows them by alternative titles.
+- Two movies with the same title and year are both listed on the search page, their TMDB ids tell them apart.
+- The renamer, the search list and the queue take the first result unattended and don't use any of these rules, of two such movies they only know the first.
 - TVDB is preferred for a series TMDB and TVDB both know (same title and year), its seasons are numbered like the
   releases. `SeriesIdMigrator` (manual, `SeriesIdMigrationIntegrationTest`, test run first) moves shows renamed with a
   TMDB id to their TVDB id. It only moves a show if both count the same seasons and TMDB doesn't split the series into

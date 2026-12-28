@@ -31,17 +31,38 @@ class MediaRankingForSelectionTest {
     fun shouldKeepABetterMatchBeforeAMoreOftenRatedMovie() {
         val exact = movie("The Kuvelo", 2014, 0)
         val longer = movie("The Kuvelo Returns", 2015, 90_000)
-        val withoutArticle = movie("Kuvelo", 2016, 80_000)
+        val partOfTheWord = movie("The Kuvelos", 2016, 80_000)
 
-        assertThat(rank("The Kuvelo", withoutArticle, longer, exact).first()).isEqualTo(exact)
+        assertThat(rank("The Kuvelo", partOfTheWord, longer, exact)).containsExactly(exact, longer, partOfTheWord)
     }
 
     @Test
-    fun shouldPreferTheTitleWithoutArticleIfItIsSearchedWithoutOne() {
-        val withArticle = movie("The Kuvelo", 2021, 90_000)
-        val exact = movie("Kuvelo", 2016, 1)
+    fun shouldTreatATitleWithAndWithoutArticleAsEqual() {
+        val known = movie("The Kuvelo", 2021, 90_000)
+        val rare = movie("Kuvelo", 2016, 1)
+        val other = movie("A Kuvelo", 2017, 50)
 
-        assertThat(rank("Kuvelo", withArticle, exact)).containsExactly(exact, withArticle)
+        for (query in listOf("Kuvelo", "The Kuvelo", "a kuvelo")) {
+            assertThat(rank(query, rare, other, known)).describedAs(query).containsExactly(known, other, rare)
+        }
+    }
+
+    @Test
+    fun shouldPreferTheTypedSpellingIfTheRatingsDoNotDecide() {
+        val withArticle = series("The Kuvelo", 2021)
+        val without = series("Kuvelo", 2016)
+
+        assertThat(rank("Kuvelo", withArticle, without)).containsExactly(without, withArticle)
+        assertThat(rank("The Kuvelo", without, withArticle)).containsExactly(withArticle, without)
+        assertThat(rank("Kuvelo", movie("The Kuvelo", 2021, 7), movie("Kuvelo", 2016, 7)).first().title).isEqualTo("Kuvelo")
+    }
+
+    @Test
+    fun shouldOnlyIgnoreAnArticleAtTheStart() {
+        val exact = movie("Kuvelo the Darim", 2016, 1)
+        val without = movie("Kuvelo Darim", 2021, 90_000)
+
+        assertThat(rank("Kuvelo the Darim", without, exact)).containsExactly(exact, without)
     }
 
     @Test
@@ -107,10 +128,17 @@ class MediaRankingForSelectionTest {
         "An Osugol, An Ivaki",
         "The Kuvelo of a Pabi, The Darim with a Lufi",
         "The Kuvelo, The",
+        "The, Kuvelo",
         "Kuvala, A", // the letter is part of the word
+        "The Man, The Woman", // part of a word, not its beginning
+        "Kuvelo of Pabi, Lufi of Darim",
+        "Kuvelo and Pabi, Lufi and Darim",
+        "Kuvelo in the Pabi, Lufi in the Darim",
+        "From Kuvelo to Pabi, From Lufi to Darim",
+        "The Kuvelo, Of the",
         "The Kuvleo, The Darim", // misspelled: no result instead of an unrelated one
     )
-    fun shouldLeaveOutATitleWhichOnlySharesAnArticle(query: String, title: String) {
+    fun shouldLeaveOutATitleWhichOnlySharesFillerWords(query: String, title: String) {
         assertThat(rank(query, movie(title, 2019, 90_000))).isEmpty()
         assertThat(rank(query, series(title, 2019))).isEmpty()
     }
@@ -127,10 +155,16 @@ class MediaRankingForSelectionTest {
         "The The, The The",
         "The, The Darim",
         "Ana, An A", // written apart
-        "The Kuvelo and Darim, Pabi and Lufi", // only articles are ignored, not every short word
+        "The Kuvelo, Kuvelos",
+        "Kuvelo of Pabi, Pabi", // a word besides them
+        "From, From",
+        "From, From Darim",
+        "In and Of, Of",
+        "It Kuvelo, It Darim", // short, but not a filler: it can be the whole title
+        "Akuvelo, A Kuvelo",
         "Der Kuvelo, Der Darim", // only the English ones: "Die" is also a word of English titles
     )
-    fun shouldKeepATitleWhichSharesMoreThanAnArticle(query: String, title: String) {
+    fun shouldKeepATitleWhichSharesMoreThanFillerWords(query: String, title: String) {
         assertThat(rank(query, movie(title, 2019, 0))).hasSize(1)
     }
 
@@ -140,6 +174,7 @@ class MediaRankingForSelectionTest {
         val byAlias = series("The Pabi", 2018).apply { aliases = listOf("The Kuvelo") }
 
         assertThat(rank("The Kuvelo", byOriginalTitle, byAlias)).containsExactlyInAnyOrder(byOriginalTitle, byAlias)
+        assertThat(rank("Kuvelo", byAlias)).containsExactly(byAlias)
     }
 
     @Test

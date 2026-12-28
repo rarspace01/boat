@@ -12,6 +12,11 @@ object MediaRanking {
     private val ACRONYM_PATTERN = "(?<=(?:^|[^a-zA-Z0-9]))(?:[a-zA-Z][.*]){1,}[a-zA-Z](?:[.*](?=[^a-zA-Z0-9]|$)|(?=[^a-zA-Z0-9]|$))".toRegex()
     private val NON_ALPHANUMERIC_PATTERN = "[^a-z0-9]+".toRegex()
     private val ARTICLES = setOf("the", "a", "an")
+
+    /** Words which say nothing about a title if they are all it shares with a query: articles, conjunctions and prepositions. */
+    private val FILLER_WORDS = ARTICLES + setOf("and", "or", "of", "in", "on", "at", "to", "for", "from", "by", "with")
+    /** For a title which only shares a part of a word, "The Kuvelo" for "The Kuvelos": less than for any shared word. */
+    private const val PARTIAL_WORD_SCORE = 500.0
     private val YEAR_SUFFIX_PATTERN = "\\s*\\((?:19|20)\\d{2}\\)$".toRegex()
 
     /**
@@ -30,18 +35,26 @@ object MediaRanking {
     }
 
     internal fun rankResults(query: String, items: List<MediaItem>, year: Int? = null): List<MediaItem> {
-        return scored(query, items, year, ignoreArticles = false).map { it.first }
+        return scored(query, items, year, forSelection = false).map { it.first }
     }
 
     /**
-     * Like [rankResults], for a user who selects one of the [items]: those which only share an article with the [query]
-     * are left out, and movies which fit equally well are sorted by how many users rated them. A series keeps its place
-     * between them, there is no such number for those of TVDB.
+     * Like [rankResults], for a user who selects one of the [items]:
+     * - those which only share words like "the" or "of" with the [query] are left out,
+     * - an article at the start makes no difference, "Kuvelo" and "The Kuvelo" fit equally well,
+     * - movies which fit equally well are sorted by how many users rated them. Series, and movies rated equally often,
+     *   are listed as they were typed first, then in the order of the databases. A series keeps its place between the
+     *   movies, there is no number of ratings for those of TVDB.
      */
-    internal fun rankForSelection(query: String, items: List<MediaItem>, year: Int? = null): List<MediaItem> =
-        scored(query, items, year, ignoreArticles = true)
+    internal fun rankForSelection(query: String, items: List<MediaItem>, year: Int? = null): List<MediaItem> {
+        val normalizedQuery = normalizeTitle(query)
+        return scored(query, items, year, forSelection = true)
             .groupBy({ it.second }, { it.first }).values
-            .flatMap(::moviesByVotes)
+            .flatMap { equal -> moviesByVotes(equal.sortedByDescending { isSpelledLike(it, normalizedQuery) }) }
+    }
+
+    private fun isSpelledLike(item: MediaItem, normalizedQuery: String): Boolean =
+        listOfNotNull(item.title, item.originalTitle).any { normalizeTitle(it) == normalizedQuery }
 
     private fun moviesByVotes(items: List<MediaItem>): List<MediaItem> {
         val movies = items.filter { it.type == MediaType.Movie }.sortedByDescending { it.voteCount ?: 0 }.iterator()
@@ -49,22 +62,24 @@ object MediaRanking {
     }
 
     /** The [items] which fit the [query] with their score, the best first. */
-    private fun scored(query: String, items: List<MediaItem>, year: Int?, ignoreArticles: Boolean): List<Pair<MediaItem, Double>> =
-        items.map { it to calculateScore(query, it, year, ignoreArticles) }.filter { it.second > 0.0 }.sortedByDescending { it.second }
+    private fun scored(query: String, items: List<MediaItem>, year: Int?, forSelection: Boolean): List<Pair<MediaItem, Double>> =
+        items.map { it to calculateScore(query, it, year, forSelection) }.filter { it.second > 0.0 }.sortedByDescending { it.second }
 
-    private fun calculateScore(query: String, item: MediaItem, targetYear: Int?, ignoreArticles: Boolean): Double {
+    private fun calculateScore(query: String, item: MediaItem, targetYear: Int?, forSelection: Boolean): Double {
         val normalizedQuery = normalizeTitle(query)
-        val queryWords = normalizedQuery.split(" ").filter { it.isNotBlank() }
-        if (queryWords.isEmpty()) return 0.0
+        if (normalizedQuery.isEmpty()) return 0.0
 
-        val titleScore = scoreTitle(queryWords, normalizedQuery, item.title, ignoreArticles)
-        val originalTitleScore = item.originalTitle?.let { scoreTitle(queryWords, normalizedQuery, it, ignoreArticles) } ?: 0.0
+        fun score(rawTitle: String) =
+            if (forSelection) scoreForSelection(normalizedQuery, rawTitle) else scoreTitle(normalizedQuery, normalizeTitle(rawTitle))
+
+        val titleScore = score(item.title)
+        val originalTitleScore = item.originalTitle?.let(::score) ?: 0.0
         // the search also finds a series under a name that isn't its title ("Jigoku Shoujo" for "Hell Girl"), the
         // alias has to keep it in the ranked results. Only an alias that is the whole query counts, a shared word does
         // not: "Gordon Ramsays Hoellenkueche" is an alias of "Hell's Kitchen" and would otherwise answer "Ramsays".
         val aliasScore = item.aliases.orEmpty()
-            .filter { isSameName(it, normalizedQuery) }
-            .maxOfOrNull { scoreTitle(queryWords, normalizedQuery, it, ignoreArticles) } ?: 0.0
+            .filter { isSameName(it, normalizedQuery) || (forSelection && withoutArticle(normalizeTitle(it)) == withoutArticle(normalizedQuery)) }
+            .maxOfOrNull(::score) ?: 0.0
         var totalScore = maxOf(titleScore, originalTitleScore, aliasScore)
         if (totalScore <= 0.0) {
             return 0.0
@@ -88,18 +103,40 @@ object MediaRanking {
         return normalizedTitle == normalizedQuery || normalizedTitle.replace(" ", "") == normalizedQuery.replace(" ", "")
     }
 
-    /**
-     * True if [titleWords] and [queryWords] have nothing but an article in common, "The Kuvelo" and "The Darim". Not if
-     * the query is only articles ("The The"), then they are what is searched for.
-     */
-    private fun shareOnlyAnArticle(queryWords: List<String>, titleWords: List<String>): Boolean {
-        if (queryWords.all { it in ARTICLES }) return false
-        val sharedWords = queryWords.filter { it in titleWords }
-        return titleWords.all { it in ARTICLES } || (sharedWords.isNotEmpty() && sharedWords.all { it in ARTICLES })
+    /** Without an article at the start, unless there is nothing else: "the kuvelo" is "kuvelo", "the" stays. */
+    private fun withoutArticle(normalizedTitle: String): String {
+        val rest = normalizedTitle.substringAfter(' ', "")
+        return if (rest.isNotEmpty() && normalizedTitle.substringBefore(' ') in ARTICLES) rest else normalizedTitle
     }
 
-    private fun scoreTitle(queryWords: List<String>, normalizedQuery: String, rawTitle: String, ignoreArticles: Boolean): Double {
+    /**
+     * Whether [normalizedTitle] has more in common with [normalizedQuery] than words like "the" or "of": another word,
+     * or one is the beginning of a word of the other ("The Kuvelos" for "The Kuvelo").
+     */
+    private fun shareMoreThanFillers(normalizedQuery: String, normalizedTitle: String): Boolean {
+        if (normalizedTitle.replace(" ", "") == normalizedQuery.replace(" ", "")) return true
+        val queryWords = normalizedQuery.split(" ").filter { it !in FILLER_WORDS }
+        val titleWords = normalizedTitle.split(" ").filter { it !in FILLER_WORDS }
+        if (titleWords.isEmpty()) return false
+        val query = withoutArticle(normalizedQuery)
+        val title = withoutArticle(normalizedTitle)
+        return queryWords.any { it in titleWords } || normalizedTitle.contains(normalizedQuery) || normalizedQuery.contains(normalizedTitle) ||
+            " $title".contains(" $query") || " $query".contains(" $title")
+    }
+
+    private fun scoreForSelection(normalizedQuery: String, rawTitle: String): Double {
         val normalizedTitle = normalizeTitle(rawTitle)
+        // "The The": then they are what is searched for
+        if (normalizedQuery.split(" ").all { it in FILLER_WORDS }) return scoreTitle(normalizedQuery, normalizedTitle)
+        if (!shareMoreThanFillers(normalizedQuery, normalizedTitle)) return 0.0
+        // the same but for its spaces is a full match also if the article is one of the words, "A Kuvelo" for "Akuvelo"
+        val isSameName = normalizedTitle.replace(" ", "") == normalizedQuery.replace(" ", "")
+        return scoreTitle(withoutArticle(normalizedQuery), withoutArticle(if (isSameName) normalizedQuery else normalizedTitle))
+            .coerceAtLeast(PARTIAL_WORD_SCORE)
+    }
+
+    private fun scoreTitle(normalizedQuery: String, normalizedTitle: String): Double {
+        val queryWords = normalizedQuery.split(" ").filter { it.isNotBlank() }
         val titleWords = normalizedTitle.split(" ").filter { it.isNotBlank() }
         if (titleWords.isEmpty()) return 0.0
 
@@ -107,11 +144,6 @@ object MediaRanking {
         // titles written apart or together, e.g. "Self/less" for "Selfless"
         val isSameWithoutSpaces = normalizedTitle.replace(" ", "") == normalizedQuery.replace(" ", "")
         val hasSubstringMatch = normalizedTitle.contains(normalizedQuery) || normalizedQuery.contains(normalizedTitle) || isSameWithoutSpaces
-        // "The Kuvelos" for "The Kuvelo" shares more than the article, "The" for "The Kuvelo" doesn't
-        val isPartOfTheOther = hasSubstringMatch && (isSameWithoutSpaces || titleWords.any { it !in ARTICLES })
-        if (ignoreArticles && !isPartOfTheOther && shareOnlyAnArticle(queryWords, titleWords)) {
-            return 0.0
-        }
         if (matchingWords == 0 && !hasSubstringMatch) {
             return 0.0
         }

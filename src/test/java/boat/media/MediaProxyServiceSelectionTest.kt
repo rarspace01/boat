@@ -75,13 +75,35 @@ class MediaProxyServiceSelectionTest {
         assertThat(mediaProxyService.searchWithTrailingYear("The Pabi 2021")).isEmpty()
     }
 
-    /** A limit: of two movies with the same name and year only the first one of TMDB is kept, however often the other was rated. */
     @Test
-    fun shouldOnlyKeepTheFirstOfTwoMoviesWithTheSameNameAndYear() {
+    fun shouldListBothMoviesWithTheSameNameAndYear() {
         val namesake = movie("The Kuvelo", 2021, 1, "{tmdb-9}")
         every { tmdbService.search("The Kuvelo") } returns listOf(namesake, known)
 
-        assertThat(mediaProxyService.searchWithTrailingYear("The Kuvelo").map { it.id }).containsExactly("{tmdb-9}")
+        assertThat(mediaProxyService.searchWithTrailingYear("The Kuvelo")).containsExactly(known, namesake)
+        // who takes the first one still gets the one of before, and only that
+        assertThat(mediaProxyService.search("The Kuvelo")).containsExactly(namesake)
+        assertThat(mediaProxyService.search("The Kuvelo", null)).containsExactly(namesake)
+    }
+
+    @Test
+    fun shouldListBothMoviesOfTheTypedYearOnce() {
+        val namesake = movie("The Kuvelo", 2021, 1, "{tmdb-9}")
+        // both searches find them
+        every { tmdbService.search("The Kuvelo", 2021, MediaType.Movie) } returns listOf(namesake, known)
+        every { tmdbService.search("The Kuvelo 2021") } returns listOf(namesake, known)
+
+        assertThat(mediaProxyService.searchWithTrailingYear("The Kuvelo 2021")).containsExactly(known, namesake)
+        assertThat(mediaProxyService.search("The Kuvelo", 2021, MediaType.Movie)).containsExactly(namesake)
+    }
+
+    @Test
+    fun shouldStillListASeriesOfBothDatabasesOnce() {
+        val tmdbSeries = MediaItem("The Kuvelo", "The Kuvelo", 2018, MediaType.Series, "{tmdb-7}")
+        every { tmdbService.search("The Kuvelo") } returns listOf(tmdbSeries)
+        every { tvdbService.search("The Kuvelo") } returns listOf(series)
+
+        assertThat(mediaProxyService.searchWithTrailingYear("The Kuvelo")).containsExactly(series)
     }
 
     @Test
