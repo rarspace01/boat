@@ -28,6 +28,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.data.mongodb.core.MongoTemplate
+import org.springframework.data.mongodb.core.query.Query
+import org.springframework.data.mongodb.core.query.Update
 import org.springframework.data.mongodb.repository.support.MongoRepositoryFactory
 import java.time.Duration
 import java.io.File
@@ -95,11 +97,14 @@ internal abstract class RepositoryContractTest {
         )
 
         store.save(record)
-        store.save(record.copy(requested = listOf("a".repeat(40))))
+        store.save(record.copy(requested = listOf("a".repeat(40)), hidden = true))
         store.save(record.copy(id = "movie-tmdb-5", season = null, suggestions = emptyList()))
 
-        assertThat(store.find(record.id)).isEqualTo(record.copy(requested = listOf("a".repeat(40))))
+        assertThat(store.find(record.id)).isEqualTo(record.copy(requested = listOf("a".repeat(40)), hidden = true))
         assertThat(store.all()).hasSize(2)
+        // saved before a title could be hidden
+        template.updateFirst(Query(), Update().unset("hidden"), SavingsRecord::class.java)
+        assertThat(store.find(record.id)!!.hidden).isFalse
         store.delete(listOf(record.id))
         assertThat(store.all().map { it.id }).containsExactly("movie-tmdb-5")
     }

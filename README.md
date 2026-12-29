@@ -292,7 +292,7 @@ is a local folder and `ffprobe` is there. It looks at movies and/or series with 
 A large library would take days, so it works in batches: the largest movies and seasons are read first, and what can save
 the most is searched first. The results are shown while it runs. The next batch goes on where the last one ended, also
 after a restart. What was checked is searched again after 30 days, if its files change, or with other values. A season
-is searched as a pack, only without a fitting one its episodes are searched one by one. Titles which are there more than
+is searched as a pack, only without one for at least half of the episodes they are searched one by one. Titles which are there more than
 once are left out until *Check for duplicates* has cleaned them up.
 
 A release is suggested if its name tells the resolution, if it is smaller by the chosen part, and if its size gives
@@ -304,6 +304,12 @@ have HDR, nor the language of a release: look at the name before you download it
 *Download* adds a release like any other. The old file stays, also if both would have the same name (the new one gets
 `.dup1` then). When it is there, the link to *Check for duplicates* opens it with the same rule, which keeps the smallest
 good enough version. Of a pack only the episodes it replaces are downloaded.
+
+Movies and season packs are listed first, seasons with only single episodes are in a list to open below. What was
+downloaded leaves the list for *already downloaded*, of a season without a pack only the downloaded episodes. From there it
+can be downloaded again if it failed. *Hide* takes a title off the list and out of the next searches until *Show again*.
+*Reset the search* forgets what was found, checked and downloaded, so the next batch starts from the beginning. Hidden titles
+stay hidden, no files are deleted.
 
 ## Backup of the titles
 

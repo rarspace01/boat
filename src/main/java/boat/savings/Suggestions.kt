@@ -93,7 +93,13 @@ object Suggestions {
     }
 
     private fun otherYear(hit: SearchHit, year: Int?): String? =
-        if (TorrentRating.yearMatchOf(hit.releaseName, year) == TorrentRating.YearMatch.MISMATCH) "another year, probably another title" else null
+        if (isOfAnotherYear(hit.releaseName, year)) "another year, probably another title" else null
+
+    private fun isOfAnotherYear(name: String, year: Int?) = TorrentRating.yearMatchOf(name, year) == TorrentRating.YearMatch.MISMATCH
+
+    /** Whether the [pack] is worth more than its [videos] one by one: of the right title, with at least half of the episodes. */
+    fun isPackEnough(pack: Suggestion, videos: List<ExaminedVideo>, year: Int?): Boolean =
+        !isOfAnotherYear(pack.name, year) && pack.episodes.size * 2 >= videos.sumOf { it.video.episodes.size }
 
     private fun List<Suggestion>.best() = sortedWith(compareBy<Suggestion> { it.warning != null }.thenByDescending { it.savedBytes }).take(MAX_PER_SEARCH)
 }

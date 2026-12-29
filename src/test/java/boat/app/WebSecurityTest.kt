@@ -179,6 +179,7 @@ internal class WebSecurityTest : BoatSpringTest() {
         assertThat(get("/boat/admin/lowQuality", asAdmin).body()).contains("Low quality videos")
         assertThat(get("/boat/admin/smallerVersions", asUser).statusCode()).isEqualTo(403)
         assertThat(post("/boat/admin/downloadSmallerVersion", mapOf("id" to "a", "key" to "b"), asUser).statusCode()).isEqualTo(403)
+        assertThat(post("/boat/admin/resetSmallerVersions", emptyMap(), asUser).statusCode()).isEqualTo(403)
         assertThat(get("/boat/admin/smallerVersions", asAdmin).body()).contains("Smaller versions", "BALANCED")
         assertThat(get("/boat/admin/backup", asAdmin).body()).contains("./exportLibrary")
         assertThat(get("/boat/admin/exportLibrary", asUser).statusCode()).isEqualTo(403)

@@ -91,7 +91,7 @@ class SmallerVersionsService internal constructor(
             else -> SavingsOptions()
         }
 
-    /** What has suggestions, the ones which save the most first. */
+    /** What has suggestions, also what was downloaded or hidden, the ones which save the most first. */
     fun found(): List<SavingsRecord> = store.all().filter { it.suggestions.isNotEmpty() }.sortedByDescending { it.savedBytes }
 
     /** Checks the next entries of the [library]. False if it is running. */
@@ -148,7 +148,7 @@ class SmallerVersionsService internal constructor(
                     if (unread >= MAX_UNREAD) break
                     if (examined.videos.isNotEmpty()) candidates += examined
                     else if (!examined.isUnread) {
-                        store.save(recordOf(entry, emptyList(), emptyList(), options))
+                        keep(entry, emptyList(), emptyList(), options)
                         checked += entry.id
                     }
                 }
@@ -171,7 +171,7 @@ class SmallerVersionsService internal constructor(
                     continue
                 }
                 failed = 0
-                store.save(recordOf(best.entry, videos, suggestions, options))
+                keep(best.entry, videos, suggestions, options)
                 checked += best.entry.id
             }
         } finally {
@@ -191,14 +191,23 @@ class SmallerVersionsService internal constructor(
         return LibraryEntries.of(files)
     }
 
-    /** The [entries] which weren't checked lately with these options. What was found for files which changed or are gone is forgotten. */
+    /**
+     * The [entries] which weren't checked lately with these options and aren't hidden. What was found for files which
+     * changed or are gone is forgotten, but not what was downloaded: while both versions are there the entry is gone, and
+     * if the cleanup keeps the old one, the same release would be suggested as if it was new.
+     */
+    @Synchronized
     private fun withoutChecked(entries: List<LibraryEntry>, options: SavingsOptions): List<LibraryEntry> {
         val sizes = entries.associate { it.id to it.sizeBytes }
         val folders = foldersOf(options)
-        val (current, outdated) = store.all().filter { record -> folders.any { record.folder.startsWith("$it/") } }.partition { sizes[it.id] == it.sizeBytes }
-        if (outdated.isNotEmpty()) store.delete(outdated.map { it.id })
+        val (hidden, others) = store.all().filter { record -> folders.any { record.folder.startsWith("$it/") } }.partition { it.hidden }
+        val (current, outdated) = others.partition { sizes[it.id] == it.sizeBytes }
+        val (downloaded, forgotten) = outdated.partition { it.requested.isNotEmpty() }
+        if (forgotten.isNotEmpty()) store.delete(forgotten.map { it.id })
+        // without a size it never counts as checked
+        downloaded.filter { it.sizeBytes != 0L }.forEach { store.save(it.copy(sizeBytes = 0, suggestions = emptyList())) }
         val since = Instant.now().minus(CHECK_AGAIN_AFTER)
-        val checked = current.filter { it.optionsKey == options.key && it.checkedAt.isAfter(since) }.map { it.id }.toSet()
+        val checked = current.filter { it.optionsKey == options.key && it.checkedAt.isAfter(since) }.map { it.id }.toSet() + hidden.map { it.id }
         return entries.filter { it.id !in checked }
     }
 
@@ -227,6 +236,11 @@ class SmallerVersionsService internal constructor(
         video.copy(officialSeconds = minutes?.takeIf { it > 0 }?.times(60))
     }
 
+    /** Keeps what was found for the [entry]. Synchronized with [change], so neither loses what the other one writes. */
+    @Synchronized
+    private fun keep(entry: LibraryEntry, videos: List<ExaminedVideo>, suggestions: List<Suggestion>, options: SavingsOptions) =
+        store.save(recordOf(entry, videos, suggestions, options))
+
     private fun recordOf(entry: LibraryEntry, videos: List<ExaminedVideo>, suggestions: List<Suggestion>, options: SavingsOptions): SavingsRecord {
         val otherLength = videos.filter { it.hasOtherLength }
         val current = when {
@@ -235,9 +249,10 @@ class SmallerVersionsService internal constructor(
             else -> videos.first().describe()
         } + if (otherLength.isEmpty()) "" else ". Not as long as TMDB/TVDB say (another cut, or not complete?): " +
             otherLength.joinToString(", ") { it.video.path.substringAfterLast('/') }
+        val before = store.find(entry.id)
         return SavingsRecord(
             entry.id, entry.mediaId, entry.title, entry.year, entry.season, entry.videos.first().path.substringBeforeLast('/'), entry.sizeBytes,
-            current, options.key, options.minimumHeight, suggestions, store.find(entry.id)?.requested.orEmpty(),
+            current, options.key, options.minimumHeight, suggestions, before?.requested.orEmpty(), hidden = before?.hidden == true,
         )
     }
 
@@ -248,8 +263,26 @@ class SmallerVersionsService internal constructor(
         val record = store.find(id)
         val suggestion = record?.suggestions?.firstOrNull { it.key == key } ?: return "that suggestion isn't there any more"
         if (!releases.download(record, suggestion)) return "no hoster can take ${suggestion.name} right now, nothing was added"
-        store.save(record.copy(requested = (record.requested + key).distinct()))
+        change(id) { it.copy(requested = (it.requested + key).distinct()) }
         return "Added ${suggestion.name}"
+    }
+
+    /** Takes the title [id] off the list and out of the next searches, or puts it back. False if it isn't there any more. */
+    fun hide(id: String, hidden: Boolean): Boolean = change(id) { it.copy(hidden = hidden) }
+
+    @Synchronized
+    private fun change(id: String, changed: (SavingsRecord) -> SavingsRecord): Boolean {
+        store.save(changed(store.find(id) ?: return false))
+        return true
+    }
+
+    /** Forgets what was found, checked and downloaded, so the next batch starts from the beginning. Hidden titles stay hidden. False while it runs. */
+    @Synchronized
+    fun reset(): Boolean {
+        if (state is State.Running) return false
+        store.delete(store.all().filter { !it.hidden }.map { it.id })
+        currentState = State.Idle
+        return true
     }
 
     companion object {

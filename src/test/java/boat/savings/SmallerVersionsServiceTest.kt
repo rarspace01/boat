@@ -195,4 +195,81 @@ internal class SmallerVersionsServiceTest {
         assertThat(store.records.values.single().requested).containsExactly(suggestion.key)
         assertThat(service.download("movie-tmdb-1", "other")).contains("isn't there any more")
     }
+
+    @Test
+    fun `should remember a download while the files change`() {
+        movie("Arapef", 1, 30)
+        run()
+        every { releases.download(any(), any()) } returns true
+        service.download("movie-tmdb-1", suggestion.key)
+
+        // both versions are there, then the cleanup keeps the old one
+        files["Movies/A/Arapef (2009) {tmdb-1}.dup1.mkv"] = 5_000_000_000
+        run()
+        assertThat(service.found()).isEmpty()
+        files.remove("Movies/A/Arapef (2009) {tmdb-1}.dup1.mkv")
+        run()
+
+        assertThat(searched).hasSize(2)
+        assertThat(service.found().single().openSuggestions()).isEmpty()
+    }
+
+    @Test
+    fun `should not search what is hidden until it is shown again`() {
+        movie("Arapef", 1, 30)
+        run()
+        assertThat(service.hide("movie-tmdb-1", true)).isTrue
+        assertThat(service.hide("movie-tmdb-2", true)).isFalse
+        movie("Arapef", 1, 29)
+
+        run()
+        assertThat(searched).hasSize(1)
+        assertThat(service.found().single().hidden).isTrue
+
+        service.hide("movie-tmdb-1", false)
+        run()
+        assertThat(searched).hasSize(2)
+    }
+
+    @Test
+    fun `should start from the beginning after a reset, but keep what is hidden`() {
+        movie("Arapef", 1, 30)
+        movie("Bogabo", 2, 20)
+        run()
+        service.hide("movie-tmdb-2", true)
+
+        assertThat(service.reset()).isTrue
+        assertThat(service.state).isEqualTo(State.Idle)
+        assertThat(store.records.keys).containsExactly("movie-tmdb-2")
+        run()
+        assertThat(searched).containsExactly("Arapef", "Bogabo", "Arapef")
+    }
+
+    @Test
+    fun `should not reset while it runs`() {
+        movie("Arapef", 1, 30)
+        var whileRunning: Boolean? = null
+        every { releases.of(any(), any(), any(), any()) } answers { whileRunning = service.reset(); listOf(suggestion) }
+
+        run()
+
+        assertThat(whileRunning).isFalse
+        assertThat(service.found()).hasSize(1)
+    }
+
+    @Test
+    fun `should only leave open what no download replaces`() {
+        fun release(number: Int, vararg episodes: Int) =
+            suggestion.copy(uri = "magnet:?xt=urn:btih:%040x".format(number), savedBytes = number * 1_000L, episodes = episodes.toList(), isPack = episodes.size > 1)
+        val first = release(1, 1)
+        val record = SavingsRecord("series-tvdb-1-S1", "{tvdb-1}", "Dobi", null, 1, "f", 1, "", "k", 1080, listOf(first, release(2, 1), release(3, 2)))
+
+        assertThat(record.savedBytes).isEqualTo(5_000)
+        val downloaded = record.copy(requested = listOf(first.key))
+        assertThat(downloaded.openSuggestions()).containsExactly(release(3, 2))
+        assertThat(downloaded.savedBytes).isEqualTo(3_000)
+
+        val pack = release(4, 1, 2)
+        assertThat(record.copy(suggestions = listOf(pack, release(5, 1, 2, 3)), requested = listOf(pack.key)).openSuggestions()).isEmpty()
+    }
 }

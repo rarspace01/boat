@@ -104,6 +104,7 @@ class SmallerVersionsController(
             else -> Unit
         }
         results(service.found(), options)
+        resetForm(state is State.Running)
     }
 
     private fun FlowContent.startForm(options: SavingsOptions, isLocal: Boolean) {
@@ -131,29 +132,77 @@ class SmallerVersionsController(
 
     private fun FlowContent.results(found: List<SavingsRecord>, options: SavingsOptions) {
         if (found.isEmpty()) return
+        val (hidden, listed) = found.partition { it.hidden }
+        val (open, downloaded) = listed.partition { it.openSuggestions().isNotEmpty() }
+        val (onlyEpisodes, whole) = open.partition { it.hasOnlyEpisodes() }
         val keep = if (options.movies) "SMALL_ALL" else "SMALL_EPISODES"
         p {
-            b { +"${found.size} movies and seasons have smaller versions, up to ${size(found.sumOf { it.savedBytes })} less." }
+            b { +"${open.size} movies and seasons have smaller versions, up to ${size(open.sumOf { it.savedBytes })} less." }
             +" The old files stay after a download. "
             a(href = "./duplicates?keep=$keep&minimum=${options.minimumHeight}&level=${options.level.name}") { +"Check for duplicates" }
             +" deletes them once the smaller version is there and good enough."
         }
-        found.take(MAX_ROWS).forEach { record(it) }
-        if (found.size > MAX_ROWS) p { +"… and ${found.size - MAX_ROWS} more which save less." }
+        records(whole)
+        section("${onlyEpisodes.size} seasons without a pack, only single episodes", onlyEpisodes) { records(it) }
+        section("${downloaded.size} already downloaded", downloaded) { records(it) }
+        section("${hidden.size} hidden", hidden) { all -> all.forEach { p { b { +nameOf(it) }; +" "; hideForm(it, hide = false) } } }
     }
 
-    private fun FlowContent.record(record: SavingsRecord) = p {
-        b { +(record.title + (record.year?.let { " ($it)" } ?: "") + (record.season?.let { " S%02d".format(it) } ?: "")) }
+    /** Also without results: what was checked without finding anything is only searched again after a reset. */
+    private fun FlowContent.resetForm(isRunning: Boolean) {
+        details {
+            summary { +"Reset the search" }
+            +"Forgets what was found, checked and downloaded here, the next batch starts from the beginning. No files are deleted, hidden titles stay hidden. "
+            form(action = "./resetSmallerVersions", method = FormMethod.post) {
+                button(type = ButtonType.submit) { disabled = isRunning; +"Reset" }
+            }
+        }
+    }
+
+    private fun FlowContent.section(title: String, records: List<SavingsRecord>, content: FlowContent.(List<SavingsRecord>) -> Unit) {
+        if (records.isNotEmpty()) details {
+            summary { +title }
+            content(records)
+        }
+    }
+
+    private fun FlowContent.records(records: List<SavingsRecord>) {
+        records.take(MAX_ROWS).forEach { record(it) }
+        if (records.size > MAX_ROWS) p { +"… and ${records.size - MAX_ROWS} more which save less." }
+    }
+
+    private fun nameOf(record: SavingsRecord) =
+        record.title + (record.year?.let { " ($it)" } ?: "") + (record.season?.let { " S%02d".format(it) } ?: "")
+
+    private fun FlowContent.hideForm(record: SavingsRecord, hide: Boolean) = form(action = "./hideSmallerVersion", method = FormMethod.post) {
+        style = "display:inline"
+        hiddenInput(name = "id") { value = record.id }
+        hiddenInput(name = "hidden") { value = "$hide" }
+        button(type = ButtonType.submit) { +(if (hide) "Hide" else "Show again") }
+    }
+
+    private fun FlowContent.record(record: SavingsRecord) = div {
+        style = "margin:1em 0"
+        b { +nameOf(record) }
         +": ${size(record.sizeBytes)} "
         folderLink(record.folder)
+        +" "
+        hideForm(record, hide = true)
         br()
         +"now: ${record.current}"
         br()
-        val (first, others) = record.suggestions.withIndex().partition { it.index < FIRST_SUGGESTIONS }
-        first.forEach { suggestion(record, it.value) }
-        if (others.isNotEmpty()) details {
-            summary { +"${others.size} more" }
-            others.forEach { suggestion(record, it.value) }
+        val open = record.openSuggestions()
+        open.take(FIRST_SUGGESTIONS).forEach { suggestion(record, it) }
+        suggestions("${open.size - FIRST_SUGGESTIONS} more", record, open.drop(FIRST_SUGGESTIONS))
+        val done = record.suggestions - open.toSet()
+        val episodes = SeasonRelease.episodeRangesText(done.filter { it.key in record.requested }.flatMap { it.episodes })
+        suggestions("downloaded" + (if (episodes.isEmpty()) "" else ": $episodes") + ", ${done.size} releases", record, done)
+    }
+
+    private fun FlowContent.suggestions(title: String, record: SavingsRecord, suggestions: List<Suggestion>) {
+        if (suggestions.isNotEmpty()) details {
+            summary { +title }
+            suggestions.forEach { suggestion(record, it) }
         }
     }
 
@@ -220,5 +269,20 @@ class SmallerVersionsController(
         logger.info("smaller version of {}: {} (admin {})", id, message, authentication?.name)
         jobs.requestSync()
         return seeOther("./smallerVersions?message=" + urlEncode(message))
+    }
+
+    /** Takes a title off the list and out of the next searches, or puts it back. */
+    @PostMapping("/hideSmallerVersion")
+    fun hideSmallerVersion(@RequestParam("id") id: String, @RequestParam("hidden") hidden: Boolean): ResponseEntity<Void> {
+        service.hide(id, hidden)
+        return seeOther("./smallerVersions")
+    }
+
+    /** Forgets what was found and checked, so the next batch starts from the beginning. */
+    @PostMapping("/resetSmallerVersions")
+    fun resetSmallerVersions(authentication: Authentication? = null): ResponseEntity<Void> {
+        val done = service.reset()
+        if (done) logger.info("search for smaller versions reset (admin {})", authentication?.name)
+        return seeOther("./smallerVersions?message=" + urlEncode(if (done) "The search starts from the beginning" else "Stop the search first"))
     }
 }
