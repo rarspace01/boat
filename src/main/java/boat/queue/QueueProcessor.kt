@@ -160,7 +160,7 @@ class QueueProcessor(
             val found = goodEnough(search.torrents, minimumHeight, torrentSearchString, selectedYear)
             val torrents = if (season == null) {
                 // a series is named in many ways ("Title: Season 1" and "Title S01"), only the name of a movie is checked
-                if (mediaType == MediaType.Movie) ofTheTitle(found, cleanedTitle, matchedMediaItem.originalTitle) else found
+                if (mediaType == MediaType.Movie) MovieReleases.ofTheTitle(found, cleanedTitle, matchedMediaItem.originalTitle) else found
             } else seriesReleases.ofTheEntry(found, cleanedTitle, remoteMediaId, season, episode).orNullIfUnknown()
             if (torrents == null) {
                 logger.warn("TMDB/TVDB couldn't tell the names of the series, so not if the torrents of [{}] are of it, {} stays in the queue and is tried again in {} min",
@@ -246,20 +246,6 @@ class QueueProcessor(
         TorrentRating.isTooSmall(torrent.releaseName, torrent.sizeInMB) || TorrentRating.isFullDisc(torrent.releaseName) ||
             TorrentRating.isEarlyRelease(torrent.releaseName, searchString) ||
             TorrentRating.yearMatchOf(torrent.releaseName, year) == TorrentRating.YearMatch.MISMATCH
-
-    /**
-     * The [torrents] whose name names the [title] or the [originalTitle] ([SeasonRelease.namesTitle]): the search also
-     * finds names which only have the words of the title inside other words or apart, and rates them as well.
-     */
-    private fun ofTheTitle(torrents: List<SearchHit>, title: String, originalTitle: String?): List<SearchHit> {
-        val titles = listOfNotNull(title, originalTitle?.let { removeSpecialCharacters(it) }?.takeIf { it.isNotBlank() })
-        // a release without a name can't tell
-        val (named, others) = torrents.partition { torrent ->
-            torrent.releaseName.isBlank() || titles.any { SeasonRelease.namesTitle(torrent.releaseName, it) }
-        }
-        if (others.isNotEmpty()) logger.info("left out {} releases which don't name [{}]: {}", others.size, titles.joinToString("] or ["), others.take(5).map { it.releaseName })
-        return named
-    }
 
     /** The releases, null if none is left and some were left out because TMDB/TVDB couldn't tell the names of the series. */
     private fun SeriesReleases.Found.orNullIfUnknown(): List<SearchHit>? = releases.takeUnless { it.isEmpty() && namesUnknown }

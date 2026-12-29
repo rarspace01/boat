@@ -110,7 +110,14 @@ class TorrentSearchEngineService(
     class SearchResult(val torrents: List<SearchHit>, val couldSearch: Boolean)
 
     /** Like [searchTorrents], it also tells whether the engines could be asked at all, see [SearchResult]. */
-    fun search(searchString: String, imdbId: String? = null, mediaYear: Int? = null): SearchResult {
+    fun search(searchString: String, imdbId: String? = null, mediaYear: Int? = null): SearchResult =
+        searchOnly(searchString, imdbId, mediaYear) { true }
+
+    /**
+     * Like [search], with only the torrents which are [wanted] by their name and size. The others are left out before the
+     * hosters and trackers are asked, and before the list is cut to [MAX_SEARCH_RESULTS]: the rating prefers large releases.
+     */
+    fun searchOnly(searchString: String, imdbId: String?, mediaYear: Int?, wanted: (SearchHit) -> Boolean): SearchResult {
         val activeSearchEngines: List<TorrentSearchEngine> = getActiveSearchEngines()
         if (activeSearchEngines.isEmpty()) {
             logger.warn("no active search engines for [{}]", searchString)
@@ -133,7 +140,7 @@ class TorrentSearchEngineService(
             logger.warn("no search engine answers, [{}] couldn't be searched", searchString)
             return SearchResult(emptyList(), couldSearch = false)
         }
-        val candidates = withoutFakes(refreshCacheStateAndStats(withoutKnownFakes(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear)))))
+        val candidates = withoutFakes(refreshCacheStateAndStats(withoutKnownFakes(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear).filter(wanted)))))
 
         // the search engines return as many results as they have, only now the list is cut to what is shown
         return SearchResult(rankResults(candidates, searchString, mediaYear).take(MAX_SEARCH_RESULTS), couldSearch = true)

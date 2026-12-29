@@ -1,0 +1,57 @@
+package boat.savings
+
+import org.springframework.data.annotation.Id
+import org.springframework.data.mongodb.core.mapping.Document
+import org.springframework.data.mongodb.repository.MongoRepository
+import org.springframework.stereotype.Component
+import java.time.Instant
+
+/**
+ * What the search for smaller versions found for a movie or a season ([LibraryEntry.id]). It counts while the files have
+ * the same size ([sizeBytes]) and the options are the same ([optionsKey]). Without [suggestions] nothing was found, or it
+ * wasn't searched as too little could be saved.
+ */
+@Document("smaller_versions")
+data class SavingsRecord(
+    @Id val id: String,
+    val mediaId: String,
+    val title: String,
+    val year: Int?,
+    val season: Int?,
+    /** The folder of the files, below the library root. */
+    val folder: String,
+    val sizeBytes: Long,
+    /** What the library has, for the page. */
+    val current: String,
+    val optionsKey: String,
+    val minimumHeight: Int,
+    val suggestions: List<Suggestion> = emptyList(),
+    /** [Suggestion.key] of those which were downloaded. */
+    val requested: List<String> = emptyList(),
+    val checkedAt: Instant = Instant.now(),
+) {
+    /** What the best suggestions save: the best pack, or of each episode the best release. */
+    val savedBytes: Long
+        get() = if (suggestions.any { it.isPack }) suggestions.maxOf { it.savedBytes }
+        else suggestions.groupBy { it.episodes }.values.sumOf { of -> of.maxOf { it.savedBytes } }
+}
+
+interface SavingsStore {
+    fun all(): List<SavingsRecord>
+    fun find(id: String): SavingsRecord?
+    fun save(record: SavingsRecord)
+    fun delete(ids: Collection<String>)
+}
+
+interface SavingsRepository : MongoRepository<SavingsRecord, String>
+
+@Component
+class MongoSavingsStore(private val repository: SavingsRepository) : SavingsStore {
+    override fun all(): List<SavingsRecord> = repository.findAll()
+    override fun find(id: String): SavingsRecord? = repository.findById(id).orElse(null)
+    override fun save(record: SavingsRecord) {
+        repository.save(record)
+    }
+
+    override fun delete(ids: Collection<String>) = repository.deleteAllById(ids)
+}

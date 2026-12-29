@@ -1,0 +1,198 @@
+package boat.savings
+
+import boat.library.CloudFileService.RemoteFile
+import boat.rename.LibraryVideoProbes
+import boat.rename.ProbeResult
+import boat.rename.QualityLevel
+import boat.rename.VideoInfo
+import boat.rename.VideoProbe
+import boat.savings.SmallerVersionsService.State
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.ConcurrentLinkedQueue
+
+internal class SmallerVersionsServiceTest {
+    @TempDir
+    lateinit var library: File
+
+    private class MemoryStore : SavingsStore {
+        val records = linkedMapOf<String, SavingsRecord>()
+        override fun all() = records.values.toList()
+        override fun find(id: String) = records[id]
+        override fun save(record: SavingsRecord) { records[record.id] = record }
+        override fun delete(ids: Collection<String>) { records.keys.removeAll(ids.toSet()) }
+    }
+
+    private val store = MemoryStore()
+    private val releases: SmallerReleases = mockk()
+    private val files = mutableMapOf<String, Long>()
+    private val heights = mutableMapOf<String, Int>()
+    private val seconds = mutableMapOf<String, Double>()
+    private val probed = ConcurrentLinkedQueue<String>()
+    private val searched = mutableListOf<String>()
+    private val runtimeIds = mutableListOf<String>()
+    private val pauses = mutableListOf<Duration>()
+    private var probeFails = false
+
+    private val probes = object : LibraryVideoProbes {
+        override fun forLibrary(libraryFolder: File) = VideoProbe { file ->
+            probed += file.name
+            val height = heights[file.name] ?: 1080
+            if (probeFails) ProbeResult.Failed("gone")
+            else ProbeResult.Read(VideoInfo(width = height * 16 / 9, height = height, codec = "h264", bitrate = 20_000_000, durationSeconds = seconds[file.name] ?: 6000.0))
+        }
+
+        override fun save() = Unit
+    }
+
+    private val service by lazy {
+        SmallerVersionsService(
+            store, releases, { folder -> files.filterKeys { it.startsWith(File(folder).name + "/") }.map { (path, size) -> RemoteFile(path.substringAfter('/'), size) } },
+            probes, { id, _, _ -> runtimeIds += id; 100.0 }, { 2 }, { it.run() }, { pauses += it },
+        )
+    }
+
+    private val suggestion = Suggestion("Arapef 2009 1080p x265", "magnet:?xt=urn:btih:" + "a".repeat(40), 5_000_000_000, 25_000_000_000, 1080, 40)
+
+    @BeforeEach
+    fun setUp() {
+        File(library, "Movies").mkdir()
+        File(library, "Series-Shows").mkdir()
+        every { releases.of(any(), any(), any(), any()) } answers {
+            lastArg<() -> Unit>()()
+            searched += firstArg<LibraryEntry>().title
+            listOf(suggestion)
+        }
+    }
+
+    private fun movie(title: String, id: Int, gigabytes: Int): String {
+        val name = "$title (2009) {tmdb-$id}.mkv"
+        files["Movies/${title.first()}/$name"] = gigabytes * 1_000_000_000L
+        return name
+    }
+
+    private fun run(options: SavingsOptions = SavingsOptions()): State {
+        assertThat(service.start(library, options)).isTrue
+        return service.state
+    }
+
+    @Test
+    fun `should start with what can save the most and go on behind it in the next run`() {
+        movie("Arapef", 1, 30)
+        // larger, but so long that it can't become much smaller
+        seconds[movie("Bogabo", 2, 32)] = 36_000.0
+        movie("Dobi", 3, 20)
+
+        val done = run(SavingsOptions(searches = 1)) as State.Done
+
+        assertThat(searched).containsExactly("Arapef")
+        assertThat(done.searches).isEqualTo(1)
+        assertThat(done.open).isEqualTo(2)
+        assertThat(done.largestOpenBytes).isEqualTo(32_000_000_000)
+        assertThat(service.found().single().title).isEqualTo("Arapef")
+
+        assertThat((run() as State.Done).open).isZero
+        assertThat(searched).containsExactly("Arapef", "Dobi", "Bogabo")
+        assertThat(pauses).containsExactly(SmallerVersionsService.PAUSE_BETWEEN_SEARCHES)
+        assertThat(runtimeIds).startsWith("tmdb-1")
+    }
+
+    @Test
+    fun `should not read the whole library before the first search`() {
+        (1..40).forEach { movie("Arapef$it", it, 30) }
+
+        run(SavingsOptions(searches = 1))
+
+        assertThat(probed).hasSizeLessThanOrEqualTo(SmallerVersionsService.READ_AHEAD + 1)
+    }
+
+    @Test
+    fun `should not search what is too small already or below the resolution`() {
+        movie("Arapef", 1, 3)
+        heights[movie("Bogabo", 2, 30)] = 720
+
+        run()
+
+        assertThat(searched).isEmpty()
+        assertThat(store.records.values.map { it.suggestions }).containsExactly(emptyList(), emptyList())
+        probed.clear()
+        run()
+        assertThat(probed).isEmpty()
+    }
+
+    @Test
+    fun `should check again with other options, for changed files and after a while`() {
+        movie("Arapef", 1, 30)
+        run()
+        run()
+        assertThat(searched).hasSize(1)
+
+        run(SavingsOptions(level = QualityLevel.HIGH))
+        assertThat(searched).hasSize(2)
+        movie("Arapef", 1, 29)
+        run(SavingsOptions(level = QualityLevel.HIGH))
+        assertThat(searched).hasSize(3)
+        store.records.replaceAll { _, record -> record.copy(checkedAt = Instant.now().minus(Duration.ofDays(31))) }
+        run(SavingsOptions(level = QualityLevel.HIGH))
+        assertThat(searched).hasSize(4)
+    }
+
+    @Test
+    fun `should forget what is gone, but nothing it didn't look at`() {
+        movie("Arapef", 1, 30)
+        files["Series-Shows/D/Dobi {tvdb-1}/Season 1/Dobi - s01e01.mkv"] = 30_000_000_000
+        run()
+        assertThat(store.records.keys).containsExactlyInAnyOrder("movie-tmdb-1", "series-tvdb-1-S1")
+
+        files.clear()
+        run(SavingsOptions(series = false))
+
+        assertThat(store.records.keys).containsExactly("series-tvdb-1-S1")
+    }
+
+    @Test
+    fun `should not keep an outage as checked and stop after some`() {
+        (1..5).forEach { movie("Arapef$it", it, 30) }
+        every { releases.of(any(), any(), any(), any()) } returns null
+
+        val done = run() as State.Done
+
+        assertThat(store.records).isEmpty()
+        assertThat(done.open).isEqualTo(5)
+        assertThat(done.problem).contains("don't answer")
+        verify(exactly = SmallerVersionsService.MAX_FAILED_SEARCHES) { releases.of(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `should not keep videos ffprobe gave no answer for as checked`() {
+        (1..9).forEach { movie("Arapef$it", it, 30) }
+        probeFails = true
+
+        val done = run() as State.Done
+
+        assertThat(store.records).isEmpty()
+        assertThat(done.problem).contains("ffprobe")
+        assertThat(probed).hasSize(SmallerVersionsService.MAX_UNREAD)
+    }
+
+    @Test
+    fun `should remember what was downloaded`() {
+        movie("Arapef", 1, 30)
+        run()
+        every { releases.download(any(), any()) } returnsMany listOf(false, true)
+
+        assertThat(service.download("movie-tmdb-1", suggestion.key)).contains("nothing was added")
+        assertThat(store.records.values.single().requested).isEmpty()
+        assertThat(service.download("movie-tmdb-1", suggestion.key)).startsWith("Added")
+        assertThat(store.records.values.single().requested).containsExactly(suggestion.key)
+        assertThat(service.download("movie-tmdb-1", "other")).contains("isn't there any more")
+    }
+}

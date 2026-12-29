@@ -242,6 +242,21 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - Not known to the best quality: the source (remux/web) and the language of the audio, so a German and an English version of an episode
   are duplicates. The bitrates of different codecs are only comparable roughly (`CODEC_BITRATE_NEEDS` is a rule of thumb).
 
+## Smaller versions
+
+- Potential first, not a full analysis: the listing gives the sizes at once, `ffprobe` reads about 5 files/s from a mount
+  and a search takes seconds. The order looks at most 10 titles ahead (`READ_AHEAD`), so it is nearly the best one, not exactly.
+- One search at a time with a pause, the search engines block who asks too often. A batch is counted in searches and
+  only ends between titles, so a season searched by its episodes can go over it.
+- "Couldn't ask" (engines, TVDB, `ffprobe`) is never kept as checked, and some of it in a row ends the batch.
+- `TorrentSearchEngineService.searchOnly` leaves out the large releases before the list is cut to 100: the rating prefers
+  them, the small ones would be the ones which are cut.
+- The bitrate of a release is a guess by its size, with 500 kbit/s for the sound. With several sound tracks the video has
+  less, then the duplicate cleanup, which reads the file, can decide against it and keeps the old one.
+- A download never replaces a file by itself (`QualityUpgrade.isSmaller`), unlike one for a better quality. If the upload
+  can't tell whether the name is taken, it fails and is tried again. Nothing is queued again for it either: the queue
+  would take a large release.
+
 ## Build and tests
 
 - Tests: `./gradlew test` (and the CI build) only runs the offline tests. The ones that need the internet are tagged

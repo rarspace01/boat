@@ -751,8 +751,8 @@ class DuplicateCleaner(
          * A version from 15% shorter to 30% longer than the official runtime is the whole movie or episode (the
          * databases are not exact, a version may have a recap or credits). Even longer: several episodes in one file.
          */
-        private const val RUNTIME_SHORTER = 0.15
-        private const val RUNTIME_LONGER = 0.30
+        internal const val RUNTIME_SHORTER = 0.15
+        internal const val RUNTIME_LONGER = 0.30
 
         private val movieKeyPattern = "movie \\{?((?:tmdb|tvdb)-\\d+)}? pt(\\d+)".toRegex()
 
