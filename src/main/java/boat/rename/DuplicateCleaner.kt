@@ -68,6 +68,11 @@ import kotlin.math.pow
  * behind the episode number, don't count), one of the files is probably numbered differently (S06E01 of one release is S06E04 of the other). The
  * official runtime doesn't help there, all episodes have about the same one. Such a group is [UnsureGroup].
  *
+ * With [spaceSaving] the smallest version which is good enough ([SpaceSaving.isGoodEnough]) stays instead of the best one,
+ * among those of about its size ([SpaceSaving.SIMILAR_SIZE]) the best. Everything above on dubbed, broken, incomplete and
+ * undecided files stays as it is, and without a version which is good enough the best one stays. A movie which is there
+ * whole and in parts is always decided by the quality.
+ *
  * A group is otherwise only decided if the codecs are known and they are about equally long (an episode: 25%, another recap, intro or ad breaks, a PAL speed-up of 4% differ by that much, an episode shorter than 80% of the longest version is cut off and deleted; a movie: 5%, a longer one is another cut). More is another episode, a mislabeled number, or several episodes in one file (an episode between 1/6 and 1/1.8 of the longest version is never deleted for that). Otherwise it is
  * [UnsureGroup]: a file which is much shorter might be cut or damaged, or a different cut or a double episode. Only
  * the versions of such a group which are equally long among each other (1%, [PARTIAL_SAME_LENGTH]) are decided, they
@@ -90,6 +95,8 @@ class DuplicateCleaner(
     private val showNames: ShowNames? = null,
     /** TMDB and TVDB ids of the same series, a show of the library under both ids has its duplicates found; none: ids are compared as they are. */
     private val seriesIdUnifier: SeriesIdUnifier? = null,
+    /** Keeps the smallest version which is good enough instead of the best one, null: always the best one. */
+    private val spaceSaving: SpaceSaving? = null,
 ) {
 
     private val logger by LoggerDelegate()
@@ -128,6 +135,8 @@ class DuplicateCleaner(
     class DuplicateGroup(
         val key: String, val keep: Version, val remove: List<Version>, val reasons: Map<File, String> = emptyMap(),
         val alsoKeep: List<Version> = emptyList(), val moveSubtitles: Boolean = true,
+        /** Why someone should look at it before anything is deleted, null if nothing speaks against it. */
+        val warning: String? = null,
     ) {
         /** What stays, [keep] and [alsoKeep]. */
         val kept: List<Version> get() = listOf(keep) + alsoKeep
@@ -314,20 +323,20 @@ class DuplicateCleaner(
                 unsure.add(UnsureGroup(key, files, otherReason, versions))
             } else if (lengthReason != null) {
                 // the versions which are equally long are the same content, the worse of them go, the others stay
-                val decided = equallyLongVersions(versions).map { it.sortedWith(bestFirst) }
+                val decided = equallyLongVersions(versions).map { ranked(key, it) }
                 decided.forEach { ranked ->
-                    groups.add(DuplicateGroup(key, ranked.first(), ranked.drop(1), ranked.drop(1).associate { it.file to "as long as the version which is kept, the other versions are not decided" }))
+                    groups.add(DuplicateGroup(key, ranked.first(), ranked.drop(1), ranked.drop(1).associate { it.file to "as long as the version which is kept, the other versions are not decided" }, warning = missingLanguages(key, ranked)))
                 }
                 val removed = decided.flatMap { it.drop(1) }.map { it.file }.toSet()
                 unsure.add(UnsureGroup(key, files - removed, lengthReason, versions.filterNot { it.file in removed }))
             } else {
-                val ranked = complete.sortedWith(bestFirst)
+                val ranked = ranked(key, complete)
                 val dubbed = if (ranked.first().dubbedIn != null) emptyList() else ranked.filter { it.dubbedIn != null }
                 val brokenVersions = broken.map { Version(it, VideoInfo(null, null, null, null, null)) }
-                val reasons = broken.associateWith { "broken file, not readable (${results[it]?.let(::probeProblem)})" } +
+                val reasons = largerButNotNeeded(ranked) + broken.associateWith { "broken file, not readable (${results[it]?.let(::probeProblem)})" } +
                         incomplete.associate { it.file to if (byRuntime) "shorter than the official runtime of ${formatDuration(official!!)}" else "incomplete, shorter than ${((if (isEpisodeKey(key)) MIN_COMPLETE_EPISODE_LENGTH else MIN_COMPLETE_LENGTH) * 100).toInt()}% of the longest version" } +
                         dubbed.associate { it.file to "dubbed (${it.dubbedIn}), the original version is there" }
-                groups.add(DuplicateGroup(key, ranked.first(), ranked.drop(1) + incomplete + brokenVersions, reasons))
+                groups.add(DuplicateGroup(key, ranked.first(), ranked.drop(1) + incomplete + brokenVersions, reasons, warning = missingLanguages(key, ranked)))
             }
         }
         val (consistent, shifted) = groups.partition { group -> shiftedNumbering(group, sameByName, infos) == null }
@@ -407,6 +416,35 @@ class DuplicateCleaner(
         // identical versions: the one under the plain name stays, a copy the rename run marked as "name.dupN.ext" goes
         .thenBy { duplicateMarkOf(it.file) }
         .thenBy { it.file.path }
+
+    /** The [versions] with the one to keep first: the best one, or the smallest which is good enough ([spaceSaving]). */
+    private fun ranked(key: String, versions: List<Version>): List<Version> {
+        val byQuality = versions.sortedWith(bestFirst)
+        val rule = spaceSavingFor(key) ?: return byQuality
+        // a dubbed version never wins against an original one
+        val goodEnough = byQuality.filter { it.dubbedIn == null }.ifEmpty { byQuality }.filter { rule.isGoodEnough(it.info) }
+        val smallest = goodEnough.minOfOrNull { it.size } ?: return byQuality
+        val keep = goodEnough.first { it.size <= smallest * (1 + SpaceSaving.SIMILAR_SIZE) }
+        return listOf(keep) + (byQuality - keep)
+    }
+
+    private fun spaceSavingFor(key: String): SpaceSaving? = spaceSaving?.takeIf { it.includesMovies || isEpisodeKey(key) }
+
+    /** The versions which would have been kept for their quality, with why they aren't. */
+    private fun largerButNotNeeded(ranked: List<Version>): Map<File, String> =
+        ranked.drop(1).filter { bestFirst.compare(it, ranked.first()) < 0 }
+            .associate { it.file to "of better quality, but the smaller version is good enough" }
+
+    /**
+     * With [spaceSaving] a version often comes from another release: the languages of its sound the others have and the
+     * kept one doesn't, or doesn't tell. Null if it has all of them, or by the rule of the best quality.
+     */
+    private fun missingLanguages(key: String, ranked: List<Version>): String? {
+        if (spaceSavingFor(key) == null) return null
+        fun languages(version: Version) = version.info.audioLanguages.orEmpty().filterNotNull().map { FileAttributes.languageCode(it) ?: it.lowercase() }.toSet()
+        val missing = ranked.drop(1).flatMap(::languages).toSet() - languages(ranked.first())
+        return if (missing.isEmpty()) null else "the version which is kept doesn't tell a sound in: ${missing.sorted().joinToString(", ")}"
+    }
 
     /** The runtime in seconds from TMDB/TVDB of the movie or episode of a duplicate [key], null if unknown or a part of a movie or episode. */
     /** The official names of the show of the episode [key], only asked for episodes with different titles. */

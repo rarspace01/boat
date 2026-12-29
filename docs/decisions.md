@@ -235,7 +235,11 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   rule and limit, in the KDoc of `DuplicateCleaner`. When in doubt a group is `UNSURE` and not touched.
 - The files are read with `ffprobe` because the names in the library often have no resolution or codec. More than 8
   threads (`DUPLICATE_PROBE_THREADS`) don't help on an rclone mount, the mount is the limit (about 5 files/s).
-- Not known to it: the source (remux/web) and the language of the audio, so a German and an English version of an episode
+- *Keep the smallest good enough version* (`SpaceSaving`) is chosen per analysis and no setting: it deletes files of better
+  quality, which must never happen by a default. What is good enough uses the bitrates of the re-encode estimate (`VideoBitrates`:
+  HEVC 0.65 of H.264), the best quality still those of `CODEC_BITRATE_NEEDS` (0.55), so its decisions didn't change.
+  The language of the audio is compared there, only to warn: a smaller version mostly comes from another release.
+- Not known to the best quality: the source (remux/web) and the language of the audio, so a German and an English version of an episode
   are duplicates. The bitrates of different codecs are only comparable roughly (`CODEC_BITRATE_NEEDS` is a rule of thumb).
 
 ## Build and tests

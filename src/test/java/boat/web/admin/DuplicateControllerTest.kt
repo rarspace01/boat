@@ -6,6 +6,8 @@ import boat.library.LibraryIndex
 import boat.rename.DuplicateCleaner
 import boat.rename.DuplicateCleanupService
 import boat.rename.IdenticalSubtitles
+import boat.rename.QualityLevel
+import boat.rename.SpaceSaving
 import boat.rename.SubtitleDuplicates
 import boat.rename.VideoInfo
 import io.mockk.every
@@ -143,6 +145,26 @@ internal class DuplicateControllerTest {
         libraryRoot = library.path
         isRedirectToTheDuplicates(controller.analyseDuplicates())
         verify(exactly = 1) { duplicateCleanup.analyse(library) }
+    }
+
+    @Test
+    fun shouldAnalyseAndShowTheRuleOfTheSmallVersions(@TempDir library: File) {
+        libraryRoot = library.path
+        controller.analyseDuplicates("SMALL_ALL", 720, "HIGH")
+        verify { duplicateCleanup.analyse(library, SpaceSaving(720, QualityLevel.HIGH, includesMovies = true)) }
+        // values which are not offered are the defaults
+        controller.analyseDuplicates("SMALL_EPISODES", 5, "x")
+        verify { duplicateCleanup.analyse(library, SpaceSaving()) }
+
+        val folder = File(library, "Movies/A").also { it.mkdirs() }
+        val group = DuplicateCleaner.DuplicateGroup(
+            "movie {tmdb-1}", version(File(folder, "a.mkv"), 1080), listOf(version(File(folder, "b.mkv"), 2160)), warning = "no sound in: de",
+        )
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed(
+            "analysis-1", listOf(group), emptyList(), library, spaceSaving = SpaceSaving(720, QualityLevel.HIGH, includesMovies = true),
+        )
+        assertThat(page()).contains("⚠ no sound in: de", "at least 720p", "name=\"group\" value=\"0\">", "value=\"SMALL_ALL\" selected", "value=\"HIGH\" selected")
+        assertThat(controller.duplicates("SMALL_EPISODES", 1080, "SMALL")).contains("value=\"SMALL_EPISODES\" selected", "value=\"SMALL\" selected")
     }
 
     @Test

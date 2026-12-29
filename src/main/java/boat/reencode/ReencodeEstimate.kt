@@ -1,5 +1,7 @@
 package boat.reencode
 
+import boat.rename.QualityLevel
+import boat.rename.VideoBitrates
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -17,11 +19,14 @@ enum class TargetCodec(val label: String, val efficiency: Double, val framesPerS
  * How much quality is kept, [factor] scales the bitrate of [ReencodeEstimate.targetVideoBitrate]: AV1 at 1080p gets
  * 2, 3 and 4 Mbit/s. Less than 2 smooths the grain of film away and shows banding in dark scenes.
  */
-enum class TargetQuality(val label: String, val factor: Double, val encodeTimeFactor: Double) {
+enum class TargetQuality(private val level: QualityLevel, val encodeTimeFactor: Double) {
     // a higher bitrate keeps more detail, which the encoder spends more time on
-    SMALL("small, visible loss in dark and grainy scenes", 1.0, 0.9),
-    BALANCED("balanced", 1.5, 1.0),
-    HIGH("high, close to the source", 2.0, 1.15),
+    SMALL(QualityLevel.SMALL, 0.9),
+    BALANCED(QualityLevel.BALANCED, 1.0),
+    HIGH(QualityLevel.HIGH, 1.15);
+
+    val label: String get() = level.label
+    val factor: Double get() = level.factor
 }
 
 /** The machine which encodes, [speed] how fast it is against an 8-core desktop CPU: the encoders don't scale linearly. */
@@ -82,18 +87,7 @@ data class FileEstimate(
  */
 object ReencodeEstimate {
 
-    /** What H.264 needs for a 1080p live action video of good quality, the base of [targetVideoBitrate]. */
-    private const val H264_1080P_BITRATE = 4_000_000.0
     private const val PIXELS_1080P = 1920.0 * 1080
-    // the bitrate doesn't grow with the pixels, a larger picture compresses better
-    private const val PIXEL_EXPONENT = 0.75
-
-    /** The bitrate a codec needs for the quality of H.264, codecs not listed count like H.264. */
-    private val codecEfficiency = mapOf(
-        "mpeg1video" to 2.2, "mpeg2video" to 1.8, "h263" to 1.8, "msmpeg4v2" to 1.4, "msmpeg4v3" to 1.4, "mpeg4" to 1.3,
-        "wmv1" to 1.4, "wmv2" to 1.4, "wmv3" to 1.2, "vc1" to 1.1, "rv40" to 1.2, "vp8" to 1.05, "h264" to 1.0,
-        "vp9" to 0.7, "hevc" to 0.65, "av1" to 0.5,
-    )
 
     /** ffprobe doesn't give the frame rate to the analysis: most films have 24, most episodes 25 or 30 frames/s. */
     private const val ASSUMED_FRAME_RATE = 25.0
@@ -107,11 +101,11 @@ object ReencodeEstimate {
         return durationSeconds * ASSUMED_FRAME_RATE / framesPerSecond * options.quality.encodeTimeFactor
     }
 
-    fun efficiency(codec: String?): Double = codecEfficiency[codec?.lowercase()] ?: 1.0
+    fun efficiency(codec: String?): Double = VideoBitrates.efficiency(codec)
 
     /** The video bitrate a typical encode with the [options] has for a picture of [width] x [height]. */
     fun targetVideoBitrate(width: Int, height: Int, options: ReencodeOptions): Double =
-        H264_1080P_BITRATE * options.codec.efficiency * options.quality.factor * (width.toDouble() * height / PIXELS_1080P).pow(PIXEL_EXPONENT)
+        VideoBitrates.needed(width, height, options.codec.efficiency, options.quality.factor)
 
     /** A typical Opus bitrate for the channels: 128 kbit/s for stereo, 256 for 5.1. More channels are mixed down to 5.1. */
     fun opusBitrate(channels: Int?): Long = when {
@@ -142,6 +136,13 @@ object ReencodeEstimate {
         }
     }
 
+    /**
+     * The bitrate of the video alone, of a file with [totalBitrate]. A file which only tells its size: what isn't audio
+     * is video, the subtitles and the container are small.
+     */
+    fun videoBitrate(streams: MediaStreams, totalBitrate: Double): Double =
+        streams.videoBitrate?.toDouble() ?: max(totalBitrate - streams.audio.sumOf(::audioBitrate), totalBitrate * 0.1)
+
     /** The estimate for a file of [sizeBytes] with the [streams], null without its length or resolution. */
     fun estimate(sizeBytes: Long, streams: MediaStreams, options: ReencodeOptions): FileEstimate? {
         val duration = streams.durationSeconds?.takeIf { it > 0 } ?: return null
@@ -149,13 +150,12 @@ object ReencodeEstimate {
         val height = streams.height?.takeIf { it > 0 } ?: return null
         val totalBitrate = sizeBytes * 8 / duration
         val audioNow = streams.audio.map(::audioBitrate)
-        // a file which only tells its size: what isn't audio is video, the subtitles and the container are small
-        val videoNow = streams.videoBitrate?.toDouble() ?: max(totalBitrate - audioNow.sum(), totalBitrate * 0.1)
+        val videoNow = videoBitrate(streams, totalBitrate)
         val rest = max(0.0, totalBitrate - videoNow - audioNow.sum())
 
         val outHeight = options.maxHeight?.let { min(it, height) } ?: height
         val outWidth = width.toDouble() * outHeight / height
-        val pixelChange = (outWidth * outHeight / (width.toDouble() * height)).pow(PIXEL_EXPONENT)
+        val pixelChange = (outWidth * outHeight / (width.toDouble() * height)).pow(VideoBitrates.PIXEL_EXPONENT)
         // a file already smaller than the target keeps its quality, it isn't made larger
         val videoAfter = min(
             targetVideoBitrate(outWidth.toInt(), outHeight, options),

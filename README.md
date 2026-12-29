@@ -227,6 +227,21 @@ abbreviation (`DS9`), words in front of the title of the show (the creator or th
 out at the end of it (a lower one may be a sequel) don't count as different. The subtitles of a deleted version move to the version which stays, unless it has one of the same language
 and kind (`en` and `eng` are the same, forced and SDH subtitles are others), then they are deleted with it.
 
+*Keep* chooses the rule of the next analysis. *The best quality* is the one above. The others save space: of the versions
+which are good enough the smallest is kept (one up to 10% larger if its quality is better), for the series only or for the
+movies as well. Good enough is the chosen resolution (1080p unless changed) with the bitrate the picture and codec need
+for the chosen quality. At *balanced* that is for the video alone, without its sound (*small* takes a third off, *high* adds a third):
+
+| | H.264 | HEVC | AV1 |
+|---|---|---|---|
+| 720p | 3.3 Mbit/s | 2.1 | 1.6 |
+| 1080p | 6.0 | 3.9 | 3.0 |
+| 2160p | 17.0 | 11.0 | 8.5 |
+
+So a good 1080p version wins against a 4K one, its HDR is lost. If no version is good enough the best quality is kept.
+Everything else stays as described: dubbed versions, broken and incomplete files, different lengths. It decides all duplicates, also
+those kept on purpose, look at the preview. A group whose smaller version lacks a language of the sound (or doesn't tell it) has a warning and isn't ticked.
+
 The analysis also shows videos with more than one subtitle of the same language, and subtitles of another
 release than the ones which are there. If two srt files of the same language have the same text and timing (the byte
 order mark, line ends and blanks at them don't count), *Delete the identical subtitles* deletes one of them after a

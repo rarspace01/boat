@@ -23,8 +23,8 @@ import java.util.concurrent.Executor
  */
 @Service
 class DuplicateCleanupService internal constructor(
-    /** A cleaner for the library in the folder. */
-    private val newCleaner: (File) -> DuplicateCleaner,
+    /** A cleaner for the library in the folder, which keeps the best versions or, with a rule, the small ones. */
+    private val newCleaner: (File, SpaceSaving?) -> DuplicateCleaner,
     private val executor: Executor,
     /** Keeps what the analysis read, see [LibraryVideoProbes.save]. */
     private val saveProbes: () -> Unit = {},
@@ -33,7 +33,7 @@ class DuplicateCleanupService internal constructor(
     constructor(
         theMovieDataBaseService: TheMovieDataBaseService, theTVDBService: TheTVDBService, settings: BoatSettings, videoProbes: LibraryVideoProbes,
     ) : this(
-        { libraryFolder ->
+        { libraryFolder, spaceSaving ->
             DuplicateCleaner(
                 videoProbe = videoProbes.forLibrary(libraryFolder),
                 probeThreads = settings.duplicateProbeThreads,
@@ -42,6 +42,7 @@ class DuplicateCleanupService internal constructor(
                 runtimeLookup = OnlineRuntimeLookup(theMovieDataBaseService, theTVDBService),
                 showNames = OnlineShowNames(theMovieDataBaseService, theTVDBService),
                 seriesIdUnifier = SeriesIdUnifier(OnlineSeriesIdLookup(theMovieDataBaseService, theTVDBService)),
+                spaceSaving = spaceSaving,
             )
         },
         Executor { Thread.ofVirtual().start(it) },
@@ -64,6 +65,8 @@ class DuplicateCleanupService internal constructor(
             val subtitles: SubtitleDuplicates.Result = SubtitleDuplicates.Result(emptyList(), emptyList()),
             val identicalSubtitles: List<IdenticalSubtitles.Copy> = emptyList(),
             val finishedAt: Instant = Instant.now(),
+            /** The rule it was decided by, null: the best version is kept. */
+            val spaceSaving: SpaceSaving? = null,
         ) : State
 
         class Cleaned(val report: String) : State
@@ -75,14 +78,14 @@ class DuplicateCleanupService internal constructor(
 
     val state: State get() = currentState
 
-    /** Reads the videos and lists the subtitles of the movies and series below [libraryFolder], nothing changes. False if a task is running. */
+    /** Reads the videos and lists the subtitles of the movies and series below [libraryFolder], nothing changes. With [spaceSaving] the smallest good enough version is kept. False if a task is running. */
     @Synchronized
-    fun analyse(libraryFolder: File): Boolean {
+    fun analyse(libraryFolder: File, spaceSaving: SpaceSaving? = null): Boolean {
         if (state is State.Running) return false
         run("analysing the videos and subtitles") {
             val folders = listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS).map { File(libraryFolder, it.type) }.filter { it.isDirectory }
             check(folders.isNotEmpty()) { "no movies or series folder in $libraryFolder" }
-            val cleaner = newCleaner(libraryFolder)
+            val cleaner = newCleaner(libraryFolder, spaceSaving)
             val filesByFolder = folders.map { folder -> folder.walkTopDown().filter { it.isFile }.toList() }
             val subtitles = SubtitleDuplicates.find(filesByFolder.flatten().map { it.relativeTo(libraryFolder).invariantSeparatorsPath })
             val results = try {
@@ -92,7 +95,7 @@ class DuplicateCleanupService internal constructor(
             }
             State.Analysed(
                 UUID.randomUUID().toString(), results.flatMap { it.groups }, results.flatMap { it.unsureGroups }, libraryFolder, subtitles,
-                IdenticalSubtitles.find(libraryFolder, subtitles),
+                IdenticalSubtitles.find(libraryFolder, subtitles), spaceSaving = spaceSaving,
             )
         }
         return true
@@ -108,7 +111,7 @@ class DuplicateCleanupService internal constructor(
         if (analysis.id != id) return false
         val groups = analysis.groups.filterIndexed { index, _ -> index in selected }
         run("deleting the worse versions") {
-            val report = newCleaner(analysis.libraryFolder).deleteWorseVersions(groups)
+            val report = newCleaner(analysis.libraryFolder, analysis.spaceSaving).deleteWorseVersions(groups)
             logger.info("cleaned up duplicates:\n{}", report)
             afterwards(groups)
             State.Cleaned(report)
