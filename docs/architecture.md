@@ -51,6 +51,7 @@ it is added there on purpose, one that is gone has to be removed.
 | 7 | `queue` | `QueueEntry`, `QueueService`, `QueueProcessor` |
 | 7 | `subtitles` | the subtitle providers, downloads, syncing, fit, transcription |
 | 8 | `subscription` | subscriptions to seasons |
+| 8 | `savings` | smaller releases of what the library has: `SmallerVersionsService` (the batches), `SmallerReleases` (the search), `Suggestions` (what is good enough) |
 | 9 | `jobs` | `DownloadMonitor` (the schedule only), `ShutdownService` |
 | 10 | `web.admin` | the admin pages |
 | 11 | `web` | the other pages and the transcription api |

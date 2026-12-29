@@ -113,6 +113,26 @@ class RcloneUploader internal constructor(
     fun isInstalled(): Boolean = rclone.isInstalled()
 
     /** The size of the file at [path], null if there is no file (or rclone can't tell). */
+    /**
+     * [path], or the first "name.dupN.ext" next to it (the mark of the rename run for a second version) if another file has
+     * that name. A file of [size] bytes is the one of an earlier try. Fails if rclone can't tell, so nothing is overwritten.
+     */
+    fun freePathFor(path: String, size: Long): String {
+        val stem = path.substringBeforeLast('.')
+        val extension = path.substringAfterLast('.')
+        return (0..MAX_VERSIONS).map { if (it == 0) path else "$stem.dup$it.$extension" }.firstOrNull { isFree(it, size) }
+            ?: throw IOException("no free name for [$path]")
+    }
+
+    private fun isFree(path: String, size: Long): Boolean {
+        val result = rclone.run(listOf("lsjson", "--stat", path.replace("'", "")), STAT_TIMEOUT_SECONDS)
+        return when (result?.exitCode) {
+            in CloudFileService.NOT_FOUND_EXIT_CODES -> true
+            0 -> JsonParser.parseString(result.output).asJsonObject["Size"]?.asLong == size
+            else -> throw IOException("rclone can't tell if [$path] exists: ${result?.error?.trim() ?: "it took too long"}")
+        }
+    }
+
     internal fun existingFileSize(path: String): Long? {
         return try {
             val result = rclone.run(listOf("lsjson", "--stat", path.replace("'", "")), STAT_TIMEOUT_SECONDS) ?: return null
@@ -127,6 +147,7 @@ class RcloneUploader internal constructor(
 
     companion object {
         private const val STAT_TIMEOUT_SECONDS = 30L
+        private const val MAX_VERSIONS = 20
         private const val COPY_TEXT_TIMEOUT_SECONDS = 120L
         private const val DEFAULT_STATS_INTERVAL = "5s"
         private val log by LoggerDelegate()

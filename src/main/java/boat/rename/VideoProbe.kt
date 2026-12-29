@@ -16,6 +16,10 @@ data class VideoInfo(
     /** bits per second of the whole file if the stream doesn't tell */
     val bitrate: Long?,
     val durationSeconds: Double?,
+    /** bits per second of the video alone, guessed from the size without the sound if the file doesn't tell; null if unknown */
+    val videoBitrate: Long? = null,
+    /** the language of each audio track, null for a track without one; the list is null if the tracks weren't read */
+    val audioLanguages: List<String?>? = null,
 )
 
 /** What reading a file gave: the video, a file ffprobe rejects, or no answer which tells something about the file. */

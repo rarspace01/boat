@@ -44,7 +44,7 @@ class CloudFileService(
         /** A remote without server side moves copies the file, which takes a while. */
         private const val MOVE_TIMEOUT_SECONDS = 300L
         // the exit codes of rclone for "directory not found" and "file not found"
-        private val NOT_FOUND_EXIT_CODES = setOf(3, 4)
+        internal val NOT_FOUND_EXIT_CODES = setOf(3, 4)
 
         /** The arguments are passed to rclone directly instead of through a shell, so paths can't break out of the command. */
         internal fun buildLsjsonArguments(destinationPath: String): List<String> =

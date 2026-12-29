@@ -32,7 +32,7 @@ internal class CachedVideoProbeTest {
         val second = probe.probe(video)
 
         // the bitrate of the whole file if the stream tells none, like ffprobe for the duplicates always read it
-        assertThat(first).isEqualTo(ProbeResult.Read(VideoInfo("hevc", 1920, 1080, 3_400_000, 1500.0)))
+        assertThat(first).isEqualTo(ProbeResult.Read(VideoInfo("hevc", 1920, 1080, 3_400_000, 1500.0, 3_000_000, emptyList())))
         assertThat(second).isEqualTo(first)
         assertThat(probed).hasSize(1)
         assertThat(cache.get("Series-Shows/A/Abo {tvdb-1}/Season 1/Abo.S01E01.mkv", video.length(), video.lastModified())).isEqualTo(streams)
@@ -48,7 +48,7 @@ internal class CachedVideoProbeTest {
         val video = video("Movies/A/Abo (2001) {tmdb-1}.mkv")
         cache.put("Movies/A/Abo (2001) {tmdb-1}.mkv", video.length(), video.lastModified(), streams.copy(videoStreamBitrate = 2_900_000))
 
-        assertThat(probe.probe(video)).isEqualTo(ProbeResult.Read(VideoInfo("hevc", 1920, 1080, 2_900_000, 1500.0)))
+        assertThat(probe.probe(video)).isEqualTo(ProbeResult.Read(VideoInfo("hevc", 1920, 1080, 2_900_000, 1500.0, 3_000_000, emptyList())))
         assertThat(probed).isEmpty()
     }
 

@@ -44,9 +44,24 @@ internal class FfprobeStreamProbeTest {
             "disposition":{"attached_pic":0}}],"format":{"duration":"1000.0","size":"250000000"}}"""
 
         listOf(withStreamBitrate, withContainerBitrate, withSizeOnly).forEach { json ->
-            assertThat(FfprobeStreamProbe.parse(json)!!.toVideoInfo()).isEqualTo(boat.rename.FfprobeVideoProbe.parse(json))
+            // only this probe reads the sound, and with it the bitrate of the video alone
+            assertThat(FfprobeStreamProbe.parse(json)!!.toVideoInfo().copy(videoBitrate = null, audioLanguages = null)).isEqualTo(boat.rename.FfprobeVideoProbe.parse(json))
         }
         assertThat(FfprobeStreamProbe.parse(withSizeOnly)!!.containerBitrate).isEqualTo(2_000_000)
+        assertThat(FfprobeStreamProbe.parse(withContainerBitrate)!!.toVideoInfo().videoBitrate).isEqualTo(1_900_000)
+    }
+
+    @Test
+    fun `should tell the bitrate of the video without the sound`() {
+        val json = """{"streams":[{"codec_name":"hevc","codec_type":"video","width":1920,"height":1080},
+            {"codec_name":"ac3","codec_type":"audio","channels":6,"bit_rate":"640000","tags":{"language":"ger"}},
+            {"codec_name":"aac","codec_type":"audio","channels":2,"bit_rate":"160000"}],"format":{"duration":"1000.0","bit_rate":"2800000"}}"""
+
+        val info = FfprobeStreamProbe.parse(json)!!.toVideoInfo()
+
+        assertThat(info.bitrate).isEqualTo(2_800_000)
+        assertThat(info.videoBitrate).isEqualTo(2_000_000)
+        assertThat(info.audioLanguages).containsExactly("ger", null)
     }
 
     @Test

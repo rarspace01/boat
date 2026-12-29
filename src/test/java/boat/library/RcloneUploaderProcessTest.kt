@@ -1,6 +1,7 @@
 package boat.library
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -54,6 +55,18 @@ internal class RcloneUploaderProcessTest {
         assertThat(updates.first().eta).isEqualTo(Duration.ofSeconds(2))
         val copyCall = calls().single()
         assertThat(copyCall).contains("--retries 1", "--stats 1s", "--stats-one-line", "copyurl $url remote:Movies/Its here.mkv")
+    }
+
+    @Test
+    fun shouldFindAFreeNameNextToAnotherFile() {
+        // 'a.mkv' has other content, its first free name is taken as well
+        val taken = fakeRclone(lsjson = "case \"\$*\" in *dup2*) exit 3 ;; *) echo '{\"Size\":5,\"IsDir\":false}'; exit 0 ;; esac")
+        assertThat(taken.freePathFor("remote:Movies/a.b.mkv", 9)).isEqualTo("remote:Movies/a.b.dup2.mkv")
+        // the same size is the upload of an earlier try
+        assertThat(taken.freePathFor("remote:Movies/a.b.mkv", 5)).isEqualTo("remote:Movies/a.b.mkv")
+        assertThat(fakeRclone(lsjson = "exit 3").freePathFor("remote:Movies/a.b.mkv", 9)).isEqualTo("remote:Movies/a.b.mkv")
+        // not known: it must not be overwritten
+        assertThatThrownBy { fakeRclone(lsjson = "exit 1").freePathFor("remote:Movies/a.b.mkv", 9) }.hasMessageContaining("can't tell")
     }
 
     @Test

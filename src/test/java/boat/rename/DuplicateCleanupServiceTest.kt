@@ -12,7 +12,7 @@ internal class DuplicateCleanupServiceTest {
 
     // the file with "1080p" in its name has the higher resolution
     private val service = DuplicateCleanupService(
-        { _ ->
+        { _, _ ->
             DuplicateCleaner(
                 videoProbe = { file ->
                     val height = if ("1080p" in file.name) 1080 else 720

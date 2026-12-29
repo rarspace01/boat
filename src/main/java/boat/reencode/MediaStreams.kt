@@ -47,10 +47,14 @@ data class MediaStreams(
 ) {
     /**
      * What the duplicate cleanup compares: the bitrate of the video stream, else of the whole file, as
-     * [boat.rename.FfprobeVideoProbe] reads it.
+     * [boat.rename.FfprobeVideoProbe] reads it, and for [boat.rename.SpaceSaving] the bitrate of the video alone.
      */
     fun toVideoInfo(): VideoInfo =
-        VideoInfo(videoCodec, width, height, videoStreamBitrate ?: containerBitrate, durationSeconds)
+        VideoInfo(
+            videoCodec, width, height, videoStreamBitrate ?: containerBitrate, durationSeconds,
+            videoBitrate = videoBitrate ?: containerBitrate?.let { ReencodeEstimate.videoBitrate(this, it.toDouble()).toLong() },
+            audioLanguages = audio.map { it.language },
+        )
 }
 
 /** What reading a file gave, like [boat.rename.ProbeResult] for the streams. */

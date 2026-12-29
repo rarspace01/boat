@@ -60,6 +60,18 @@ internal class TorrentSearchEngineServicePipelineTest {
     }
 
     @Test
+    fun shouldFindASmallReleaseBehindManyLargerOnesIfOnlyThatIsWanted() {
+        val large = (1..150).map { torrent(it, seeders = 50, sizeInMB = 9000.0) }
+        val small = torrent(200, name = "Daca.2021.1080p.WEB.x265", seeders = 1, sizeInMB = 2000.0)
+        val service = service(engine { large + small })
+
+        val found = service.searchOnly("Daca 2021", null, 2021) { it.sizeInMB < 3000 }
+
+        assertThat(found.couldSearch).isTrue
+        assertThat(found.torrents.map { it.name }).containsExactly(small.name)
+    }
+
+    @Test
     fun shouldAskForTheCacheAndTrackerStatsOfEverythingBeforeTheCut() {
         val torrents = (1..250).map { torrent(it) }
         val service = service(engine { torrents })

@@ -36,6 +36,10 @@ import java.time.temporal.ChronoUnit
 import boat.queue.QueueRepository
 import boat.security.UserRepository
 import boat.transfer.TransferRepository
+import boat.savings.MongoSavingsStore
+import boat.savings.SavingsRecord
+import boat.savings.SavingsRepository
+import boat.savings.Suggestion
 import boat.search.FakeReleaseRepository
 import boat.search.StoredFakeReleases
 import boat.subtitles.MongoSpokenLanguageStore
@@ -80,6 +84,25 @@ internal abstract class RepositoryContractTest {
 
     // MongoDB keeps milliseconds
     private fun now() = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+
+    @Test
+    fun shouldKeepWhatTheSearchForSmallerVersionsFound() {
+        val store = MongoSavingsStore(MongoRepositoryFactory(template).getRepository(SavingsRepository::class.java))
+        val record = SavingsRecord(
+            "series-tvdb-1-S2", "{tvdb-1}", "Dobi", null, 2, "Series-Shows/D/Dobi {tvdb-1}/Season 2", 50_000_000_000, "8 episodes", "1080-1080-BALANCED-30", 1080,
+            listOf(Suggestion("Dobi.S02.1080p.x265", "magnet:?xt=urn:btih:" + "a".repeat(40), 9_000_000_000, 41_000_000_000, 1080, 80, listOf(1, 2), isPack = true)),
+            checkedAt = now(),
+        )
+
+        store.save(record)
+        store.save(record.copy(requested = listOf("a".repeat(40))))
+        store.save(record.copy(id = "movie-tmdb-5", season = null, suggestions = emptyList()))
+
+        assertThat(store.find(record.id)).isEqualTo(record.copy(requested = listOf("a".repeat(40))))
+        assertThat(store.all()).hasSize(2)
+        store.delete(listOf(record.id))
+        assertThat(store.all().map { it.id }).containsExactly("movie-tmdb-5")
+    }
 
     @Test
     fun shouldCountPerHoster() {

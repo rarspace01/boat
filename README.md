@@ -227,6 +227,21 @@ abbreviation (`DS9`), words in front of the title of the show (the creator or th
 out at the end of it (a lower one may be a sequel) don't count as different. The subtitles of a deleted version move to the version which stays, unless it has one of the same language
 and kind (`en` and `eng` are the same, forced and SDH subtitles are others), then they are deleted with it.
 
+*Keep* chooses the rule of the next analysis. *The best quality* is the one above. The others save space: of the versions
+which are good enough the smallest is kept (one up to 10% larger if its quality is better), for the series only or for the
+movies as well. Good enough is the chosen resolution (1080p unless changed) with the bitrate the picture and codec need
+for the chosen quality. At *balanced* that is for the video alone, without its sound (*small* takes a third off, *high* adds a third):
+
+| | H.264 | HEVC | AV1 |
+|---|---|---|---|
+| 720p | 3.3 Mbit/s | 2.1 | 1.6 |
+| 1080p | 6.0 | 3.9 | 3.0 |
+| 2160p | 17.0 | 11.0 | 8.5 |
+
+So a good 1080p version wins against a 4K one, its HDR is lost. If no version is good enough the best quality is kept.
+Everything else stays as described: dubbed versions, broken and incomplete files, different lengths. It decides all duplicates, also
+those kept on purpose, look at the preview. A group whose smaller version lacks a language of the sound (or doesn't tell it) has a warning and isn't ticked.
+
 The analysis also shows videos with more than one subtitle of the same language, and subtitles of another
 release than the ones which are there. If two srt files of the same language have the same text and timing (the byte
 order mark, line ends and blanks at them don't count), *Delete the identical subtitles* deletes one of them after a
@@ -266,6 +281,29 @@ a whole season is looked for first: a better release of it is taken before the e
 the season as single episodes in 720p. Of a season pack taken for single episodes only these (and missing ones) are
 downloaded. The old files stay next to the new ones: *Check for duplicates* deletes the worse versions. Videos without a
 TMDB/TVDB id in their path and specials are listed, but can't be queued.
+
+## Smaller versions to save space
+
+*Smaller versions* in the admin panel searches the torrents for smaller releases of what the library has, if `RCLONEDIR`
+is a local folder and `ffprobe` is there. It looks at movies and/or series with a TMDB/TVDB id, whose video has at least
+1080p or 4K. To choose are the least resolution of the smaller version (720p, 1080p, 4K), its quality (*small*,
+*balanced*, *high*, as in the re-encode estimate), how much it has to save at least, and how many searches a batch has.
+
+A large library would take days, so it works in batches: the largest movies and seasons are read first, and what can save
+the most is searched first. The results are shown while it runs. The next batch goes on where the last one ended, also
+after a restart. What was checked is searched again after 30 days, if its files change, or with other values. A season
+is searched as a pack, only without a fitting one its episodes are searched one by one. Titles which are there more than
+once are left out until *Check for duplicates* has cleaned them up.
+
+A release is suggested if its name tells the resolution, if it is smaller by the chosen part, and if its size gives
+enough bitrate for the length TMDB/TVDB tell (else the one of the file). Its codec counts: HEVC needs less than H.264, a
+name without a codec counts as H.264. The biggest saving comes first, a release with a ⚠ (another year, a pack without
+some of the episodes) last. A 4K version can be replaced by 1080p, HDR is lost then. The page doesn't tell which files
+have HDR, nor the language of a release: look at the name before you download it.
+
+*Download* adds a release like any other. The old file stays, also if both would have the same name (the new one gets
+`.dup1` then). When it is there, the link to *Check for duplicates* opens it with the same rule, which keeps the smallest
+good enough version. Of a pack only the episodes it replaces are downloaded.
 
 ## Backup of the titles
 
