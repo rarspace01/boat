@@ -405,4 +405,24 @@ internal class ContentRenamerPathsTest {
         // nothing was looked up
         io.mockk.verify(exactly = 0) { mediaProxyService.search(any(), any<MediaType>()); mediaProxyService.findByRemoteMediaId(any(), any(), any()) }
     }
+
+    @Test
+    fun shouldNameEpisodesWithoutTheYearOfTheShowFolder(@TempDir library: File) {
+        val show = MediaItem("Bogabo (2021)", year = 2021, type = MediaType.Series, id = "{tvdb-2}")
+        val folder = "Series-Shows/B/Bogabo (2021) {tvdb-2}/Season 2"
+        // a download is named by the title of the show, the rename run by the name of the file
+        listOf("Bogabo (2021)", "Bogabo").forEach { title ->
+            assertThat(LibraryPaths.getTargetFile(File("Bogabo.2021.S02E05.1080p.mkv"), show, title, 2, 5, "lib"))
+                .isEqualTo("lib/$folder/Bogabo.S02E05.1080p.mkv")
+        }
+        assertThat(LibraryPaths.withoutYearOfShow("Bogabo (2005)", "Bogabo (2021)")).isEqualTo("Bogabo (2005)")
+        assertThat(LibraryPaths.withoutYearOfShow("Bogabo (2021)", "Bogabo")).isEqualTo("Bogabo (2021)")
+        assertThat(LibraryPaths.withoutYearOfShow("(2021)", "(2021)")).isEqualTo("(2021)")
+
+        // the files named with the year before are renamed when the renamed files are checked again
+        io.mockk.every { mediaProxyService.findByRemoteMediaId("{tvdb-2}", any(), any()) } returns show
+        val file = File(library, "$folder/Bogabo (2021).S02E05.1080p.h264.mkv").apply { parentFile.mkdirs(); writeText("video") }
+        val result = contentRenamer.processFilesFromDirectory(library.path, isTestRun = true, basePath = library.path, skipFilesWithRemoteId = false)
+        assertThat(result.moves.single()).isEqualTo(ContentRenamer.Move(file, File(file.parentFile, "Bogabo.S02E05.1080p.h264.mkv")))
+    }
 }

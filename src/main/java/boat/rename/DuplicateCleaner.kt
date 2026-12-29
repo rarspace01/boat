@@ -876,7 +876,7 @@ class DuplicateCleaner(
             val show = files.firstNotNullOfOrNull { showTitleOf(it) }
             val main = show ?: officialNames.firstOrNull()
             val names = (listOfNotNull(show) + officialNames.filter { main == null || !isRelatedWork(it, main) }).distinct()
-            return files.mapNotNull { episodeTitleOf(it) }.fold(emptyList()) { titles, title ->
+            return files.mapNotNull { file -> episodeTitleOf(file)?.let { LibraryPaths.withoutYearOfShow(it, showFolderNameOf(file).orEmpty()) } }.fold(emptyList()) { titles, title ->
                 if (titles.any {
                         isSameSpelling(it, title) || isShowTitleWithWordsInFront(it, title, show) || isShowTitleWithWordsInFront(title, it, show) ||
                                 isShowTitleCutShort(it, title, show) || isShowTitleCutShort(title, it, show) ||
@@ -925,8 +925,12 @@ class DuplicateCleaner(
 
         /** The title of the show from the name of its folder ("The Office (US)" of "The Office (US) {tvdb-73244}"), null if there is none. */
         private fun showTitleOf(file: File): String? =
+            showFolderNameOf(file)?.replace(parenthesizedYearPattern, " ")?.trim()?.takeIf { it.isNotEmpty() }
+
+        /** The name of the folder of the show without its id, with the year if it has one ("Bogabo (2021)"). */
+        private fun showFolderNameOf(file: File): String? =
             generateSequence(file.parentFile) { it.parentFile }.firstOrNull { remoteMediaIdPattern.containsMatchIn(it.name) }?.name
-                ?.replace(remoteMediaIdPattern, " ")?.replace(parenthesizedYearPattern, " ")?.trim()?.takeIf { it.isNotEmpty() }
+                ?.replace(remoteMediaIdPattern, " ")?.trim()
 
         private val parenthesizedYearPattern = "\\((?:19|20)\\d{2}\\)".toRegex()
 

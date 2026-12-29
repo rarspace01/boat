@@ -171,6 +171,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   corrected by a later run. The option of the rename run (`--check-renamed`, `skipFilesWithRemoteId = false`) checks
   them again. Only the language of the text is put into the name of a srt file which has an id but no language, that needs
   no lookup; the rest of its name stays.
+- TVDB names some shows with their year ("Title (2021)"). Only the folder of the show has it, its episodes are named without
+  (`LibraryPaths.withoutYearOfShow`), by a download as by the rename run. The files a download named with the year before are
+  only corrected by `--check-renamed`; the duplicate check takes both names as the same, but not with another year than the folder's.
 - The language of an srt file is read from its text (`SubtitleLanguageDetector`) only if neither a code in the name nor a
   name or folder which is nothing but a language ("Danish") tells it, and only in the library (the renaming, `SubtitleFlow`): an upload is
   named before its file is there. In doubt it stays unknown, a wrong language would be worse: the subtitle of a movie keeps
