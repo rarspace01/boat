@@ -6,7 +6,7 @@ import boat.library.LibraryIndex
 import boat.rename.DuplicateCleaner
 import boat.rename.DuplicateCleanupService
 import boat.rename.IdenticalSubtitles
-import boat.rename.QualityLevel
+import boat.releases.QualityLevel
 import boat.rename.SpaceSaving
 import boat.rename.SubtitleDuplicates
 import boat.rename.VideoInfo

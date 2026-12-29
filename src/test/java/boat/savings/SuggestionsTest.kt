@@ -1,6 +1,6 @@
 package boat.savings
 
-import boat.rename.QualityLevel
+import boat.releases.QualityLevel
 import boat.rename.VideoInfo
 import boat.search.SearchHit
 import org.assertj.core.api.Assertions.assertThat

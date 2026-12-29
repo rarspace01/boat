@@ -1,7 +1,7 @@
 package boat.reencode
 
-import boat.rename.QualityLevel
-import boat.rename.VideoBitrates
+import boat.releases.QualityLevel
+import boat.releases.VideoBitrates
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow

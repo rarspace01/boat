@@ -4,6 +4,7 @@ import boat.core.Workers
 import boat.core.HttpHelper
 import boat.core.LoggerDelegate
 import boat.core.Parallel
+import boat.releases.SeasonRelease
 import org.springframework.stereotype.Service
 import java.time.Duration
 import java.time.Instant
@@ -115,7 +116,7 @@ class TorrentSearchEngineService(
 
     /**
      * Like [search], with only the torrents which are [wanted] by their name and size. The others are left out before the
-     * hosters and trackers are asked, and before the list is cut to [MAX_SEARCH_RESULTS]: the rating prefers large releases.
+     * hosters and trackers are asked, and before the list is cut to [MAX_SEARCH_RESULTS]: the rating prefers a higher bitrate.
      */
     fun searchOnly(searchString: String, imdbId: String?, mediaYear: Int?, wanted: (SearchHit) -> Boolean): SearchResult {
         val activeSearchEngines: List<TorrentSearchEngine> = getActiveSearchEngines()
@@ -211,12 +212,15 @@ class TorrentSearchEngineService(
         rankResults(torrentInfoService.refreshTorrentStats(torrents), searchString, mediaYear)
 
     /** Like [rateResults] for torrents which have their seeders and cache state already. */
-    private fun rankResults(torrents: List<SearchHit>, searchString: String, mediaYear: Int?): List<SearchHit> =
-        torrents.filter { torrent: SearchHit -> torrent.seeder > 0 || torrent.cached.isNotEmpty() }
+    private fun rankResults(torrents: List<SearchHit>, searchString: String, mediaYear: Int?): List<SearchHit> {
+        val episodes = TorrentRating.episodesOfSeasons(torrents)
+        return torrents.filter { torrent: SearchHit -> torrent.seeder > 0 || torrent.cached.isNotEmpty() }
             .map { torrent: SearchHit ->
-                TorrentRating.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && cacheStateLookup.canTakeCached(torrent), mediaYear)
+                TorrentRating.evaluateRating(torrent, searchString, torrent.cached.isNotEmpty() && cacheStateLookup.canTakeCached(torrent), mediaYear,
+                    SeasonRelease.seasonOf(torrent.releaseName)?.let { episodes[it] })
             }
             .let { TorrentRating.bestFirst(it, mediaYear) }
+    }
 
     /**
      * The cache state at the multifilehosters and the seeders from the tracker, both at the same time: they don't

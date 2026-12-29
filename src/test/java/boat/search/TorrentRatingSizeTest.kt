@@ -55,4 +55,55 @@ internal class TorrentRatingSizeTest {
         assertThat(fake.searchRating).isLessThan(notRatedDown.searchRating * TorrentRating.TOO_SMALL_RATING_FACTOR * 1.01)
         assertThat(real.searchRating).isGreaterThan(fake.searchRating)
     }
+
+    private fun sizeRating(name: String, gigabytes: Double, files: List<String>? = null, seasonEpisodes: Int? = null) =
+        TorrentRating.sizeRatingOf(hit(name, gigabytes * 1e9 / 1024 / 1024).copy(fileNames = files), seasonEpisodes)
+
+    @Test
+    fun shouldRateTheSizeByTheBitrateOfHighQuality() {
+        // 2 hours: 7.65 GB of H.264, 5.13 GB of HEVC
+        assertThat(sizeRating("Daca.2021.1080p.BluRay.x264", 8.0)).isEqualTo(0.75)
+        assertThat(sizeRating("Daca.2021.1080p.BluRay.x265", 5.5)).isEqualTo(0.75)
+        assertThat(sizeRating("Daca.2021.1080p.BluRay.x264", 5.5)).isBetween(0.4, 0.6)
+        assertThat(sizeRating("Daca.2021.2160p.WEB.x265", 15.0)).isEqualTo(1.0)
+        assertThat(sizeRating("Daca.2021.720p.WEB.x264", 5.0)).isEqualTo(0.5)
+        assertThat(sizeRating("Daca.2021.1080p.BluRay.x264", 0.0)).isZero()
+    }
+
+    @Test
+    fun shouldRateOversizedReleasesDown() {
+        // a long movie is not too large
+        assertThat(sizeRating("Daca.2021.1080p.BluRay.x264", 11.0)).isEqualTo(0.75)
+        val remux = sizeRating("Daca.2021.1080p.BluRay.REMUX.AVC", 30.0)
+        assertThat(remux).isBetween(0.2, 0.35)
+        assertThat(sizeRating("Daca.2021.1080p.BluRay.REMUX.AVC", 40.0)).isLessThan(remux)
+        assertThat(sizeRating("Daca.2021.2160p.REMUX.HEVC", 60.0)).isLessThan(sizeRating("Daca.2021.1080p.BluRay.x265", 6.0))
+        assertThat(sizeRating("Kolu.Pabi.S01E02.1080p.x264", 12.0)).isLessThan(sizeRating("Kolu.Pabi.S01E02.1080p.x264", 3.0))
+    }
+
+    @Test
+    fun shouldOnlyCallAPackTooLargeIfItsEpisodesAreKnown() {
+        val name = "Kolu.Pabi.S01.1080p.WEB.x264"
+        fun files(count: Int) = (1..count).map { "Kolu.Pabi.S01E%02d.mkv".format(it) }
+
+        // 24 episodes of 3 GB
+        assertThat(sizeRating(name, 72.0)).isEqualTo(0.75)
+        assertThat(sizeRating(name, 72.0, seasonEpisodes = 24)).isEqualTo(0.75)
+        assertThat(sizeRating(name, 72.0, files(24))).isEqualTo(0.75)
+        assertThat(sizeRating(name, 72.0, seasonEpisodes = 8)).isLessThan(0.4)
+        assertThat(sizeRating(name, 72.0, files(8), seasonEpisodes = 24)).isLessThan(0.4)
+        // the episodes of one season say nothing of several
+        assertThat(sizeRating("Kolu.Pabi.S01-S03.1080p.x264", 72.0, seasonEpisodes = 8)).isEqualTo(0.75)
+
+        val hits = listOf(hit(name, 1.0).copy(fileNames = files(8)), hit(name, 1.0).copy(fileNames = files(6)), hit(name, 1.0))
+        assertThat(TorrentRating.episodesOfSeasons(hits)).isEqualTo(mapOf(1 to 8))
+    }
+
+    @Test
+    fun shouldPreferTheSeasonToItsEpisodesUnlessOneIsSearched() {
+        fun rating(name: String, sizeInMB: Double, search: String) = TorrentRating.evaluateRating(hit(name, sizeInMB), search).searchRating
+
+        assertThat(rating("Kolu.Pabi.S01.1080p.WEB.x264", 30_000.0, "Kolu Pabi S01")).isGreaterThan(rating("Kolu.Pabi.S01E02.1080p.WEB.x264", 3000.0, "Kolu Pabi S01"))
+        assertThat(rating("Kolu.Pabi.S01E02.1080p.WEB.x264", 3000.0, "Kolu Pabi S01E02")).isGreaterThan(rating("Kolu.Pabi.S01E02.1080p.WEB.x264", 3000.0, "Kolu Pabi S01"))
+    }
 }

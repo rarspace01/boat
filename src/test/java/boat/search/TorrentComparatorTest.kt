@@ -9,24 +9,10 @@ class TorrentComparatorTest {
         SearchHit("Test", name = name, sizeInMB = sizeInMB, searchRating = rating)
 
     @Test
-    fun shouldPutHugeTorrentsBehindOthersOfTheSameRating() {
-        val torrents = listOf(
-            torrent("huge", 60.0 * 1024),
-            torrent("big", 20.0 * 1024),
-            torrent("small", 4.0 * 1024),
-            torrent("huger", 90.0 * 1024),
-        )
+    fun shouldPutTheBiggerOneFirstWithTheSameRating() {
+        val torrents = listOf(torrent("small", 4.0 * 1024), torrent("big", 60.0 * 1024))
 
-        // below the limit the bigger one stays first, the huge ones follow, bigger first as well
-        assertThat(torrents.sortedWith(TorrentComparator).map { it.name }).containsExactly("big", "small", "huger", "huge")
-    }
-
-    @Test
-    fun shouldKeepTheLimitInclusive() {
-        val atLimit = torrent("limit", TorrentComparator.HUGE_SIZE_IN_MB)
-        val small = torrent("small", 1000.0)
-
-        assertThat(listOf(small, atLimit).sortedWith(TorrentComparator).map { it.name }).containsExactly("limit", "small")
+        assertThat(torrents.sortedWith(TorrentComparator).map { it.name }).containsExactly("big", "small")
     }
 
     @Test

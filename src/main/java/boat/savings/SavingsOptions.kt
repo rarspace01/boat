@@ -1,7 +1,8 @@
 package boat.savings
 
 import boat.releases.ReleaseResolution
-import boat.rename.QualityLevel
+import boat.releases.QualityLevel
+import boat.releases.VideoBitrates
 import boat.rename.SpaceSaving
 import boat.rename.VideoInfo
 import boat.search.SearchHit
@@ -51,20 +52,10 @@ data class SavingsOptions(
 
     companion object {
         /** The sound of a usual release: its size only tells both. The duplicate cleanup looks at the video alone. */
-        const val SOUND_BITRATE = 500_000.0
+        const val SOUND_BITRATE = VideoBitrates.SOUND_BITRATE
 
         /** The codec the [name] of a release tells, as ffprobe calls it. */
-        fun codecOf(name: String): String = when (VideoCodec.of(name) ?: VideoCodec.DEFAULT) {
-            VideoCodec.AV1 -> "av1"
-            VideoCodec.HEVC -> "hevc"
-            VideoCodec.VP9 -> "vp9"
-            VideoCodec.VC1 -> "vc1"
-            VideoCodec.MPEG4_PART2 -> "mpeg4"
-            VideoCodec.MPEG2 -> "mpeg2video"
-            VideoCodec.MPEG1 -> "mpeg1video"
-            // ffprobe hardly reads VVC yet: counts like H.264, so nothing is suggested the cleanup wouldn't keep
-            VideoCodec.H264, VideoCodec.VVC -> "h264"
-        }
+        fun codecOf(name: String): String = (VideoCodec.of(name) ?: VideoCodec.DEFAULT).ffprobeName
 
         fun videoBitrateOf(info: VideoInfo): Long? = info.videoBitrate ?: info.bitrate
     }
