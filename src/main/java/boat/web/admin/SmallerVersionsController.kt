@@ -4,7 +4,7 @@ import boat.core.BoatSettings
 import boat.core.LoggerDelegate
 import boat.jobs.DownloadMonitor
 import boat.releases.SeasonRelease
-import boat.rename.QualityLevel
+import boat.releases.QualityLevel
 import boat.savings.SavingsOptions
 import boat.savings.SavingsRecord
 import boat.savings.SmallerVersionsService

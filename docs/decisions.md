@@ -154,6 +154,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - A season search only adds "S02" to the search string of the engines. What they find is not filtered by season
   afterwards (that could drop good torrents with other names like "Staffel 2"), the rating prefers torrents which match
   the term. Only EZTV is asked by the IMDb id and filters by season itself. Another series with the same title can show up.
+- The size is rated by the bitrate *high* quality needs for the resolution and codec (`TorrentRating.sizeRatingOf`, the figures of the
+  re-encode estimate). More is no better, and from 1.5 times on it is rated down, so a remux comes behind a good encode, also
+  one of a lower resolution. The length is assumed (2 hours, 45 minutes an episode), looking it up would slow the search down.
+  The episodes of a season are only known if a hoster lists the files of a pack, without that no pack is too large.
 - AllDebrid never counts as having a torrent cached: it has no cache check, and probing by uploading magnets ran into
   its limit of magnets and blocked the real uploads.
 - Tracker stats are optional: `TorrentInfoService` only asks the first tracker of the list. Hashes it doesn't know get
@@ -257,7 +261,7 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   cleanup keeps the old one the same release isn't suggested as new. Only a reset forgets it.
 - "Couldn't ask" (engines, TVDB, `ffprobe`) is never kept as checked, and some of it in a row ends the batch.
 - `TorrentSearchEngineService.searchOnly` leaves out the large releases before the list is cut to 100: the rating prefers
-  them, the small ones would be the ones which are cut.
+  a higher bitrate up to high quality, the small ones would be the ones which are cut.
 - The bitrate of a release is a guess by its size, with 500 kbit/s for the sound. With several sound tracks the video has
   less, then the duplicate cleanup, which reads the file, can decide against it and keeps the old one.
 - A download never replaces a file by itself (`QualityUpgrade.isSmaller`), unlike one for a better quality. If the upload

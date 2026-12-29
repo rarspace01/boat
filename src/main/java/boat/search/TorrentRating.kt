@@ -4,9 +4,13 @@ import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Consumer
 import java.util.stream.Collectors
+import boat.releases.MediaExtensions
+import boat.releases.QualityLevel
 import boat.releases.ReleaseNames
+import boat.releases.ReleaseResolution
 import boat.releases.SeasonRelease
 import boat.releases.TorrentType
+import boat.releases.VideoBitrates
 
 /** How well a release fits a search, and the releases which are filtered out or rated down. */
 object TorrentRating {
@@ -99,7 +103,19 @@ object TorrentRating {
     private val crossEpisodeRegex = Regex("(?<![a-z0-9])[0-9]{1,2}x[0-9]{2,3}(?![a-z0-9])")
     private val seasonRangeRegex = Regex("(?<![a-z0-9])s[0-9]{1,2}[ ._]*-[ ._]*s?[0-9]{1,2}(?![a-z0-9])")
 
-    const val SIZE_UPPER_LIMIT = 15000.0
+    /** How good the picture of each resolution can be, for [sizeRatingOf]. */
+    private val resolutionRatings = listOf(2160 to 1.0, ReleaseResolution.FULL_HD to 0.75, 720 to 0.5, 0 to 0.25)
+
+    private const val UNWANTED_EPISODE_FACTOR = 0.25
+
+    // the search doesn't know the lengths
+    private const val MOVIE_SECONDS = 120 * 60.0
+    private const val EPISODE_SECONDS = 45 * 60.0
+    private const val EPISODES_OF_A_SEASON = 10
+
+    /** So many times the bitrate of [QualityLevel.HIGH] are not too large yet, as the length is only assumed: a movie can take 3 hours. */
+    const val OVERSIZE_TOLERANCE = 1.5
+
     const val SEED_RATIO_UPPER_LIMIT = 5.0
 
     private val anyYearRegex = ".*[1-2][09][0-9][0-9].*".toRegex()
@@ -124,9 +140,12 @@ object TorrentRating {
      * [mediaYear] is the year of the selected movie or series: a year in the name of the release which is that one
      * (or the one before or after, the databases and the releases differ by one) rates better, another year rates far
      * worse (a remake or an older series of the same title). No year in the name is neither.
+     *
+     * [seasonEpisodes] is how many episodes the season of a pack has, if known ([episodesOfSeasons]).
      */
     fun evaluateRating(
-        torrent: SearchHit, searchName: String, isCachedUsable: Boolean = torrent.cached.isNotEmpty(), mediaYear: Int? = null
+        torrent: SearchHit, searchName: String, isCachedUsable: Boolean = torrent.cached.isNotEmpty(), mediaYear: Int? = null,
+        seasonEpisodes: Int? = null,
     ): SearchHit {
         var debugAdditional = ""
         var isVerified = false
@@ -158,13 +177,9 @@ object TorrentRating {
             debugAdditional += "📅"
         }
 
-        // calc first range
-        val mathSize = Math.min(torrent.sizeInMB, SIZE_UPPER_LIMIT) / SIZE_UPPER_LIMIT
-        val isRemux = torrentName.lowercase().contains("remux")
-        if (isRemux) {
-            debugAdditional += "♻"
-        }
-        val sizeRating = mathSize * (if (isRemux) 0.5 else 1.0)
+        // an episode has the bitrate of its season in far less, so it only counts fully if an episode is searched
+        val isUnwantedEpisode = releaseKindOf(torrentName)?.first == ReleaseKind.EPISODE && releaseKindOf(searchName)?.first != ReleaseKind.EPISODE
+        val sizeRating = sizeRatingOf(torrent, seasonEpisodes) * (if (isUnwantedEpisode) UNWANTED_EPISODE_FACTOR else 1.0)
         // calculate seeder ratio
         val seedRatio: Double
         seedRatio = if (torrent.leecher > 0) {
@@ -272,6 +287,45 @@ object TorrentRating {
         // the order of the search stays as it was if nothing changed
         return if (penalized) rated.sortedWith(TorrentComparator) else rated
     }
+
+    /**
+     * What the size says of the quality, 0 to 1: the bitrate against the one [QualityLevel.HIGH] needs for the resolution and
+     * codec of the name, so more than that is no better. A release which is larger by more than [OVERSIZE_TOLERANCE] (a remux)
+     * is rated down again, the more the larger it is. A higher resolution can reach more ([resolutionRatings]).
+     *
+     * The length is assumed. Of a season pack without known episodes, or of a name which doesn't tell what it is, that is
+     * too rough to call it too large.
+     */
+    internal fun sizeRatingOf(hit: SearchHit, seasonEpisodes: Int? = null): Double {
+        val name = hit.releaseName
+        val kind = releaseKindOf(name)
+        val episodes = when (kind?.first) {
+            ReleaseKind.EPISODE -> kind.second
+            ReleaseKind.SEASON -> listedEpisodesOf(hit).size.takeIf { it > 0 } ?: seasonEpisodes?.takeUnless { hasSeveralSeasons(name) }
+            else -> null
+        }
+        val seconds = if (kind?.first == ReleaseKind.EPISODE || kind?.first == ReleaseKind.SEASON) (episodes ?: EPISODES_OF_A_SEASON) * EPISODE_SECONDS else MOVIE_SECONDS
+        // without a resolution the size decides: a large one is hardly SD, a small one gets little anyway
+        val height = ReleaseResolution.heightOf(name) ?: ReleaseResolution.FULL_HD
+        val codec = (VideoCodec.of(name) ?: VideoCodec.DEFAULT).ffprobeName
+        val bitrate = hit.sizeInBytes * 8 / seconds - VideoBitrates.SOUND_BITRATE
+        val quality = bitrate / VideoBitrates.needed(height * 16 / 9, height, VideoBitrates.efficiency(codec), QualityLevel.HIGH.factor)
+        val isLengthKnown = kind?.first == ReleaseKind.MOVIE || episodes != null
+        val rated = if (isLengthKnown && quality > OVERSIZE_TOLERANCE) OVERSIZE_TOLERANCE / quality else quality.coerceIn(0.0, 1.0)
+        return rated * resolutionRatings.first { height >= it.first }.second
+    }
+
+    private fun hasSeveralSeasons(name: String) = seasonRangeRegex.containsMatchIn(name.lowercase(Locale.ROOT))
+
+    private fun listedEpisodesOf(hit: SearchHit): Set<Pair<Int, Int>> =
+        hit.fileNames.orEmpty().filter { MediaExtensions.isVideo(it) }.flatMap { SeasonRelease.episodesOf(it.substringAfterLast('/')) }.toSet()
+
+    /** How many episodes each season has, by the packs of the [torrents] whose files a hoster listed: the most any of them has. */
+    fun episodesOfSeasons(torrents: List<SearchHit>): Map<Int, Int> = torrents
+        .flatMap { hit -> listedEpisodesOf(hit).groupingBy { it.first }.eachCount().entries }
+        .groupBy({ it.key }, { it.value }).mapValues { (_, counts) -> counts.max() }
+        // the files of single episodes tell nothing
+        .filterValues { it > 1 }
 
     enum class YearMatch { MATCH, MISMATCH, UNKNOWN }
 

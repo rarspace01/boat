@@ -3,7 +3,7 @@ package boat.savings
 import boat.library.CloudFileService.RemoteFile
 import boat.rename.LibraryVideoProbes
 import boat.rename.ProbeResult
-import boat.rename.QualityLevel
+import boat.releases.QualityLevel
 import boat.rename.VideoInfo
 import boat.rename.VideoProbe
 import boat.savings.SmallerVersionsService.State

@@ -23,7 +23,6 @@ import boat.rename.MovieNameParser
 import boat.rename.OrphanSubtitles
 import boat.rename.UnwantedFiles
 import boat.rename.remoteMediaIdPattern
-import boat.search.TorrentComparator
 import boat.core.LoggerDelegate
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.ResponseEntity
@@ -86,12 +85,12 @@ class LibraryCleanupController(
         /** The folders of the library with movies and episodes, what is below the others is not looked at. */
         private val MEDIA_FOLDERS = listOf("Movies", "Series-Shows")
 
-        private const val HUGE_SIZE_IN_GB = (TorrentComparator.HUGE_SIZE_IN_MB / 1024).toInt()
+        private const val HUGE_SIZE_IN_GB = 40
         private const val BYTES_PER_GB = 1024.0 * 1024 * 1024
 
         /** The files above 40 GB, the largest first. */
         internal fun largeFiles(files: List<CloudFileService.RemoteFile>): List<CloudFileService.RemoteFile> =
-            files.filter { it.size > TorrentComparator.HUGE_SIZE_IN_MB * 1024 * 1024 }.sortedByDescending { it.size }
+            files.filter { it.size > HUGE_SIZE_IN_GB * 1024L * 1024 * 1024 }.sortedByDescending { it.size }
     }
 
     /** The empty folders of the library, nothing is deleted before the button is pressed. */
@@ -303,7 +302,7 @@ class LibraryCleanupController(
         return redirectToAdmin("deleted $deleted subtitle(s) without a video" + if (failed.isEmpty()) "" else ", ${failed.size} failed, first: [${failed.first()}]")
     }
 
-    /** The files above [TorrentComparator.HUGE_SIZE_IN_MB] (40 GB), largest first, with the buttons to delete them. */
+    /** The files above [HUGE_SIZE_IN_GB], largest first, with the buttons to delete them. */
     @GetMapping("/largeFiles")
     fun largeFilesPage(): String = adminPage {
         val heading = "Files above $HUGE_SIZE_IN_GB GB"

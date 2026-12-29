@@ -3,7 +3,7 @@ package boat.savings
 import boat.releases.ReleaseResolution
 import boat.releases.SeasonRelease
 import boat.rename.DuplicateCleaner
-import boat.rename.VideoBitrates
+import boat.releases.VideoBitrates
 import boat.rename.VideoInfo
 import boat.search.SearchHit
 import boat.search.TorrentRating
