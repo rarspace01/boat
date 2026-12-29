@@ -59,6 +59,15 @@ internal class DuplicateCleanerTitlesTest {
     }
 
     @Test
+    fun shouldTakeTheYearOfTheShowFolderAsTheSame() {
+        assertThat(differ("Bogabo (2021) {tvdb-2}", emptyList(), "Bogabo", "Bogabo (2021)")).isFalse()
+        assertThat(differ("Bogabo (2021) {tvdb-2}", emptyList(), "Bogabo.(2021)", "Bogabo")).isFalse()
+        // the year of another show, or one the folder doesn't confirm
+        assertThat(differ("Bogabo (2021) {tvdb-2}", emptyList(), "Bogabo", "Bogabo (2005)")).isTrue()
+        assertThat(differ("Bogabo {tvdb-2}", emptyList(), "Bogabo", "Bogabo (2021)")).isTrue()
+    }
+
+    @Test
     fun shouldTakeNumeralsAsTheSame() {
         assertThat(differ("Dobi {tvdb-1}", emptyList(), "Dobi Third Nuk", "Dobi 3 Nuk")).isFalse()
         assertThat(differ("Dobi {tvdb-1}", emptyList(), "The Third Dobi", "3 Dobi")).isFalse()

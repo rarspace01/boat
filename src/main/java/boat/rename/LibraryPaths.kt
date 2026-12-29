@@ -88,7 +88,7 @@ object LibraryPaths {
                     ?.let { "-E" + String.format("%02d", episode + 1) }
                 ?: ""
             // a title like "hak5" in "Hak5 {tvdb-79008}" counts as junk, the name must not start with a dot
-            val episodeTitle = extractedName.ifBlank { getSafeTitle(mediaResult) }
+            val episodeTitle = withoutYearOfShow(extractedName.ifBlank { getSafeTitle(mediaResult) }, getSafeTitle(mediaResult))
             "/${episodeTitle}.S${seasonStr}E${episodeStr}$partSuffix$extraSuffix${dubbedSuffix(file)}$languageSuffix"
         } else if (season != null || mediaResult.type == MediaType.Series) {
             "/${file.nameWithoutExtension}"
@@ -124,6 +124,19 @@ object LibraryPaths {
 
     /** A dubbed version stays marked, and its subtitles with it, see [DubbedVersion]. */
     private fun dubbedSuffix(file: File): String = DubbedVersion.markOf(DubbedVersion.languageOf(file.name))
+
+    private val yearBehindTitlePattern = "[\\s._-]*(\\((?:19|20)\\d{2}\\))[\\s._-]*$".toRegex()
+
+    /**
+     * The [title] of an episode without the year in parentheses behind it if the [showTitle], the name of the folder of
+     * the show, has the same one: TVDB names some shows "Bogabo (2021)", the episodes in that folder are just "Bogabo".
+     * Another year stays, it tells another show.
+     */
+    fun withoutYearOfShow(title: String, showTitle: String): String {
+        val year = yearBehindTitlePattern.find(title) ?: return title
+        val yearOfShow = yearBehindTitlePattern.find(showTitle) ?: return title
+        return if (year.groupValues[1] == yearOfShow.groupValues[1]) title.substring(0, year.range.first).ifBlank { title } else title
+    }
 
     fun getSafeTitle(mediaResult: MediaItem): String {
         return getSafeTitle(mediaResult.title)
