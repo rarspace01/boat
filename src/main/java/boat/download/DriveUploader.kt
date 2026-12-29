@@ -185,7 +185,7 @@ class DriveUploader(
                         transferToBeDownloaded,
                         remoteTorrent,
                         listOf(fileToDownload),
-                        listOf(targetFilePath),
+                        withoutOverwriting(transferToBeDownloaded, listOf(fileToDownload), listOf(targetFilePath)),
                         listOf(indexLetter),
                         listOfCharactersToIndexUpdate,
                     )
@@ -222,7 +222,7 @@ class DriveUploader(
                         transferToBeDownloaded,
                         remoteTorrent,
                         filesToDownload,
-                        targetFilePaths,
+                        withoutOverwriting(transferToBeDownloaded, filesToDownload, targetFilePaths),
                         targets.map { it.second },
                         listOfCharactersToIndexUpdate,
                     )
@@ -296,6 +296,8 @@ class DriveUploader(
      * season: the whole series isn't searched again for it. What was wanted in a better quality is wanted in it again.
      */
     internal fun wantedAgain(transfer: Transfer, mediaItem: MediaItem?): List<MediaItem> {
+        // the library has it already, only larger
+        if (transfer.upgrade?.isSmaller == true) return emptyList()
         val title = mediaItem?.copy(season = null, episode = null, minimumHeight = transfer.upgrade?.minimumHeight) ?: return emptyList()
         if (title.type != MediaType.Series) return listOf(title)
         transfer.season?.let { season ->
@@ -315,7 +317,7 @@ class DriveUploader(
      * of a pack taken for single episodes: they were searched on their own already and would find the same pack again.
      */
     internal fun missingEpisodesOfThePack(transfer: Transfer, mediaItem: MediaItem, files: List<TorrentFile>): List<MediaItem> {
-        if (mediaItem.type != MediaType.Series) return emptyList()
+        if (mediaItem.type != MediaType.Series || transfer.upgrade?.isSmaller == true) return emptyList()
         val season = transfer.season ?: SeasonRelease.seasonOf(transfer.hosterName) ?: return emptyList()
         val remoteMediaId = transfer.remoteMediaId ?: mediaItem.id ?: return emptyList()
         val inThePack = SeasonRelease.episodesInFiles(files.map { it.name.orEmpty() }, season) ?: return emptyList()
@@ -392,19 +394,22 @@ class DriveUploader(
      * the files of the episodes it has are left out: they aren't downloaded from the hoster and cost no traffic. A file
      * whose name tells no episode is kept, a double episode only if one of its episodes is missing. A season picked by
      * hand replaces the episodes, e.g. by a better release, and so does one queued for a better quality, but only those
-     * it was queued for ([Transfer.replacesEpisode]).
+     * it was queued for ([Transfer.replacesEpisode]). Of a smaller version only those are taken at all.
      */
     internal fun withoutEpisodesInTheLibrary(files: List<TorrentFile>, transfer: Transfer, mediaItem: MediaItem): List<TorrentFile> {
         if (transfer.season == null) return files
         val remoteMediaId = transfer.remoteMediaId ?: mediaItem.id
+        // a smaller version is there to save space, so it doesn't bring what the library lacks
+        val isSmaller = transfer.upgrade?.isSmaller == true
         val inTheLibrary = files.filter { file ->
             val episodes = SeasonRelease.episodesOf(file.name.orEmpty().substringAfterLast('/'))
             episodes.isNotEmpty() && episodes.all { (season, episode) ->
-                !transfer.replacesEpisode(season, episode) && libraryIndex.findExistingFilesOf(mediaItem.title, remoteMediaId, season, episode).isNotEmpty()
+                !transfer.replacesEpisode(season, episode) &&
+                        (isSmaller || libraryIndex.findExistingFilesOf(mediaItem.title, remoteMediaId, season, episode).isNotEmpty())
             }
         }
         if (inTheLibrary.isNotEmpty()) {
-            log.info("not downloading {} episodes the library has: {}", inTheLibrary.size, inTheLibrary.map { it.name })
+            log.info("not downloading {} episodes the library has or which weren't picked: {}", inTheLibrary.size, inTheLibrary.map { it.name })
         }
         return files - inTheLibrary.toSet()
     }
@@ -563,6 +568,19 @@ class DriveUploader(
             )
         }
         return fits
+    }
+
+    /**
+     * A smaller version ([boat.transfer.QualityUpgrade.isSmaller]) can have the name of the file it is meant to replace,
+     * rclone would overwrite that before anyone saw if the new one is good enough. It gets a name of its own then, so
+     * the duplicate cleanup can compare both. A subtitle which is there already is left out.
+     */
+    private fun withoutOverwriting(transfer: Transfer, files: List<TorrentFile>, targets: List<String?>): List<String?> {
+        if (transfer.upgrade?.isSmaller != true) return targets
+        return files.zip(targets) { file, target ->
+            val free = target?.let { rcloneUploader.freePathFor(it, file.filesize) }
+            if (free != target && File(target!!).extension.lowercase() in FileAttributes.subtitleExtensions) null else free
+        }
     }
 
     private fun uploadFiles(

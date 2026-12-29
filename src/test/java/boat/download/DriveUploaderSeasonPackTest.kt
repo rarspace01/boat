@@ -198,6 +198,58 @@ internal class DriveUploaderSeasonPackTest {
     }
 
     @Test
+    fun shouldOnlyTakeThePickedEpisodesOfASmallerVersionAndSearchNothingAgain() {
+        libraryHas(1 to 1, 1 to 2)
+        val files = (1..4).map { file("Kolu.Pabi.S01E0$it.mkv") }
+        val smaller = queuedPack().apply { upgrade = QualityUpgrade(1080, listOf(1, 2), isSmaller = true) }
+        every { mediaProxyService.airedEpisodes("{tvdb-7}", any()) } returns (1..6).map { 1 to it }.toSet()
+
+        assertThat(uploader.withoutEpisodesInTheLibrary(files, smaller, series).map { it.name }).containsExactly("Kolu.Pabi.S01E01.mkv", "Kolu.Pabi.S01E02.mkv")
+        assertThat(uploader.missingEpisodesOfThePack(smaller, series, files)).isEmpty()
+        assertThat(uploader.wantedAgain(smaller, series)).isEmpty()
+    }
+
+    private fun uploadOf(transfer: Transfer, files: List<TorrentFile>): List<String> {
+        val uploaded = mutableListOf<String>()
+        every { transferService.getAll() } returns listOf(transfer)
+        every { transferService.getById(transfer.id) } returns transfer
+        every { hosters.hosterTransfers } returns listOf(HosterTransfer("Premiumize", name = "Kolu.Pabi.S01.1080p", remoteId = "r1", remoteStatusText = "finished"))
+        every { cloudService.freeSpaceInBytes } returns null
+        every { cloudService.isTargetFolderReady } returns true
+        every { rcloneUploader.isInstalled() } returns true
+        every { rcloneUploader.copyUrl(any(), capture(uploaded), any(), any()) } returns true
+        every { mediaProxyService.findByRemoteMediaId("{tvdb-7}", any(), any()) } returns series
+        every { hosters.getFiles(any()) } returns files
+        uploader.checkForDownloadableTorrentsAndDownloadTheFirst()
+        return uploaded
+    }
+
+    @Test
+    fun shouldNotOverwriteAFileWithASmallerVersion() {
+        val files = listOf("Kolu.Pabi.S01E01.1080p.mkv", "Kolu.Pabi.S01E01.1080p.en.srt", "Kolu.Pabi.S01E02.1080p.mkv").map { file(it) }
+        every { rcloneUploader.freePathFor(any(), any()) } answers { firstArg() }
+        every { rcloneUploader.freePathFor(match { "e01" in it.lowercase() }, 1_000) } answers {
+            firstArg<String>().let { it.substringBeforeLast('.') + ".dup1." + it.substringAfterLast('.') }
+        }
+
+        val uploaded = uploadOf(queuedPack().apply { upgrade = QualityUpgrade(1080, listOf(1, 2), isSmaller = true) }, files)
+
+        // the subtitle is there already
+        assertThat(uploaded).hasSize(2)
+        assertThat(uploaded[0]).endsWith(".dup1.mkv")
+        assertThat(uploaded[1]).endsWith(".mkv").doesNotContain("dup")
+    }
+
+    @Test
+    fun shouldStillReplaceAFileWithABetterVersion() {
+        val files = listOf("Kolu.Pabi.S01E01.1080p.mkv", "Kolu.Pabi.S01E02.1080p.mkv").map { file(it) }
+
+        uploadOf(queuedPack().apply { upgrade = QualityUpgrade(1080) }, files)
+
+        verify(exactly = 0) { rcloneUploader.freePathFor(any(), any()) }
+    }
+
+    @Test
     fun shouldQueueTheMissingEpisodesAfterTheUploadOfAPack() {
         val transfer = queuedPack()
         every { transferService.getAll() } returns listOf(transfer)

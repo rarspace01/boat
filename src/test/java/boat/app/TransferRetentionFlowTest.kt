@@ -228,13 +228,13 @@ internal class TransferRetentionFlowTest : BoatSpringTest() {
 
     @Test
     fun `what a better quality is wanted for survives the database`() {
-        val transfer = Transfer(hosterName = releaseName, season = 2, upgrade = QualityUpgrade(1080, listOf(3, 4)))
+        val transfer = Transfer(hosterName = releaseName, season = 2, upgrade = QualityUpgrade(1080, listOf(3, 4), isSmaller = true))
         val wanted = MediaItem("Etifan", type = MediaType.Series, id = "{tvdb-1}", season = 2, episode = 3, minimumHeight = 1080)
         try {
             transferService.save(transfer)
             queueService.add(wanted)
 
-            assertThat(transferService.getById(transfer.id)!!.upgrade).isEqualTo(QualityUpgrade(1080, listOf(3, 4)))
+            assertThat(transferService.getById(transfer.id)!!.upgrade).isEqualTo(QualityUpgrade(1080, listOf(3, 4), isSmaller = true))
             assertThat(queueService.getQueue()).contains(wanted)
         } finally {
             queueService.remove(wanted)

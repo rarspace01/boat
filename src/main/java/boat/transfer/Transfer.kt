@@ -13,8 +13,10 @@ import java.util.UUID
 /**
  * Why a transfer replaces files the library has: the queue took it for a title wanted in at least [minimumHeight].
  * [episodes] are the episodes of [Transfer.season] it is for, null for the whole season (or a movie).
+ * With [isSmaller] it was picked to save space: it never overwrites a file, the duplicate cleanup decides afterwards, and
+ * nothing is searched again for it.
  */
-data class QualityUpgrade(val minimumHeight: Int, val episodes: List<Int>? = null)
+data class QualityUpgrade(val minimumHeight: Int, val episodes: List<Int>? = null, val isSmaller: Boolean = false)
 
 data class Transfer(
     @Id
