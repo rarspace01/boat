@@ -105,4 +105,20 @@ internal class SmallerReleasesTest {
         every { commands.addQueuedTorrentToTransfer(any(), any(), any(), any(), any()) } returns QueuedTorrentResult.NothingDownloadable
         assertThat(releases.download(record, suggestion)).isFalse
     }
+
+    @Test
+    fun `should take a pack without some of the episodes instead of single episodes`() {
+        val three = listOf(video(1), video(2), video(3))
+        val entry = season.copy(videos = three.map { it.video })
+        fun pack(vararg held: Int) = hit("Dobi S01 1080p x265", 2.0 * held.size).copy(fileNames = held.map { "Dobi.S01E0$it.mkv" })
+        finds("Dobi S01", pack(1, 2))
+        finds("Dobi S01E03", hit("Dobi S01E03 1080p x265", 2.0))
+
+        assertThat(releases.of(entry, three, SavingsOptions()) {}!!.single().episodes).containsExactly(1, 2)
+        assertThat(searched).containsExactly("Dobi S01")
+
+        // less than half of them
+        finds("Dobi S01", pack(1))
+        assertThat(releases.of(entry, three, SavingsOptions()) {}!!.single().episodes).containsExactly(3)
+    }
 }

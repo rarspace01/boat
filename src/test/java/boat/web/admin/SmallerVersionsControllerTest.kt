@@ -42,7 +42,7 @@ internal class SmallerVersionsControllerTest {
 
         QualityLevel.entries.forEach { assertThat(page).contains(it.label) }
         assertThat(Regex("<option[^>]*BALANCED[^>]*>").find(page)!!.value).contains("selected")
-        assertThat(page).contains("Search the next batch").doesNotContain("RCLONEDIR")
+        assertThat(page).contains("Search the next batch", "Reset the search").doesNotContain("RCLONEDIR")
     }
 
     @Test
@@ -72,14 +72,14 @@ internal class SmallerVersionsControllerTest {
         every { service.found() } returns listOf(
             SavingsRecord(
                 "movie-tmdb-5", "{tmdb-5}", "Arapef", 2009, null, "Movies/A", 30_000_000_000, "30.0 GB, 1080p, h264", "k", 1080,
-                (1..5).map { suggestion(it, "another <year>".takeIf { _ -> it == 5 }) }, requested = listOf(suggestion(1).key),
+                (1..5).map { suggestion(it, "another <year>".takeIf { _ -> it == 5 }) },
             )
         )
 
         val page = controller.smallerVersions()
 
         assertThat(page).contains("0 of 100 searches", "http-equiv=\"refresh\"", "Arapef (2009)", "30.0 GB, 1080p, h264", "-25.0 GB", "about 40 % of the quality", "2 more")
-        assertThat(page).contains("Added, download again", "another &lt;year&gt;", "level=BALANCED")
+        assertThat(page).contains("another &lt;year&gt;", "level=BALANCED")
         assertThat(page).doesNotContain("Search the next batch")
     }
 
@@ -89,5 +89,36 @@ internal class SmallerVersionsControllerTest {
 
         assertThat(controller.downloadSmallerVersion("movie-tmdb-5", "abc").headers.location.toString()).contains("message=Added")
         verify { jobs.requestSync() }
+    }
+
+    @Test
+    fun `should list packs first and put aside single episodes, downloads and hidden titles`() {
+        idle()
+        fun record(title: String, suggestion: Suggestion, season: Int? = 1) =
+            SavingsRecord("id-$title", "{tvdb-1}", title, null, season, "Series-Shows/A", 30_000_000_000, "", "k", 1080, listOf(suggestion))
+        every { service.found() } returns listOf(
+            record("Episodic", suggestion(1).copy(episodes = listOf(3))),
+            record("Loaded", suggestion(2), season = null).copy(requested = listOf(suggestion(2).key)),
+            record("Unwanted", suggestion(3).copy(isPack = true)).copy(hidden = true),
+            record("Packed", suggestion(4).copy(isPack = true)),
+        )
+
+        val page = controller.smallerVersions()
+
+        assertThat(page).contains("2 movies and seasons have smaller versions", "up to 50.0 GB less")
+        assertThat(page).containsSubsequence(
+            "Packed S01", "1 seasons without a pack", "Episodic S01", "1 already downloaded", "Loaded", "Added, download again",
+            "1 hidden", "Unwanted S01", "Show again", "Reset the search",
+        )
+    }
+
+    @Test
+    fun `should hide a title and reset the search`() {
+        controller.hideSmallerVersion("movie-tmdb-5", true)
+        verify { service.hide("movie-tmdb-5", true) }
+
+        every { service.reset() } returnsMany listOf(true, false)
+        assertThat(controller.resetSmallerVersions().headers.location.toString()).contains("from+the+beginning")
+        assertThat(controller.resetSmallerVersions().headers.location.toString()).contains("Stop")
     }
 }

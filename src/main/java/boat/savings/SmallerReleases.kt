@@ -36,9 +36,9 @@ class SmallerReleases(
         val aired = if (packs.isEmpty()) null else runCatching { media.airedEpisodes(entry.mediaId) }.getOrNull()?.count { it.first == season }
         val episodesInLibrary = entry.videos.sumOf { it.episodes.size }
         val suggestedPacks = Suggestions.forSeason(packs, videos, season, maxOf(aired ?: 0, episodesInLibrary), searchString(title, season, null), year, options)
-        if (suggestedPacks.any { it.warning == null }) return suggestedPacks
+        if (suggestedPacks.any { Suggestions.isPackEnough(it, videos, year) }) return suggestedPacks
 
-        // no pack which has all of them: one by one, those which are searched as a single release
+        // no pack for most of them: one by one, those which are searched as a single release
         val single = videos.filter { it.video.episodes.size == 1 }.flatMap { video ->
             val episode = video.video.episodes.single()
             val hits = ofSeries(title, entry.mediaId, imdbId, season, episode, options, beforeSearch) ?: return null

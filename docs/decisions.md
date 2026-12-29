@@ -251,6 +251,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   and a search takes seconds. The order looks at most 10 titles ahead (`READ_AHEAD`), so it is nearly the best one, not exactly.
 - One search at a time with a pause, the search engines block who asks too often. A batch is counted in searches and
   only ends between titles, so a season searched by its episodes can go over it.
+- A pack for at least half of the episodes is preferred to single ones, also if it lacks some: single episodes are many
+  searches and downloads, and the rest is searched again once the files changed.
+- What was downloaded is remembered over changes of the files (`SavingsRecord.requested`): both versions are there for a while, and if the
+  cleanup keeps the old one the same release isn't suggested as new. Only a reset forgets it.
 - "Couldn't ask" (engines, TVDB, `ffprobe`) is never kept as checked, and some of it in a row ends the batch.
 - `TorrentSearchEngineService.searchOnly` leaves out the large releases before the list is cut to 100: the rating prefers
   them, the small ones would be the ones which are cut.

@@ -29,11 +29,26 @@ data class SavingsRecord(
     /** [Suggestion.key] of those which were downloaded. */
     val requested: List<String> = emptyList(),
     val checkedAt: Instant = Instant.now(),
+    /** Hidden by the user: it isn't listed or searched any more until it is shown again. */
+    val hidden: Boolean = false,
 ) {
-    /** What the best suggestions save: the best pack, or of each episode the best release. */
+    /** What the best of the [openSuggestions] save: the best pack, or of each episode the best release. */
     val savedBytes: Long
-        get() = if (suggestions.any { it.isPack }) suggestions.maxOf { it.savedBytes }
-        else suggestions.groupBy { it.episodes }.values.sumOf { of -> of.maxOf { it.savedBytes } }
+        get() {
+            val open = openSuggestions()
+            return if (open.any { it.isPack }) open.maxOf { it.savedBytes } else open.groupBy { it.episodes }.values.sumOf { of -> of.maxOf { it.savedBytes } }
+        }
+
+    /** The suggestions still to decide: not downloaded, and nothing downloaded replaces the same movie or one of the same episodes. */
+    fun openSuggestions(): List<Suggestion> {
+        val downloaded = suggestions.filter { it.key in requested }
+        return suggestions.filter { suggestion ->
+            downloaded.none { it.key == suggestion.key || it.episodes == suggestion.episodes || it.episodes.any { episode -> episode in suggestion.episodes } }
+        }
+    }
+
+    /** Whether a season has no pack, only releases of its episodes. */
+    fun hasOnlyEpisodes(): Boolean = season != null && suggestions.none { it.isPack }
 }
 
 interface SavingsStore {
