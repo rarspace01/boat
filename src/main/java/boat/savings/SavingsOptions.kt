@@ -22,7 +22,8 @@ data class SavingsOptions(
     /** The run ends after this many searches, the next one goes on behind it. */
     val searches: Int = 100,
 ) {
-    private val rule = SpaceSaving(minimumHeight, level)
+    // not a field, as the options are stored
+    private val rule get() = SpaceSaving(minimumHeight, level)
 
     /** What a title was checked for: with other values it is checked again. */
     val key: String get() = "$fromHeight-$minimumHeight-$level-$minimumSavingPercent"
@@ -53,6 +54,17 @@ data class SavingsOptions(
     companion object {
         /** The sound of a usual release: its size only tells both. The duplicate cleanup looks at the video alone. */
         const val SOUND_BITRATE = VideoBitrates.SOUND_BITRATE
+
+        /** The options of a [key], null if it isn't one. It doesn't tell what was looked at and how many searches there were. */
+        fun ofKey(key: String): SavingsOptions? {
+            val parts = key.split('-').takeIf { it.size == 4 } ?: return null
+            return SavingsOptions(
+                fromHeight = parts[0].toIntOrNull() ?: return null,
+                minimumHeight = parts[1].toIntOrNull() ?: return null,
+                level = QualityLevel.entries.firstOrNull { it.name == parts[2] } ?: return null,
+                minimumSavingPercent = parts[3].toIntOrNull() ?: return null,
+            )
+        }
 
         /** The codec the [name] of a release tells, as ffprobe calls it. */
         fun codecOf(name: String): String = VideoCodec.ffprobeNameOf(name)

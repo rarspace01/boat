@@ -292,6 +292,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   takes them, the cached ones first.
 - Codec against size is decided in one place for the queue, the suggestions and the duplicate cleanup (`SmallestFirst`): the smallest wins, a more
   efficient codec only if its file is at most 10% larger. A 20 GB AV1 file must not win against a 2 GB HEVC one.
+- What was found with other options stays, as searching again takes days: it is listed apart by `SavingsRecord.optionsKey`. The options of
+  the last run are stored, so the page and its link to the duplicates use the same rule after a restart.
 - A download never replaces a file by itself (`QualityUpgrade.isSmaller`), unlike one for a better quality. If the upload
   can't tell whether the name is taken, it fails and is tried again. Nothing is queued again for it either: the queue
   would take a large release.

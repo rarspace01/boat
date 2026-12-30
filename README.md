@@ -319,6 +319,9 @@ have HDR, nor the language of a release: look at the name before you download it
 `.dup1` then). When it is there, the link to *Check for duplicates* opens it with the same rule, which keeps the smallest
 good enough version. Of a pack only the episodes it replaces are downloaded.
 
+The values of the last search are kept, also after a restart. What was found with other values and isn't checked with the
+new ones yet is in lists of their own below, which name the values and have a link to *Check for duplicates* with that rule.
+
 Movies and season packs are listed first, seasons with only single episodes are in a list to open below. What was
 downloaded leaves the list for *already downloaded*, of a season without a pack only the downloaded episodes. From there it
 can be downloaded again if it failed. *Hide* takes a title off the list and out of the next searches until *Show again*.

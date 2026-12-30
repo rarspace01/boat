@@ -83,13 +83,9 @@ class SmallerVersionsService internal constructor(
     private var currentState: State = State.Idle
     val state: State get() = currentState
 
-    /** The options of the running or the last run, the defaults after a restart. */
+    /** The options of the running or the last run, also after a restart or a reset. The defaults before the first one. */
     val lastOptions: SavingsOptions
-        get() = when (val state = state) {
-            is State.Running -> state.options
-            is State.Done -> state.options
-            else -> SavingsOptions()
-        }
+        get() = (state as? State.Running)?.options ?: store.lastOptions() ?: SavingsOptions()
 
     /** What has suggestions, also what was downloaded or hidden, the ones which save the most first. */
     fun found(): List<SavingsRecord> = store.all().filter { it.suggestions.isNotEmpty() }.sortedByDescending { it.savedBytes }
@@ -99,6 +95,7 @@ class SmallerVersionsService internal constructor(
     fun start(library: File, options: SavingsOptions): Boolean {
         require(options.movies || options.series) { "nothing to look at" }
         if (state is State.Running) return false
+        store.saveLastOptions(options)
         val running = State.Running(Instant.now(), options)
         currentState = running
         executor.execute {

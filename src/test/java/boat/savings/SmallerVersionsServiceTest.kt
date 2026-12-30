@@ -29,6 +29,9 @@ internal class SmallerVersionsServiceTest {
         override fun find(id: String) = records[id]
         override fun save(record: SavingsRecord) { records[record.id] = record }
         override fun delete(ids: Collection<String>) { records.keys.removeAll(ids.toSet()) }
+        private var options: SavingsOptions? = null
+        override fun lastOptions() = options
+        override fun saveLastOptions(options: SavingsOptions) { this.options = options }
     }
 
     private val store = MemoryStore()
@@ -53,12 +56,13 @@ internal class SmallerVersionsServiceTest {
         override fun save() = Unit
     }
 
-    private val service by lazy {
+    private val service by lazy { newService() }
+
+    private fun newService() =
         SmallerVersionsService(
             store, releases, { folder -> files.filterKeys { it.startsWith(File(folder).name + "/") }.map { (path, size) -> RemoteFile(path.substringAfter('/'), size) } },
             probes, { id, _, _ -> runtimeIds += id; 100.0 }, { 2 }, { it.run() }, { pauses += it },
         )
-    }
 
     private val suggestion = Suggestion("Arapef 2009 1080p x265", "magnet:?xt=urn:btih:" + "a".repeat(40), 5_000_000_000, 25_000_000_000, 1080, 40)
 
@@ -243,6 +247,26 @@ internal class SmallerVersionsServiceTest {
         assertThat(store.records.keys).containsExactly("movie-tmdb-2")
         run()
         assertThat(searched).containsExactly("Arapef", "Bogabo", "Arapef")
+    }
+
+    @Test
+    fun `should remember the options over a reset and a restart`() {
+        assertThat(service.lastOptions).isEqualTo(SavingsOptions())
+        val options = SavingsOptions(movies = false, minimumHeight = 720, level = QualityLevel.ANY, searches = 25)
+        run(options)
+        service.reset()
+
+        assertThat(service.lastOptions).isEqualTo(options)
+        assertThat(newService().lastOptions).isEqualTo(options)
+    }
+
+    @Test
+    fun `should read the options from their key`() {
+        QualityLevel.entries.forEach {
+            val options = SavingsOptions(fromHeight = 2160, minimumHeight = 720, level = it, minimumSavingPercent = 50)
+            assertThat(SavingsOptions.ofKey(options.key)).isEqualTo(options)
+        }
+        listOf("", "k", "1080-1080-GONE-30", "a-1080-SMALL-30").forEach { assertThat(SavingsOptions.ofKey(it)).isNull() }
     }
 
     @Test

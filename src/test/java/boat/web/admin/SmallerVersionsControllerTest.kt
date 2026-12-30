@@ -71,7 +71,7 @@ internal class SmallerVersionsControllerTest {
         every { service.state } returns SmallerVersionsService.State.Running(Instant.now(), SavingsOptions())
         every { service.found() } returns listOf(
             SavingsRecord(
-                "movie-tmdb-5", "{tmdb-5}", "Arapef", 2009, null, "Movies/A", 30_000_000_000, "30.0 GB, 1080p, h264", "k", 1080,
+                "movie-tmdb-5", "{tmdb-5}", "Arapef", 2009, null, "Movies/A", 30_000_000_000, "30.0 GB, 1080p, h264", SavingsOptions().key, 1080,
                 (1..5).map { suggestion(it, "another <year>".takeIf { _ -> it == 5 }) },
             )
         )
@@ -95,7 +95,7 @@ internal class SmallerVersionsControllerTest {
     fun `should list packs first and put aside single episodes, downloads and hidden titles`() {
         idle()
         fun record(title: String, suggestion: Suggestion, season: Int? = 1) =
-            SavingsRecord("id-$title", "{tvdb-1}", title, null, season, "Series-Shows/A", 30_000_000_000, "", "k", 1080, listOf(suggestion))
+            SavingsRecord("id-$title", "{tvdb-1}", title, null, season, "Series-Shows/A", 30_000_000_000, "", SavingsOptions().key, 1080, listOf(suggestion))
         every { service.found() } returns listOf(
             record("Episodic", suggestion(1).copy(episodes = listOf(3))),
             record("Loaded", suggestion(2), season = null).copy(requested = listOf(suggestion(2).key)),
@@ -109,6 +109,24 @@ internal class SmallerVersionsControllerTest {
         assertThat(page).containsSubsequence(
             "Packed S01", "1 seasons without a pack", "Episodic S01", "1 already downloaded", "Loaded", "Added, download again",
             "1 hidden", "Unwanted S01", "Show again", "Reset the search",
+        )
+    }
+
+    @Test
+    fun `should put aside what was found with other values and tell them`() {
+        idle()
+        fun record(title: String, key: String) =
+            SavingsRecord("id-$title", "{tvdb-1}", title, null, 1, "Series-Shows/A", 30_000_000_000, "", key, 1080, listOf(suggestion(1).copy(isPack = true)))
+        every { service.found() } returns listOf(
+            record("Anyhow", SavingsOptions(level = QualityLevel.ANY).key), record("Fitting", SavingsOptions().key), record("Odd", "k"),
+        )
+
+        val page = controller.smallerVersions()
+
+        assertThat(page).contains("1 movies and seasons have smaller versions", "up to 25.0 GB less")
+        assertThat(page).containsSubsequence(
+            "level=SMALL", "Fitting S01", "1 found with other values: videos of at least 1080p", "quality any, saves", "keep=SMALL_EPISODES", "level=ANY",
+            "Anyhow S01", "1 found with other values<", "Odd S01",
         )
     }
 
