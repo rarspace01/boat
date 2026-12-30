@@ -254,6 +254,7 @@ The preview marks every version below the chosen quality with its bitrate and th
 quality*, or the movies if only the series are decided by it) it is compared with *small*.
 Everything else stays as described: dubbed versions, broken and incomplete files, different lengths. It decides all duplicates, also
 those kept on purpose, look at the preview. A group whose smaller version lacks a language of the sound (or doesn't tell it) has a warning and isn't ticked.
+*Select all* above the list ticks these too.
 
 The analysis also shows videos with more than one subtitle of the same language, and subtitles of another
 release than the ones which are there. If two srt files of the same language have the same text and timing (the byte
