@@ -16,7 +16,8 @@ import java.util.concurrent.Executor
  * The cleanup of duplicates of the admin panel, in two steps: [analyse] reads the videos with the [DuplicateCleaner]
  * and looks for the subtitles which are there more than once ([SubtitleDuplicates]), [clean]
  * deletes the worse versions of the groups picked from that analysis and [deleteIdenticalSubtitles] the subtitles with
- * the same content as another one, the other subtitles are only listed. It needs the library as a local folder (e.g. an
+ * the same content as another one. What isn't clear is only changed as a person says: [solve] for the undecided videos of a
+ * show, [changeLeftovers] for the subtitles of another release. It needs the library as a local folder (e.g. an
  * rclone mount). Both take long, so they run on their own thread, one at a time. The [state] is only kept in
  * memory. What ffprobe read is kept ([LibraryVideoProbes], the probe cache of the re-encode analysis), so a video either
  * of them read is only read again once it changed.
@@ -67,7 +68,21 @@ class DuplicateCleanupService internal constructor(
             val finishedAt: Instant = Instant.now(),
             /** The rule it was decided by, null: the best version is kept. */
             val spaceSaving: SpaceSaving? = null,
-        ) : State
+        ) : State {
+            private fun isThere(path: String) = File(libraryFolder, path).isFile
+
+            /** The [unsureGroups] of which there still is more than one file. */
+            fun openUnsureGroups(): List<DuplicateCleaner.UnsureGroup> = unsureGroups.filter { group -> group.files.count { it.isFile } > 1 }
+
+            /** The [identicalSubtitles] which are still there. */
+            fun openIdenticalSubtitles(): List<IdenticalSubtitles.Copy> = identicalSubtitles.filter { isThere(it.subtitle) && isThere(it.sameAs) }
+
+            /** The [subtitles] which are still there, without the identical ones. */
+            fun openSubtitles(): SubtitleDuplicates.Result {
+                val identical = openIdenticalSubtitles().map { it.subtitle }.toSet()
+                return subtitles.stillThere { it !in identical && isThere(it) }
+            }
+        }
 
         class Cleaned(val report: String) : State
         class Failed(val message: String) : State
@@ -129,6 +144,39 @@ class DuplicateCleanupService internal constructor(
         if (analysis.id != id) return false
         run("deleting the identical subtitles") {
             afterwards(IdenticalSubtitles.delete(analysis.libraryFolder, analysis.identicalSubtitles))
+            analysis
+        }
+        return true
+    }
+
+    /**
+     * Deletes what the solution [label] says for all undecided groups of the show or movie [work] in the analysis [id],
+     * [afterwards] gets those groups. The analysis stays for the rest of it. False if that analysis is not the current one.
+     */
+    @Synchronized
+    fun solve(id: String, work: String, label: String, afterwards: (List<DuplicateCleaner.DuplicateGroup>) -> Unit = {}): Boolean {
+        val analysis = state as? State.Analysed ?: return false
+        if (analysis.id != id) return false
+        run("deleting the versions which were chosen") {
+            val groups = analysis.openUnsureGroups().filter { it.work == work }.mapNotNull { group -> group.solutions.firstOrNull { it.label == label }?.group }
+            val report = newCleaner(analysis.libraryFolder, analysis.spaceSaving).deleteWorseVersions(groups)
+            logger.info("{} of {}:\n{}", label, work, report)
+            afterwards(groups)
+            analysis
+        }
+        return true
+    }
+
+    /**
+     * Does the [action] with the subtitles of another release in the analysis [id], [afterwards] gets the paths which
+     * changed. The analysis stays for the rest of it. False if that analysis is not the current one.
+     */
+    @Synchronized
+    fun changeLeftovers(id: String, action: LeftoverSubtitles.Action, afterwards: (List<String>) -> Unit = {}): Boolean {
+        val analysis = state as? State.Analysed ?: return false
+        if (analysis.id != id) return false
+        run("changing the subtitles of another release") {
+            afterwards(LeftoverSubtitles.apply(action, analysis.libraryFolder, analysis.openSubtitles().leftovers))
             analysis
         }
         return true

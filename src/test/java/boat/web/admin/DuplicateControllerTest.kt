@@ -8,7 +8,9 @@ import boat.rename.DuplicateCleanupService
 import boat.rename.IdenticalSubtitles
 import boat.releases.QualityLevel
 import boat.rename.SpaceSaving
+import boat.rename.LeftoverSubtitles
 import boat.rename.SubtitleDuplicates
+import boat.rename.UnsureSolution
 import boat.rename.VideoInfo
 import io.mockk.every
 import io.mockk.mockk
@@ -141,6 +143,61 @@ internal class DuplicateControllerTest {
     }
 
     @Test
+    fun shouldOfferASolutionForAllUndecidedEpisodesOfAShow(@TempDir library: File) {
+        libraryRoot = library.path
+        val folder = File(library, "Series-Shows/D/Dobi {tvdb-1}/Season 1").also { it.mkdirs() }
+        val groups = (1..2).map { episode ->
+            val (short, long) = listOf("a", "b").map { version(File(folder, "Dobi.S01E0$episode.$it.mkv").apply { writeText("x") }, 720) }
+            DuplicateCleaner.UnsureGroup(
+                "series {tvdb-1} S01E0$episode", listOf(short.file, long.file), "not equally long", listOf(short, long),
+                solutions = listOf(UnsureSolution("Delete the longer versions", DuplicateCleaner.DuplicateGroup("k", short, listOf(long)))),
+            )
+        }
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("analysis-1", emptyList(), groups, library)
+
+        val page = page()
+        assertThat(page).contains(
+            "series {tvdb-1} Dobi {tvdb-1} [2]", "action=\"./solveDuplicates\"", "name=\"work\" value=\"series {tvdb-1}\"",
+            "(1) Delete the longer versions</button> 2 file(s)",
+        )
+        assertThat(page.substringAfter("Season 1/Dobi.S01E01.b.mkv").substringBefore("<br>")).contains("<b>(1)</b>")
+        assertThat(page.substringAfter("Season 1/Dobi.S01E01.a.mkv").substringBefore("<br>")).doesNotContain("<b>(1)</b>")
+
+        val afterwards = slot<(List<DuplicateCleaner.DuplicateGroup>) -> Unit>()
+        every { duplicateCleanup.solve("analysis-1", "series {tvdb-1}", "Delete the longer versions", capture(afterwards)) } returns true
+        isRedirectToTheDuplicates(controller.solveDuplicates("analysis-1", "series {tvdb-1}", "Delete the longer versions", null))
+        afterwards.captured(groups.map { it.solutions.single().group })
+        verify { libraryIndex.forget(match { "Series-Shows/D" in it }) }
+
+        // one file is left of the first episode
+        File(folder, "Dobi.S01E01.b.mkv").delete()
+        assertThat(page()).contains("Dobi {tvdb-1} [1]").doesNotContain("Dobi.S01E01.a.mkv")
+    }
+
+    @Test
+    fun shouldOfferToChangeTheSubtitlesOfAnotherReleaseAtOnce(@TempDir library: File) {
+        isRedirectToTheDuplicates(controller.leftoverSubtitles("id", LeftoverSubtitles.Action.DELETE_REPLACED, null))
+        verify(exactly = 0) { duplicateCleanup.changeLeftovers(any(), any(), any()) }
+        libraryRoot = library.path
+        File(library, "Movies/O").mkdirs()
+        val movie = "Movies/O/Opave (2010) {tmdb-2}"
+        val paths = listOf("$movie.mkv", "$movie.en.srt", "$movie.720p.en.srt", "$movie.720p.de.srt").onEach { File(library, it).writeText("x") }
+        every { duplicateCleanup.state } returns
+                DuplicateCleanupService.State.Analysed("analysis-1", emptyList(), emptyList(), library, SubtitleDuplicates.find(paths))
+
+        assertThat(page()).contains(
+            "Subtitles of another release [2]", "name=\"action\" value=\"DELETE_REPLACED\"", "name=\"action\" value=\"DELETE_OTHERS\"",
+            "Name 1 like their video", "→ Opave (2010) {tmdb-2}.de.srt",
+        )
+
+        val afterwards = slot<(List<String>) -> Unit>()
+        every { duplicateCleanup.changeLeftovers("analysis-1", LeftoverSubtitles.Action.RENAME_OTHERS, capture(afterwards)) } returns true
+        isRedirectToTheDuplicates(controller.leftoverSubtitles("analysis-1", LeftoverSubtitles.Action.RENAME_OTHERS, null))
+        afterwards.captured(listOf(paths.last()))
+        verify { libraryIndex.forget(match { it.trimEnd('/').endsWith("Movies/O") }) }
+    }
+
+    @Test
     fun shouldMarkTheVersionsBelowTheQualitySmall(@TempDir library: File) {
         libraryRoot = library.path
         fun episode(name: String, codec: String, bitrate: Long?) =
@@ -151,7 +208,12 @@ internal class DuplicateControllerTest {
         )
         val low = episode("unsure.mkv", "h264", 3_000_000)
         val unsure = DuplicateCleaner.UnsureGroup("series {tvdb-1} S01E02", listOf(low.file), "different runtimes", listOf(low))
-        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", listOf(group), listOf(unsure), library)
+        // a group is only shown while more than one of its files is there
+        val other = File(library, "Series-Shows/A/other.mkv")
+        val unsure2 = DuplicateCleaner.UnsureGroup(unsure.key, unsure.files + other, unsure.reason, unsure.versions)
+        File(library, "Series-Shows/A").mkdirs()
+        unsure2.files.forEach { it.writeText("x") }
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", listOf(group), listOf(unsure2), library)
 
         val page = page()
 

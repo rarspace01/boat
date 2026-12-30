@@ -23,9 +23,19 @@ object SubtitleDuplicates {
 
     /**
      * A subtitle not named like a video next to it, [sameAs] is one of the same variant which is named like a video,
-     * [others] are the further ones: the files of a variant may say different things.
+     * [others] are the further ones: the files of a variant may say different things. [video] is the only video of the
+     * movie or episode, null if there are several and it isn't known which one the subtitle would be for.
      */
-    data class Leftover(val subtitle: String, val sameAs: String?, val others: List<String> = emptyList())
+    data class Leftover(val subtitle: String, val sameAs: String?, val others: List<String> = emptyList(), val video: String? = null) {
+        /** The path next to the [video] under which the players show the subtitle, null if its language isn't known. */
+        val renameTo: String?
+            get() {
+                val tags = endTags(nameOf(subtitle))
+                // a picture subtitle (idx, sub) has its languages in the file
+                if (video == null || (tags.isEmpty() && extensionOf(subtitle) !in pictureExtensions)) return null
+                return (listOf(video.substringBeforeLast('.')) + tags + extensionOf(subtitle)).joinToString(".")
+            }
+    }
 
     data class Result(val duplicates: List<Duplicate>, val leftovers: List<Leftover>) {
         /** Without the subtitles which are gone since, a subtitle which is the only one left is no duplicate anymore. */
@@ -33,7 +43,10 @@ object SubtitleDuplicates {
             duplicates.map { it.copy(subtitles = it.subtitles.filter(exists)) }.filter { isMoreThanOne(it.subtitles) },
             leftovers.filter { exists(it.subtitle) }.map { leftover ->
                 val named = (listOfNotNull(leftover.sameAs) + leftover.others).filter(exists)
-                leftover.copy(sameAs = named.firstOrNull(), others = named.drop(1))
+                leftover.copy(
+                    sameAs = named.firstOrNull(), others = named.drop(1),
+                    video = leftover.video?.takeIf { exists(it) && leftover.renameTo?.let(exists) != true },
+                )
             },
         )
     }
@@ -61,11 +74,11 @@ object SubtitleDuplicates {
     }
 
     /** The variant of a subtitle without a video of its name, from the language and flags at the end of the name. */
-    private fun variantByEnd(name: String): Variant? {
-        val stem = name.substringBeforeLast('.')
-        val tags = stem.split('.').drop(1).takeLastWhile { it.lowercase().let { tag -> languageOf(tag) != null || tag in subtitleFlags } }
-        return variantOf("." + tags.joinToString(".") + "." + extensionOf(name))
-    }
+    private fun variantByEnd(name: String): Variant? = variantOf("." + endTags(name).joinToString(".") + "." + extensionOf(name))
+
+    /** The language and flags at the end of the name. */
+    private fun endTags(name: String): List<String> =
+        name.substringBeforeLast('.').split('.').drop(1).takeLastWhile { it.lowercase().let { tag -> languageOf(tag) != null || tag in subtitleFlags } }
 
     /** ".en.srt" of "Movie.en.srt" for "Movie", null if the name goes on with something else, e.g. a resolution or ".dup1". */
     private fun restBehind(videoStem: String, name: String): String? {
@@ -101,7 +114,7 @@ object SubtitleDuplicates {
     fun find(files: List<String>): Result {
         val videos = files.filter { extensionOf(it) in videoExtensions }
         val keyOfVideo = videos.associateWith { DuplicateCleaner.mediaKey(File(it)) }
-        val knownKeys = keyOfVideo.values.filterNotNull().toSet()
+        val videosByKey = videos.groupBy { keyOfVideo[it] }
 
         class Named(val path: String, val video: String, val variant: Variant?)
 
@@ -116,11 +129,11 @@ object SubtitleDuplicates {
 
         val namedByKey = named.groupBy { keyOfVideo[it.video] }
         val leftovers = others.mapNotNull { path ->
-            val key = DuplicateCleaner.mediaKey(File(path))?.takeIf { it in knownKeys } ?: return@mapNotNull null
+            val key = DuplicateCleaner.mediaKey(File(path))?.takeIf { it in videosByKey } ?: return@mapNotNull null
             val variant = variantByEnd(nameOf(path))
             // sorted: the order of the files is that of the file system
             val same = variant?.let { namedByKey[key].orEmpty().filter { it.variant == variant }.map { it.path }.sorted() }.orEmpty()
-            Leftover(path, same.firstOrNull(), same.drop(1))
+            Leftover(path, same.firstOrNull(), same.drop(1), videosByKey.getValue(key).singleOrNull())
         }.sortedBy { it.subtitle.lowercase() }
         return Result(duplicates, leftovers)
     }

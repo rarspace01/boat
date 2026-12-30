@@ -44,7 +44,8 @@ import kotlin.math.pow
  *
  * If the versions differ in length, the official runtime of TMDB/TVDB ([RuntimeLookup]) decides: the versions from 15% shorter
  * to 30% longer than it compete (whatever their differences among each other), shorter ones are incomplete and deleted, a longer one
- * (several episodes in one file) leaves the group undecided.
+ * (several episodes in one file) leaves the group undecided. If all versions are shorter than that (the runtime often counts
+ * the ads), the longest one is no file with several episodes, so much shorter ones are incomplete.
  *
  * A file which ffprobe rejects (twice, every file which can't be read is read once more) is broken, it is deleted if a
  * readable version exists. A file which ffprobe could not read for another reason (a timeout, an I/O error of the
@@ -67,7 +68,12 @@ import kotlin.math.pow
  * and one of them has (to the second, [SHIFT_TOLERANCE_SECONDS]) the length of a version of exactly one other episode of
  * the same season (incomplete files, lengths which many episodes have and files of the same release, with the same tags
  * behind the episode number, don't count), one of the files is probably numbered differently (S06E01 of one release is S06E04 of the other). The
- * official runtime doesn't help there, all episodes have about the same one. Such a group is [UnsureGroup].
+ * official runtime doesn't help there, all episodes have about the same one. Such a group is [UnsureGroup]. Not if one
+ * release is longer than the other by about the same in both episodes ([hasSameOffset]): it has a longer intro or
+ * credits then, and the numbers are right.
+ *
+ * What a person could decide about a whole show at once is in the [UnsureGroup.solutions]. Episodes in a folder of
+ * extras ("Featurettes/Deleted Scenes - S01E01 ...") are not compared.
  *
  * With [spaceSaving] the smallest version which is good enough ([SpaceSaving.isGoodEnough]) stays instead of the best one,
  * among those of about its size ([SmallestFirst]) the best. At [SpaceSaving.isAnyQuality] of those it is the one with the most efficient codec. Everything above on dubbed, broken, incomplete and
@@ -148,7 +154,12 @@ class DuplicateCleaner(
         val key: String, val files: List<File>, val reason: String, val versions: List<Version>,
         /** The runtime of the movie or episode from TMDB/TVDB, null if unknown. */
         val officialSeconds: Double? = null,
+        /** What could be done with it, for a person to choose from. */
+        val solutions: List<UnsureSolution> = emptyList(),
     ) {
+        /** The movie or show, the same for all of its episodes: "series {tvdb-1}". */
+        val work: String get() = key.replace(episodeOfKeyPattern, "")
+
         /**
          * The odd ones of the [groups] to show as "delete this one?": only if the same length is not the odd one of
          * another episode of the season. If two releases have the numbers of two episodes swapped, the length of the odd
@@ -275,11 +286,16 @@ class DuplicateCleaner(
             if (++decided % 250 == 0) {
                 logger.info("decided {} of {} groups after {} s, {} runtime lookups so far", decided, sameByName.size, (System.nanoTime() - decideStart) / 1_000_000_000, lookups)
             }
-            val titles = differentTitlesOf(files).let { titles ->
-                if (titles.size > 1 && showNames != null) differentTitlesOf(files, officialNamesOf(key)) else titles
-            }
+            val officialNames = if (showNames != null && haveDifferentTitles(files)) officialNamesOf(key) else emptyList()
+            val titles = differentTitlesOf(files, officialNames)
             if (titles.size > 1 && !(haveAlternativeTitles(titles) && haveSameLength(files, infos))) {
-                unsure.add(UnsureGroup(key, files, "different titles (${titles.joinToString(" / ") { "'$it'" }})", files.mapNotNull { file -> infos[file]?.let { Version(file, it) } }))
+                val versions = files.mapNotNull { file -> infos[file]?.let { Version(file, it) } }
+                unsure.add(
+                    UnsureGroup(
+                        key, files, "different titles (${titles.joinToString(" / ") { "'$it'" }})", versions,
+                        solutions = UnsureSolution.forTitles(key, files, versions, officialNames),
+                    )
+                )
                 return@forEach
             }
             // a file which ffprobe rejects is broken, it goes if there is a readable version. One it could not read (a
@@ -300,10 +316,12 @@ class DuplicateCleaner(
             val tooLong = official?.let { runtime -> versions.filter { it.info.durationSeconds!! > runtime * (1 + RUNTIME_LONGER) } }.orEmpty()
             val byRuntime = matching.isNotEmpty()
             val longest = versions.mapNotNull { it.info.durationSeconds }.maxOrNull()
+            // then the longest one doesn't hold several episodes, whatever the shorter ones are
+            val isOneEpisode = official != null && longest != null && longest <= official * (1 + RUNTIME_LONGER)
             val incomplete = when {
                 byRuntime -> versions - matching.toSet() - tooLong.toSet()
                 longest == null -> emptyList()
-                else -> versions.filter { version -> isIncomplete(key, version.info.durationSeconds ?: longest, longest) }
+                else -> versions.filter { version -> isIncomplete(key, version.info.durationSeconds ?: longest, longest, isOneEpisode) }
             }
             val complete = if (byRuntime) matching else versions - incomplete.toSet()
             val otherReason = when {
@@ -329,7 +347,9 @@ class DuplicateCleaner(
                     groups.add(DuplicateGroup(key, ranked.first(), ranked.drop(1), ranked.drop(1).associate { it.file to "as long as the version which is kept, the other versions are not decided" }, warning = missingLanguages(key, ranked)))
                 }
                 val removed = decided.flatMap { it.drop(1) }.map { it.file }.toSet()
-                unsure.add(UnsureGroup(key, files - removed, lengthReason, versions.filterNot { it.file in removed }))
+                val left = versions.filterNot { it.file in removed }
+                val sameLength = if (isEpisodeKey(key)) MIN_COMPLETE_EPISODE_LENGTH else 1 / (1 + MAX_LENGTH_DIFFERENCE)
+                unsure.add(UnsureGroup(key, files - removed, lengthReason, left, solutions = UnsureSolution.forLengths(key, left, tooLong, byRuntime, sameLength)))
             } else {
                 val ranked = ranked(key, complete)
                 val dubbed = if (ranked.first().dubbedIn != null) emptyList() else ranked.filter { it.dubbedIn != null }
@@ -342,7 +362,7 @@ class DuplicateCleaner(
         }
         val (consistent, shifted) = groups.partition { group -> shiftedNumbering(group, sameByName, infos) == null }
         shifted.forEach { group ->
-            unsure.add(UnsureGroup(group.key, (listOf(group.keep) + group.remove).map { it.file }, shiftedNumbering(group, sameByName, infos)!!, listOf(group.keep) + group.remove, officialRuntimeSeconds(group.key)))
+            unsure.add(UnsureGroup(group.key, (listOf(group.keep) + group.remove).map { it.file }, shiftedNumbering(group, sameByName, infos)!!, listOf(group.keep) + group.remove, officialRuntimeSeconds(group.key), listOf(UnsureSolution(UnsureSolution.DELETE_WORSE, group))))
         }
         groups.clear()
         groups.addAll(consistent)
@@ -520,10 +540,25 @@ class DuplicateCleaner(
             val matching = otherEpisodes.filter { files -> files.any { isMatch(it) } }
             if (matching.size == 1) {
                 val match = matching.single().first { isMatch(it) }
+                if (hasSameOffset(version, match, versions, matching.single(), infos)) continue
                 return "the episode numbering is probably shifted: '${version.file.name}' (${formatDuration(length)}) has the length of '${match.name}'"
             }
         }
         return null
+    }
+
+    /**
+     * Whether the release of [version] is longer (or shorter) than the release of [match] by about the same in the episode
+     * of each of them, [versions] and [matchEpisode] are their files. Swapped episodes differ in opposite directions.
+     */
+    private fun hasSameOffset(version: Version, match: File, versions: List<Version>, matchEpisode: List<File>, infos: Map<File, VideoInfo>): Boolean {
+        val tags = releaseTagsOf(version.file)
+        val matchTags = releaseTagsOf(match)
+        val here = versions.singleOrNull { releaseTagsOf(it.file) == matchTags } ?: return false
+        val there = matchEpisode.singleOrNull { releaseTagsOf(it) == tags } ?: return false
+        val offsetHere = version.info.durationSeconds!! - here.info.durationSeconds!!
+        val offsetThere = infos.getValue(there).durationSeconds!! - infos.getValue(match).durationSeconds!!
+        return kotlin.math.abs(offsetHere - offsetThere) <= minOf(SAME_OFFSET_TOLERANCE_SECONDS, kotlin.math.abs(offsetHere) * SAME_OFFSET_TOLERANCE)
     }
 
     // what follows the episode number in the name of a renamed file, the resolution, codec and extension of its release
@@ -561,12 +596,13 @@ class DuplicateCleaner(
     /**
      * Whether a version of [length] is cut off next to the [longest] one. An episode is shorter than
      * [MIN_COMPLETE_EPISODE_LENGTH] of it, but not if that is a single episode next to a file with several of them
-     * (between 1 / [MERGED_FILE_RATIO_MAX] and 1 / [MERGED_FILE_RATIO_MIN] of it): nothing is deleted then. A movie only
+     * (between 1 / [MERGED_FILE_RATIO_MAX] and 1 / [MERGED_FILE_RATIO_MIN] of it): nothing is deleted then, unless the
+     * longest [isOneEpisode] by the official runtime. A movie only
      * under [MIN_COMPLETE_LENGTH], another cut is not a cut off file.
      */
-    private fun isIncomplete(key: String, length: Double, longest: Double): Boolean =
+    private fun isIncomplete(key: String, length: Double, longest: Double, isOneEpisode: Boolean): Boolean =
         if (!isEpisodeKey(key)) length < longest * MIN_COMPLETE_LENGTH
-        else length < longest * MIN_COMPLETE_EPISODE_LENGTH && length !in longest / MERGED_FILE_RATIO_MAX..longest / MERGED_FILE_RATIO_MIN
+        else length < longest * MIN_COMPLETE_EPISODE_LENGTH && (isOneEpisode || length !in longest / MERGED_FILE_RATIO_MAX..longest / MERGED_FILE_RATIO_MIN)
 
     /** Versions of an episode which differ less than [SIMILAR_LENGTH] are one episode with another recap, intro or ad breaks. */
     private fun haveSimilarLength(versions: List<Version>): Boolean {
@@ -781,6 +817,12 @@ class DuplicateCleaner(
                         entries.groupBy({ it.second }, { it.third.second }).toSortedMap(),
                     )
                 }
+        private val episodeOfKeyPattern = " S\\d+E\\d+\\S*$".toRegex()
+
+        /** The folders of a show whose files are no episodes, whatever number they have in their name. */
+        private val extraFolderNames = setOf(
+            "featurettes", "extras", "deleted scenes", "behind the scenes", "interviews", "trailers", "scenes", "shorts", "bonus", "samples", "sample",
+        )
         private val seriesKeyPattern = "series \\{?((?:tmdb|tvdb)-\\d+)}? S(\\d+)E(\\d+)".toRegex()
 
         /** A movie version shorter than this part of the longest one is an incomplete file (or another cut), it is deleted. */
@@ -804,6 +846,10 @@ class DuplicateCleaner(
         /** Versions of an episode which differ more than this in length and match another episode of the season by length are suspected to be numbered differently. */
         private const val SHIFT_MIN_DIFFERENCE = 0.03
         private const val SHIFT_TOLERANCE_SECONDS = 2.0
+
+        /** Two releases differ by the same in two episodes if the differences are this close, in seconds and as a part of them. */
+        private const val SAME_OFFSET_TOLERANCE_SECONDS = 20.0
+        private const val SAME_OFFSET_TOLERANCE = 0.25
         private const val SAME_LENGTH_TOLERANCE_SECONDS = 2.0
 
         /** Versions which differ more in length are not the same content. */
@@ -1059,6 +1105,8 @@ class DuplicateCleaner(
         private fun episodeKey(file: File): String? {
             // the id is in the name of the folder of the show
             val id = remoteMediaIdPattern.findAll(file.parentFile?.absolutePath ?: return null).lastOrNull()?.value?.lowercase() ?: return null
+            val foldersInShow = generateSequence(file.parentFile) { it.parentFile }.takeWhile { !remoteMediaIdPattern.containsMatchIn(it.name) }
+            if (foldersInShow.any { it.name.lowercase() in extraFolderNames }) return null
             val match = episodePattern.find(file.nameWithoutExtension) ?: return null
             val season = match.groupValues[1].toInt()
             val episode = match.groupValues[2].toInt()

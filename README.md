@@ -226,7 +226,7 @@ bitrate wins: its bitrate divided by what its codec needs for the same picture q
 per generation (modern: AV1/HEVC/VP9, H.264 class, older): it stays against an H.264 file with up to 20% more quality
 bitrate, above that the higher bitrate wins. `DUPLICATE_BETTER_CODEC_MARGIN_PERCENT` changes the 20 (`0` = none),
 `DUPLICATE_CODEC_WEIGHT_PERCENT` says how much the efficiency of the codec counts at all (`100` fully, `0` only the
-plain bitrate, the most material for a later re-encode). A file which can't be read is broken and a version shorter than half of the longest one is incomplete, both are deleted when a complete version exists. If versions differ in length, the runtime of TMDB/TVDB (needs the API keys) decides which ones are the whole episode or movie (15% shorter to 30% longer than it); shorter ones are deleted, a longer one (several episodes in one file) leaves the group undecided. Without a runtime, versions which are not equally long (more than 5%) or can't be read otherwise are left alone and listed as
+plain bitrate, the most material for a later re-encode). A file which can't be read is broken and a version shorter than half of the longest one is incomplete, both are deleted when a complete version exists. If versions differ in length, the runtime of TMDB/TVDB (needs the API keys) decides which ones are the whole episode or movie (15% shorter to 30% longer than it); shorter ones are deleted, a longer one (several episodes in one file) leaves the group undecided. If all are shorter than that (the runtime often counts the ads), a version shorter than 80% of the longest one is incomplete. Without a runtime, versions which are not equally long (more than 5%) or can't be read otherwise are left alone and listed as
 `UNSURE`. In a group left undecided because of the lengths, the versions which are equally long among each other (1%)
 are still the same content: the worse of them are deleted, the others stay undecided. Episodes whose file names carry
 different titles may not be the same episode and are left alone too; spellings, a country behind the title (`US`), an
@@ -256,10 +256,17 @@ Everything else stays as described: dubbed versions, broken and incomplete files
 those kept on purpose, look at the preview. A group whose smaller version lacks a language of the sound (or doesn't tell it) has a warning and isn't ticked.
 *Select all* above the list ticks these too.
 
+What isn't decided is listed by movie or show, with a button for each way to solve it for all of its episodes at once:
+delete the versions longer than the official runtime, the shorter or the longer ones, the files of one of the titles, or the
+worse versions although the episode numbers looked shifted. The number of the button is at the files it deletes. Subtitles are deleted with
+their version. A file in a folder of extras (`Featurettes`, `Extras`, `Deleted Scenes`, ...) is no version of an episode.
+
 The analysis also shows videos with more than one subtitle of the same language, and subtitles of another
 release than the ones which are there. If two srt files of the same language have the same text and timing (the byte
 order mark, line ends and blanks at them don't count), *Delete the identical subtitles* deletes one of them after a
-confirmation. The others are never deleted automatically, each one has its own delete button.
+confirmation. The subtitles of another release have buttons for all of them at once: delete those whose video has another one of
+the same language, and name the others like their video, so the players show them (their timing may be off), or delete them. A name which is
+taken is never overwritten. Every subtitle also has its own delete button.
 
 Start with a test run: the manual tests in `DuplicateCleanerIntegrationTest` (remove the `@Disabled`) write
 `duplicates.log` and delete nothing. The first line of the log tells how fast `ffprobe` was (files per second, average,

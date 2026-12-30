@@ -571,6 +571,72 @@ internal class DuplicateCleanerTest {
     }
 
     @Test
+    fun `should not suspect the numbering if one release is longer by the same in both episodes`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val dir = "Series-Shows/C/Cotobebuf {tvdb-94571}/Season 4"
+        // the 2160p release has a longer intro, its E02 is by chance as long as the E06 of the other one
+        val worse = listOf(3517.0 to 2, 3711.0 to 6).map { (seconds, episode) -> file(base, "$dir/Cotobebuf.S04E0$episode.mkv", video(seconds = seconds)) }
+        val better = listOf(3713.0 to 2, 3913.0 to 6).map { (seconds, episode) ->
+            file(base, "$dir/Cotobebuf.S04E0$episode.2160p.h265.mkv", video(codec = "hevc", height = 2160, seconds = seconds))
+        }
+
+        val result = run(base)
+
+        assertThat(result.unsureGroups).isEmpty()
+        assertThat(better).allMatch { it.isFile }
+        assertThat(worse).noneMatch { it.isFile }
+    }
+
+    @Test
+    fun `should offer to delete the worse versions if the numbering is only suspected`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val dir = "Series-Shows/C/Cotobebuf {tvdb-94571}/Season 6"
+        listOf(1854.0 to 4, 1688.0 to 6).forEach { (seconds, episode) -> file(base, "$dir/Cotobebuf.S06E0$episode.x265.mkv", video(height = 720, seconds = seconds)) }
+        listOf(1687.0 to 4, 1619.0 to 6).forEach { (seconds, episode) -> file(base, "$dir/Cotobebuf.S06E0$episode.x264.mkv", video(seconds = seconds)) }
+
+        val solutions = run(base, isTestRun = true).unsureGroups.map { it.solutions.single() }
+
+        assertThat(solutions).hasSize(2).allMatch { it.label == UnsureSolution.DELETE_WORSE }
+        assertThat(solutions.flatMap { it.group.remove }).allMatch { "x265" in it.file.name }
+    }
+
+    @Test
+    fun `should take a much shorter episode for incomplete if the longest one is not several episodes`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val dir = "Series-Shows/B/Bogabo {tvdb-1}/Season 3"
+        val whole = file(base, "$dir/Bogabo.S03E01.1080p.mkv", video(seconds = 2599.0))
+        val part = file(base, "$dir/Bogabo.S03E01.720p.mkv", video(height = 360, seconds = 1060.0))
+        fun runWith(minutes: Double?) = DuplicateCleaner(probe, probeThreads = 1, runtimeLookup = { _, _, _ -> minutes }).findDuplicates(base.path)
+
+        // the runtime of the slot with the ads
+        assertThat(runWith(60.0).groups.single().remove.map { it.file }).containsExactly(part)
+        val unsure = runWith(null).unsureGroups.single()
+        assertThat(unsure.work).isEqualTo("series {tvdb-1}")
+        assertThat(unsure.solutions.associate { it.label to it.group.remove.map { version -> version.file } })
+            .isEqualTo(mapOf(UnsureSolution.DELETE_SHORTER to listOf(part), UnsureSolution.DELETE_LONGER to listOf(whole)))
+        // the longer one is the wrong one if the other one has the official length
+        val tooLong = runWith(18.0).unsureGroups.single().solutions.single()
+        assertThat(tooLong.label).isEqualTo(UnsureSolution.DELETE_LONGER_THAN_OFFICIAL)
+        assertThat(tooLong.group.remove.map { it.file }).containsExactly(whole)
+    }
+
+    @Test
+    fun `should offer to delete the files of each title and leave the extras out`(@TempDir tempDir: Path) {
+        val base = tempDir.toFile()
+        val dir = "Series-Shows/B/Bogabo Nuk {tvdb-1}"
+        val first = file(base, "$dir/Season 1/Bogabo Nuk.S01E02.mkv", video(seconds = 1348.0))
+        val second = file(base, "$dir/Season 1/The New Apuziperot.S01E02.mkv", video(seconds = 1277.0))
+        file(base, "$dir/Featurettes/Deleted Scenes - S01E02 Dobi - Scene 1.mkv", video(height = 480, seconds = 96.0))
+
+        val unsure = run(base).unsureGroups.single()
+
+        assertThat(unsure.files).containsExactlyInAnyOrder(first, second)
+        assertThat(unsure.solutions.associate { it.label to it.group.remove.single().file }).isEqualTo(
+            mapOf("Delete the files of 'Bogabo Nuk'" to first, "Delete the files of 'The New Apuziperot'" to second)
+        )
+    }
+
+    @Test
     fun `should not take equally long episodes or truncated files for shifted numbering`(@TempDir tempDir: Path) {
         val base = tempDir.toFile()
         val dir = "Series-Shows/F/Fecorisu {tvdb-73871}/Season 2"
