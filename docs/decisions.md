@@ -58,6 +58,12 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   TorBox that is an hour after a refusal at the earliest. A failed upload doesn't count as a retry if the hoster has no
   traffic left afterwards: that is why it failed, and it would otherwise be given up on before the traffic is back. A
   hoster which doesn't answer has no traffic either, so its transfers wait too.
+- A transfer in `WAITING_FOR_TRAFFIC` is moved by the hourly cleanup to a hoster which has it cached and the traffic for it
+  (`StalledTransfers.moveWaitingForTraffic`), in practice to TorBox, as AllDebrid doesn't tell what it has cached. It
+  isn't moved to one which had to download it: finished files aren't given up for a download which might never end. A
+  restart by hand does that (the user decided it), if the other hoster can start it now; otherwise the transfer keeps
+  waiting. What the transfers at the other hoster still need of its traffic is taken off for both. The torrent at the
+  old hoster is deleted once the transfer is saved.
 - The hosters don't tell when a torrent is finished, so boat asks them every 5 s while they work on a transfer, else every
   30 s. Everything after that follows at once: the upload starts, a freed active slot goes to a waiting transfer, a
   transfer of the queue or a restarted one is sent to its hoster. Two pauses of 30 s are kept on purpose: a failed upload is

@@ -28,6 +28,7 @@ class TransferCleanup(
     fun cleanUp() {
         // first, so a transfer another hoster can still try isn't removed
         stalledTransfers.moveToNextHoster()
+        stalledTransfers.moveWaitingForTraffic()
         val transfers = transferService.getAll()
         val hosterTransfers = hosters.hosterTransfers
         hosterTransfers

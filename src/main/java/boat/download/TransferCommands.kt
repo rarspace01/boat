@@ -123,7 +123,9 @@ class TransferCommands(
 
     /**
      * Restarts a transfer: if the multifilehoster still has the files ready, they are uploaded to the drive again
-     * (they only exist there), otherwise the torrent is removed at the multifilehoster and added again, to the hoster
+     * (they only exist there). If it has no traffic for that, the transfer goes to another hoster which has and can
+     * start it now ([HosterGateway.selectHosterWithTraffic]), even if that one has to download it first; without one it
+     * waits where it is. If the files aren't ready, the torrent is removed at the multifilehoster and added again, to the hoster
      * [selectHosterForRestart] picks now. Returns a message for the user.
      */
     fun restartTransfer(transferId: String): String {
@@ -133,12 +135,18 @@ class TransferCommands(
         }
         val remoteTorrent = hosters.findHosterTransfer(transfer)
         val filesAtHoster = remoteTorrent?.remoteTransferStatus == TransferStatus.READY_TO_BE_DOWNLOADED
-        transfer.restart(filesAtHoster)
-        val message = if (filesAtHoster) {
+        val previousSource = transfer.source
+        val hasTraffic = !filesAtHoster || hosters.hasTrafficFor(transfer)
+        val isMoved = !hasTraffic && moveToHosterWithTraffic(transfer)
+        if (!isMoved) transfer.restart(filesAtHoster)
+        val message = if (isMoved) {
+            "restarted ${transfer.name}, not enough traffic left at $previousSource, adding to ${transfer.source} instead"
+        } else if (!hasTraffic) {
+            "${transfer.name} still waits for traffic at $previousSource, no other hoster can take it now"
+        } else if (filesAtHoster) {
             "restarted ${transfer.name}, uploading to the drive again"
         } else {
             remoteTorrent?.let { hosters.delete(it) }
-            val previousSource = transfer.source
             selectHosterForRestart(transfer)
             if (transfer.source == previousSource) {
                 "restarted ${transfer.name}, adding to ${transfer.source} again"
@@ -149,10 +157,25 @@ class TransferCommands(
         transfer.feedbackMessage = message
         return try {
             transferService.save(transfer)
+            // only now: if the save fails, the finished files are still where the transfer expects them
+            if (isMoved) {
+                runCatching { hosters.delete(remoteTorrent) }
+                    .onFailure { log.error("could not delete [{}] at {}, it went to {}", transfer.name, previousSource, transfer.source, it) }
+            }
             message
         } catch (e: OptimisticLockingFailureException) {
             "${transfer.name} changed meanwhile, try again"
         }
+    }
+
+    /** Whether another hoster with traffic for the [transfer] takes it, then it starts again there. */
+    private fun moveToHosterWithTraffic(transfer: Transfer): Boolean {
+        val torrent = hosters.withCacheState(transfer)
+        val next = hosters.selectHosterWithTraffic(torrent, transferService.getAll(), transfer.source) ?: return false
+        transfer.restart(filesAtHoster = false)
+        transfer.source = next.getName()
+        transfer.cachedAtHoster = isReadyAt(next, torrent)
+        return true
     }
 
     /**

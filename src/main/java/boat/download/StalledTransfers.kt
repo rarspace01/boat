@@ -17,7 +17,8 @@ import java.time.Instant
 
 /**
  * Moves the torrents which get nowhere at their hoster to the next one: hosters find other peers, which one gets a
- * torrent can't be known before. Each hoster is tried once ([Transfer.triedHosters]).
+ * torrent can't be known before. Each hoster is tried once ([Transfer.triedHosters]). Also moves the finished ones which
+ * wait for the traffic of their hoster ([moveWaitingForTraffic]).
  */
 @Component
 class StalledTransfers(
@@ -59,6 +60,40 @@ class StalledTransfers(
         // a torrent the hoster gave up on was counted when it told so
         if (!gaveUpItself && !wasCached) statistics.count(previous, HosterEvent.STALLED, takenOver)
         // only now: if the save fails, the torrent is still where the transfer expects it
+        hosters.delete(torrent)
+    }
+
+    /**
+     * Moves the finished torrents whose hoster has no traffic for them to one which has it, but only if that one has
+     * them cached: the finished files aren't given up for a download which might never end, that is up to the user
+     * ([TransferCommands.restartTransfer]).
+     */
+    fun moveWaitingForTraffic() {
+        val waiting = transferService.getAll().filter { it.transferStatus == TransferStatus.WAITING_FOR_TRAFFIC }
+        if (waiting.isEmpty()) return
+        val listed = hosters.hosterTransfers
+        for (transfer in waiting) {
+            val torrent = listed.firstOrNull { TransferCleanup.belongsTo(transfer, it) } ?: continue
+            runCatching { moveToHosterWithTraffic(transfer, torrent) }
+                .onFailure { log.error("could not move the transfer {} waiting for traffic to another hoster", transfer, it) }
+        }
+    }
+
+    private fun moveToHosterWithTraffic(transfer: Transfer, torrent: HosterTransfer) {
+        if (hosters.hasTrafficFor(transfer)) return
+        val hit = hosters.withCacheState(transfer)
+        // read again, the transfers moved before need traffic now
+        val next = hosters.selectHosterWithTraffic(hit, transferService.getAll(), transfer.source, onlyCached = true) ?: return
+        val reason = "not enough traffic left at ${transfer.source}, goes to ${next.getName()}, cached there"
+        transfer.changeHoster(next.getName(), cached = true, reason, gotNowhere = false)
+        try {
+            transferService.save(transfer)
+        } catch (e: OptimisticLockingFailureException) {
+            log.debug("transfer {} changed meanwhile, it is looked at again the next time", transfer.id)
+            return
+        }
+        log.info("moved [{}]: {}", transfer.name, reason)
+        // only now: if the save fails, the files are still where the transfer expects them
         hosters.delete(torrent)
     }
 

@@ -18,6 +18,7 @@ import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.dao.OptimisticLockingFailureException
 import boat.library.LibraryIndex
 import boat.hoster.Alldebrid
 
@@ -232,6 +233,49 @@ internal class DownloadTwoHostersTest {
 
         assertThat(transfer.source).isEqualTo("Alldebrid")
         assertThat(transfer.transferStatus).isEqualTo(TransferStatus.READY_TO_BE_DOWNLOADED)
+    }
+
+    /** Finished at Premiumize, which has no traffic for it. */
+    private fun restartWithoutTraffic(): Pair<Transfer, String> {
+        premiumizeTrafficLeftInGB(0.0)
+        premiumizeCacheCheck(true)
+        premiumizeHasTheTorrentToo()
+        val transfer = failedAt("Premiumize").apply { remoteId = "premiumize-1"; transferStatus = TransferStatus.WAITING_FOR_TRAFFIC }
+        stubTransfers(transfer)
+        return transfer to download.commands.restartTransfer(transfer.id)
+    }
+
+    private fun verifyDeletedAtPremiumize(times: Int) =
+        verify(exactly = times) { httpHelper.getPage(match { it.contains("transfer/delete") }, anyNullable(), any(), any()) }
+
+    @Test
+    fun shouldRestartAtAnotherHosterIfTheFilesAreReadyButTheTrafficIsUsedUp() {
+        alldebrid("v4.1/magnet/status", """{"status":"success","data":{"magnets":[]}}""")
+
+        val (transfer, message) = restartWithoutTraffic()
+
+        assertThat(transfer.source).isEqualTo("Alldebrid")
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED)
+        assertThat(transfer.remoteId).isNull()
+        assertThat(message).contains("not enough traffic left at Premiumize, adding to Alldebrid instead")
+        verifyDeletedAtPremiumize(1)
+    }
+
+    @Test
+    fun shouldKeepTheReadyFilesIfNoOtherHosterHasTrafficOrTheSaveFails() {
+        alldebrid("v4.1/magnet/status", """{"status":"success","data":{"magnets":[]}}""")
+        every { transferService.save(any()) } throws OptimisticLockingFailureException("changed")
+        assertThat(restartWithoutTraffic().second).contains("changed meanwhile")
+
+        every { transferService.save(any()) } returns Unit
+        alldebrid("v4/user", """{"status":"success","data":{"user":{"isPremium":false,"isTrial":false}}}""")
+        download.hosters.forgetRemainingTraffic()
+        val (transfer, message) = restartWithoutTraffic()
+
+        assertThat(transfer.source).isEqualTo("Premiumize")
+        assertThat(transfer.remoteId).isEqualTo("premiumize-1")
+        assertThat(message).contains("still waits for traffic at Premiumize")
+        verifyDeletedAtPremiumize(0)
     }
 
     private fun addQueued(vararg torrents: SearchHit): QueuedTorrentResult {

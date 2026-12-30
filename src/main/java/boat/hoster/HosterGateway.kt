@@ -96,10 +96,33 @@ class HosterGateway(
      * The hoster a torrent goes to after the [tried] ones got nowhere with it, the best one ([bestOf]) of the others.
      * Null if none of them has the traffic for it and can start it now: waiting there would be no better.
      */
-    fun selectNextHoster(torrent: SearchHit, transfers: List<Transfer>, tried: Collection<String>): MultifileHoster? {
-        val trafficByHoster = getRemainingTrafficInMBByHoster()
+    fun selectNextHoster(torrent: SearchHit, transfers: List<Transfer>, tried: Collection<String>): MultifileHoster? =
+        selectNextHoster(torrent, transfers, tried, getRemainingTrafficInMBByHoster())
+
+    /**
+     * The hoster a finished torrent goes to because [source], which has its files, has no traffic for it: the best one
+     * ([bestOf]) of the others which can start it now, with [onlyCached] only one which has it cached. What boat's
+     * [transfers] at a hoster still need of its traffic is taken off, otherwise all waiting ones would go to the same
+     * hoster and wait there. Null if there is none, or for a link: only a magnet can go to any hoster.
+     */
+    fun selectHosterWithTraffic(torrent: SearchHit, transfers: List<Transfer>, source: String, onlyCached: Boolean = false): MultifileHoster? {
+        if (MagnetUris.infoHash(torrent.magnetUri) == null) return null
+        val unusedTraffic = getRemainingTrafficInMBByHoster().mapValues { (hoster, trafficInMB) ->
+            trafficInMB - transfers.filter { it.source == hoster && !it.transferStatus.isError() }.sumOf { it.sizeInBytes } / 1024.0 / 1024.0
+        }
+        val excluded = multifileHosterList.filter { it.getName() == source || onlyCached && !isCachedAt(torrent, it) }.map { it.getName() }
+        return selectNextHoster(torrent, transfers, excluded, unusedTraffic)
+    }
+
+    /** Whether the hoster of the [transfer] has enough traffic for it. One without a known limit has (e.g. the Mediathek). */
+    fun hasTrafficFor(transfer: Transfer): Boolean =
+        getRemainingTrafficInMBByHoster()[transfer.source]?.let { it > transfer.sizeInBytes / 1024.0 / 1024.0 } ?: true
+
+    private fun selectNextHoster(
+        torrent: SearchHit, transfers: List<Transfer>, excluded: Collection<String>, trafficByHoster: Map<String, Double>,
+    ): MultifileHoster? {
         val candidates = multifileHosterList.filter {
-            it.getName() !in tried && takesTheSizeOf(torrent, it) && hasTrafficFor(torrent, it, trafficByHoster)
+            it.getName() !in excluded && takesTheSizeOf(torrent, it) && hasTrafficFor(torrent, it, trafficByHoster)
         }
         if (candidates.isEmpty()) return null
         val freeSlots = freeSlotsFor(transfers)
