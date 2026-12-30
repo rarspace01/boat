@@ -65,12 +65,16 @@ DEFAULT_GPU_BATCH = 8
 # transcribed at once, a stretch isn't checked by faster-whisper: the limits it uses itself one after the other
 MAX_COMPRESSION_RATIO = 2.4
 MIN_LOG_PROBABILITY = -1.0
-# so much speech without text at the end of a stretch: whisper stopped too early, the rest is transcribed again
+# so much speech without text in a stretch: whisper skipped it, it is transcribed again
 MAX_UNHEARD_SECONDS = 2.0
+# faster-whisper leaves pauses from 2 s on out; 0.4 s on both sides belong to the speech already
+KEPT_PAUSE_SAMPLES = int(1.2 * SAMPLING_RATE)
 # WHISPER_COMPARE: the threshold of the more sensitive voice detection (faster-whisper takes 0.5), and how many lines of
 # each difference are logged
 SENSITIVE_VAD_THRESHOLD = 0.3
 COMPARED_LINES = 10
+# and of how many minutes, those which differ most, the whole text
+COMPARED_MINUTES = 3
 # below that (the mean of the stretches) the language counts as unsure and the video is skipped
 MIN_LANGUAGE_PROBABILITY = 0.5
 # whisper takes some languages for another one (Japanese for Korean): a video is transcribed in a language boat wants if
@@ -378,21 +382,36 @@ def speech_windows(chunks, size=MAX_WINDOW_SAMPLES):
         if last + 1 < len(chunks):
             # the voice detection keeps 0.4 s of silence on both sides: only of a longer pause something is left out
             last = next((i for i in range(last, first - 1, -1)
-                         if chunks[i]["end"] < chunks[i + 1]["start"] and (ends[i] - start) * 3 >= size * 2), last)
+                         if (chunks[i].get("pause") or chunks[i]["end"] < chunks[i + 1]["start"]) and (ends[i] - start) * 3 >= size * 2), last)
         found.append((start, ends[last]))
         first, start = last + 1, ends[last]
     return found
 
 
-def unheard_from(segments, start, end):
-    """From where on (seconds) the stretch from [start] to [end] has to be transcribed again, None if its [segments]
-    are fine: its start if the text repeats itself or is unlikely, the end of the last segment if whisper stopped early."""
+def unheard(segments, start, end):
+    """The (from, to) seconds of the stretch from [start] to [end] to be transcribed again: all of it if the text of its
+    [segments] repeats itself or is unlikely, else where whisper skipped speech, at its start, between two lines or at its end."""
     if not segments:
-        return start
+        return [(start, end)]
     text = "".join(segment.text for segment in segments).encode()
     if len(text) / len(zlib.compress(text)) > MAX_COMPRESSION_RATIO or segments[0].avg_logprob < MIN_LOG_PROBABILITY:
-        return start
-    return segments[-1].end if end - segments[-1].end > MAX_UNHEARD_SECONDS else None
+        return [(start, end)]
+    gaps, heard = [], start
+    for segment in segments:
+        gaps.append((heard, min(segment.start, end)))
+        heard = max(heard, segment.end)
+    return [(first, last) for first, last in [*gaps, (heard, end)] if last - first > MAX_UNHEARD_SECONDS]
+
+
+def keep_short_pauses(chunks, longest=KEPT_PAUSE_SAMPLES):
+    """The speech [chunks] with the pauses up to [longest] samples between them put back, in front of the next one: what is
+    said there too quietly for the voice detection isn't lost. "pause" marks the chunk before one, a good place to cut."""
+    kept = [dict(chunk) for chunk in chunks]
+    for chunk, following in zip(kept, kept[1:]):
+        if 0 < following["start"] - chunk["end"] <= longest:
+            following["start"] = chunk["end"]
+            chunk["pause"] = True
+    return kept
 
 
 def free_gpu_memory(index=0, load=ctypes.CDLL):
@@ -440,9 +459,9 @@ def without_counterpart(segments, others):
             and not any(min(segment[1], other[1]) > max(segment[0], other[0]) for other in others if other[2].strip())]
 
 
-def alike(segments, others, part_seconds=300):
-    """How much of the text is the same in both, 0 to 1, whatever the punctuation. Compared in parts of the video, so text
-    at another time doesn't count."""
+def compared_parts(segments, others, part_seconds):
+    """(start in seconds, text of the [segments], text of the [others], letters alike) of each part of the video, the
+    texts without punctuation."""
     def parts(lines):
         texts = {}
         for start, _, text in lines:
@@ -451,12 +470,23 @@ def alike(segments, others, part_seconds=300):
         return texts
 
     ours, theirs = parts(segments), parts(others)
-    same = total = 0
-    for part in ours.keys() | theirs.keys():
+    for part in sorted(ours.keys() | theirs.keys()):
         one, other = ours.get(part, ""), theirs.get(part, "")
-        same += 2 * sum(block.size for block in difflib.SequenceMatcher(None, one, other, autojunk=False).get_matching_blocks())
-        total += len(one) + len(other)
-    return same / total if total else 1.0
+        matcher = difflib.SequenceMatcher(None, one, other, autojunk=False)
+        yield part * part_seconds, one, other, sum(block.size for block in matcher.get_matching_blocks())
+
+
+def alike(segments, others):
+    """How much of the text is the same in both, 0 to 1. Compared in parts of 5 minutes, so text at another time doesn't count."""
+    parts = list(compared_parts(segments, others, 300))
+    total = sum(len(one) + len(other) for _, one, other, _ in parts)
+    return 2 * sum(same for *_, same in parts) / total if total else 1.0
+
+
+def most_different(segments, others, count=COMPARED_MINUTES):
+    """(start in seconds, text, other text) of the [count] minutes which differ most, the most different first."""
+    minutes = [(len(one) + len(other) - 2 * same, start, one, other) for start, one, other, same in compared_parts(segments, others, 60)]
+    return [(start, one, other) for different, start, one, other in sorted(minutes, key=lambda minute: -minute[0])[:count] if different]
 
 
 def characters(segments):
@@ -552,7 +582,9 @@ class Whisper:
         if self.batch == 1:
             return find_speech(audio, **options)
         # cut at short pauses too: each stretch transcribed at once has to end between words
-        return find_speech(audio, max_speech_duration_s=MAX_WINDOW_SAMPLES / SAMPLING_RATE, min_silence_duration_ms=160, **options)
+        longest = (MAX_WINDOW_SAMPLES - KEPT_PAUSE_SAMPLES) / SAMPLING_RATE
+        sound = find_speech(audio, max_speech_duration_s=longest, min_silence_duration_ms=160, **options)
+        return Sound(audio, keep_short_pauses(sound.chunks))
 
     def detect(self, sound):
         """The spoken_languages() of the speech of [sound], heard in a few stretches spread over it (the start alone may
@@ -600,8 +632,15 @@ class Whisper:
         log.info("compared: batch %.0f s, %d characters; one by one %.0f s, %d characters; %.0f %% of the text alike, "
                  "%d lines only one by one, %d only in the batch", seconds, characters(segments), time.monotonic() - started,
                  characters(plain_segments), 100 * alike(segments, plain_segments), len(missing), len(added))
-        log_lines("only one by one", missing)
+        # which of the two lost them
+        silent = without_counterpart(missing, [(chunk["start"] / SAMPLING_RATE, chunk["end"] / SAMPLING_RATE, "speech")
+                                               for chunk in sound.chunks])
+        log_lines("only one by one, no speech for the voice detection", silent)
+        log_lines("only one by one, skipped in the batch", [line for line in missing if line not in silent])
         log_lines("only in the batch", added)
+        for start, ours, theirs in most_different(segments, plain_segments):
+            log.info("  minute from %s, batch: %s", timestamp(start)[:8], ours)
+            log.info("  minute from %s, one by one: %s", timestamp(start)[:8], theirs)
 
         sensitive = self.prepare(sound.audio, threshold=SENSITIVE_VAD_THRESHOLD)
         speech = sensitive.speech()
@@ -637,14 +676,16 @@ class Whisper:
             found[bisect.bisect(starts, (segment.seek + 1.5) / 100) - 1].append(segment)
         done, again = [], 0.0
         for (start, end), heard in zip(seconds, found):
-            redo = unheard_from(heard, start, end)
-            if redo != start:
-                done += [(segment.start, min(segment.end, end), segment.text) for segment in heard if segment.start < end]
-            if redo is not None:
-                again += end - redo
-                part = speech[int(redo * SAMPLING_RATE):int(end * SAMPLING_RATE)]
-                done += [(redo + first, min(redo + last, end), text) for first, last, text in
-                         self._one_by_one(part, language, keep_going, condition_on_previous_text=False)]
+            redo = unheard(heard, start, end)
+            lines = []
+            if redo != [(start, end)]:
+                lines = [(segment.start, min(segment.end, end), segment.text) for segment in heard if segment.start < end]
+            for first, last in redo:
+                again += last - first
+                part = speech[int(first * SAMPLING_RATE):int(last * SAMPLING_RATE)]
+                lines += [(first + begin, min(first + finish, last), text) for begin, finish, text in
+                          self._one_by_one(part, language, keep_going, condition_on_previous_text=False) if first + begin < last]
+            done += sorted(lines, key=lambda line: line[0])
         if again:
             log.info("%.0f s of %.0f s of speech transcribed again one by one", again, seconds[-1][1])
         return done

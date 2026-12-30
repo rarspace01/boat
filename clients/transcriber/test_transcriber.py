@@ -250,14 +250,25 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual(cuts((60, 5), (10, 5), (15, 0)), [85])
 
     def test_does_a_stretch_again_which_came_out_badly(self):
-        def segment(end, text="Where is the forest?", avg_logprob=-0.3):
-            return mock.Mock(end=end, text=text, avg_logprob=avg_logprob)
+        def segment(start, end, text="Where is the forest?", avg_logprob=-0.3):
+            return mock.Mock(start=start, end=end, text=text, avg_logprob=avg_logprob)
 
-        self.assertIsNone(transcriber.unheard_from([segment(5), segment(29)], 0, 30))
-        self.assertEqual(transcriber.unheard_from([segment(5), segment(12)], 0, 30), 12)
-        self.assertEqual(transcriber.unheard_from([segment(130, "no " * 60)], 100, 130), 100)
-        self.assertEqual(transcriber.unheard_from([segment(130, avg_logprob=-1.2)], 100, 130), 100)
-        self.assertEqual(transcriber.unheard_from([], 100, 130), 100)
+        unheard = transcriber.unheard
+        self.assertEqual(unheard([segment(0, 5), segment(6, 29)], 0, 30), [])
+        # skipped at the start, in the middle and at the end
+        self.assertEqual(unheard([segment(3, 10), segment(15, 20)], 0, 30), [(0, 3), (10, 15), (20, 30)])
+        self.assertEqual(unheard([segment(0, 20), segment(5, 6), segment(21, 40)], 0, 30), [])
+        self.assertEqual(unheard([segment(100, 130, "no " * 60)], 100, 130), [(100, 130)])
+        self.assertEqual(unheard([segment(100, 130, avg_logprob=-1.2)], 100, 130), [(100, 130)])
+        self.assertEqual(unheard([], 100, 130), [(100, 130)])
+
+    def test_keeps_the_short_pauses_between_the_speech(self):
+        chunks = [{"start": 0, "end": 40}, {"start": 50, "end": 60}, {"start": 60, "end": 70}, {"start": 100, "end": 130}]
+        kept = transcriber.keep_short_pauses(chunks, 10)
+        self.assertEqual([(chunk["start"], chunk["end"]) for chunk in kept], [(0, 40), (40, 60), (60, 70), (100, 130)])
+        self.assertEqual(chunks[1]["start"], 50)
+        # cut at the pause of 10, not after 60 where there is none
+        self.assertEqual(transcriber.speech_windows(kept, 60)[0], (0, 40))
 
     def test_transcribes_several_stretches_at_once_on_a_gpu_unless_set(self):
         self.assertEqual(transcriber.batch_size("cuda", None), transcriber.DEFAULT_GPU_BATCH)
@@ -302,6 +313,9 @@ class TranscriberTest(unittest.TestCase):
         # the same words at another time aren't the same
         self.assertEqual(transcriber.alike([(1.0, 2.0, "Yes.")], [(700.0, 701.0, "Yes.")]), 0.0)
         self.assertEqual(transcriber.alike([], []), 1.0)
+        self.assertEqual(transcriber.most_different(batch, batch), [])
+        self.assertEqual(transcriber.most_different(batch + [(70.0, 71.0, "Yes.")], [(1.0, 9.0, "Where is"), (400.0, 402.0, "Over there.")]),
+                         [(0, "whereistheforest", "whereis"), (60, "yes", "")])
         self.assertEqual(transcriber.without_counterpart([(2.0, 4.0, "a"), (10.0, 12.0, "b"), (20.0, 21.0, " ")], batch), [(10.0, 12.0, "b")])
 
     def test_logs_how_the_batch_differs_for_the_first_videos(self):
@@ -314,14 +328,15 @@ class TranscriberTest(unittest.TestCase):
         def sound(seconds):
             return mock.Mock(chunks=[{"start": 0, "end": 16000}], audio=bytes(16000), speech=lambda: bytes(seconds * 16000))
 
-        found = lambda audio, **options: sound(3 if options.get("threshold") else 2)
+        whisper.prepare = lambda audio, threshold: sound(3)
         with mock.patch.object(transcriber, "in_video", lambda chunks, segments: segments), \
-                mock.patch.object(transcriber, "find_speech", found):
+                mock.patch.object(transcriber, "find_speech", lambda audio: sound(2)):
             with self.assertLogs(transcriber.log, "INFO") as logs:
                 self.assertEqual(whisper.transcribe(sound(1), "en", lambda: True), batch)
             text = "\n".join(logs.output)
             self.assertIn("67 % of the text alike, 1 lines only one by one, 0 only in the batch", text)
-            self.assertIn("only one by one 00:01:05 Two.", text)
+            self.assertIn("only one by one, no speech for the voice detection 00:01:05 Two.", text)
+            self.assertIn("minute from 00:01:00, one by one: two", text)
             self.assertIn("finds 3 s of speech instead of 1 s, 1 more lines", text)
             self.assertIn("only when more sensitive 00:01:30 Three.", text)
             with self.assertLogs(transcriber.log, "INFO") as logs:
