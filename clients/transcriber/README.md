@@ -179,7 +179,7 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `WHISPER_DEVICE` | `auto` | `cpu`, `cuda` (NVIDIA and AMD) or `mlx` (the gpu of an Apple chip, needs `requirements-mlx.txt`); auto takes a `cuda` gpu if there is one, `contribute.sh` tries `mlx` as well |
 | `WHISPER_COMPUTE` | `int8` on a cpu, `float16` on a gpu | |
 | `WHISPER_THREADS` | all cores | |
-| `WHISPER_BATCH` | `8` with `cuda`, `1` on a cpu | how many stretches of up to 30 s of speech are transcribed at once, much faster on a gpu. `1`: one after the other, each knows the text before it. More takes more gpu memory, it is halved when there is too little; not for `mlx` |
+| `WHISPER_BATCH` | `auto` | how many stretches of up to 30 s of speech are transcribed at once: auto takes as many as fit into the gpu memory free once the model is loaded (0.5 GB each and 1 GB to spare, 16 at most; 8 if the driver doesn't tell) and `1` on a cpu. `1`: one after the other, each knows the text before it. A number is taken as it is; either is halved when the memory runs out. Not for `mlx` |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |
 | `IDLE_EXIT_ATTEMPTS` | `0` | the client ends once boat had no video that many times in a row (`POLL_SECONDS` apart); 0: it runs until stopped. Leave it unset with a Docker restart policy, which starts it again. `modal_transcriber.py` sets 3 |
 | `UNREACHABLE_EXIT_SECONDS` | `300` | it ends as well after that long without reaching boat, only with `IDLE_EXIT_ATTEMPTS` above 0 |

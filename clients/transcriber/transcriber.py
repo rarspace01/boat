@@ -14,8 +14,9 @@ Settings (environment):
                     an Apple chip, needs requirements-mlx.txt; auto doesn't take it)
   WHISPER_COMPUTE   default: int8 on a cpu, float16 on a gpu (mlx chooses itself)
   WHISPER_THREADS   cpu threads, default: all
-  WHISPER_BATCH     how many stretches of up to 30 s of speech are transcribed at once, default 8 with cuda, 1 on a cpu
-                    (one after the other, each knows the text before it); not for mlx
+  WHISPER_BATCH     how many stretches of up to 30 s of speech are transcribed at once, default auto: with cuda
+                    as many as fit into the free gpu memory (16 at most), 1 on a cpu (one after the other, each knows
+                    the text before it); not for mlx
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
   IDLE_EXIT_ATTEMPTS  ends the client once boat had no video that many times in a row, default 0: it runs until stopped
   UNREACHABLE_EXIT_SECONDS  with IDLE_EXIT_ATTEMPTS: ends it after that long without reaching boat, default 300
@@ -24,6 +25,7 @@ Settings (environment):
 """
 import base64
 import bisect
+import ctypes
 import http.client
 import io
 import json
@@ -50,7 +52,12 @@ LANGUAGE_WINDOWS = 5
 WINDOW_SAMPLES = 30 * SAMPLING_RATE
 # what whisper listens to at once
 MAX_WINDOW_SAMPLES = 30 * SAMPLING_RATE
-# with cuda; halved while the gpu has too little memory for it
+# how many stretches at once with cuda: as many as fit into the memory left once the model is loaded, estimated with room
+# to spare for large-v3 with float16; halved if it still isn't enough. Beyond the maximum it hardly gets faster
+GPU_BYTES_PER_STRETCH = 500_000_000
+RESERVED_GPU_BYTES = 1_000_000_000
+MAX_GPU_BATCH = 16
+# if the driver doesn't tell its free memory
 DEFAULT_GPU_BATCH = 8
 # transcribed at once, a stretch isn't checked by faster-whisper: the limits it uses itself one after the other
 MAX_COMPRESSION_RATIO = 2.4
@@ -374,12 +381,60 @@ def unheard_from(segments, start, end):
     return segments[-1].end if end - segments[-1].end > MAX_UNHEARD_SECONDS else None
 
 
-def batch_size(device, setting):
-    """WHISPER_BATCH, by default DEFAULT_GPU_BATCH with cuda and 1 (one after the other) on a cpu."""
+def free_gpu_memory(index=0, load=ctypes.CDLL):
+    """The free bytes of the gpu [index] as CUDA (or HIP, for AMD) counts them, None if the driver can't tell. Asked of
+    the driver and not of nvidia-smi, which numbers the gpus differently and doesn't know CUDA_VISIBLE_DEVICES."""
+    free, total = ctypes.c_size_t(), ctypes.c_size_t()
+
+    def check(status):
+        if status != 0:
+            raise OSError(f"the gpu driver answers {status}")
+
+    def cuda():
+        driver = load("libcuda.so.1")
+        device, context = ctypes.c_int(), ctypes.c_void_p()
+        check(driver.cuInit(0))
+        check(driver.cuDeviceGet(ctypes.byref(device), index))
+        # the context CTranslate2 uses too
+        check(driver.cuDevicePrimaryCtxRetain(ctypes.byref(context), device))
+        try:
+            check(driver.cuCtxPushCurrent_v2(context))
+            try:
+                check(driver.cuMemGetInfo_v2(ctypes.byref(free), ctypes.byref(total)))
+            finally:
+                driver.cuCtxPopCurrent_v2(ctypes.byref(ctypes.c_void_p()))
+        finally:
+            driver.cuDevicePrimaryCtxRelease_v2(device)
+
+    def hip(name):
+        driver = load(name)
+        check(driver.hipSetDevice(index))
+        check(driver.hipMemGetInfo(ctypes.byref(free), ctypes.byref(total)))
+
+    for ask in (cuda, lambda: hip("libamdhip64.so.7"), lambda: hip("libamdhip64.so")):
+        try:
+            ask()
+            return free.value
+        except (OSError, AttributeError) as error:
+            log.debug("no free gpu memory: %s", error)
+    return None
+
+
+def batch_size(device, setting, free_memory=lambda: None):
+    """WHISPER_BATCH if it is a number, else 1 (one after the other) on a cpu and with cuda as many as fit into the
+    free_memory() left by the model, DEFAULT_GPU_BATCH if that isn't known."""
     try:
         return max(int(setting), 1)
     except (TypeError, ValueError):
-        return DEFAULT_GPU_BATCH if device == "cuda" else 1
+        pass
+    if device != "cuda":
+        return 1
+    free = free_memory()
+    if free is None:
+        log.info("the gpu doesn't tell its free memory")
+        return DEFAULT_GPU_BATCH
+    log.info("%.1f GB of gpu memory free", free / 1e9)
+    return min(max((free - RESERVED_GPU_BYTES) // GPU_BYTES_PER_STRETCH, 1), MAX_GPU_BATCH)
 
 
 def speech_groups(chunks, size):
@@ -436,7 +491,7 @@ class Whisper:
         log.info("loading %s on %s (%s)", model, where, compute)
         self.model = WhisperModel(model, device=device, device_index=index, compute_type=compute,
                                   cpu_threads=int(os.environ.get("WHISPER_THREADS", "0")))
-        self.batch = batch_size(device, os.environ.get("WHISPER_BATCH"))
+        self.batch = batch_size(device, os.environ.get("WHISPER_BATCH"), lambda: free_gpu_memory(index))
         if self.batch > 1:
             log.info("transcribing %d stretches at once", self.batch)
 

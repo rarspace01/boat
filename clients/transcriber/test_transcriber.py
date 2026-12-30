@@ -249,6 +249,30 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual(transcriber.batch_size("cpu", "4"), 4)
         self.assertEqual(transcriber.batch_size("cuda", "0"), 1)
 
+    def test_transcribes_as_many_stretches_at_once_as_fit_into_the_gpu(self):
+        def batch(gigabytes, setting="auto"):
+            return transcriber.batch_size("cuda", setting, lambda: int(gigabytes * 1e9))
+
+        self.assertEqual([batch(0.3), batch(1.4), batch(2.2), batch(6), batch(13), batch(80)], [1, 1, 2, 10, 16, 16])
+        self.assertEqual(batch(2.2, "12"), 12)
+
+    def test_asks_the_driver_for_the_free_memory(self):
+        def told(free, _):
+            free._obj.value = 6_000_000_000
+            return 0
+
+        cuda = mock.Mock(**{f"{name}.return_value": 0 for name in (
+            "cuInit", "cuDeviceGet", "cuDevicePrimaryCtxRetain", "cuCtxPushCurrent_v2")}, **{"cuMemGetInfo_v2.side_effect": told})
+        self.assertEqual(transcriber.free_gpu_memory(1, lambda name: cuda), 6_000_000_000)
+        self.assertEqual(cuda.cuDeviceGet.call_args.args[1], 1)
+        cuda.cuDevicePrimaryCtxRelease_v2.assert_called_once()
+
+        amd = mock.Mock(**{"hipSetDevice.return_value": 0, "hipMemGetInfo.side_effect": told})
+        self.assertEqual(transcriber.free_gpu_memory(0, mock.Mock(side_effect=[OSError("no libcuda"), amd])), 6_000_000_000)
+
+        cuda.cuInit.return_value = 100
+        self.assertIsNone(transcriber.free_gpu_memory(0, mock.Mock(side_effect=[cuda, OSError("no HIP"), OSError("no HIP")])))
+
     def whisper(self, batch):
         """A Whisper without its model."""
         whisper = transcriber.Whisper.__new__(transcriber.Whisper)
