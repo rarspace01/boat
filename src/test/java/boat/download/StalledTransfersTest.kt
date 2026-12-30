@@ -5,6 +5,7 @@ import boat.hoster.HosterGateway
 import boat.hoster.HosterStatistics
 import boat.hoster.HosterTransfer
 import boat.hoster.MultifileHoster
+import boat.search.SearchHit
 import boat.transfer.Transfer
 import boat.transfer.TransferLifecycle.syncedWithHoster
 import boat.transfer.TransferService
@@ -112,6 +113,75 @@ internal class StalledTransfersTest {
         stalled.moveToNextHoster(now)
 
         verify(exactly = 0) { first.delete(any()); statistics.count(any(), any(), any()) }
+    }
+
+    private fun waitingForTraffic(vararg ids: String): List<Transfer> {
+        every { first.getRemainingTrafficInMB() } returns 0.0
+        every { second.startsCachedWithoutSlot() } returns true
+        val transfers = ids.map {
+            Transfer(source = "First", remoteId = it, uri = "magnet:?xt=urn:btih:$hash", sizeInBytes = 100L * 1024 * 1024, transferStatus = TransferStatus.WAITING_FOR_TRAFFIC)
+        }
+        every { transferService.getAll() } returns transfers
+        every { first.getTransfers() } returns ids.map { HosterTransfer("First", remoteId = it, remoteTransferStatus = TransferStatus.READY_TO_BE_DOWNLOADED) }
+        return transfers
+    }
+
+    private fun cachedAtSecond() {
+        every { second.cachedTorrentFiles(any()) } answers { firstArg<List<SearchHit>>().associate { it.torrentId to null } }
+    }
+
+    @Test
+    fun shouldMoveOneWaitingForTrafficToTheHosterWhichHasItCached() {
+        val transfer = waitingForTraffic("r-1").single()
+        cachedAtSecond()
+
+        stalled.moveWaitingForTraffic()
+
+        assertThat(transfer.source).isEqualTo("Second")
+        assertThat(transfer.transferStatus).isEqualTo(TransferStatus.ADDED)
+        assertThat(transfer.cachedAtHoster).isTrue()
+        assertThat(transfer.remoteId).isNull()
+        // the first one did its part, it may get the torrent again
+        assertThat(transfer.triedHosters).isEmpty()
+        verifyOrder { transferService.save(transfer); first.delete(any()) }
+        verify(exactly = 0) { statistics.count(any(), any(), any()) }
+    }
+
+    @Test
+    fun shouldKeepOneWaitingForTrafficWhichIsNotCachedElsewhereOrHasTrafficAgain() {
+        val uncached = waitingForTraffic("r-1").single()
+        stalled.moveWaitingForTraffic()
+        assertThat(uncached.source).isEqualTo("First")
+
+        val trafficIsBack = waitingForTraffic("r-1").single()
+        cachedAtSecond()
+        every { first.getRemainingTrafficInMB() } returns 200.0
+        StalledTransfers(transferService, HosterGateway(listOf(first, second)), statistics).moveWaitingForTraffic()
+        assertThat(trafficIsBack.source).isEqualTo("First")
+        verify(exactly = 0) { transferService.save(any()); first.delete(any()) }
+    }
+
+    @Test
+    fun shouldOnlyMoveAsManyAsTheOtherHosterHasTrafficFor() {
+        val transfers = waitingForTraffic("r-1", "r-2", "r-3")
+        cachedAtSecond()
+        every { second.getRemainingTrafficInMB() } returns 250.0
+
+        stalled.moveWaitingForTraffic()
+
+        assertThat(transfers.map { it.source }).containsExactly("Second", "Second", "First")
+        verify(exactly = 2) { first.delete(any()) }
+    }
+
+    @Test
+    fun shouldKeepTheFilesIfTheWaitingTransferChangedMeanwhile() {
+        waitingForTraffic("r-1")
+        cachedAtSecond()
+        every { transferService.save(any()) } throws OptimisticLockingFailureException("changed")
+
+        stalled.moveWaitingForTraffic()
+
+        verify(exactly = 0) { first.delete(any()) }
     }
 
     @Test

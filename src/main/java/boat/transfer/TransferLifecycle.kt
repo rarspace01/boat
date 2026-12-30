@@ -31,7 +31,8 @@ import java.time.Instant
  * ```
  *
  * A ready transfer its hoster has no traffic for goes to [WAITING_FOR_TRAFFIC], also if the hoster refuses its running
- * upload for that, and back to [READY_TO_BE_DOWNLOADED] once there is enough. It uses up no retries.
+ * upload for that, and back to [READY_TO_BE_DOWNLOADED] once there is enough. It uses up no retries. If another hoster
+ * has it cached and the traffic for it, it starts again there from [ADDED].
  *
  * A ready transfer whose files hold no video is a fake, it goes to [ERROR] instead of being uploaded.
  * The sync with the hoster sets whatever the hoster says (also [ERROR], [DELETED], [UNKNOWN]), a restart starts again
@@ -214,9 +215,12 @@ object TransferLifecycle {
         }
     }
 
-    /** The [Transfer.source] got nowhere with the torrent, it is added to the hoster [next], which has it [cached] or not. */
-    fun Transfer.changeHoster(next: String, cached: Boolean, reason: String) {
-        triedHosters = triedHosters + source
+    /**
+     * The torrent is added to the hoster [next], which has it [cached] or not. The [Transfer.source] [gotNowhere] with it
+     * and isn't tried again, or it only has no traffic for it.
+     */
+    fun Transfer.changeHoster(next: String, cached: Boolean, reason: String, gotNowhere: Boolean = true) {
+        if (gotNowhere) triedHosters = triedHosters + source
         source = next
         cachedAtHoster = cached
         failedAddsToHoster = 0
