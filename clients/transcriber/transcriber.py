@@ -17,7 +17,7 @@ Settings (environment):
   WHISPER_BATCH     how many stretches of up to 30 s of speech are transcribed at once, default auto: with cuda
                     as many as fit into the free gpu memory (16 at most), 1 on a cpu (one after the other, each knows
                     the text before it); not for mlx
-  WHISPER_COMPARE   for that many videos after the start the log tells how the batch differs from one after the other, and
+  COMPARE_VIDEOS    for that many videos after the start the log tells how the batch differs from one after the other, and
                     what a more sensitive voice detection finds (takes several times as long), default 0
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
   IDLE_EXIT_ATTEMPTS  ends the client once boat had no video that many times in a row, default 0: it runs until stopped
@@ -73,7 +73,7 @@ MIN_LOG_PROBABILITY = -1.0
 MAX_UNHEARD_SECONDS = 2.0
 # faster-whisper leaves pauses from 2 s on out; 0.4 s on both sides belong to the speech already
 KEPT_PAUSE_SAMPLES = int(1.2 * SAMPLING_RATE)
-# WHISPER_COMPARE: the threshold of the more sensitive voice detection (faster-whisper takes 0.5), and how many lines of
+# COMPARE_VIDEOS: the threshold of the more sensitive voice detection (faster-whisper takes 0.5), and how many lines of
 # each difference are logged
 SENSITIVE_VAD_THRESHOLD = 0.3
 COMPARED_LINES = 10
@@ -585,7 +585,7 @@ class Whisper:
         self.batch = batch_size(device, os.environ.get("WHISPER_BATCH"), lambda: free_gpu_memory(index))
         if self.batch > 1:
             log.info("transcribing %d stretches at once", self.batch)
-        self.compare = int(os.environ.get("WHISPER_COMPARE") or 0)
+        self.compare = int(os.environ.get("COMPARE_VIDEOS") or 0)
 
     def prepare(self, audio, **options):
         """The Sound detect() and transcribe() take; needs no gpu, so it is done while another video is transcribed."""
