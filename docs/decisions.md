@@ -205,7 +205,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   language and doesn't keep it. A video of mixed languages may get a poor subtitle in return.
 - On a gpu the client transcribes up to 16 stretches of speech at once, as its free memory allows (`WHISPER_BATCH`), so none knows the text before it. faster-whisper
   doesn't check the text then, the client does and transcribes what repeats itself, is unlikely or stops early again
-  one by one.
+  one by one. The stretches are cut at pauses, a long one if there is one late enough, and don't overlap: whisper writes the
+  same words differently in two stretches, so the texts can't be put together reliably.
 - If it is on, the language is written into the video (`AudioLanguageTag`) only if the client is 80 %
   sure and the track has none: a language the file has is never replaced, even if another one was heard. A mkv track
   without the language element counts as English (the default of Matroska), so it is left alone too. Other tags don't keep a video

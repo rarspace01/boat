@@ -233,6 +233,22 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual(transcriber.speech_windows(chunks, 100), [(0, 90), (90, 110), (110, 210)])
         self.assertEqual(transcriber.speech_windows([], 100), [])
 
+    def test_cuts_the_speech_at_a_long_pause_if_there_is_one_late_enough(self):
+        def cuts(*lengths_and_pauses):
+            chunks, position = [], 0
+            for length, pause in lengths_and_pauses:
+                chunks.append({"start": position, "end": position + length})
+                position += length + pause
+            return [end for _, end in transcriber.speech_windows(chunks, 90)]
+
+        # the pause after 70 instead of the short one after 85
+        self.assertEqual(cuts((40, 0), (30, 5), (15, 0), (20, 0)), [70, 105])
+        # too early: the stretch would be short
+        self.assertEqual(cuts((40, 5), (30, 0), (15, 0), (20, 0)), [85, 105])
+        # the later one of two, and none needed when all of it fits
+        self.assertEqual(cuts((60, 5), (10, 5), (15, 0), (20, 0)), [70, 105])
+        self.assertEqual(cuts((60, 5), (10, 5), (15, 0)), [85])
+
     def test_does_a_stretch_again_which_came_out_badly(self):
         def segment(end, text="Where is the forest?", avg_logprob=-0.3):
             return mock.Mock(end=end, text=text, avg_logprob=avg_logprob)

@@ -358,15 +358,22 @@ def in_video(chunks, segments):
 
 
 def speech_windows(chunks, size=MAX_WINDOW_SAMPLES):
-    """(start, end) of stretches of at most [size] samples in the speech of the [chunks], cut between chunks only."""
-    found, position = [], 0
+    """(start, end) of stretches of at most [size] samples in the speech of the [chunks], cut between chunks only: after
+    the last long pause in the last third of a stretch, where a sentence most likely ends, else as late as possible."""
+    ends = []
     for chunk in chunks:
-        end = position + chunk["end"] - chunk["start"]
-        if found and end - found[-1][0] <= size:
-            found[-1] = (found[-1][0], end)
-        else:
-            found.append((position, end))
-        position = end
+        ends.append((ends[-1] if ends else 0) + chunk["end"] - chunk["start"])
+    found, first, start = [], 0, 0
+    while first < len(chunks):
+        last = first
+        while last + 1 < len(chunks) and ends[last + 1] - start <= size:
+            last += 1
+        if last + 1 < len(chunks):
+            # the voice detection keeps 0.4 s of silence on both sides: only of a longer pause something is left out
+            last = next((i for i in range(last, first - 1, -1)
+                         if chunks[i]["end"] < chunks[i + 1]["start"] and (ends[i] - start) * 3 >= size * 2), last)
+        found.append((start, ends[last]))
+        first, start = last + 1, ends[last]
     return found
 
 
