@@ -73,9 +73,14 @@ result = []
 
 
 def work():
-    result.append(whisper.detect(speech))
+    result.append(whisper.detect(whisper.prepare(speech)))
     started = time.monotonic()
-    result.append(whisper.transcribe(numpy.concatenate([silence, speech, silence]), "en", lambda: True))
+    if hasattr(whisper, "batch"):
+        # as on a gpu
+        whisper.batch = 4
+        result.append(whisper.transcribe(whisper.prepare(numpy.concatenate([silence, speech, silence])), "en", lambda: True))
+        whisper.batch = 1
+    result.append(whisper.transcribe(whisper.prepare(numpy.concatenate([silence, speech, silence])), "en", lambda: True))
     print(whisper.device, f"{time.monotonic() - started:.1f} s")
 
 
@@ -83,12 +88,13 @@ def work():
 thread = threading.Thread(target=work)
 thread.start()
 thread.join()
-(language, _, heard), segments = result
-print(heard)
-print(transcriber.to_srt(segments))
-assert language == "en"
-assert "forest" in " ".join(text for _, _, text in segments).lower()
-assert 18 < segments[0][0] < 23, "the subtitle doesn't start with the speech"
+heard, *transcripts = result
+print(transcriber.heard_text(heard))
+assert heard[0][0] == "en"
+for segments in transcripts:
+    print(transcriber.to_srt(segments))
+    assert "forest" in " ".join(text for _, _, text in segments).lower()
+    assert 18 < segments[0][0] < 23, "the subtitle doesn't start with the speech"
 # as in contribute.sh: MLX can abort while Python exits
 sys.stdout.flush()
 os._exit(0)

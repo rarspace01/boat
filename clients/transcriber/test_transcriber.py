@@ -88,7 +88,7 @@ class FakeBoat(BaseHTTPRequestHandler):
 class FakeWhisper:
     model_name = "small"
 
-    def __init__(self, heard=("en", 0.97, "en 97 %"), segments=None, error=None):
+    def __init__(self, heard=(("en", 0.97),), segments=None, error=None):
         self.heard = heard
         self.segments = segments or [(1.0, 2.0, "Hi.")]
         self.error = error
@@ -165,7 +165,7 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual(fail[1]["error"], "RuntimeError: out of memory")
 
     def test_skips_a_video_in_another_language(self):
-        whisper = FakeWhisper(heard=("ja", 0.95, "ja 95 %, en 2 %"))
+        whisper = FakeWhisper(heard=[("ja", 0.95), ("en", 0.02)])
 
         self.assertIsNone(transcriber.work_on(self.boat, {"id": "j3", "relativePath": "x.mkv", "languages": ["en", "de"]}, whisper, lambda flac: "audio"))
 
@@ -176,8 +176,8 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual([c for c in FakeBoat.calls if c[0].endswith("/result")], [])
 
     def test_skips_a_video_without_speech_or_of_an_unsure_language(self):
-        for heard, reason in [((None, 0.0, "no speech"), "no speech found"),
-                              (("en", 0.4, "en 40 %, ja 35 %"), "not sure which language it speaks (en 40 %, ja 35 %)")]:
+        for heard, reason in [([], "no speech found"),
+                              ([("ja", 0.4), ("en", 0.2)], "not sure which language it speaks (ja 40 %, en 20 %)")]:
             FakeBoat.calls = []
             whisper = FakeWhisper(heard=heard)
 
@@ -188,7 +188,7 @@ class TranscriberTest(unittest.TestCase):
             self.assertEqual(skip[1], {"client": "pc", "reason": reason})
 
     def test_transcribes_any_language_for_a_boat_which_names_none(self):
-        whisper = FakeWhisper(heard=("ja", 0.95, "ja 95 %"))
+        whisper = FakeWhisper(heard=[("ja", 0.95)])
 
         transcriber.work_on(self.boat, {"id": "j5", "relativePath": "x.mkv"}, whisper, lambda flac: "audio")
 
@@ -206,12 +206,118 @@ class TranscriberTest(unittest.TestCase):
 
     def test_takes_the_language_most_heard(self):
         # an English song at the start, Japanese after
-        language, probability, text = transcriber.spoken_language(
+        heard = transcriber.spoken_languages(
             [[("en", 0.9), ("ja", 0.1)], [("ja", 0.95), ("en", 0.05)], [("ja", 0.9), ("zh", 0.1)]])
-        self.assertEqual(language, "ja")
-        self.assertAlmostEqual(probability, 0.65)
-        self.assertEqual(text, "ja 65 %, en 32 %, zh 3 %")
-        self.assertEqual(transcriber.spoken_language([]), (None, 0.0, "no speech"))
+        self.assertEqual(heard[0][0], "ja")
+        self.assertAlmostEqual(heard[0][1], 0.65)
+        self.assertEqual(transcriber.heard_text(heard), "ja 65 %, en 32 %, zh 3 %")
+        self.assertEqual(transcriber.spoken_languages([]), [])
+        self.assertEqual(transcriber.heard_text([]), "no speech")
+
+    def test_only_skips_a_video_when_another_language_is_sure(self):
+        choose = transcriber.choose_language
+        self.assertEqual(choose([("ja", 0.97), ("en", 0.01)], ["ja"]), ("ja", 0.97, None))
+        # taken for Korean, but Japanese was heard too
+        self.assertEqual(choose([("ko", 0.59), ("ja", 0.36), ("en", 0.03)], ["ja"]), ("ja", 0.36, None))
+        self.assertEqual(choose([("ja", 0.499), ("en", 0.38)], ["ja"]), ("ja", 0.499, None))
+        self.assertEqual(choose([("ko", 0.6), ("en", 0.3)], ["ja"])[0], "ko")
+        self.assertEqual(choose([("ko", 0.6), ("en", 0.3)], ["ja"])[2], "speaks ko, wanted ja")
+        self.assertIsNotNone(choose([("ko", 0.8), ("ja", 0.2)], ["ja"])[2])
+        self.assertIsNone(choose([("ko", 0.4), ("ja", 0.2)], ["ja"])[0])
+        self.assertIsNotNone(choose([("ko", 0.4), ("ja", 0.2)], ["ja"])[2])
+        self.assertEqual(choose([("ko", 0.5), ("de", 0.3), ("ja", 0.2)], ["ja", "de"]), ("de", 0.3, None))
+        self.assertIsNotNone(choose([("ko", 0.45), ("ja", 0.4)], [])[2])
+
+    def test_cuts_the_speech_into_stretches_between_its_parts(self):
+        chunks = [{"start": 100, "end": 140}, {"start": 200, "end": 250}, {"start": 300, "end": 320}, {"start": 500, "end": 600}]
+        self.assertEqual(transcriber.speech_windows(chunks, 100), [(0, 90), (90, 110), (110, 210)])
+        self.assertEqual(transcriber.speech_windows([], 100), [])
+
+    def test_does_a_stretch_again_which_came_out_badly(self):
+        def segment(end, text="Where is the forest?", avg_logprob=-0.3):
+            return mock.Mock(end=end, text=text, avg_logprob=avg_logprob)
+
+        self.assertIsNone(transcriber.unheard_from([segment(5), segment(29)], 0, 30))
+        self.assertEqual(transcriber.unheard_from([segment(5), segment(12)], 0, 30), 12)
+        self.assertEqual(transcriber.unheard_from([segment(130, "no " * 60)], 100, 130), 100)
+        self.assertEqual(transcriber.unheard_from([segment(130, avg_logprob=-1.2)], 100, 130), 100)
+        self.assertEqual(transcriber.unheard_from([], 100, 130), 100)
+
+    def test_transcribes_several_stretches_at_once_on_a_gpu_unless_set(self):
+        self.assertEqual(transcriber.batch_size("cuda", None), transcriber.DEFAULT_GPU_BATCH)
+        self.assertEqual(transcriber.batch_size("cpu", ""), 1)
+        self.assertEqual(transcriber.batch_size("cpu", "4"), 4)
+        self.assertEqual(transcriber.batch_size("cuda", "0"), 1)
+
+    def whisper(self, batch):
+        """A Whisper without its model."""
+        whisper = transcriber.Whisper.__new__(transcriber.Whisper)
+        whisper.batch = batch
+        return whisper
+
+    def test_transcribes_less_at_once_when_the_gpu_has_too_little_memory(self):
+        whisper, batches = self.whisper(8), []
+
+        def at_once(*args):
+            batches.append(whisper.batch)
+            if whisper.batch > 2:
+                raise RuntimeError("CUDA failed with error out of memory")
+            return ["done"]
+
+        whisper._at_once = at_once
+        sound = mock.Mock(chunks=[], audio="audio", speech=lambda: "speech")
+        with mock.patch.object(transcriber, "in_video", lambda chunks, segments: segments):
+            self.assertEqual(whisper.transcribe(sound, "en", lambda: True), ["done"])
+            self.assertEqual(whisper.transcribe(sound, "en", lambda: True), ["done"])
+        self.assertEqual(batches, [8, 4, 2, 2])
+
+    def test_puts_the_stretches_transcribed_at_once_together(self):
+        rate = transcriber.SAMPLING_RATE
+        found = [mock.Mock(seek=0, start=0.0, end=9.5, text="One.", avg_logprob=-0.2),
+                 # stops early, the rest of the stretch is done again
+                 mock.Mock(seek=1000, start=10.0, end=14.0, text="Two.", avg_logprob=-0.2),
+                 # ends after its stretch, which is padded with silence, and one which starts there
+                 mock.Mock(seek=2000, start=20.0, end=27.0, text="Three.", avg_logprob=-0.2),
+                 mock.Mock(seek=2000, start=27.0, end=29.0, text="Thanks.", avg_logprob=-0.2)]
+        pipeline = mock.Mock()
+        pipeline.return_value.transcribe.return_value = (iter(found), None)
+        whisper, again = self.whisper(4), []
+        whisper.model = None
+
+        def one_by_one(part, language, keep_going, **options):
+            again.append(len(part) / rate)
+            return [(1.0, 2.0, "Rest.")]
+
+        whisper._one_by_one = one_by_one
+        stretches = [(0, 10 * rate), (10 * rate, 20 * rate), (20 * rate, 25 * rate)]
+        with mock.patch.dict("sys.modules", faster_whisper=mock.Mock(BatchedInferencePipeline=pipeline)):
+            done = whisper._at_once(bytes(25 * rate), stretches, "en", lambda: True)
+        self.assertEqual(done, [(0.0, 9.5, "One."), (10.0, 14.0, "Two."), (15.0, 16.0, "Rest."), (20.0, 25.0, "Three.")])
+        self.assertEqual(again, [6.0])
+        self.assertEqual(pipeline.return_value.transcribe.call_args.kwargs["batch_size"], 4)
+
+    def test_finds_the_speech_of_the_next_video_while_transcribing(self):
+        FakeBoat.jobs = [{"id": "j1", "relativePath": "a.mkv", "languages": ["en"]},
+                         {"id": "j2", "relativePath": "b.mkv", "languages": ["en"]}]
+        whisper, prepared = FakeWhisper(), []
+        second = threading.Event()
+
+        def prepare(audio):
+            prepared.append(audio)
+            if len(prepared) == 2:
+                second.set()
+            return f"sound {len(prepared)}"
+
+        transcribe = whisper.transcribe
+
+        def slow(sound, language, keep_going):
+            self.assertTrue(second.wait(5))
+            return transcribe(sound, language, keep_going)
+
+        whisper.prepare, whisper.transcribe = prepare, slow
+        with mock.patch.object(transcriber, "decode_audio", lambda flac: "audio"):
+            transcriber.run(self.boat, whisper, 0, lambda: len(whisper.transcribed) < 2, prefetch=True)
+        self.assertEqual(whisper.transcribed, [("sound 1", "en"), ("sound 2", "en")])
 
     def calls_to(self, end):
         return [c for c in FakeBoat.calls if c[0].endswith(end)]
@@ -455,7 +561,7 @@ class TranscriberTest(unittest.TestCase):
             FakeBoat.audio = [(409, answer)]
 
             with self.assertLogs(transcriber.log, "WARNING") as logs:
-                self.assertIsNone(transcriber.work_on(self.boat, {"id": "j1", "relativePath": "a.mkv"}, FakeWhisper()))
+                self.assertIsNone(transcriber.work_on(self.boat, {"id": "j1", "relativePath": "a.mkv"}, FakeWhisper(), lambda flac: "audio"))
 
             self.assertEqual(logs.output, [f"WARNING:{transcriber.log.name}:a.mkv dropped: {reason}"])
             self.assertEqual([c for c in FakeBoat.calls if c[0].endswith("/fail")], [])

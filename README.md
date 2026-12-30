@@ -514,7 +514,8 @@ center with some of the front left and right, without the surround and LFE. boat
 once (`TRANSCRIPTION_MAX_EXTRACTIONS`), further clients ask again every 10 s until it is their turn. A video is only transcribed in the spoken languages it was queued for
 (`SUBTITLE_LANGUAGES`, English by default, or the language the page is filtered by; those queued before take
 `SUBTITLE_LANGUAGES`): the client listens to five stretches of 30 s of speech spread over the video first and skips it
-when it speaks another language, nothing, or it isn't sure which (below 50 %). A skipped video isn't offered again,
+when it speaks another language, nothing, or it isn't sure which. A language it was queued for only has to be heard with 25 %,
+unless another one is at 80 % or more: whisper takes e.g. Japanese for Korean at times. A skipped video isn't offered again,
 unless the page is filtered by the language it speaks. The client sends a heartbeat every minute and uploads the subtitle when
 done, which boat writes next to the video as `Video.en.srt` (an existing subtitle is never
 replaced). A transcription may take as long as it needs while the heartbeats come; the video of a client silent
