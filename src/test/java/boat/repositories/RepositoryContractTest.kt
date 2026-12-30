@@ -38,7 +38,11 @@ import java.time.temporal.ChronoUnit
 import boat.queue.QueueRepository
 import boat.security.UserRepository
 import boat.transfer.TransferRepository
+import boat.releases.QualityLevel
+import boat.savings.LastSavingsOptions
+import boat.savings.LastSavingsOptionsRepository
 import boat.savings.MongoSavingsStore
+import boat.savings.SavingsOptions
 import boat.savings.SavingsRecord
 import boat.savings.SavingsRepository
 import boat.savings.Suggestion
@@ -87,9 +91,26 @@ internal abstract class RepositoryContractTest {
     // MongoDB keeps milliseconds
     private fun now() = Instant.now().truncatedTo(ChronoUnit.MILLIS)
 
+    private fun savingsStore() = MongoRepositoryFactory(template).let {
+        MongoSavingsStore(it.getRepository(SavingsRepository::class.java), it.getRepository(LastSavingsOptionsRepository::class.java))
+    }
+
+    @Test
+    fun shouldKeepTheLastOptionsOfTheSearchForSmallerVersions() {
+        val store = savingsStore()
+        assertThat(store.lastOptions()).isNull()
+        val options = SavingsOptions(movies = false, series = true, 2160, 720, QualityLevel.ANY, 50, 25)
+
+        store.saveLastOptions(SavingsOptions())
+        store.saveLastOptions(options)
+
+        assertThat(store.lastOptions()).isEqualTo(options)
+        assertThat(template.count(Query(), LastSavingsOptions::class.java)).isEqualTo(1)
+    }
+
     @Test
     fun shouldKeepWhatTheSearchForSmallerVersionsFound() {
-        val store = MongoSavingsStore(MongoRepositoryFactory(template).getRepository(SavingsRepository::class.java))
+        val store = savingsStore()
         val record = SavingsRecord(
             "series-tvdb-1-S2", "{tvdb-1}", "Dobi", null, 2, "Series-Shows/D/Dobi {tvdb-1}/Season 2", 50_000_000_000, "8 episodes", "1080-1080-BALANCED-30", 1080,
             listOf(Suggestion("Dobi.S02.1080p.x265", "magnet:?xt=urn:btih:" + "a".repeat(40), 9_000_000_000, 41_000_000_000, 1080, 80, listOf(1, 2), isPack = true)),

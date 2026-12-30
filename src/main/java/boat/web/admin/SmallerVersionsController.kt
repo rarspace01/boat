@@ -134,19 +134,39 @@ class SmallerVersionsController(
         if (found.isEmpty()) return
         val (hidden, listed) = found.partition { it.hidden }
         val (open, downloaded) = listed.partition { it.openSuggestions().isNotEmpty() }
-        val (onlyEpisodes, whole) = open.partition { it.hasOnlyEpisodes() }
-        val keep = if (options.movies) "SMALL_ALL" else "SMALL_EPISODES"
-        p {
-            b { +"${open.size} movies and seasons have smaller versions, up to ${size(open.sumOf { it.savedBytes })} less." }
-            +" The old files stay after a download. "
-            a(href = "./duplicates?keep=$keep&minimum=${options.minimumHeight}&level=${options.level.name}") { +"Check for duplicates" }
-            +" deletes them once the smaller version is there and good enough."
+        val (current, others) = open.partition { it.optionsKey == options.key }
+        p { b { +"${current.size} movies and seasons have smaller versions, up to ${size(current.sumOf { it.savedBytes })} less." } }
+        duplicatesHint(options)
+        packsFirst(current)
+        others.groupBy { it.optionsKey }.forEach { (key, records) ->
+            val used = SavingsOptions.ofKey(key)
+            section("${records.size} found with other values" + (used?.let { ": ${describe(it)}" } ?: ""), records) {
+                p { +"Not checked with the values of the last search yet." }
+                used?.let { duplicatesHint(it.copy(movies = records.any { record -> record.season == null })) }
+                packsFirst(records)
+            }
         }
-        records(whole)
-        section("${onlyEpisodes.size} seasons without a pack, only single episodes", onlyEpisodes) { records(it) }
         section("${downloaded.size} already downloaded", downloaded) { records(it) }
         section("${hidden.size} hidden", hidden) { all -> all.forEach { p { b { +nameOf(it) }; +" "; hideForm(it, hide = false) } } }
     }
+
+    /** The link opens the check with the rule of the [options], so it keeps what they suggested. */
+    private fun FlowContent.duplicatesHint(options: SavingsOptions) = p {
+        val keep = if (options.movies) "SMALL_ALL" else "SMALL_EPISODES"
+        +"The old files stay after a download. "
+        a(href = "./duplicates?keep=$keep&minimum=${options.minimumHeight}&level=${options.level.name}") { +"Check for duplicates" }
+        +" deletes them once the smaller version is there and good enough."
+    }
+
+    private fun FlowContent.packsFirst(records: List<SavingsRecord>) {
+        val (onlyEpisodes, whole) = records.partition { it.hasOnlyEpisodes() }
+        records(whole)
+        section("${onlyEpisodes.size} seasons without a pack, only single episodes", onlyEpisodes) { records(it) }
+    }
+
+    private fun describe(options: SavingsOptions) =
+        "videos of at least ${options.fromHeight}p, a smaller version of at least ${options.minimumHeight}p, " +
+            "quality ${options.level.label.substringBefore(',')}, saves at least ${options.minimumSavingPercent} %"
 
     /** Also without results: what was checked without finding anything is only searched again after a reset. */
     private fun FlowContent.resetForm(isRunning: Boolean) {

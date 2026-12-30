@@ -51,17 +51,31 @@ data class SavingsRecord(
     fun hasOnlyEpisodes(): Boolean = season != null && suggestions.none { it.isPack }
 }
 
+/** The options of the last run, there is only one. */
+@Document("smaller_versions_options")
+data class LastSavingsOptions(val options: SavingsOptions, @Id val id: String = ID) {
+    companion object {
+        const val ID = "last"
+    }
+}
+
 interface SavingsStore {
     fun all(): List<SavingsRecord>
     fun find(id: String): SavingsRecord?
     fun save(record: SavingsRecord)
     fun delete(ids: Collection<String>)
+
+    /** The options of the last run, null before the first one. */
+    fun lastOptions(): SavingsOptions?
+    fun saveLastOptions(options: SavingsOptions)
 }
 
 interface SavingsRepository : MongoRepository<SavingsRecord, String>
 
+interface LastSavingsOptionsRepository : MongoRepository<LastSavingsOptions, String>
+
 @Component
-class MongoSavingsStore(private val repository: SavingsRepository) : SavingsStore {
+class MongoSavingsStore(private val repository: SavingsRepository, private val optionsRepository: LastSavingsOptionsRepository) : SavingsStore {
     override fun all(): List<SavingsRecord> = repository.findAll()
     override fun find(id: String): SavingsRecord? = repository.findById(id).orElse(null)
     override fun save(record: SavingsRecord) {
@@ -69,4 +83,8 @@ class MongoSavingsStore(private val repository: SavingsRepository) : SavingsStor
     }
 
     override fun delete(ids: Collection<String>) = repository.deleteAllById(ids)
+    override fun lastOptions(): SavingsOptions? = optionsRepository.findById(LastSavingsOptions.ID).orElse(null)?.options
+    override fun saveLastOptions(options: SavingsOptions) {
+        optionsRepository.save(LastSavingsOptions(options))
+    }
 }
