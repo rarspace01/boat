@@ -50,6 +50,16 @@ internal class DuplicateCleanerSpaceSavingTest {
     }
 
     @Test
+    fun `should keep a version below small only at the level very small`() {
+        val large = episode("1080p.h264", video("h264", 1080, 10.0), 3000)
+        val small = episode("1080p.x265", video("hevc", 1080, 2.0), 670)
+        val tiny = episode("1080p.tiny", video("hevc", 1080, 1.5), 500)
+
+        assertThat(decide(SpaceSaving(level = QualityLevel.SMALL), large, small, tiny).keep.file).isEqualTo(large)
+        assertThat(decide(SpaceSaving(level = QualityLevel.VERY_SMALL), large, small, tiny).keep.file).isEqualTo(small)
+    }
+
+    @Test
     fun `should keep the best quality if no version is good enough`() {
         val better = episode("1080p", video("hevc", 1080, 2.0), 200)
         val worse = episode("720p", video("hevc", 720, 1.0), 100)

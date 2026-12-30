@@ -124,6 +124,27 @@ internal class DuplicateControllerTest {
     }
 
     @Test
+    fun shouldMarkTheVersionsBelowTheQualitySmall(@TempDir library: File) {
+        libraryRoot = library.path
+        fun episode(name: String, codec: String, bitrate: Long?) =
+            DuplicateCleaner.Version(File(library, "Series-Shows/A/$name"), VideoInfo(codec, 1920, 1080, bitrate, 2520.0))
+        val group = DuplicateCleaner.DuplicateGroup(
+            "series {tvdb-1} S01E01", episode("kept.mkv", "h264", 10_000_000),
+            listOf(episode("low.mkv", "hevc", 2_000_000), episode("enough.mkv", "hevc", 2_700_000), episode("unknown.mkv", "hevc", null)),
+        )
+        val low = episode("unsure.mkv", "h264", 3_000_000)
+        val unsure = DuplicateCleaner.UnsureGroup("series {tvdb-1} S01E02", listOf(low.file), "different runtimes", listOf(low))
+        every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", listOf(group), listOf(unsure), library)
+
+        val page = page()
+
+        fun lineOf(name: String) = page.substringAfter("Series-Shows/A/$name").substringBefore("<br>")
+        assertThat(lineOf("low.mkv")).contains("⚠ below the quality", "video 2.0 of 2.6 Mbit/s")
+        assertThat(lineOf("unsure.mkv")).contains("⚠ below the quality", "video 3.0 of 4.0 Mbit/s")
+        listOf("kept.mkv", "enough.mkv", "unknown.mkv").forEach { assertThat(lineOf(it)).doesNotContain("⚠") }
+    }
+
+    @Test
     fun shouldNotShowAnAnalysisOfAnotherLibrary(@TempDir library: File, @TempDir otherLibrary: File) {
         // the library moved since the analysis
         val group = DuplicateCleaner.UnsureGroup("movie {tmdb-1}", listOf(File(otherLibrary, "Arapef.mkv")), "different runtimes", emptyList())

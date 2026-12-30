@@ -231,7 +231,8 @@ and kind (`en` and `eng` are the same, forced and SDH subtitles are others), the
 *Keep* chooses the rule of the next analysis. *The best quality* is the one above. The others save space: of the versions
 which are good enough the smallest is kept (one up to 10% larger if its quality is better), for the series only or for the
 movies as well. Good enough is the chosen resolution (1080p unless changed) with the bitrate the picture and codec need
-for the chosen quality. At *balanced* that is for the video alone, without its sound (*small* takes a third off, *high* adds a third):
+for the chosen quality. At *balanced* that is for the video alone, without its sound (*small* takes a third off, *high* adds a third,
+*very small* is 70% of *small*: 2.8 Mbit/s for H.264 and 1.8 for HEVC at 1080p):
 
 | | H.264 | HEVC | AV1 |
 |---|---|---|---|
@@ -240,6 +241,7 @@ for the chosen quality. At *balanced* that is for the video alone, without its s
 | 2160p | 17.0 | 11.0 | 8.5 |
 
 So a good 1080p version wins against a 4K one, its HDR is lost. If no version is good enough the best quality is kept.
+The preview marks every version below *small* with its bitrate and the one *small* needs, whichever rule was chosen.
 Everything else stays as described: dubbed versions, broken and incomplete files, different lengths. It decides all duplicates, also
 those kept on purpose, look at the preview. A group whose smaller version lacks a language of the sound (or doesn't tell it) has a warning and isn't ticked.
 
@@ -287,8 +289,8 @@ TMDB/TVDB id in their path and specials are listed, but can't be queued.
 
 *Smaller versions* in the admin panel searches the torrents for smaller releases of what the library has, if `RCLONEDIR`
 is a local folder and `ffprobe` is there. It looks at movies and/or series with a TMDB/TVDB id, whose video has at least
-1080p or 4K. To choose are the least resolution of the smaller version (720p, 1080p, 4K), its quality (*small*,
-*balanced*, *high*, as in the re-encode estimate), how much it has to save at least, and how many searches a batch has.
+1080p or 4K. To choose are the least resolution of the smaller version (720p, 1080p, 4K), its quality (*very small*, *small*,
+*balanced*, *high*, as in the duplicates), how much it has to save at least, and how many searches a batch has.
 
 A large library would take days, so it works in batches: the largest movies and seasons are read first, and what can save
 the most is searched first. The results are shown while it runs. The next batch goes on where the last one ended, also
