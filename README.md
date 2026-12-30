@@ -245,8 +245,8 @@ for the chosen quality. At *balanced* that is for the video alone, without its s
 | 1080p | 6.0 | 3.9 | 3.0 |
 | 2160p | 17.0 | 11.0 | 8.5 |
 
-*Any* needs no bitrate at all, only the resolution: the most efficient codec is kept (AV1 before HEVC before VP9 before H.264 before the
-older ones), of that the smallest file, however bad it looks. A larger AV1 file therefore wins against a smaller HEVC one.
+*Any* needs no bitrate at all, only the resolution: the smallest file is kept, however bad it looks. Of those which are at most
+10% larger the most efficient codec wins (AV1 before HEVC before VP9 before H.264 before the older ones).
 
 So a good 1080p version wins against a 4K one, its HDR is lost. If no version is good enough the best quality is kept.
 The preview marks every version below the chosen quality with its bitrate and the one it needs. Where no quality counts (*the best
@@ -309,8 +309,7 @@ once are left out until *Check for duplicates* has cleaned them up.
 
 A release is suggested if its name tells the resolution, if it is smaller by the chosen part, and if its size gives
 enough bitrate for the length TMDB/TVDB tell (else the one of the file). Its codec counts: HEVC needs less than H.264, a
-name without a codec counts as H.264. With *any* everything from 0.5 Mbit/s on is enough, the better codec comes first also for movies,
-and a release with a less efficient codec than the old file is left out. The biggest saving comes first, of a series the cached releases, then AV1 before H.265 before H.264, then the biggest saving; a release with a ⚠ (another year, a pack without
+name without a codec counts as H.264. With *any* everything from 0.5 Mbit/s on is enough. The biggest saving comes first, of a series the cached releases, then AV1 before H.265 before H.264, then the biggest saving; a release with a ⚠ (another year, a pack without
 some of the episodes) last. A 4K version can be replaced by 1080p, HDR is lost then. The page doesn't tell which files
 have HDR, nor the language of a release: look at the name before you download it.
 

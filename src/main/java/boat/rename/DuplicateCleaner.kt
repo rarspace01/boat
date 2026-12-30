@@ -70,7 +70,7 @@ import kotlin.math.pow
  * official runtime doesn't help there, all episodes have about the same one. Such a group is [UnsureGroup].
  *
  * With [spaceSaving] the smallest version which is good enough ([SpaceSaving.isGoodEnough]) stays instead of the best one,
- * among those of about its size ([SpaceSaving.SIMILAR_SIZE]) the best. At [SpaceSaving.isAnyQuality] it is the smallest of the most efficient codec. Everything above on dubbed, broken, incomplete and
+ * among those of about its size ([SpaceSaving.SIMILAR_SIZE]) the best. At [SpaceSaving.isAnyQuality] of those it is the one with the most efficient codec. Everything above on dubbed, broken, incomplete and
  * undecided files stays as it is, and without a version which is good enough the best one stays. A movie which is there
  * whole and in parts is always decided by the quality.
  *
@@ -425,8 +425,8 @@ class DuplicateCleaner(
         // a dubbed version never wins against an original one
         val goodEnough = byQuality.filter { it.dubbedIn == null }.ifEmpty { byQuality }.filter { rule.isGoodEnough(it.info) }
         val smallest = goodEnough.minOfOrNull { it.size } ?: return byQuality
-        val keep = if (rule.isAnyQuality) goodEnough.minWith(compareBy({ VideoBitrates.efficiency(it.info.codec) }, { it.size }))
-        else goodEnough.first { it.size <= smallest * (1 + SpaceSaving.SIMILAR_SIZE) }
+        val similar = goodEnough.filter { it.size <= smallest * (1 + SpaceSaving.SIMILAR_SIZE) }
+        val keep = if (rule.isAnyQuality) similar.minWith(compareBy({ VideoBitrates.efficiency(it.info.codec) }, { it.size })) else similar.first()
         return listOf(keep) + (byQuality - keep)
     }
 

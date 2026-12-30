@@ -288,8 +288,6 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   less, then the duplicate cleanup, which reads the file, can decide against it and keeps the old one.
 - The default quality is *small*, for the movies as well, as a run has only one. The suggestions of a series are sorted like the queue
   takes them (cached, codec, size), those of a movie by the saving alone.
-- At the quality *any* the codec comes before the size, in the suggestions and in the duplicate cleanup: a larger AV1 file stays against
-  a smaller HEVC one. What the cleanup would delete again (a less efficient codec) isn't suggested.
 - A download never replaces a file by itself (`QualityUpgrade.isSmaller`), unlike one for a better quality. If the upload
   can't tell whether the name is taken, it fails and is tried again. Nothing is queued again for it either: the queue
   would take a large release.
