@@ -185,6 +185,7 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `IDLE_EXIT_ATTEMPTS` | `0` | the client ends once boat had no video that many times in a row (`POLL_SECONDS` apart); 0: it runs until stopped. Leave it unset with a Docker restart policy, which starts it again. `modal_transcriber.py` sets 3 |
 | `UNREACHABLE_EXIT_SECONDS` | `300` | it ends as well after that long without reaching boat, only with `IDLE_EXIT_ATTEMPTS` above 0 |
 | `PREFETCH` | `auto` | `on` or `off`: fetch the sound of the next video and find its speech (on the cpu) while one is transcribed, auto is on with a gpu (it would wait for boat to read the video otherwise) and off on a cpu; it holds a second video's sound, about 0.5 GB more memory for a two hour film |
+| `GPU_LOG_SECONDS` | `60` | how often the log tells how busy each NVIDIA gpu was, its memory and how busy the cpu was; `0`: never. Often idle with a cpu which isn't busy: the gpu has room for more |
 | `GPU_CLIENTS` | all | with several gpus the client works on each as a client of its own, `CLIENT_NAME-gpu0`, `-gpu1` …; this many gpus at most |
 
 boat reads the whole video to extract its sound, three at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`); a client which has to wait for its turn keeps its

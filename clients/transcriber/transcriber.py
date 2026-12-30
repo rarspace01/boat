@@ -23,8 +23,10 @@ Settings (environment):
   IDLE_EXIT_ATTEMPTS  ends the client once boat had no video that many times in a row, default 0: it runs until stopped
   UNREACHABLE_EXIT_SECONDS  with IDLE_EXIT_ATTEMPTS: ends it after that long without reaching boat, default 300
   PREFETCH          auto (default: on with a gpu), on or off: fetch the sound of the next video while transcribing
+  GPU_LOG_SECONDS   how often the log tells how busy the NVIDIA gpus and the cpu were, default 60, 0: never
   GPU_CLIENTS       with several gpus a client works on each, as CLIENT_NAME-gpu0, -gpu1 ...; this many at most (default all)
 """
+import atexit
 import base64
 import bisect
 import ctypes
@@ -37,6 +39,7 @@ import os
 import re
 import signal
 import socket
+import subprocess
 import threading
 import time
 import urllib.error
@@ -988,6 +991,69 @@ def run(boat, whisper, poll_seconds, running, decode=None, prefetch=False, idle_
             log.info("stopped, %s is left to another client", left.job["relativePath"])
 
 
+def log_gpus(run=subprocess.run):
+    """Logs the NVIDIA gpus of the machine, also those CTranslate2 can't use; nothing without nvidia-smi."""
+    try:
+        listed = run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        log.debug("no nvidia-smi: %s", error)
+        return
+    for line in (listed.stdout or listed.stderr).strip().splitlines():
+        log.info("%s", line)
+
+
+def cpu_times():
+    """(busy, all) ticks of all cores since the machine started, None where /proc doesn't tell (not Linux)."""
+    try:
+        with open("/proc/stat") as stat:
+            ticks = [int(value) for value in stat.readline().split()[1:9]]
+        # the 4th and 5th are idle and waiting for a disk
+        return sum(ticks) - ticks[3] - ticks[4], sum(ticks)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def cpu_text(before, after):
+    """", cpu 35 % of 4 cores" between two cpu_times()."""
+    if not before or not after or after[1] <= before[1]:
+        return ""
+    return f", cpu {100 * (after[0] - before[0]) / (after[1] - before[1]):.0f} % of {os.cpu_count()} cores"
+
+
+def log_gpu_use(lines, seconds, clock=time.monotonic, cpu=cpu_times):
+    """Logs every [seconds] how busy each gpu was: [lines] are "index, use in %, memory in MB" of nvidia-smi, one a second for
+    each gpu. The mean alone doesn't tell a gpu which is half busy from one which waits half of the time."""
+    samples, started, cpu_before = {}, clock(), cpu()
+    for line in lines:
+        try:
+            index, use, memory = (int(value) for value in line.split(","))
+        except ValueError:
+            continue  # "[N/A]", or an error of the driver
+        samples.setdefault(index, []).append((use, memory))
+        if clock() - started < seconds:
+            continue
+        cpu_now = cpu()
+        for gpu, values in sorted(samples.items()):
+            uses = [use for use, _ in values]
+            log.info("gpu %d busy %.0f %% on average, idle (below 10 %%) %.0f %% of the time, full (from 90 %%) %.0f %%, %.1f GB used%s",
+                     gpu, sum(uses) / len(uses), 100 * sum(use < 10 for use in uses) / len(uses),
+                     100 * sum(use >= 90 for use in uses) / len(uses), max(memory for _, memory in values) * 1.048576 / 1000,
+                     cpu_text(cpu_before, cpu_now))
+        samples, started, cpu_before = {}, clock(), cpu_now
+
+
+def watch_gpus(seconds, start=subprocess.Popen):
+    """log_gpu_use() in the background until the client ends, nothing without nvidia-smi."""
+    try:
+        watched = start(["nvidia-smi", "--query-gpu=index,utilization.gpu,memory.used", "--format=csv,noheader,nounits", "-l", "1"],
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError as error:
+        log.debug("no nvidia-smi: %s", error)
+        return
+    atexit.register(watched.terminate)
+    threading.Thread(target=log_gpu_use, args=(watched.stdout, seconds), name="gpu use", daemon=True).start()
+
+
 def prefetch_wanted(device):
     """PREFETCH: on, off or auto (default), which fetches ahead on a gpu: there a video is transcribed in about the time
     boat takes to read it, a cpu is so much slower that the wait for the sound hardly counts."""
@@ -1001,6 +1067,7 @@ def prefetch_wanted(device):
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    log_gpus()
     device = os.environ.get("WHISPER_DEVICE", "auto")
     if device == "auto":
         device = auto_device()
@@ -1030,6 +1097,9 @@ def main():
                for boat, whisper, index in workers]
     for thread in threads:
         thread.start()
+    gpu_log_seconds = int(os.environ.get("GPU_LOG_SECONDS") or 60)
+    if device == "cuda" and gpu_log_seconds > 0:
+        watch_gpus(gpu_log_seconds)
     # joined with a timeout, so that the main thread still takes the signals
     while any(thread.is_alive() for thread in threads):
         for thread in threads:

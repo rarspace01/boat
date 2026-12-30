@@ -607,6 +607,27 @@ class TranscriberTest(unittest.TestCase):
         self.assertIn("sees no gpu", logs.output[0])
         self.assertIn("no CUDA driver", logs.output[1])
 
+    def test_logs_how_busy_the_gpus_and_the_cpu_were(self):
+        lines = ["0, 0, 3800", "1, 100, 3000", "0, 100, 4000", "1, [N/A], 0", "1, 100, 3000", "0, 50, 1"]
+        times = iter([0, 1, 2, 3, 60, 60, 61])
+        ticks = iter([(100, 1000), (150, 1200)])
+        with self.assertLogs(transcriber.log, "INFO") as logs, mock.patch.object(transcriber.os, "cpu_count", lambda: 4):
+            transcriber.log_gpu_use(lines, 60, lambda: next(times), lambda: next(ticks))
+        self.assertEqual([line.split(":", 2)[2] for line in logs.output], [
+            "gpu 0 busy 50 % on average, idle (below 10 %) 50 % of the time, full (from 90 %) 50 %, 4.2 GB used, cpu 25 % of 4 cores",
+            "gpu 1 busy 100 % on average, idle (below 10 %) 0 % of the time, full (from 90 %) 100 %, 3.1 GB used, cpu 25 % of 4 cores"])
+        self.assertEqual(transcriber.cpu_text(None, (1, 2)), "")
+
+    def test_lists_the_gpus_and_goes_on_without_nvidia_smi(self):
+        with self.assertLogs(transcriber.log, "INFO") as logs:
+            transcriber.log_gpus(lambda *args, **options: mock.Mock(stdout="GPU 0: Tesla T4\nGPU 1: Tesla T4\n"))
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn("GPU 1: Tesla T4", logs.output[1])
+        missing = mock.Mock(side_effect=FileNotFoundError("nvidia-smi"))
+        with self.assertNoLogs(transcriber.log, "INFO"):
+            transcriber.log_gpus(missing)
+            transcriber.watch_gpus(60, missing)
+
     def test_runs_a_client_on_each_gpu(self):
         self.assertEqual(transcriber.gpu_clients("pc", "cpu", 0, None), [("pc", 0)])
         self.assertEqual(transcriber.gpu_clients("pc", "cuda", 1, None), [("pc", 0)])
