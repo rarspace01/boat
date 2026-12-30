@@ -84,6 +84,17 @@ class SubtitleQueuesController(
         return seeOther("./subtitleQueues?message=" + urlEncode(message))
     }
 
+    /** Queues the videos again which were skipped although the client wasn't sure of their language. */
+    @PostMapping("/transcribeUnsure")
+    fun transcribeUnsure(authentication: Authentication? = null): ResponseEntity<Void> {
+        val unsure = transcriptions.unsure()
+        val added = transcriptions.enqueueUnsure(unsure)
+        logger.info("{} videos skipped with an unsure language queued for transcription (admin {})", added, authentication?.name)
+        val left = unsure.size - added
+        val message = "$added video(s) queued for transcription" + if (left > 0) ", $left not: they have a subtitle by now or are gone" else ""
+        return seeOther("./subtitleQueues?message=" + urlEncode(message))
+    }
+
     private fun FlowContent.action(action: String, text: String) {
         form(action = "./$action", method = FormMethod.post) {
             style = "display:inline"
@@ -156,6 +167,8 @@ class SubtitleQueuesController(
         if (transcriptions.count(TranscriptionState.QUEUED) + failed > 0) action("clearTranscriptions", "Clear the queue")
         val untried = transcriptions.untried(downloads.rejectedLanguages()).size
         if (untried > 0) action("transcribeRejected", "Transcribe the $untried videos whose downloaded subtitle didn't fit")
+        val unsure = transcriptions.unsure().size
+        if (unsure > 0) action("transcribeUnsure", "Listen again to the $unsure videos skipped with an unsure language")
         records("Next:", transcriptions.firstQueued(ROWS), "Languages") { record ->
             record.languages.joinToString(", ").ifEmpty { "as set" } + (record.error?.let { ", again after: $it" } ?: "")
         }

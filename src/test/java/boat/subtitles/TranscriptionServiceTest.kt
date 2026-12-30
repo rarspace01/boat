@@ -375,6 +375,46 @@ internal class TranscriptionServiceTest {
     }
 
     @Test
+    fun `should listen once more to the videos skipped with an unsure language`() {
+        val languages = SpokenLanguages(InMemorySpokenLanguageStore(), { it.run() })
+        fun service() = TranscriptionService(store, { library }, { true }, { now }, spokenLanguages = languages)
+        val service = service()
+        fun skip(name: String, language: String?, reason: String? = null, probability: Double? = null) {
+            video("Movies/$name/$name.mkv")
+            service.enqueue(listOf("Movies/$name/$name.mkv"), listOf("ja"), followSpoken = true)
+            val claim = service.claim("anna/pc")!!
+            service.video(claim.id, "anna/pc")
+            service.skip(claim.id, "anna/pc", language, reason, probability)
+        }
+        skip("Kebi", null, "not sure which language it speaks (ko 45 %, ja 40 %)")
+        skip("Dobi", "ko", probability = 0.59)
+        skip("Kolu", "ko", probability = 0.95)
+        skip("Arapef", null, "no speech found")
+        skip("Gone", "ko", probability = 0.6)
+        File(library, "Movies/Gone/Gone.mkv").delete()
+        skip("Subbed", "ko", probability = 0.6)
+        File(library, "Movies/Subbed/Subbed.ja.srt").writeText("x")
+        // skipped without a client: its language is known
+        video("Movies/Kolu/Kolu.mkv").copyTo(File(library, "Movies/Kolu/Copy.mkv"))
+        service.enqueue(listOf("Movies/Kolu/Copy.mkv"), listOf("ja"))
+        assertThat(service.claim("anna/pc")).isNull()
+
+        // also after a restart
+        val restarted = service()
+        assertThat(restarted.unsure().map { File(it.relativePath).name }).containsExactlyInAnyOrder("Kebi.mkv", "Dobi.mkv", "Gone.mkv", "Subbed.mkv")
+        assertThat(restarted.enqueueUnsure()).isEqualTo(2)
+
+        val again = restarted.claim("anna/pc")!!
+        assertThat(again.languages).containsExactly("ja")
+        assertThat(restarted.status(again.relativePath)!!.followSpoken).isTrue()
+        restarted.skip(again.id, "anna/pc", "ko", probability = 0.6)
+        assertThat(restarted.complete(restarted.claim("anna/pc")!!.id, "anna/pc", srt, "ja")).isInstanceOf(TranscriptionService.Result.Written::class.java)
+        // not a third time
+        assertThat(restarted.unsure().map { File(it.relativePath).name }).containsExactlyInAnyOrder("Gone.mkv", "Subbed.mkv")
+        assertThat(restarted.enqueueUnsure()).isEqualTo(0)
+    }
+
+    @Test
     fun `should not write the subtitle of a client which transcribed another language`() {
         video("Movies/Kebi/Kebi.mkv")
         val service = service()
