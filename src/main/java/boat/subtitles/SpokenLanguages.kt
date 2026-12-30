@@ -168,6 +168,9 @@ class SpokenLanguages internal constructor(
         }
     }
 
+    /** Whether a language is kept for the file with this [hash], without reading any file. */
+    fun isKnown(hash: String): Boolean = records[hash]?.language != null
+
     /** The language heard in [video] before, whatever its name was then. Null if it isn't known. [hash] saves reading it. */
     fun of(video: File, hash: String? = null): String? {
         if (records.isEmpty() || !video.isFile) return null

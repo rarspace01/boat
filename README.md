@@ -526,7 +526,8 @@ once (`TRANSCRIPTION_MAX_EXTRACTIONS`), further clients ask again every 10 s unt
 `SUBTITLE_LANGUAGES`): the client listens to five stretches of 30 s of speech spread over the video first and skips it
 when it speaks another language, nothing, or it isn't sure which. A language it was queued for only has to be heard with 25 %,
 unless another one is at 80 % or more: whisper takes e.g. Japanese for Korean at times. A skipped video isn't offered again,
-unless the page is filtered by the language it speaks. The client sends a heartbeat every minute and uploads the subtitle when
+unless the page is filtered by the language it speaks. Those the client wasn't sure of (below 80 %) can be queued once more, in the
+languages they were queued for, with a button on *Subtitle queues*, e.g. after an update of the client. The client sends a heartbeat every minute and uploads the subtitle when
 done, which boat writes next to the video as `Video.en.srt` (an existing subtitle is never
 replaced). A transcription may take as long as it needs while the heartbeats come; the video of a client silent
 for 10 minutes is queued again (checked every minute; after 3 minutes if the client is back but doesn't work on it any more), after 3 tries the video counts as failed. It needs a local library (RCLONEDIR a folder,

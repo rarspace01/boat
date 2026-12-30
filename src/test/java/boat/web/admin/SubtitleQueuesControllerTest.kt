@@ -76,6 +76,19 @@ internal class SubtitleQueuesControllerTest {
     }
 
     @Test
+    fun `should queue the videos skipped with an unsure language again`() {
+        File(library, "Movies/K/Kebi.mkv").apply { parentFile.mkdirs(); writeText("x") }
+        transcriptions.enqueue(listOf("Movies/K/Kebi.mkv", "Movies/G/Gone.mkv"))
+        repeat(2) { transcriptions.skip(transcriptions.claim("anna/pc")!!.id, "anna/pc", null, "not sure which language it speaks (ko 40 %)") }
+        assertThat(controller.subtitleQueuesPage()).contains("./transcribeUnsure", "Listen again to the 2 videos skipped with an unsure language")
+
+        val location = java.net.URLDecoder.decode(controller.transcribeUnsure().headers.location.toString(), "UTF-8")
+
+        assertThat(location).contains("1 video(s) queued for transcription, 1 not")
+        assertThat(transcriptions.firstQueued(5).map { it.relativePath }).containsExactly("Movies/K/Kebi.mkv")
+    }
+
+    @Test
     fun `should come back to the queues from their buttons`() {
         assertThat(SubtitleCheckController.back(null, SubtitleCheckController.FROM_QUEUES)).isEqualTo("./subtitleQueues")
         assertThat(SubtitleCheckController.back("ger", null)).isEqualTo("./subtitles?language=de")
