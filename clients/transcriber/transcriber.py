@@ -17,6 +17,8 @@ Settings (environment):
   WHISPER_BATCH     how many stretches of up to 30 s of speech are transcribed at once, default auto: with cuda
                     as many as fit into the free gpu memory (16 at most), 1 on a cpu (one after the other, each knows
                     the text before it); not for mlx
+  WHISPER_COMPARE   for that many videos after the start the log tells how the batch differs from one after the other, and
+                    what a more sensitive voice detection finds (takes several times as long), default 0
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
   IDLE_EXIT_ATTEMPTS  ends the client once boat had no video that many times in a row, default 0: it runs until stopped
   UNREACHABLE_EXIT_SECONDS  with IDLE_EXIT_ATTEMPTS: ends it after that long without reaching boat, default 300
@@ -26,6 +28,7 @@ Settings (environment):
 import base64
 import bisect
 import ctypes
+import difflib
 import http.client
 import io
 import json
@@ -64,6 +67,10 @@ MAX_COMPRESSION_RATIO = 2.4
 MIN_LOG_PROBABILITY = -1.0
 # so much speech without text at the end of a stretch: whisper stopped too early, the rest is transcribed again
 MAX_UNHEARD_SECONDS = 2.0
+# WHISPER_COMPARE: the threshold of the more sensitive voice detection (faster-whisper takes 0.5), and how many lines of
+# each difference are logged
+SENSITIVE_VAD_THRESHOLD = 0.3
+COMPARED_LINES = 10
 # below that (the mean of the stretches) the language counts as unsure and the video is skipped
 MIN_LANGUAGE_PROBABILITY = 0.5
 # whisper takes some languages for another one (Japanese for Korean): a video is transcribed in a language boat wants if
@@ -427,6 +434,43 @@ def free_gpu_memory(index=0, load=ctypes.CDLL):
     return None
 
 
+def without_counterpart(segments, others):
+    """Those of the (start, end, text) [segments] during which none of the [others] is shown."""
+    return [segment for segment in segments if segment[2].strip()
+            and not any(min(segment[1], other[1]) > max(segment[0], other[0]) for other in others if other[2].strip())]
+
+
+def alike(segments, others, part_seconds=300):
+    """How much of the text is the same in both, 0 to 1, whatever the punctuation. Compared in parts of the video, so text
+    at another time doesn't count."""
+    def parts(lines):
+        texts = {}
+        for start, _, text in lines:
+            part = int(start // part_seconds)
+            texts[part] = texts.get(part, "") + "".join(letter for letter in text.lower() if letter.isalnum())
+        return texts
+
+    ours, theirs = parts(segments), parts(others)
+    same = total = 0
+    for part in ours.keys() | theirs.keys():
+        one, other = ours.get(part, ""), theirs.get(part, "")
+        same += 2 * sum(block.size for block in difflib.SequenceMatcher(None, one, other, autojunk=False).get_matching_blocks())
+        total += len(one) + len(other)
+    return same / total if total else 1.0
+
+
+def characters(segments):
+    return sum(len(text.strip()) for _, _, text in segments)
+
+
+def log_lines(what, segments):
+    """The first COMPARED_LINES of the [segments] with their times, to listen to them in the video."""
+    for start, _, text in segments[:COMPARED_LINES]:
+        log.info("  %s %s %s", what, timestamp(start)[:8], text.strip())
+    if len(segments) > COMPARED_LINES:
+        log.info("  %s: %d more lines", what, len(segments) - COMPARED_LINES)
+
+
 def batch_size(device, setting, free_memory=lambda: None):
     """WHISPER_BATCH if it is a number, else 1 (one after the other) on a cpu and with cuda as many as fit into the
     free_memory() left by the model, DEFAULT_GPU_BATCH if that isn't known."""
@@ -501,13 +545,14 @@ class Whisper:
         self.batch = batch_size(device, os.environ.get("WHISPER_BATCH"), lambda: free_gpu_memory(index))
         if self.batch > 1:
             log.info("transcribing %d stretches at once", self.batch)
+        self.compare = int(os.environ.get("WHISPER_COMPARE") or 0)
 
-    def prepare(self, audio):
+    def prepare(self, audio, **options):
         """The Sound detect() and transcribe() take; needs no gpu, so it is done while another video is transcribed."""
         if self.batch == 1:
-            return find_speech(audio)
+            return find_speech(audio, **options)
         # cut at short pauses too: each stretch transcribed at once has to end between words
-        return find_speech(audio, max_speech_duration_s=MAX_WINDOW_SAMPLES / SAMPLING_RATE, min_silence_duration_ms=160)
+        return find_speech(audio, max_speech_duration_s=MAX_WINDOW_SAMPLES / SAMPLING_RATE, min_silence_duration_ms=160, **options)
 
     def detect(self, sound):
         """The spoken_languages() of the speech of [sound], heard in a few stretches spread over it (the start alone may
@@ -521,6 +566,20 @@ class Whisper:
                  len(sound.audio) / SAMPLING_RATE / 60, len(speech) / SAMPLING_RATE / 60)
         if not len(speech):
             return []
+        started = time.monotonic()
+        segments = self._transcribe(sound, speech, language, keep_going)
+        if self.compare > 0 and self.batch > 1:
+            self.compare -= 1
+            try:
+                self._compare(sound, segments, time.monotonic() - started, language, keep_going)
+            except NotOurs:
+                raise
+            except Exception:
+                # the subtitle is there already
+                log.exception("the comparison failed")
+        return segments
+
+    def _transcribe(self, sound, speech, language, keep_going):
         while self.batch > 1:
             try:
                 return in_video(sound.chunks, self._at_once(speech, speech_windows(sound.chunks), language, keep_going))
@@ -530,6 +589,26 @@ class Whisper:
                 self.batch //= 2
                 log.warning("the gpu has too little memory, transcribing %d at once from now on: %s", self.batch, error)
         return in_video(sound.chunks, self._one_by_one(speech, language, keep_going))
+
+    def _compare(self, sound, segments, seconds, language, keep_going):
+        """Logs how the [segments] of the batch differ from the video transcribed one after the other, as without a batch,
+        and what a more sensitive voice detection adds to them. The subtitle stays the one of the batch."""
+        started = time.monotonic()
+        plain = find_speech(sound.audio)
+        plain_segments = in_video(plain.chunks, self._one_by_one(plain.speech(), language, keep_going)) if plain.chunks else []
+        missing, added = without_counterpart(plain_segments, segments), without_counterpart(segments, plain_segments)
+        log.info("compared: batch %.0f s, %d characters; one by one %.0f s, %d characters; %.0f %% of the text alike, "
+                 "%d lines only one by one, %d only in the batch", seconds, characters(segments), time.monotonic() - started,
+                 characters(plain_segments), 100 * alike(segments, plain_segments), len(missing), len(added))
+        log_lines("only one by one", missing)
+        log_lines("only in the batch", added)
+
+        sensitive = self.prepare(sound.audio, threshold=SENSITIVE_VAD_THRESHOLD)
+        speech = sensitive.speech()
+        more = without_counterpart(self._transcribe(sensitive, speech, language, keep_going) if len(speech) else [], segments)
+        log.info("compared: a more sensitive voice detection finds %.0f s of speech instead of %.0f s, %d more lines, %d characters",
+                 len(speech) / SAMPLING_RATE, len(sound.speech()) / SAMPLING_RATE, len(more), characters(more))
+        log_lines("only when more sensitive", more)
 
     def _one_by_one(self, speech, language, keep_going, **options):
         segments, _ = self.model.transcribe(speech, language=language, beam_size=5, **options)

@@ -180,6 +180,7 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `WHISPER_COMPUTE` | `int8` on a cpu, `float16` on a gpu | |
 | `WHISPER_THREADS` | all cores | |
 | `WHISPER_BATCH` | `auto` | how many stretches of up to 30 s of speech are transcribed at once: auto takes as many as fit into the gpu memory free once the model is loaded (0.5 GB each and 1 GB to spare, 16 at most; 8 if the driver doesn't tell) and `1` on a cpu. `1`: one after the other, each knows the text before it. A number is taken as it is; either is halved when the memory runs out. Not for `mlx` |
+| `WHISPER_COMPARE` | `0` | for that many videos after the start the log tells how the batch differs from one after the other: the time, how much of the text is alike and the lines only one of them has, with their times to listen to them; and the lines a more sensitive voice detection adds. The subtitle stays the one of the batch. Takes several times as long, only with a batch |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |
 | `IDLE_EXIT_ATTEMPTS` | `0` | the client ends once boat had no video that many times in a row (`POLL_SECONDS` apart); 0: it runs until stopped. Leave it unset with a Docker restart policy, which starts it again. `modal_transcriber.py` sets 3 |
 | `UNREACHABLE_EXIT_SECONDS` | `300` | it ends as well after that long without reaching boat, only with `IDLE_EXIT_ATTEMPTS` above 0 |
