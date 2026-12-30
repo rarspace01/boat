@@ -45,6 +45,7 @@ class QueueProcessor(
     var onTransferAdded: () -> Unit = {}
 
     private val seriesReleases = SeriesReleases(mediaProxyService)
+    private val seriesRanking = SeriesRanking(mediaProxyService)
 
     private fun defer(mediaItem: MediaItem, until: Instant) {
         deferredEntries[QueueEntry.idOf(mediaItem)] = until
@@ -170,7 +171,10 @@ class QueueProcessor(
             }
             val complete = if (season != null && episode == null) completeSeasonPacks(torrents, remoteMediaId, season) else torrents
             val upgrade = minimumHeight?.let { QualityUpgrade(it, episode?.let(::listOf)) }
-            var result = commands.addQueuedTorrentToTransfer(complete, remoteMediaId, mediaType, season, upgrade)
+            // of a series the smallest good enough one, not the one with the highest bitrate
+            val seriesYear = matchedMediaItem.year
+            val ranked = if (season != null) seriesBestFirst(complete, remoteMediaId, season, episode, torrentSearchString, seriesYear, minimumHeight) else complete
+            var result = commands.addQueuedTorrentToTransfer(ranked, remoteMediaId, mediaType, season, upgrade)
             if (result == QueuedTorrentResult.NothingDownloadable && season != null && episode != null) {
                 // the season pack has the episode too, the upload leaves out the episodes the library has
                 val packSearchString = cleanedTitle + " S%02d".format(season)
@@ -185,7 +189,8 @@ class QueueProcessor(
                 val packUpgrade = minimumHeight?.let { height ->
                     QualityUpgrade(height, (otherEpisodesOfTheSeason(mediaItem, season).filter { it.minimumHeight != null }.mapNotNull { it.episode } + episode).sorted())
                 }
-                result = commands.addQueuedTorrentToTransfer(packsWithEpisode(packs, season, episode), remoteMediaId, mediaType, season, packUpgrade)
+                val rankedPacks = seriesBestFirst(packsWithEpisode(packs, season, episode), remoteMediaId, season, null, packSearchString, seriesYear, minimumHeight)
+                result = commands.addQueuedTorrentToTransfer(rankedPacks, remoteMediaId, mediaType, season, packUpgrade)
                 if (result is QueuedTorrentResult.Added) {
                     logger.info("no torrent found for [{}], took the season pack [{}] instead", torrentSearchString, result.torrent.name)
                     removeOtherEpisodesOfTheSeason(mediaItem, season, result.torrent)
@@ -246,6 +251,14 @@ class QueueProcessor(
         TorrentRating.isTooSmall(torrent.releaseName, torrent.sizeInMB) || TorrentRating.isFullDisc(torrent.releaseName) ||
             TorrentRating.isEarlyRelease(torrent.releaseName, searchString) ||
             TorrentRating.yearMatchOf(torrent.releaseName, year) == TorrentRating.YearMatch.MISMATCH
+
+    /** The [torrents] of a [season], or of its [episode], in the order of [SeriesRanking.bestFirst]. */
+    private fun seriesBestFirst(
+        torrents: List<SearchHit>, remoteMediaId: String?, season: Int, episode: Int?, searchString: String, year: Int?, minimumHeight: Int?,
+    ): List<SearchHit> {
+        if (torrents.size < 2) return torrents
+        return SeriesRanking.bestFirst(torrents, seriesRanking.seasonOf(remoteMediaId, season), episode, searchString, year, minimumHeight)
+    }
 
     /** The releases, null if none is left and some were left out because TMDB/TVDB couldn't tell the names of the series. */
     private fun SeriesReleases.Found.orNullIfUnknown(): List<SearchHit>? = releases.takeUnless { it.isEmpty() && namesUnknown }

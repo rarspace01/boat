@@ -164,6 +164,13 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   re-encode estimate). More is no better, and from 1.5 times on it is rated down, so a remux comes behind a good encode, also
   one of a lower resolution. The length is assumed (2 hours, 45 minutes an episode), looking it up would slow the search down.
   The episodes of a season are only known if a hoster lists the files of a pack, without that no pack is too large.
+- For a season or an episode of a series the rating doesn't decide, `SeriesRanking` does, in the queue and on the search page (which
+  recommends its first one): at least *small* quality, at least 1080p, cached, the more efficient codec, then the smallest. The rating would take the highest
+  bitrate. 1080p comes before cached and small on purpose, else the smallest would always be SD. The lengths are those of TVDB, else 45
+  minutes. If nothing reaches *small*, the best rated is taken: a missing season in poor quality is better than none. Only TorBox
+  lists the files of a pack, so whether another one is complete is unknown; it comes behind a proven one of the same codec.
+  A whole series without a season and movies still go by the rating.
+- In the search for a season or an episode its releases are never cut from the list (`cutToTheBest`), the small ones would be the first to go.
 - AllDebrid never counts as having a torrent cached: it has no cache check, and probing by uploading magnets ran into
   its limit of magnets and blocked the real uploads.
 - Tracker stats are optional: `TorrentInfoService` only asks the first tracker of the list. Hashes it doesn't know get
@@ -272,6 +279,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   a higher bitrate up to high quality, the small ones would be the ones which are cut.
 - The bitrate of a release is a guess by its size, with 500 kbit/s for the sound. With several sound tracks the video has
   less, then the duplicate cleanup, which reads the file, can decide against it and keeps the old one.
+- The default quality is *small*, for the movies as well, as a run has only one. The suggestions of a series are sorted like the queue
+  takes them (cached, codec, size), those of a movie by the saving alone.
 - A download never replaces a file by itself (`QualityUpgrade.isSmaller`), unlike one for a better quality. If the upload
   can't tell whether the name is taken, it fails and is tried again. Nothing is queued again for it either: the queue
   would take a large release.

@@ -74,6 +74,13 @@ class MediaProxyService(
     fun airedEpisodes(remoteMediaId: String, today: LocalDate = LocalDate.now()): Set<Pair<Int, Int>>? =
         airedEpisodes(theMovieDataBaseService, theTVDBService, remoteMediaId, today)
 
+    /** The lengths in minutes by episode of a [season] of the series [remoteMediaId], numbered like [airedEpisodes], empty if unknown. */
+    fun episodeRuntimes(remoteMediaId: String, season: Int): Map<Int, Int> {
+        val (provider, id) = REMOTE_MEDIA_ID_PATTERN.matchEntire(remoteMediaId.trim())?.destructured ?: return emptyMap()
+        val tvdbId = if (provider.lowercase() == "tvdb") id else theMovieDataBaseService.tvdbIdOfSeries(id) ?: return emptyMap()
+        return theTVDBService.episodeRuntimes(tvdbId, season)
+    }
+
     /** All listed episodes of the series [remoteMediaId], aired or not, see [Companion.episodeTable]. */
     fun episodeTable(remoteMediaId: String): List<TheTVDBService.EpisodeNumbers>? =
         episodeTable(theMovieDataBaseService, theTVDBService, remoteMediaId)

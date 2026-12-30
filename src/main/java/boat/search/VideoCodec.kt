@@ -38,5 +38,8 @@ enum class VideoCodec(val rating: Double, val ffprobeName: String, tags: List<St
             val lowerCaseName = torrentName.lowercase(Locale.ROOT)
             return entries.firstOrNull { it.pattern.containsMatchIn(lowerCaseName) }
         }
+
+        /** The place of the codec of [torrentName] by its efficiency, the lowest is the most efficient. Without a tag it is the [DEFAULT]. */
+        fun rankOf(torrentName: String): Int = (of(torrentName) ?: DEFAULT).ordinal
     }
 }

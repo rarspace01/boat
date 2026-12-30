@@ -144,7 +144,24 @@ class TorrentSearchEngineService(
         val candidates = withoutFakes(refreshCacheStateAndStats(withoutKnownFakes(cleanDuplicates(prepareCandidates(combineResults, searchString, mediaYear).filter(wanted)))))
 
         // the search engines return as many results as they have, only now the list is cut to what is shown
-        return SearchResult(rankResults(candidates, searchString, mediaYear).take(MAX_SEARCH_RESULTS), couldSearch = true)
+        return SearchResult(cutToTheBest(rankResults(candidates, searchString, mediaYear), searchString), couldSearch = true)
+    }
+
+    /**
+     * The best [MAX_SEARCH_RESULTS] of the [ranked] torrents. In the search for a season or an episode ("Title S02") all
+     * releases of it stay and the others only fill up the list: the rating puts the small ones last, but a series is
+     * taken as small as possible, and many cached single episodes would push out its packs.
+     */
+    internal fun cutToTheBest(ranked: List<SearchHit>, searchString: String): List<SearchHit> {
+        if (ranked.size <= MAX_SEARCH_RESULTS) return ranked
+        val season = SeasonRelease.seasonOf(searchString)
+        val episode = SeasonRelease.episodesOf(searchString).singleOrNull()
+        val wanted = ranked.filter { hit ->
+            if (episode != null) SeasonRelease.isEpisode(hit.releaseName, episode.first, episode.second)
+            else season != null && SeasonRelease.isSeason(hit.releaseName, season)
+        }.toSet()
+        var others = MAX_SEARCH_RESULTS - wanted.size
+        return ranked.filter { it in wanted || others-- > 0 }
     }
 
     /** Whether one of the [engines] answers right now ([TorrentSearchEngine.isAvailable]), each gets [engineDeadline]. */

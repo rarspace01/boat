@@ -44,6 +44,17 @@ internal class TorrentSearchEngineServicePipelineTest {
     }
 
     @Test
+    fun shouldNotCutTheReleasesOfTheSearchedSeason() {
+        val episodes = (1..150).map { torrent(it).copy(name = "Dobi S02E%02d 1080p".format(it)) }
+        val pack = torrent(200).copy(name = "Dobi S02 1080p x265")
+        val service = service(engine { emptyList() })
+
+        assertThat(service.cutToTheBest(episodes + pack, "Dobi S02")).hasSize(100).contains(pack)
+        assertThat(service.cutToTheBest(episodes + pack, "Dobi S02E150")).hasSize(100).contains(episodes[149])
+        assertThat(service.cutToTheBest(episodes + pack, "Dobi")).hasSize(100).doesNotContain(pack)
+    }
+
+    @Test
     fun shouldReturnAtMost100ResultsAndCutOnlyAfterRatingAndSorting() {
         // 300 torrents with different seeders and sizes
         val torrents = (1..300).map { torrent(it, seeders = (it * 7) % 61 + 1, sizeInMB = 700.0 + (it * 13) % 9000) }

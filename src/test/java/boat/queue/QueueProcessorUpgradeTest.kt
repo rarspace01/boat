@@ -119,6 +119,24 @@ internal class QueueProcessorUpgradeTest {
     }
 
     @Test
+    fun `should take the smallest good enough pack of a missing season`() {
+        val missing = season.copy(minimumHeight = null)
+        queueHas(missing)
+        every { libraryIndex.findExistingFilesOf(any(), any(), any(), any(), any()) } returns emptyList()
+        every { mediaProxyService.airedEpisodes("{tvdb-1}", any()) } returns setOf(2 to 1, 2 to 2)
+        every { mediaProxyService.episodeRuntimes("{tvdb-1}", 2) } returns mapOf(1 to 45, 2 to 45)
+        fun pack(name: String, gigabytes: Double) = SearchHit(name = name, sizeInMB = gigabytes * 1000, seeder = 3)
+        val large = pack("Dobi S02 1080p x265 large", 8.0)
+        val poor = pack("Dobi S02 1080p x265 poor", 1.0)
+        val small = pack("Dobi S02 1080p x265", 2.5)
+        every { search.search("Dobi S02", any()) } returns SearchResult(listOf(large, poor, small), couldSearch = true)
+
+        processor.processNext()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(small, large, poor), "{tvdb-1}", MediaType.Series, 2, null) }
+    }
+
+    @Test
     fun `should queue the episodes in the better quality if there is no better pack`() {
         queueHas(season)
         searchFinds("Dobi S02", "Dobi S02 720p")
