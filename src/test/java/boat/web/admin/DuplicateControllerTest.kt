@@ -124,6 +124,23 @@ internal class DuplicateControllerTest {
     }
 
     @Test
+    fun shouldOfferToSelectAllGroupsAlsoThoseWithAWarning(@TempDir library: File) {
+        libraryRoot = library.path
+        fun group(id: Int, warning: String?) = DuplicateCleaner.DuplicateGroup(
+            "movie {tmdb-$id}", version(File(library, "a$id.mkv"), 1080), listOf(version(File(library, "b$id.mkv"), 720)), warning = warning,
+        )
+        fun pageOf(vararg groups: DuplicateCleaner.DuplicateGroup): String {
+            every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", groups.toList(), emptyList(), library)
+            return page()
+        }
+
+        val page = pageOf(group(1, null), group(2, "no sound in: de"))
+        assertThat(page).contains("<input type=\"checkbox\" onchange=\"${AdminPages.SELECT_ALL_DUPLICATES_SCRIPT}\"> select all, also the 1 with a ⚠ warning")
+        assertThat(page).contains("name=\"group\" value=\"0\" checked").doesNotContain("name=\"group\" value=\"1\" checked")
+        assertThat(pageOf(group(1, null))).contains(" select all</label>")
+    }
+
+    @Test
     fun shouldMarkTheVersionsBelowTheQualitySmall(@TempDir library: File) {
         libraryRoot = library.path
         fun episode(name: String, codec: String, bitrate: Long?) =

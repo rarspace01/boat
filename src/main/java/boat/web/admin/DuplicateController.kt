@@ -2,6 +2,7 @@ package boat.web.admin
 
 import boat.web.admin.AdminPages.CONFIRM_CLEAN_DUPLICATES_SCRIPT
 import boat.web.admin.AdminPages.CONFIRM_DELETE_IDENTICAL_SUBTITLES_SCRIPT
+import boat.web.admin.AdminPages.SELECT_ALL_DUPLICATES_SCRIPT
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.TIME_FORMAT
 import boat.web.admin.AdminPages.deleteFileForm
@@ -38,6 +39,7 @@ import kotlinx.html.h3
 import kotlinx.html.hiddenInput
 import kotlinx.html.label
 import kotlinx.html.meta
+import kotlinx.html.onChange
 import kotlinx.html.onSubmit
 import kotlinx.html.option
 import kotlinx.html.select
@@ -200,6 +202,12 @@ class DuplicateController(
                 onSubmit = CONFIRM_CLEAN_DUPLICATES_SCRIPT
                 hiddenInput(name = "id") { value = analysis.id }
                 button(type = ButtonType.submit) { +"Delete the worse versions" }
+                val warnings = analysis.groups.count { it.warning != null }
+                label {
+                    +" "
+                    checkBoxInput { checked = warnings == 0; onChange = SELECT_ALL_DUPLICATES_SCRIPT }
+                    +(" select all" + if (warnings == 0) "" else ", also the $warnings with a ⚠ warning")
+                }
                 analysis.groups.forEachIndexed { index, group ->
                     p {
                         label {

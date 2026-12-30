@@ -54,6 +54,9 @@ object AdminPages {
     const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
     const val CONFIRM_RENAME_ALL_SCRIPT = "return confirm('Rename all files of the preview?')"
 
+    /** On the checkbox above the duplicates: ticks or unticks all of them, also those with a warning. */
+    const val SELECT_ALL_DUPLICATES_SCRIPT = "for(const box of this.form.querySelectorAll('[name=group]'))box.checked=this.checked"
+
     /**
      * Shows the progress of the rename run which the hidden element in front of the script carries: the script is
      * always the same, so the Content Security Policy allows it by its hash, the text is only data.

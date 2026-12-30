@@ -86,4 +86,10 @@ internal class SecurityConfigurationTest {
         // the sha256 of AdminPages.CONFIRM_DELETE_UNWANTED_FILES_SCRIPT, update it when the text changes
         assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-RsUzsu/nROqLYuSR2dLbPO035U4W9ugKT4EZi3bkxJc='")
     }
+
+    @Test
+    fun shouldAllowToSelectAllDuplicates() {
+        // the sha256 of AdminPages.SELECT_ALL_DUPLICATES_SCRIPT, update it when the text changes
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-iq0RG/VLsRHB3/Va/y9gyGBmasav2eP3YnwDazCmYUw='")
+    }
 }
