@@ -183,6 +183,7 @@ class DuplicateController(
     /** What the analysis of the library at [root] found, with the button which deletes the worse versions. */
     private fun FlowContent.cleanupPreview(analysis: DuplicateCleanupService.State.Analysed, root: File) {
         fun name(file: File) = file.path.removePrefix(root.path + "/")
+        fun levelFor(key: String) = analysis.spaceSaving?.takeIf { it.appliesTo(key) }?.level ?: QualityLevel.SMALL
         +"Analysed ${TIME_FORMAT.format(analysis.finishedAt)}."
         analysis.spaceSaving?.let { rule ->
             +(" The smallest version of at least ${rule.minimumHeight}p in the quality \"${rule.level.label}\" is kept, " +
@@ -210,12 +211,12 @@ class DuplicateController(
                         group.warning?.let { b { +"⚠ $it" }; br() }
                         group.kept.forEach { kept ->
                             +"KEEP ${name(kept.file)} (${kept.description()})"
-                            lowQualityMark(kept)
+                            lowQualityMark(kept, levelFor(group.key))
                             br()
                         }
                         group.remove.forEach { loser ->
                             +"DELETE ${name(loser.file)} (${loser.description()})"
-                            lowQualityMark(loser)
+                            lowQualityMark(loser, levelFor(group.key))
                             group.reasons[loser.file]?.let { +" - $it" }
                             br()
                         }
@@ -241,7 +242,7 @@ class DuplicateController(
                     if (odd?.file == file) { +" "; b { +"⚠ differs most from the official runtime, delete this one?" } }
                     +NBSP
                     deleteFileForm(name(file), target = "_blank")
-                    version?.let { lowQualityMark(it) }
+                    version?.let { lowQualityMark(it, levelFor(group.key)) }
                     br()
                 }
             }
@@ -254,11 +255,11 @@ class DuplicateController(
         subtitleDuplicates(analysis.subtitles.stillThere { it !in identicalPaths && isThere(it) })
     }
 
-    /** Marks a version whose bitrate is below [QualityLevel.SMALL], whatever rule the analysis had. */
-    private fun FlowContent.lowQualityMark(version: DuplicateCleaner.Version) {
-        val bitrates = SpaceSaving.Bitrates.of(version.info, QualityLevel.SMALL)?.takeUnless { it.isEnough } ?: return
+    /** Marks a version whose bitrate is below the [level]: the one of the rule which decided it, else [QualityLevel.SMALL]. */
+    private fun FlowContent.lowQualityMark(version: DuplicateCleaner.Version, level: QualityLevel) {
+        val bitrates = SpaceSaving.Bitrates.of(version.info, level)?.takeUnless { it.isEnough } ?: return
         +" "
-        b { +"⚠ below the quality \"small\": video %.1f of %.1f Mbit/s".format(Locale.ROOT, bitrates.actual / 1e6, bitrates.needed / 1e6) }
+        b { +"⚠ below the quality \"%s\": video %.1f of %.1f Mbit/s".format(Locale.ROOT, level.label.substringBefore(','), bitrates.actual / 1e6, bitrates.needed / 1e6) }
     }
 
     /** The subtitles with the same content as another one, with the button which deletes all of them. */

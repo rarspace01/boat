@@ -428,7 +428,7 @@ class DuplicateCleaner(
         return listOf(keep) + (byQuality - keep)
     }
 
-    private fun spaceSavingFor(key: String): SpaceSaving? = spaceSaving?.takeIf { it.includesMovies || isEpisodeKey(key) }
+    private fun spaceSavingFor(key: String): SpaceSaving? = spaceSaving?.takeIf { it.appliesTo(key) }
 
     /** The versions which would have been kept for their quality, with why they aren't. */
     private fun largerButNotNeeded(ranked: List<Version>): Map<File, String> =
@@ -553,8 +553,6 @@ class DuplicateCleaner(
         val lengths = files.map { infos[it]?.durationSeconds ?: return false }
         return lengths.max() - lengths.min() <= SAME_LENGTH_TOLERANCE_SECONDS
     }
-
-    private fun isEpisodeKey(key: String) = key.startsWith("series ")
 
     /**
      * Whether a version of [length] is cut off next to the [longest] one. An episode is shorter than
@@ -708,6 +706,8 @@ class DuplicateCleaner(
     }
 
     companion object {
+        internal fun isEpisodeKey(key: String) = key.startsWith("series ")
+
         /**
          * How much bitrate a codec needs for the same picture quality, H.264 = 1.0. Rules of thumb from published
          * encoder comparisons (HEVC saves 40 to 50% against H.264, AV1 about 30% more than HEVC, MPEG-4 part 2 like xvid

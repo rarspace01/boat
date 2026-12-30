@@ -15,6 +15,9 @@ data class SpaceSaving(
     /** Whether the movies are decided by it as well, or only the episodes. */
     val includesMovies: Boolean = false,
 ) {
+    /** Whether the duplicates of this [key] ([DuplicateCleaner.DuplicateGroup.key]) are decided by it. */
+    fun appliesTo(key: String): Boolean = includesMovies || DuplicateCleaner.isEpisodeKey(key)
+
     /** Whether a video as ffprobe read it is good enough. One which doesn't tell its picture, codec or bitrate isn't. */
     fun isGoodEnough(info: VideoInfo): Boolean {
         val bitrates = Bitrates.of(info, level) ?: return false

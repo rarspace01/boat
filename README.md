@@ -246,7 +246,8 @@ for the chosen quality. At *balanced* that is for the video alone, without its s
 | 2160p | 17.0 | 11.0 | 8.5 |
 
 So a good 1080p version wins against a 4K one, its HDR is lost. If no version is good enough the best quality is kept.
-The preview marks every version below *small* with its bitrate and the one *small* needs, whichever rule was chosen.
+The preview marks every version below the chosen quality with its bitrate and the one it needs. Where no quality counts (*the best
+quality*, or the movies if only the series are decided by it) it is compared with *small*.
 Everything else stays as described: dubbed versions, broken and incomplete files, different lengths. It decides all duplicates, also
 those kept on purpose, look at the preview. A group whose smaller version lacks a language of the sound (or doesn't tell it) has a warning and isn't ticked.
 
