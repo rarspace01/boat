@@ -91,7 +91,7 @@ internal class SmallerVersionsServiceTest {
         seconds[movie("Bogabo", 2, 32)] = 36_000.0
         movie("Dobi", 3, 20)
 
-        val done = run(SavingsOptions(searches = 1)) as State.Done
+        val done = run(SavingsOptions(level = QualityLevel.BALANCED, searches = 1)) as State.Done
 
         assertThat(searched).containsExactly("Arapef")
         assertThat(done.searches).isEqualTo(1)
@@ -99,7 +99,7 @@ internal class SmallerVersionsServiceTest {
         assertThat(done.largestOpenBytes).isEqualTo(32_000_000_000)
         assertThat(service.found().single().title).isEqualTo("Arapef")
 
-        assertThat((run() as State.Done).open).isZero
+        assertThat((run(SavingsOptions(level = QualityLevel.BALANCED)) as State.Done).open).isZero
         assertThat(searched).containsExactly("Arapef", "Dobi", "Bogabo")
         assertThat(pauses).containsExactly(SmallerVersionsService.PAUSE_BETWEEN_SEARCHES)
         assertThat(runtimeIds).startsWith("tmdb-1")

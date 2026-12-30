@@ -7,6 +7,7 @@ import boat.releases.VideoBitrates
 import boat.rename.VideoInfo
 import boat.search.SearchHit
 import boat.search.TorrentRating
+import boat.search.VideoCodec
 import java.util.Locale
 
 /** A release which would take less space than what the library has. */
@@ -47,7 +48,10 @@ data class ExaminedVideo(val video: LibraryVideo, val info: VideoInfo, val offic
     ).joinToString(", ")
 }
 
-/** Which of the releases a search found are smaller and still good enough, the ones which save the most first. */
+/**
+ * Which of the releases a search found are smaller and still good enough, the ones which save the most first. Of a series
+ * the cached ones come first, then the more efficient codec, then the saving, like the queue takes them (`SeriesRanking`).
+ */
 object Suggestions {
     const val MAX_PER_SEARCH = 10
 
@@ -101,5 +105,10 @@ object Suggestions {
     fun isPackEnough(pack: Suggestion, videos: List<ExaminedVideo>, year: Int?): Boolean =
         !isOfAnotherYear(pack.name, year) && pack.episodes.size * 2 >= videos.sumOf { it.video.episodes.size }
 
-    private fun List<Suggestion>.best() = sortedWith(compareBy<Suggestion> { it.warning != null }.thenByDescending { it.savedBytes }).take(MAX_PER_SEARCH)
+    private fun List<Suggestion>.best() = sortedWith(
+        compareBy<Suggestion> { it.warning != null }
+            .thenBy { it.episodes.isNotEmpty() && !it.cached }
+            .thenBy { if (it.episodes.isEmpty()) 0 else VideoCodec.rankOf(it.name) }
+            .thenByDescending { it.savedBytes }
+    ).take(MAX_PER_SEARCH)
 }

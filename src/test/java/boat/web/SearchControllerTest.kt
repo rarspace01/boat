@@ -170,6 +170,19 @@ internal class SearchControllerTest {
     }
 
     @Test
+    fun shouldRecommendTheSmallestGoodEnoughPackOfASeason() {
+        fun pack(name: String, gigabytes: Double) = SearchHit(name = name, sizeInMB = gigabytes * 1000, seeder = 3)
+        every { torrentSearchEngineService.searchTorrents("Dobi S02", any(), any()) } returns
+            listOf(pack("Dobi S02 1080p x265 large", 40.0), pack("Dobi S02 1080p x265 poor", 2.0), pack("Dobi S02 1080p x265 fits", 13.0))
+
+        every { libraryIndex.findExistingFiles(any()) } returns emptyList()
+
+        val html = searchController.queryPage(null, "Dobi", null, null, "{tvdb-334824}", "Series", 2)
+
+        assertThat(html.substringBefore("Recommended")).contains("x265 fits").doesNotContain("large", "poor")
+    }
+
+    @Test
     fun shouldShowOnlyTheReleasesOfTheSelectedEpisode() {
         theSeasonSearchFinds("Dobi S03E02", "Dobi S03E02 1080p", "Dobi S03E03 1080p", "Dobi S03 1080p")
 

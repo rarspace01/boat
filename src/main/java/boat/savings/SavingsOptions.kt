@@ -17,7 +17,7 @@ data class SavingsOptions(
     val fromHeight: Int = ReleaseResolution.FULL_HD,
     /** The least resolution of a smaller version. */
     val minimumHeight: Int = SpaceSaving.DEFAULT_MINIMUM_HEIGHT,
-    val level: QualityLevel = QualityLevel.BALANCED,
+    val level: QualityLevel = QualityLevel.SMALL,
     val minimumSavingPercent: Int = 30,
     /** The run ends after this many searches, the next one goes on behind it. */
     val searches: Int = 100,

@@ -174,6 +174,11 @@ when TMDB/TVDB or the search engines really answered: if they can't be asked (no
 stays in the queue, the next entries go first and it is tried again after 15 minutes. Entries can be removed one
 by one or all at once on the progress page (`/boat/progress`), which lists the next 200.
 
+Of a season (or an episode) the queue takes the smallest complete release which is good enough, the search page recommends the same one:
+its size gives at least the bitrate of *small* (see the table of the [duplicates](#duplicates-in-the-library)), it has 1080p or more if there is one,
+a cached one comes before the others, then AV1 before H.265 before H.264, and then the smallest. If none is good enough, the best
+rated one is taken. Movies, and a series without a season, go by the rating.
+
 ## Mediathek
 
 Among the releases of a selected movie or series the search lists what the German public broadcasters (ARD, ZDF, the regional
@@ -300,7 +305,7 @@ once are left out until *Check for duplicates* has cleaned them up.
 
 A release is suggested if its name tells the resolution, if it is smaller by the chosen part, and if its size gives
 enough bitrate for the length TMDB/TVDB tell (else the one of the file). Its codec counts: HEVC needs less than H.264, a
-name without a codec counts as H.264. The biggest saving comes first, a release with a ⚠ (another year, a pack without
+name without a codec counts as H.264. The biggest saving comes first, of a series the cached releases, then AV1 before H.265 before H.264, then the biggest saving; a release with a ⚠ (another year, a pack without
 some of the episodes) last. A 4K version can be replaced by 1080p, HDR is lost then. The page doesn't tell which files
 have HDR, nor the language of a release: look at the name before you download it.
 

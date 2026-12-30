@@ -7,6 +7,7 @@ import boat.media.MediaProxyService
 import boat.mediathek.MediathekLanguage
 import boat.mediathek.MediathekSearch
 import boat.queue.QueueService
+import boat.queue.SeriesRanking
 import boat.queue.SeriesReleases
 import boat.library.LibraryIndex
 import boat.download.TransferCommands
@@ -87,6 +88,7 @@ class SearchController(
     private val mediathekSearch: MediathekSearch? = null,
 ) {
     private val seriesReleases = SeriesReleases(mediaProxyService)
+    private val seriesRanking = SeriesRanking(mediaProxyService)
 
     companion object {
         private val logger by LoggerDelegate()
@@ -351,6 +353,8 @@ class SearchController(
         flush()
         val mediathek = if (mediathekSearch == null || mediaId == null || mediaType == null) null
         else Parallel.async { searchMediathek(mediathekSearch, title, mediaId, mediaType, filter, mediaYear, searchString) }
+        // looked up while the torrents are searched, to find the best release of the season
+        val seasonLookup = filter?.let { Parallel.async { seriesRanking.seasonOf(it.remoteMediaId, it.season) } }
         val allFound = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
         val filtered = filter?.let { seriesReleases.ofTheEntry(allFound, it.title, it.remoteMediaId, it.season, it.episode) }
         val shown = filtered?.releases ?: allFound
@@ -361,11 +365,18 @@ class SearchController(
         val torrents = if (isSeasonSearch) TorrentRating.withIncompleteSeasonPenalty(shown) { missingEpisodesOf(it, aired) } else shown
         val fromBroadcasters = mediathek?.await()
         val rated = fromBroadcasters?.rated.orEmpty()
-        val torrentList = when {
+        val byRating = when {
             rated.isEmpty() -> torrents
             // the single episodes of the Mediatheken don't bury the packs of the season
             isSeasonSearch -> torrents + TorrentRating.bestFirst(rated, mediaYear)
             else -> TorrentRating.bestFirst(torrents + rated, mediaYear)
+        }
+        // like the queue: of a season or an episode the smallest good enough release is the best one
+        val season = seasonLookup?.await()
+        val torrentList = when {
+            filter == null || season == null -> byRating
+            isSeasonSearch -> SeriesRanking.bestFirst(torrents, season, null, searchString, mediaYear) + byRating.drop(torrents.size)
+            else -> SeriesRanking.bestFirst(byRating, season, filter.episode, searchString, mediaYear)
         }
         val uncertain = fromBroadcasters?.uncertain.orEmpty()
         val count = torrentList.size + uncertain.size

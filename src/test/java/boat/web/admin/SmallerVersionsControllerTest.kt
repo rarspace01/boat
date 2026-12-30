@@ -36,12 +36,12 @@ internal class SmallerVersionsControllerTest {
     }
 
     @Test
-    fun `should offer the quality levels, balanced first chosen`() {
+    fun `should offer the quality levels, small first chosen`() {
         idle()
         val page = controller.smallerVersions()
 
         QualityLevel.entries.forEach { assertThat(page).contains(it.label) }
-        assertThat(Regex("<option[^>]*BALANCED[^>]*>").find(page)!!.value).contains("selected")
+        assertThat(Regex("<option[^>]*\"SMALL\"[^>]*>").find(page)!!.value).contains("selected")
         assertThat(page).contains("Search the next batch", "Reset the search").doesNotContain("RCLONEDIR")
     }
 
@@ -79,7 +79,7 @@ internal class SmallerVersionsControllerTest {
         val page = controller.smallerVersions()
 
         assertThat(page).contains("0 of 100 searches", "http-equiv=\"refresh\"", "Arapef (2009)", "30.0 GB, 1080p, h264", "-25.0 GB", "about 40 % of the quality", "2 more")
-        assertThat(page).contains("another &lt;year&gt;", "level=BALANCED")
+        assertThat(page).contains("another &lt;year&gt;", "level=SMALL")
         assertThat(page).doesNotContain("Search the next batch")
     }
 
