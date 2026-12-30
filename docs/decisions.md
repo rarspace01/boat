@@ -207,6 +207,13 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - Of a transfer which is nearly one file (more than 90%) only that file is downloaded, and the subtitles which belong to it.
 - The language a transcription client heard is kept by the hash the file had when its sound was handed out, not the one when the answer
   comes: the video may have been replaced meanwhile. The videos stay as they are, writing it into them is off by default (`TRANSCRIPTION_TAG_AUDIO`).
+- A transcription client takes a language the video was queued for once it is heard with 25 %, even if another one is ahead, as long as
+  that one stays below 80 %: whisper takes Japanese for Korean at times (59 % to 36 %). boat isn't sure of such a
+  language and doesn't keep it. A video of mixed languages may get a poor subtitle in return.
+- On a gpu the client transcribes up to 16 stretches of speech at once, as its free memory allows (`WHISPER_BATCH`), so none knows the text before it. faster-whisper
+  doesn't check the text then, the client does and transcribes what repeats itself, is unlikely or stops early again
+  one by one. The stretches are cut at pauses, a long one if there is one late enough, and don't overlap: whisper writes the
+  same words differently in two stretches, so the texts can't be put together reliably.
 - If it is on, the language is written into the video (`AudioLanguageTag`) only if the client is 80 %
   sure and the track has none: a language the file has is never replaced, even if another one was heard. A mkv track
   without the language element counts as English (the default of Matroska), so it is left alone too. Other tags don't keep a video

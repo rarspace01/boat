@@ -84,7 +84,8 @@ The values have to reach `bash`: in `BOAT_URL=... curl ... | bash` only `curl` w
 
    Only videos speaking a language of `SUBTITLE_LANGUAGES` (English by default) are transcribed, or the one the page is
    filtered by. The client listens to five stretches of 30 s of speech spread over the video first (a few seconds) and
-   skips a video which speaks another language, nothing, or not clearly one; the page counts the skipped ones by
+   skips a video which speaks another language, nothing, or not clearly one (a wanted language counts from 25 % on, unless
+   another one is at 80 % or more); the page counts the skipped ones by
    language. Filtered by that language (e.g. Japanese), the page queues them again.
 
 The first start downloads the model (`large-v3-turbo` about 1.6 GB, `small` about 0.5 GB) into the volume
@@ -178,10 +179,11 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `WHISPER_DEVICE` | `auto` | `cpu`, `cuda` (NVIDIA and AMD) or `mlx` (the gpu of an Apple chip, needs `requirements-mlx.txt`); auto takes a `cuda` gpu if there is one, `contribute.sh` tries `mlx` as well |
 | `WHISPER_COMPUTE` | `int8` on a cpu, `float16` on a gpu | |
 | `WHISPER_THREADS` | all cores | |
+| `WHISPER_BATCH` | `auto` | how many stretches of up to 30 s of speech are transcribed at once: auto takes as many as fit into the gpu memory free once the model is loaded (0.5 GB each and 1 GB to spare, 16 at most; 8 if the driver doesn't tell) and `1` on a cpu. `1`: one after the other, each knows the text before it. A number is taken as it is; either is halved when the memory runs out. Not for `mlx` |
 | `POLL_SECONDS` | `60` | the wait when there is nothing to do |
 | `IDLE_EXIT_ATTEMPTS` | `0` | the client ends once boat had no video that many times in a row (`POLL_SECONDS` apart); 0: it runs until stopped. Leave it unset with a Docker restart policy, which starts it again. `modal_transcriber.py` sets 3 |
 | `UNREACHABLE_EXIT_SECONDS` | `300` | it ends as well after that long without reaching boat, only with `IDLE_EXIT_ATTEMPTS` above 0 |
-| `PREFETCH` | `auto` | `on` or `off`: fetch the sound of the next video while one is transcribed, auto is on with a gpu (it would wait for boat to read the video otherwise) and off on a cpu; it holds a second video's sound, about 0.5 GB more memory for a two hour film |
+| `PREFETCH` | `auto` | `on` or `off`: fetch the sound of the next video and find its speech (on the cpu) while one is transcribed, auto is on with a gpu (it would wait for boat to read the video otherwise) and off on a cpu; it holds a second video's sound, about 0.5 GB more memory for a two hour film |
 | `GPU_CLIENTS` | all | with several gpus the client works on each as a client of its own, `CLIENT_NAME-gpu0`, `-gpu1` …; this many gpus at most |
 
 boat reads the whole video to extract its sound, three at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`); a client which has to wait for its turn keeps its

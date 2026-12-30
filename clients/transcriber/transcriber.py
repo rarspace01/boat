@@ -14,6 +14,9 @@ Settings (environment):
                     an Apple chip, needs requirements-mlx.txt; auto doesn't take it)
   WHISPER_COMPUTE   default: int8 on a cpu, float16 on a gpu (mlx chooses itself)
   WHISPER_THREADS   cpu threads, default: all
+  WHISPER_BATCH     how many stretches of up to 30 s of speech are transcribed at once, default auto: with cuda
+                    as many as fit into the free gpu memory (16 at most), 1 on a cpu (one after the other, each knows
+                    the text before it); not for mlx
   POLL_SECONDS      how long to wait when there is nothing to do, default 60
   IDLE_EXIT_ATTEMPTS  ends the client once boat had no video that many times in a row, default 0: it runs until stopped
   UNREACHABLE_EXIT_SECONDS  with IDLE_EXIT_ATTEMPTS: ends it after that long without reaching boat, default 300
@@ -21,6 +24,8 @@ Settings (environment):
   GPU_CLIENTS       with several gpus a client works on each, as CLIENT_NAME-gpu0, -gpu1 ...; this many at most (default all)
 """
 import base64
+import bisect
+import ctypes
 import http.client
 import io
 import json
@@ -34,6 +39,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 API = "/boat/api/transcription"
 HEARTBEAT_SECONDS = 60
@@ -44,8 +50,26 @@ MAX_AUDIO_WAIT_SECONDS = 3 * 3600
 # the spoken language is heard in that many stretches of 30 s of speech, spread over the video
 LANGUAGE_WINDOWS = 5
 WINDOW_SAMPLES = 30 * SAMPLING_RATE
+# what whisper listens to at once
+MAX_WINDOW_SAMPLES = 30 * SAMPLING_RATE
+# how many stretches at once with cuda: as many as fit into the memory left once the model is loaded, estimated with room
+# to spare for large-v3 with float16; halved if it still isn't enough. Beyond the maximum it hardly gets faster
+GPU_BYTES_PER_STRETCH = 500_000_000
+RESERVED_GPU_BYTES = 1_000_000_000
+MAX_GPU_BATCH = 16
+# if the driver doesn't tell its free memory
+DEFAULT_GPU_BATCH = 8
+# transcribed at once, a stretch isn't checked by faster-whisper: the limits it uses itself one after the other
+MAX_COMPRESSION_RATIO = 2.4
+MIN_LOG_PROBABILITY = -1.0
+# so much speech without text at the end of a stretch: whisper stopped too early, the rest is transcribed again
+MAX_UNHEARD_SECONDS = 2.0
 # below that (the mean of the stretches) the language counts as unsure and the video is skipped
 MIN_LANGUAGE_PROBABILITY = 0.5
+# whisper takes some languages for another one (Japanese for Korean): a video is transcribed in a language boat wants if
+# that was heard at least so much, unless another one is as sure as boat wants it to keep it (SURE_PERCENT there)
+MIN_WANTED_PROBABILITY = 0.25
+SURE_PROBABILITY = 0.8
 # boat keeps a video for its client 10 minutes without a heartbeat, also over a restart of boat: a client asks again
 # that long while boat can't be reached, then gives up on the video
 RETRY_SECONDS = 9 * 60
@@ -249,29 +273,37 @@ def windows(length, count=LANGUAGE_WINDOWS, size=WINDOW_SAMPLES):
     return [(int(i * step), int(i * step) + size) for i in range(count)]
 
 
-def spoken_language(window_probabilities):
-    """(language, probability, text) from the language probabilities [(language, probability), ...] of each stretch:
-    the language with the highest mean, None when there was nothing to listen to."""
-    if not window_probabilities:
-        return None, 0.0, "no speech"
+def spoken_languages(window_probabilities):
+    """[(language, probability), ...], the most likely first, from the language probabilities of each stretch (such a
+    list each): their mean. Empty when there was nothing to listen to."""
     sums = {}
     for probabilities in window_probabilities:
         for language, probability in probabilities:
             sums[language] = sums.get(language, 0.0) + probability
-    ranked = sorted(((total / len(window_probabilities), language) for language, total in sums.items()), reverse=True)
-    text = ", ".join(f"{language} {probability * 100:.0f} %" for probability, language in ranked[:3])
-    return ranked[0][1], ranked[0][0], text
+    return sorted(((language, total / len(window_probabilities)) for language, total in sums.items()),
+                  key=lambda heard: heard[1], reverse=True)
 
 
-def check_language(language, probability, text, wanted):
-    """None if the video is to be transcribed in [language], else (language to report or None, reason) to skip it."""
-    if language is None:
-        return None, "no speech found"
-    if wanted and language not in wanted:
-        return language, None
-    if probability < MIN_LANGUAGE_PROBABILITY:
-        return None, f"not sure which language it speaks ({text})"
-    return None
+def heard_text(heard):
+    """ja 65 %, en 32 %, zh 3 %"""
+    return ", ".join(f"{language} {probability * 100:.0f} %" for language, probability in heard[:3]) or "no speech"
+
+
+def choose_language(heard, wanted):
+    """(language, probability, None) to transcribe the video in, or (language or None, probability, reason) to skip it:
+    [heard] as spoken_languages() gives it, [wanted] the languages boat wants (any if empty)."""
+    if not heard:
+        return None, 0.0, "no speech found"
+    language, probability = heard[0]
+    if not wanted:
+        likely = heard[0] if probability >= MIN_LANGUAGE_PROBABILITY else None
+    else:
+        likely = next((each for each in heard if each[0] in wanted and each[1] >= MIN_WANTED_PROBABILITY), None)
+        if language not in wanted and (probability >= SURE_PROBABILITY or likely is None and probability >= MIN_LANGUAGE_PROBABILITY):
+            return language, probability, f"speaks {language}, wanted {', '.join(wanted)}"
+    if likely is None:
+        return None, 0.0, f"not sure which language it speaks ({heard_text(heard)})"
+    return *likely, None
 
 
 def auto_device(count=None):
@@ -290,14 +322,126 @@ def auto_device(count=None):
     return "cpu"
 
 
-def speech_stretches(audio):
-    """A few stretches of the speech of [audio], without the silence and music between it."""
-    import numpy as np
-    from faster_whisper.vad import VadOptions, collect_chunks, get_speech_timestamps
+class Sound:
+    """The [audio] of a video and where its speech is: [chunks] ({"start", "end"} in samples). Found once, by the cpu, for
+    both the language and the transcription."""
 
-    chunks, _ = collect_chunks(audio, get_speech_timestamps(audio, VadOptions()))
-    speech = np.concatenate(chunks, axis=0) if chunks else audio[:0]
-    return [speech[start:end] for start, end in windows(len(speech))]
+    def __init__(self, audio, chunks):
+        self.audio, self.chunks = audio, chunks
+
+    def speech(self, chunks=None):
+        """The audio of the [chunks] (default all) without what is between them."""
+        import numpy as np
+
+        parts = [self.audio[chunk["start"]:chunk["end"]] for chunk in (self.chunks if chunks is None else chunks)]
+        return np.concatenate(parts) if parts else self.audio[:0]
+
+    def stretches(self):
+        """A few stretches of the speech, without the silence and music between it."""
+        speech = self.speech()
+        return [speech[start:end] for start, end in windows(len(speech))]
+
+
+def find_speech(audio, **options):
+    """The Sound of [audio], [options] are those of the voice detection of faster-whisper."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    return Sound(audio, get_speech_timestamps(audio, VadOptions(**options)))
+
+
+def in_video(chunks, segments):
+    """The (start, end, text) [segments] with the times in the speech of the [chunks] turned into those in the video."""
+    from faster_whisper.vad import SpeechTimestampsMap
+
+    times = SpeechTimestampsMap(chunks, SAMPLING_RATE)
+    return [(times.get_original_time(start), times.get_original_time(end, is_end=True), text) for start, end, text in segments]
+
+
+def speech_windows(chunks, size=MAX_WINDOW_SAMPLES):
+    """(start, end) of stretches of at most [size] samples in the speech of the [chunks], cut between chunks only: after
+    the last long pause in the last third of a stretch, where a sentence most likely ends, else as late as possible."""
+    ends = []
+    for chunk in chunks:
+        ends.append((ends[-1] if ends else 0) + chunk["end"] - chunk["start"])
+    found, first, start = [], 0, 0
+    while first < len(chunks):
+        last = first
+        while last + 1 < len(chunks) and ends[last + 1] - start <= size:
+            last += 1
+        if last + 1 < len(chunks):
+            # the voice detection keeps 0.4 s of silence on both sides: only of a longer pause something is left out
+            last = next((i for i in range(last, first - 1, -1)
+                         if chunks[i]["end"] < chunks[i + 1]["start"] and (ends[i] - start) * 3 >= size * 2), last)
+        found.append((start, ends[last]))
+        first, start = last + 1, ends[last]
+    return found
+
+
+def unheard_from(segments, start, end):
+    """From where on (seconds) the stretch from [start] to [end] has to be transcribed again, None if its [segments]
+    are fine: its start if the text repeats itself or is unlikely, the end of the last segment if whisper stopped early."""
+    if not segments:
+        return start
+    text = "".join(segment.text for segment in segments).encode()
+    if len(text) / len(zlib.compress(text)) > MAX_COMPRESSION_RATIO or segments[0].avg_logprob < MIN_LOG_PROBABILITY:
+        return start
+    return segments[-1].end if end - segments[-1].end > MAX_UNHEARD_SECONDS else None
+
+
+def free_gpu_memory(index=0, load=ctypes.CDLL):
+    """The free bytes of the gpu [index] as CUDA (or HIP, for AMD) counts them, None if the driver can't tell. Asked of
+    the driver and not of nvidia-smi, which numbers the gpus differently and doesn't know CUDA_VISIBLE_DEVICES."""
+    free, total = ctypes.c_size_t(), ctypes.c_size_t()
+
+    def check(status):
+        if status != 0:
+            raise OSError(f"the gpu driver answers {status}")
+
+    def cuda():
+        driver = load("libcuda.so.1")
+        device, context = ctypes.c_int(), ctypes.c_void_p()
+        check(driver.cuInit(0))
+        check(driver.cuDeviceGet(ctypes.byref(device), index))
+        # the context CTranslate2 uses too
+        check(driver.cuDevicePrimaryCtxRetain(ctypes.byref(context), device))
+        try:
+            check(driver.cuCtxPushCurrent_v2(context))
+            try:
+                check(driver.cuMemGetInfo_v2(ctypes.byref(free), ctypes.byref(total)))
+            finally:
+                driver.cuCtxPopCurrent_v2(ctypes.byref(ctypes.c_void_p()))
+        finally:
+            driver.cuDevicePrimaryCtxRelease_v2(device)
+
+    def hip(name):
+        driver = load(name)
+        check(driver.hipSetDevice(index))
+        check(driver.hipMemGetInfo(ctypes.byref(free), ctypes.byref(total)))
+
+    for ask in (cuda, lambda: hip("libamdhip64.so.7"), lambda: hip("libamdhip64.so")):
+        try:
+            ask()
+            return free.value
+        except (OSError, AttributeError) as error:
+            log.debug("no free gpu memory: %s", error)
+    return None
+
+
+def batch_size(device, setting, free_memory=lambda: None):
+    """WHISPER_BATCH if it is a number, else 1 (one after the other) on a cpu and with cuda as many as fit into the
+    free_memory() left by the model, DEFAULT_GPU_BATCH if that isn't known."""
+    try:
+        return max(int(setting), 1)
+    except (TypeError, ValueError):
+        pass
+    if device != "cuda":
+        return 1
+    free = free_memory()
+    if free is None:
+        log.info("the gpu doesn't tell its free memory")
+        return DEFAULT_GPU_BATCH
+    log.info("%.1f GB of gpu memory free", free / 1e9)
+    return min(max((free - RESERVED_GPU_BYTES) // GPU_BYTES_PER_STRETCH, 1), MAX_GPU_BATCH)
 
 
 def speech_groups(chunks, size):
@@ -354,21 +498,76 @@ class Whisper:
         log.info("loading %s on %s (%s)", model, where, compute)
         self.model = WhisperModel(model, device=device, device_index=index, compute_type=compute,
                                   cpu_threads=int(os.environ.get("WHISPER_THREADS", "0")))
+        self.batch = batch_size(device, os.environ.get("WHISPER_BATCH"), lambda: free_gpu_memory(index))
+        if self.batch > 1:
+            log.info("transcribing %d stretches at once", self.batch)
 
-    def detect(self, audio):
-        """(language, probability, text) of the speech of [audio], heard in a few stretches spread over it (the start
-        alone may be a song or a scene in another language); language None if there is no speech."""
-        return spoken_language([self.model.detect_language(audio=stretch)[2] for stretch in speech_stretches(audio)])
+    def prepare(self, audio):
+        """The Sound detect() and transcribe() take; needs no gpu, so it is done while another video is transcribed."""
+        if self.batch == 1:
+            return find_speech(audio)
+        # cut at short pauses too: each stretch transcribed at once has to end between words
+        return find_speech(audio, max_speech_duration_s=MAX_WINDOW_SAMPLES / SAMPLING_RATE, min_silence_duration_ms=160)
 
-    def transcribe(self, audio, language, keep_going):
-        """The segments of [audio] spoken in [language], stops early when keep_going() turns false."""
-        segments, info = self.model.transcribe(audio, language=language, vad_filter=True, beam_size=5)
-        log.info("transcribing in %s, %.0f minutes", language, info.duration / 60)
+    def detect(self, sound):
+        """The spoken_languages() of the speech of [sound], heard in a few stretches spread over it (the start alone may
+        be a song or a scene in another language)."""
+        return spoken_languages([self.model.detect_language(audio=stretch)[2] for stretch in sound.stretches()])
+
+    def transcribe(self, sound, language, keep_going):
+        """The segments of [sound] spoken in [language], stops early when keep_going() turns false."""
+        speech = sound.speech()
+        log.info("transcribing in %s, %.0f minutes, %.0f of them speech", language,
+                 len(sound.audio) / SAMPLING_RATE / 60, len(speech) / SAMPLING_RATE / 60)
+        if not len(speech):
+            return []
+        while self.batch > 1:
+            try:
+                return in_video(sound.chunks, self._at_once(speech, speech_windows(sound.chunks), language, keep_going))
+            except RuntimeError as error:
+                if "out of memory" not in str(error).lower():
+                    raise
+                self.batch //= 2
+                log.warning("the gpu has too little memory, transcribing %d at once from now on: %s", self.batch, error)
+        return in_video(sound.chunks, self._one_by_one(speech, language, keep_going))
+
+    def _one_by_one(self, speech, language, keep_going, **options):
+        segments, _ = self.model.transcribe(speech, language=language, beam_size=5, **options)
         done = []
         for segment in segments:
             if not keep_going():
                 raise NotOurs()
             done.append((segment.start, segment.end, segment.text))
+        return done
+
+    def _at_once(self, speech, stretches, language, keep_going):
+        """As _one_by_one, self.batch of the [stretches] of [speech] at a time. What came out badly is done again one
+        by one, where faster-whisper checks the text and tries again if it has to."""
+        from faster_whisper import BatchedInferencePipeline
+
+        seconds = [(start / SAMPLING_RATE, end / SAMPLING_RATE) for start, end in stretches]
+        found = [[] for _ in stretches]
+        segments, _ = BatchedInferencePipeline(self.model).transcribe(
+            speech, language=language, beam_size=5, without_timestamps=False, batch_size=self.batch,
+            clip_timestamps=[{"start": start, "end": end} for start, end in seconds])
+        starts = [start for start, _ in seconds]
+        for segment in segments:
+            if not keep_going():
+                raise NotOurs()
+            # seek is the start of its stretch in 1/100 s, rounded down
+            found[bisect.bisect(starts, (segment.seek + 1.5) / 100) - 1].append(segment)
+        done, again = [], 0.0
+        for (start, end), heard in zip(seconds, found):
+            redo = unheard_from(heard, start, end)
+            if redo != start:
+                done += [(segment.start, min(segment.end, end), segment.text) for segment in heard if segment.start < end]
+            if redo is not None:
+                again += end - redo
+                part = speech[int(redo * SAMPLING_RATE):int(end * SAMPLING_RATE)]
+                done += [(redo + first, min(redo + last, end), text) for first, last, text in
+                         self._one_by_one(part, language, keep_going, condition_on_previous_text=False)]
+        if again:
+            log.info("%.0f s of %.0f s of speech transcribed again one by one", again, seconds[-1][1])
         return done
 
     def try_out(self, audio):
@@ -430,26 +629,23 @@ class MlxWhisper:
         return mlx_whisper.transcribe(audio, path_or_hf_repo=self.repository, language=language,
                                       condition_on_previous_text=False, fp16=self.half, **options)["segments"]
 
-    def detect(self, audio):
+    def prepare(self, audio):
+        """As Whisper.prepare."""
+        return find_speech(audio)
+
+    def detect(self, sound):
         """As Whisper.detect."""
-        return spoken_language([self.thread.submit(self._language, stretch).result() for stretch in speech_stretches(audio)])
+        return spoken_languages([self.thread.submit(self._language, stretch).result() for stretch in sound.stretches()])
 
-    def transcribe(self, audio, language, keep_going):
+    def transcribe(self, sound, language, keep_going):
         """As Whisper.transcribe."""
-        import numpy as np
-        from faster_whisper.vad import SpeechTimestampsMap, VadOptions, get_speech_timestamps
-
-        log.info("transcribing in %s, %.0f minutes", language, len(audio) / SAMPLING_RATE / 60)
+        log.info("transcribing in %s, %.0f minutes", language, len(sound.audio) / SAMPLING_RATE / 60)
         done = []
-        for chunks in speech_groups(get_speech_timestamps(audio, VadOptions()), MLX_GROUP_SAMPLES):
+        for chunks in speech_groups(sound.chunks, MLX_GROUP_SAMPLES):
             if not keep_going():
                 raise NotOurs()
-            speech = np.concatenate([audio[chunk["start"]:chunk["end"]] for chunk in chunks])
-            # from the time in the speech to the time in the video
-            times = SpeechTimestampsMap(chunks, SAMPLING_RATE)
-            for segment in self.thread.submit(self._segments, speech, language).result():
-                done.append((times.get_original_time(segment["start"]),
-                             times.get_original_time(segment["end"], is_end=True), segment["text"]))
+            segments = self.thread.submit(self._segments, sound.speech(chunks), language).result()
+            done += in_video(chunks, [(segment["start"], segment["end"], segment["text"]) for segment in segments])
         return done
 
     def try_out(self, audio):
@@ -495,7 +691,8 @@ class Heartbeat:
 
 
 class Prepared:
-    """A video taken from boat with its heartbeat going, and its sound once fetched (or why that failed)."""
+    """A video taken from boat with its heartbeat going, and its sound once fetched (or why that failed): what decode()
+    makes of the FLAC of boat, the Sound with its speech."""
 
     def __init__(self, boat, job, keep_going=lambda: True):
         self.boat, self.job = boat, job
@@ -506,7 +703,7 @@ class Prepared:
         self._audio = None
         self._error = None
 
-    def fetch(self, decode=decode_audio, sleep=time.sleep, clock=time.monotonic):
+    def fetch(self, decode, sleep=time.sleep, clock=time.monotonic):
         try:
             flac = with_retries(lambda: self.boat.audio(self.job["id"], self.keep_going, sleep), self.keep_going, sleep, clock)
             self._audio = decode(flac)
@@ -514,7 +711,7 @@ class Prepared:
             self._error = error
         return self
 
-    def audio(self, decode=decode_audio, sleep=time.sleep, clock=time.monotonic):
+    def audio(self, decode, sleep=time.sleep, clock=time.monotonic):
         if self._audio is None and self._error is None:
             self.fetch(decode, sleep, clock)
         if self._error is not None:
@@ -528,7 +725,7 @@ class Prepared:
         self._error = None
 
 
-def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=time.monotonic, prepared=None,
+def work_on(boat, job, whisper, decode, sleep=time.sleep, clock=time.monotonic, prepared=None,
             audio_ready=lambda: None):
     """Transcribes one video in a language boat wants, with a heartbeat to boat while it works. The file name written,
     or None (skipped, failed or no longer ours). [prepared] is the video with its sound fetched already, audio_ready()
@@ -543,14 +740,14 @@ def work_on(boat, job, whisper, decode=decode_audio, sleep=time.sleep, clock=tim
 
         audio = prepared.audio(decode, sleep, clock)
         audio_ready()
-        language, probability, heard = whisper.detect(audio)
-        log.info("spoken: %s", heard)
+        heard = whisper.detect(audio)
+        log.info("spoken: %s", heard_text(heard))
         model = getattr(whisper, "model_name", None)
-        skip = check_language(language, probability, heard, job.get("languages") or [])
-        if skip is not None:
-            reported, reason = skip
-            log.info("%s skipped: %s", job["relativePath"], reason or f"speaks {language}, wanted {', '.join(job['languages'])}")
-            retried(lambda: boat.skip(job["id"], reported, reason, probability, model))
+        language, probability, reason = choose_language(heard, job.get("languages") or [])
+        if reason is not None:
+            log.info("%s skipped: %s", job["relativePath"], reason)
+            # boat words the reason itself when it is told the language
+            retried(lambda: boat.skip(job["id"], language, None if language else reason, probability, model))
             return None
         segments = whisper.transcribe(audio, language, heart.ours)
         if not heart.ours():
@@ -608,11 +805,12 @@ class Upcoming:
         return self.prepared
 
 
-def run(boat, whisper, poll_seconds, running, decode=decode_audio, prefetch=False, idle_attempts=0,
+def run(boat, whisper, poll_seconds, running, decode=None, prefetch=False, idle_attempts=0,
         unreachable_seconds=300, clock=time.monotonic):
     """Works on one video after the other; with [prefetch] the sound of the next one is fetched while one is
-    transcribed, so that a gpu doesn't wait for boat to read a video. With [idle_attempts] it ends once boat had no video
+    transcribed and its speech found, so that a gpu doesn't wait for either. With [idle_attempts] it ends once boat had no video
     that many times in a row, or couldn't be reached for [unreachable_seconds]."""
+    decode = decode or (lambda flac: whisper.prepare(decode_audio(flac)))
     upcoming = None
     empty = 0
     unreachable_since = None
