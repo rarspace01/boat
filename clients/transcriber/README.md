@@ -80,7 +80,7 @@ The values have to reach `bash`: in `BOAT_URL=... curl ... | bash` only `curl` w
    again but nothing keeps the machine awake: start the script again then.
 4. **Give it work:** admin page, *Missing subtitles*, *Transcription (faster-whisper)*: *Transcribe the … videos*
    queues every video for which no subtitle can be downloaded. The same section shows the queue and the clients which
-   asked within the last 10 minutes, by their name (the host name, or `CLIENT_NAME`).
+   asked within the last 10 minutes, by their name (the host name, or `CLIENT_NAME`, with a random part).
 
    Only videos speaking a language of `SUBTITLE_LANGUAGES` (English by default) are transcribed, or the one the page is
    filtered by. The client listens to five stretches of 30 s of speech spread over the video first (a few seconds) and
@@ -174,7 +174,7 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 |---|---|---|
 | `BOAT_URL` | | **required**, boat as this machine reaches it |
 | `BOAT_USER`, `BOAT_PASSWORD` | | **required**, the user with the role `TRANSCRIBER` |
-| `CLIENT_NAME` | host name | tells several clients of one user apart on the page of boat |
+| `CLIENT_NAME` | host name | tells several clients of one user apart on the page of boat. A random part is added at each start (`my-pc-3fa91c`), so clients started with the same name, e.g. copies of a notebook, don't get in each other's way. The video of a client which was killed is therefore only given to the next one after 10 minutes |
 | `WHISPER_MODEL` | `large-v3-turbo` | `small` or `medium` are much faster on a cpu, `large-v3` is the most accurate |
 | `WHISPER_DEVICE` | `auto` | `cpu`, `cuda` (NVIDIA and AMD) or `mlx` (the gpu of an Apple chip, needs `requirements-mlx.txt`); auto takes a `cuda` gpu if there is one, `contribute.sh` tries `mlx` as well |
 | `WHISPER_COMPUTE` | `int8` on a cpu, `float16` on a gpu | |
@@ -186,7 +186,7 @@ in place of the one of PyPI (`pip install --no-deps --force-reinstall ctranslate
 | `UNREACHABLE_EXIT_SECONDS` | `300` | it ends as well after that long without reaching boat, only with `IDLE_EXIT_ATTEMPTS` above 0 |
 | `PREFETCH` | `auto` | `on` or `off`: fetch the sound of the next video and find its speech (on the cpu) while one is transcribed, auto is on with a gpu (it would wait for boat to read the video otherwise) and off on a cpu; it holds a second video's sound, about 0.5 GB more memory for a two hour film |
 | `GPU_LOG_SECONDS` | `60` | how often the log tells how busy each NVIDIA gpu was, its memory and how busy the cpu was; `0`: never. Often idle with a cpu which isn't busy: the gpu has room for more |
-| `GPU_CLIENTS` | all | with several gpus the client works on each as a client of its own, `CLIENT_NAME-gpu0`, `-gpu1` …; this many gpus at most |
+| `GPU_CLIENTS` | all | with several gpus the client works on each as a client of its own, `CLIENT_NAME-3fa91c-gpu0`, `-gpu1` …; this many gpus at most |
 
 boat reads the whole video to extract its sound, three at a time (`TRANSCRIPTION_MAX_EXTRACTIONS`); a client which has to wait for its turn keeps its
 video by its heartbeat. A gpu client takes its next video when it has the sound of the current one and fetches its

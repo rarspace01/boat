@@ -131,6 +131,13 @@ class TranscriberTest(unittest.TestCase):
         self.assertEqual(transcriber.client_name("my pc (gpu)"), "my-pc--gpu-")
         self.assertEqual(transcriber.client_name(""), "client")
 
+    def test_adds_a_random_part_to_the_name(self):
+        self.assertRegex(transcriber.unique_name("my pc"), r"^my-pc-[0-9a-f]{6}$")
+        self.assertNotEqual(transcriber.unique_name("my-pc"), transcriber.unique_name("my-pc"))
+        name, _ = transcriber.gpu_clients(transcriber.unique_name("x" * 80, "3fa91c"), "cuda", 12, None)[11]
+        self.assertTrue(name.endswith("-3fa91c-gpu11"), name)
+        self.assertLessEqual(len(name), 64)
+
     def test_claims_transcribes_and_uploads(self):
         FakeBoat.jobs = [{"id": "j1", "relativePath": "Movies/Kebi/Kebi.mkv", "languages": ["en"]}]
         decoded = []

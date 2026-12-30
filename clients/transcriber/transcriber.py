@@ -8,7 +8,7 @@ Settings (environment):
   BOAT_URL          boat as the client reaches it, e.g. https://boat.example.org (the api is below /boat/api/transcription)
   BOAT_USER         a user with the role TRANSCRIBER (admin page: "Manage users", "Add user", group "Transcription client")
   BOAT_PASSWORD     its password; the client gets the sound of the videos from boat as well
-  CLIENT_NAME       tells several clients of one user apart, default: the host name
+  CLIENT_NAME       tells several clients of one user apart, default: the host name; a random part is added at each start
   WHISPER_MODEL     default large-v3-turbo; small or medium are faster on a cpu
   WHISPER_DEVICE    auto (default), cpu, cuda (NVIDIA, and AMD with the ROCm build of CTranslate2) or mlx (the gpu of
                     an Apple chip, needs requirements-mlx.txt; auto doesn't take it)
@@ -24,7 +24,7 @@ Settings (environment):
   UNREACHABLE_EXIT_SECONDS  with IDLE_EXIT_ATTEMPTS: ends it after that long without reaching boat, default 300
   PREFETCH          auto (default: on with a gpu), on or off: fetch the sound of the next video while transcribing
   GPU_LOG_SECONDS   how often the log tells how busy the NVIDIA gpus and the cpu were, default 60, 0: never
-  GPU_CLIENTS       with several gpus a client works on each, as CLIENT_NAME-gpu0, -gpu1 ...; this many at most (default all)
+  GPU_CLIENTS       with several gpus a client works on each, as CLIENT_NAME-3fa91c-gpu0, -gpu1 ...; this many at most (default all)
 """
 import atexit
 import base64
@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -243,6 +244,12 @@ class Boat:
 def client_name(name):
     """What boat takes as a client name: 1-64 letters, digits or . _ @ -"""
     return re.sub(r"[^A-Za-z0-9._@-]", "-", name)[:64] or "client"
+
+
+def unique_name(name, random_part=None):
+    """client_name() with a random part, another one at each start: two clients started with the same name (copies of a
+    notebook) would take the videos of each other for their own. Leaves room for the "-gpu0" of gpu_clients()."""
+    return f"{client_name(name)[:50]}-{random_part or secrets.token_hex(3)}"
 
 
 def timestamp(seconds):
@@ -1071,7 +1078,8 @@ def main():
     device = os.environ.get("WHISPER_DEVICE", "auto")
     if device == "auto":
         device = auto_device()
-    name = client_name(os.environ.get("CLIENT_NAME") or socket.gethostname())
+    name = unique_name(os.environ.get("CLIENT_NAME") or socket.gethostname())
+    log.info("this client is %s", name)
     clients = gpu_clients(name, device, gpu_count() if device == "cuda" else 0, os.environ.get("GPU_CLIENTS"))
     if len(clients) > 1:
         # which gpu a line is of
