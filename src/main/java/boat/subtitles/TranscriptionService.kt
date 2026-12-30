@@ -265,22 +265,61 @@ class TranscriptionService internal constructor(
             val existing = byPath[path]?.let(records::get)
             when {
                 existing == null -> added += TranscriptionRecord(UUID.randomUUID().toString(), path, now + index, languages = wanted, followSpoken = followSpoken)
-                canQueue(existing, wanted) -> retried += existing.copy(
-                    state = TranscriptionState.QUEUED, queuedAt = now + index, attempts = 0, error = null, client = null,
-                    language = null, finishedAt = null, languages = wanted, followSpoken = followSpoken, isToFollow = false, heardHash = null, heardSize = null,
-                )
+                canQueue(existing, wanted) -> retried += queuedAgain(existing, now + index).copy(languages = wanted, followSpoken = followSpoken)
                 existing.state == TranscriptionState.QUEUED && (!wanted(existing).containsAll(wanted) || followSpoken && !existing.followSpoken) ->
                     update(existing.copy(languages = (wanted(existing) + wanted).distinct(), followSpoken = followSpoken || existing.followSpoken))
             }
         }
         write { store.insert(added) }
         retried.forEach { record -> write { store.save(record) } }
-        (added + retried).forEach { record ->
-            records.remove(record.id)
-            records[record.id] = record
-            byPath[record.relativePath] = record.id
-        }
+        append(added + retried)
         added.size + retried.size
+    }
+
+    private fun queuedAgain(record: TranscriptionRecord, at: Long) = record.copy(
+        state = TranscriptionState.QUEUED, queuedAt = at, attempts = 0, error = null, client = null,
+        language = null, finishedAt = null, isToFollow = false, heardHash = null, heardSize = null,
+    )
+
+    private fun append(queued: List<TranscriptionRecord>) = queued.forEach { record ->
+        records.remove(record.id)
+        records[record.id] = record
+        byPath[record.relativePath] = record.id
+    }
+
+    /**
+     * The videos skipped although the client wasn't sure which language they speak: it said so, or it named one boat
+     * didn't keep because it was below [SURE_PERCENT]. Not those without speech, and not those listened to again already.
+     */
+    fun unsure(): List<TranscriptionRecord> = synchronized(lock) { records.values.filter(::isUnsure) }
+
+    private fun isUnsure(record: TranscriptionRecord): Boolean = when {
+        record.state != TranscriptionState.SKIPPED || record.isListenedAgain -> false
+        record.language == null -> record.error.orEmpty().startsWith(NOT_SURE)
+        // no client took it: skipped because its language is known
+        record.attempts == 0 || record.toWrite != null -> false
+        else -> record.heardHash?.let { spokenLanguages?.isKnown(it) } != true
+    }
+
+    /**
+     * Queues the [videos] (see [unsure]) again in the languages they were queued for, unless they have a subtitle in one of them
+     * by now or are gone. How many were queued.
+     */
+    fun enqueueUnsure(videos: List<TranscriptionRecord> = unsure()): Int {
+        val root = library() ?: return 0
+        val wanting = videos.filter { record ->
+            val video = SubtitleEmbedder.current(File(root, record.relativePath))
+            video.isFile && wanted(record).none { SubtitleDownloadService.existing(video, it) != null }
+        }
+        return synchronized(lock) {
+            val now = clock().toEpochMilli()
+            // as they are now, one may have been queued meanwhile
+            val queued = wanting.mapNotNull { records[it.id] }.filter(::isUnsure)
+                .mapIndexed { index, record -> queuedAgain(record, now + index).copy(isListenedAgain = true) }
+            queued.forEach { record -> write { store.save(record) } }
+            append(queued)
+            queued.size
+        }
     }
 
     /**
@@ -626,6 +665,8 @@ class TranscriptionService internal constructor(
         private const val MAX_ERROR_LENGTH = 300
         const val NO_AUDIO = "the video has no audio track"
         const val GONE = "the video is gone"
+        /** How the reason of a client starts which isn't sure of the language (`choose_language` in transcriber.py). */
+        private const val NOT_SURE = "not sure which language"
         private const val NO_LIBRARY = "RCLONEDIR is not a local folder"
         private const val EMPTY_LIBRARY = "the library is empty, it may not be mounted yet"
 

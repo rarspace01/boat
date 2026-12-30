@@ -41,6 +41,8 @@ data class TranscriptionRecord(
     /** The hash ([OpenSubtitlesHash]) and size of the file the client got the sound of: what it hears is kept for that one. */
     val heardHash: String? = null,
     val heardSize: Long? = null,
+    /** Queued again because the client wasn't sure of the language: that is done once, see [TranscriptionService.enqueueUnsure]. */
+    val isListenedAgain: Boolean = false,
 )
 
 /** The [language] a client was sure of, with its whisper [model]. */
