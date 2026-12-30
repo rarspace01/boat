@@ -45,6 +45,7 @@ import kotlinx.html.p
 import kotlinx.html.pre
 import kotlinx.html.style
 import java.io.File
+import java.util.Locale
 
 /**
  * The duplicates of the library, which has to be a local folder: analyse which versions are worse and delete them after
@@ -209,10 +210,13 @@ class DuplicateController(
                         group.warning?.let { b { +"⚠ $it" }; br() }
                         group.kept.forEach { kept ->
                             +"KEEP ${name(kept.file)} (${kept.description()})"
+                            lowQualityMark(kept)
                             br()
                         }
                         group.remove.forEach { loser ->
-                            +("DELETE ${name(loser.file)} (${loser.description()})" + (group.reasons[loser.file]?.let { " - $it" } ?: ""))
+                            +"DELETE ${name(loser.file)} (${loser.description()})"
+                            lowQualityMark(loser)
+                            group.reasons[loser.file]?.let { +" - $it" }
                             br()
                         }
                     }
@@ -232,10 +236,12 @@ class DuplicateController(
                     +name(file)
                     // the runtime shows which file is the odd one, the button deletes it (in a new tab, this page stays)
                     // the button sticks to the last words, a line which is too long must not leave it alone in the next one
-                    group.versions.firstOrNull { it.file == file }?.description()?.let { +" (${it.replace(lastSpacePattern, NBSP)})" }
+                    val version = group.versions.firstOrNull { it.file == file }
+                    version?.description()?.let { +" (${it.replace(lastSpacePattern, NBSP)})" }
                     if (odd?.file == file) { +" "; b { +"⚠ differs most from the official runtime, delete this one?" } }
                     +NBSP
                     deleteFileForm(name(file), target = "_blank")
+                    version?.let { lowQualityMark(it) }
                     br()
                 }
             }
@@ -246,6 +252,13 @@ class DuplicateController(
         identicalSubtitles(analysis.id, identical)
         val identicalPaths = identical.map { it.subtitle }.toSet()
         subtitleDuplicates(analysis.subtitles.stillThere { it !in identicalPaths && isThere(it) })
+    }
+
+    /** Marks a version whose bitrate is below [QualityLevel.SMALL], whatever rule the analysis had. */
+    private fun FlowContent.lowQualityMark(version: DuplicateCleaner.Version) {
+        val bitrates = SpaceSaving.Bitrates.of(version.info, QualityLevel.SMALL)?.takeUnless { it.isEnough } ?: return
+        +" "
+        b { +"⚠ below the quality \"small\": video %.1f of %.1f Mbit/s".format(Locale.ROOT, bitrates.actual / 1e6, bitrates.needed / 1e6) }
     }
 
     /** The subtitles with the same content as another one, with the button which deletes all of them. */

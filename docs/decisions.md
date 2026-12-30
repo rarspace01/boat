@@ -245,6 +245,8 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - *Keep the smallest good enough version* (`SpaceSaving`) is chosen per analysis and no setting: it deletes files of better
   quality, which must never happen by a default. What is good enough uses the bitrates of the re-encode estimate (`VideoBitrates`:
   HEVC 0.65 of H.264), the best quality still those of `CODEC_BITRATE_NEEDS` (0.55), so its decisions didn't change.
+  *Very small* (0.7 of *small*) is there because many HEVC releases of episodes have about 2 Mbit/s at 1080p. The re-encode
+  estimate doesn't offer it: a new encode at that bitrate would lose too much. It is never the default.
   The language of the audio is compared there, only to warn: a smaller version mostly comes from another release.
 - Not known to the best quality: the source (remux/web) and the language of the audio, so a German and an English version of an episode
   are duplicates. The bitrates of different codecs are only comparable roughly (`CODEC_BITRATE_NEEDS` is a rule of thumb).
