@@ -211,7 +211,7 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   that one stays below 80 %: whisper takes Japanese for Korean at times (59 % to 36 %). boat isn't sure of such a
   language and doesn't keep it. A video of mixed languages may get a poor subtitle in return.
 - On a gpu the client transcribes up to 16 stretches of speech at once, as its free memory allows (`WHISPER_BATCH`), so none knows the text before it. faster-whisper
-  doesn't check the text then, the client does and transcribes what repeats itself, is unlikely or stops early again
+  doesn't check the text then, the client does and transcribes what repeats itself, is unlikely or was skipped (2 s of speech without text) again
   one by one. The stretches are cut at pauses, a long one if there is one late enough, and don't overlap: whisper writes the
   same words differently in two stretches, so the texts can't be put together reliably.
 - If it is on, the language is written into the video (`AudioLanguageTag`) only if the client is 80 %
