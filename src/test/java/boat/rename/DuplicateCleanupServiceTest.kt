@@ -16,7 +16,7 @@ internal class DuplicateCleanupServiceTest {
             DuplicateCleaner(
                 videoProbe = { file ->
                     val height = if ("1080p" in file.name) 1080 else 720
-                    ProbeResult.Read(VideoInfo("h264", height * 16 / 9, height, 4_000_000, 5400.0))
+                    ProbeResult.Read(VideoInfo("h264", height * 16 / 9, height, 4_000_000, if ("long" in file.name) 9000.0 else 5400.0))
                 },
                 probeThreads = 1,
                 codecWeightPercent = 100,
@@ -88,6 +88,54 @@ internal class DuplicateCleanupServiceTest {
         assertThat(kept).exists()
         assertThat(deleted.map { it.subtitle }).containsExactly("Movies/A/${copy.name}")
         assertThat(service.state).isSameAs(analysis)
+    }
+
+    @Test
+    fun shouldSolveTheUndecidedGroupsOfTheChosenMovieOnly() {
+        val short = movie("Arapef (2009) {tmdb-1}.720p.mkv")
+        val long = movie("Arapef (2009) {tmdb-1}.long.mkv")
+        val subtitle = movie("Arapef (2009) {tmdb-1}.long.en.srt")
+        val others = listOf(movie("Opave (2010) {tmdb-2}.720p.mkv"), movie("Opave (2010) {tmdb-2}.long.mkv"))
+        val analysis = analysis()
+        val work = "movie {tmdb-1} pt0"
+        assertThat(analysis.unsureGroups.map { it.work }).containsExactlyInAnyOrder(work, "movie {tmdb-2} pt0")
+
+        assertThat(service.solve("other", work, UnsureSolution.DELETE_LONGER)).isFalse
+        assertThat(long).exists()
+        assertThat(service.solve(analysis.id, work, UnsureSolution.DELETE_LONGER)).isTrue
+
+        assertThat(short).exists()
+        assertThat(long).doesNotExist()
+        // it doesn't fit the version which stays
+        assertThat(subtitle).doesNotExist()
+        assertThat(others).allMatch { it.isFile }
+        assertThat(service.state).isSameAs(analysis)
+        assertThat(analysis.openUnsureGroups().map { it.work }).containsExactly("movie {tmdb-2} pt0")
+        // the other solution of a page which is still open deletes nothing more
+        service.solve(analysis.id, work, UnsureSolution.DELETE_SHORTER)
+        assertThat(short).exists()
+    }
+
+    @Test
+    fun shouldDeleteAndRenameTheSubtitlesOfAnotherRelease() {
+        val name = "Opave (2010) {tmdb-2}"
+        listOf("$name.mkv", "$name.en.srt", "$name.720p.en.srt", "$name.720p.de.srt", "$name.x265.de.srt", "$name.720p.srt").forEach { movie(it) }
+        val analysis = analysis()
+        fun names() = File(library, "Movies/A").list()!!.toList() - "$name.mkv"
+        assertThat(service.changeLeftovers("other", LeftoverSubtitles.Action.DELETE_REPLACED)).isFalse
+
+        var changed = emptyList<String>()
+        assertThat(service.changeLeftovers(analysis.id, LeftoverSubtitles.Action.DELETE_REPLACED) { changed = it }).isTrue
+        assertThat(changed).containsExactly("Movies/A/$name.720p.en.srt")
+        assertThat(names()).doesNotContain("$name.720p.en.srt").contains("$name.en.srt").hasSize(4)
+
+        service.changeLeftovers(analysis.id, LeftoverSubtitles.Action.RENAME_OTHERS)
+        // the name is only free for the first one, nothing is overwritten
+        assertThat(names()).containsExactlyInAnyOrder("$name.en.srt", "$name.de.srt", "$name.x265.de.srt", "$name.720p.srt")
+        assertThat(File(library, "Movies/A/$name.de.srt")).hasContent("$name.720p.de.srt")
+
+        service.changeLeftovers(analysis.id, LeftoverSubtitles.Action.DELETE_OTHERS)
+        assertThat(names()).containsExactlyInAnyOrder("$name.en.srt", "$name.de.srt")
     }
 
     @Test

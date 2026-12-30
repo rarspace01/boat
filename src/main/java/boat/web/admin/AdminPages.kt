@@ -51,6 +51,8 @@ object AdminPages {
     const val CONFIRM_DELETE_UNWANTED_FILES_SCRIPT = "return confirm('Delete all files of the ticked types from the library?')"
     const val CONFIRM_CLEAN_DUPLICATES_SCRIPT = "return confirm('Delete the worse versions of the selected duplicates?')"
     const val CONFIRM_DELETE_IDENTICAL_SUBTITLES_SCRIPT = "return confirm('Delete the subtitles which are the same as another one?')"
+    const val CONFIRM_SOLVE_DUPLICATES_SCRIPT = "return confirm('Delete the files marked with the number of this button?')"
+    const val CONFIRM_DELETE_LEFTOVER_SUBTITLES_SCRIPT = "return confirm('Delete all subtitles of this list?')"
     const val CONFIRM_RENAME_SCRIPT = "return confirm('Rename the selected files?')"
     const val CONFIRM_RENAME_ALL_SCRIPT = "return confirm('Rename all files of the preview?')"
 

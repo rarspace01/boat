@@ -71,9 +71,23 @@ internal class SubtitleDuplicatesTest {
 
         assertThat(result.duplicates).isEmpty()
         assertThat(result.leftovers).containsExactly(
-            SubtitleDuplicates.Leftover("$movie.720p.de.srt", null),
-            SubtitleDuplicates.Leftover("$movie.dup1.eng.srt", "$movie.en.srt"),
-            SubtitleDuplicates.Leftover("$season/Dobi.S01E01.720p.en.srt", "$season/Dobi.S01E01.1080p.en.srt"),
+            SubtitleDuplicates.Leftover("$movie.720p.de.srt", null, video = "$movie.mkv"),
+            SubtitleDuplicates.Leftover("$movie.dup1.eng.srt", "$movie.en.srt", video = "$movie.mkv"),
+            SubtitleDuplicates.Leftover("$season/Dobi.S01E01.720p.en.srt", "$season/Dobi.S01E01.1080p.en.srt", video = "$season/Dobi.S01E01.1080p.mkv"),
         )
+    }
+
+    @Test
+    fun shouldNameTheSubtitlesOfAnotherReleaseLikeTheOnlyVideo() {
+        val video = "$season/Dobi.S01E01.1080p.mkv"
+        fun targets(vararg files: String) = SubtitleDuplicates.find(files.toList()).leftovers.map { it.renameTo }
+
+        assertThat(targets(video, "$season/Nuk.S01E01.720p.de.forced.srt", "$season/Nuk.S01E01.720p.idx", "$season/Nuk.S01E01.720p.srt"))
+            .containsExactlyInAnyOrder("$season/Dobi.S01E01.1080p.de.forced.srt", "$season/Dobi.S01E01.1080p.idx", null)
+        // it isn't known for which of the two it would be
+        assertThat(targets(video, "$season/Dobi.S01E01.2160p.mkv", "$season/Nuk.S01E01.720p.de.srt")).containsExactly(null)
+        // the name was taken since
+        val result = SubtitleDuplicates.find(listOf(video, "$season/Nuk.S01E01.720p.de.srt"))
+        assertThat(result.stillThere { true }.leftovers.single().renameTo).isNull()
     }
 }

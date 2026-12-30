@@ -2,6 +2,8 @@ package boat.web.admin
 
 import boat.web.admin.AdminPages.CONFIRM_CLEAN_DUPLICATES_SCRIPT
 import boat.web.admin.AdminPages.CONFIRM_DELETE_IDENTICAL_SUBTITLES_SCRIPT
+import boat.web.admin.AdminPages.CONFIRM_DELETE_LEFTOVER_SUBTITLES_SCRIPT
+import boat.web.admin.AdminPages.CONFIRM_SOLVE_DUPLICATES_SCRIPT
 import boat.web.admin.AdminPages.SELECT_ALL_DUPLICATES_SCRIPT
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.TIME_FORMAT
@@ -16,6 +18,7 @@ import boat.library.LibraryIndex
 import boat.rename.DuplicateCleaner
 import boat.rename.DuplicateCleanupService
 import boat.rename.IdenticalSubtitles
+import boat.rename.LeftoverSubtitles
 import boat.releases.QualityLevel
 import boat.rename.SpaceSaving
 import boat.rename.SubtitleDuplicates
@@ -34,6 +37,7 @@ import kotlinx.html.b
 import kotlinx.html.br
 import kotlinx.html.button
 import kotlinx.html.checkBoxInput
+import kotlinx.html.div
 import kotlinx.html.form
 import kotlinx.html.h3
 import kotlinx.html.hiddenInput
@@ -118,8 +122,11 @@ class DuplicateController(
         }
     }
 
-    /** The subtitles which are there more than once, to be deleted one by one: their names don't say which one fits. */
-    private fun FlowContent.subtitleDuplicates(result: SubtitleDuplicates.Result) {
+    /** A paragraph which may hold the forms of the buttons, a browser ends a p in front of a form. */
+    private fun FlowContent.block(content: FlowContent.() -> Unit) = div { style = "margin:1em 0"; content() }
+
+    /** The subtitles which are there more than once, their names don't say which one fits, and those of another release. */
+    private fun FlowContent.subtitleDuplicates(id: String, result: SubtitleDuplicates.Result) {
         fun FlowContent.row(path: String, note: String = "") {
             +"$path$note "
             folderLink(parentPath(path))
@@ -130,7 +137,7 @@ class DuplicateController(
         h3 { +"Duplicate subtitles [${result.duplicates.size}]" }
         if (result.duplicates.isNotEmpty()) +"More than one subtitle of the same language for a video. Their timing may differ, check which one fits."
         result.duplicates.forEach { duplicate ->
-            p {
+            block {
                 b { +"${duplicate.video} (${duplicate.variant.tags.joinToString(", ")})" }
                 br()
                 duplicate.subtitles.forEach { row(it) }
@@ -139,10 +146,42 @@ class DuplicateController(
         if (result.leftovers.isEmpty()) return
         h3 { +"Subtitles of another release [${result.leftovers.size}]" }
         +"The movie or episode is there, but no video next to them has their name, so Plex and VLC don't show them."
-        p {
-            result.leftovers.forEach { leftover ->
-                row(leftover.subtitle, leftover.sameAs?.let { " (the same language as ${it.substringAfterLast('/')})" }.orEmpty())
+        val (replaced, others) = result.leftovers.partition { it.sameAs != null }
+        if (replaced.isNotEmpty()) {
+            block {
+                b { +"The video has another one of the same language [${replaced.size}]" }
+                br()
+                leftoverForm(id, LeftoverSubtitles.Action.DELETE_REPLACED, "Delete these ${replaced.size}")
+                br()
+                replaced.forEach { row(it.subtitle, " (the same language as ${it.sameAs!!.substringAfterLast('/')})") }
             }
+        }
+        if (others.isNotEmpty()) {
+            val renamed = LeftoverSubtitles.affected(LeftoverSubtitles.Action.RENAME_OTHERS, others)
+            block {
+                b { +"The video has none of this language [${others.size}]" }
+                br()
+                if (renamed.isNotEmpty()) {
+                    leftoverForm(id, LeftoverSubtitles.Action.RENAME_OTHERS, "Name ${renamed.size} like their video")
+                    +" "
+                }
+                leftoverForm(id, LeftoverSubtitles.Action.DELETE_OTHERS, "Delete these ${others.size}")
+                br()
+                if (renamed.isNotEmpty()) +"With the name of the video the players show them. They were made for another release, so their timing may be off."
+                br()
+                others.forEach { row(it.subtitle, it.renameTo?.let { target -> " → ${target.substringAfterLast('/')}" }.orEmpty()) }
+            }
+        }
+    }
+
+    /** The button which does the [action] with the subtitles of another release, only a rename needs no confirmation. */
+    private fun FlowContent.leftoverForm(id: String, action: LeftoverSubtitles.Action, text: String) {
+        form(action = "./leftoverSubtitles", method = FormMethod.post) {
+            style = "display:inline"
+            if (action != LeftoverSubtitles.Action.RENAME_OTHERS) onSubmit = CONFIRM_DELETE_LEFTOVER_SUBTITLES_SCRIPT
+            hiddenInput(name = "id") { value = id }
+            hiddenInput(name = "action") { value = action.name }
+            button(type = ButtonType.submit) { +text }
         }
     }
 
@@ -232,35 +271,63 @@ class DuplicateController(
                 }
             }
         }
-        h3 { +"Not decided, nothing of these is deleted [${analysis.unsureGroups.size}]" }
-        val marked = DuplicateCleaner.UnsureGroup.markedOddOnes(analysis.unsureGroups)
-        analysis.unsureGroups.forEach { group ->
+        val open = analysis.openUnsureGroups()
+        h3 { +"Not decided, nothing of these is deleted without your choice [${open.size}]" }
+        val marked = DuplicateCleaner.UnsureGroup.markedOddOnes(open)
+        open.groupBy { it.work }.forEach { (work, groups) ->
+            undecidedWork(analysis.id, work, groups, marked, ::name, levelFor(groups.first().key))
+        }
+        // the ones deleted by their buttons since are left out
+        identicalSubtitles(analysis.id, analysis.openIdenticalSubtitles())
+        subtitleDuplicates(analysis.id, analysis.openSubtitles())
+    }
+
+    /** The undecided [groups] of a movie or show, with a button for each solution, which solves all of them it fits. */
+    private fun FlowContent.undecidedWork(
+        id: String, work: String, groups: List<DuplicateCleaner.UnsureGroup>, marked: Map<DuplicateCleaner.UnsureGroup, DuplicateCleaner.Version>,
+        name: (File) -> String, level: QualityLevel,
+    ) {
+        // one of a group which changed since the analysis would be skipped
+        val solutions = groups.flatMap { it.solutions }.filter { solution -> (solution.group.kept + solution.group.remove).all { it.file.isFile } }
+            .groupBy({ it.label }, { it.group })
+        val removedBy = solutions.values.map { those -> those.flatMap { it.remove }.map { it.file }.toSet() }
+        block {
+            b { +"$work ${name(groups.first().files.first()).split('/').drop(2).firstOrNull().orEmpty()} [${groups.size}]" }
+            br()
+            solutions.entries.forEachIndexed { index, (label, those) ->
+                val files = those.flatMap { it.remove }
+                form(action = "./solveDuplicates", method = FormMethod.post) {
+                    onSubmit = CONFIRM_SOLVE_DUPLICATES_SCRIPT
+                    hiddenInput(name = "id") { value = id }
+                    hiddenInput(name = "work") { value = work }
+                    hiddenInput(name = "solution") { value = label }
+                    button(type = ButtonType.submit) { +"(${index + 1}) $label" }
+                    +" %d file(s), %.2f GB".format(Locale.ROOT, files.size, files.sumOf { it.size } / 1024.0 / 1024.0 / 1024.0)
+                }
+            }
+        }
+        groups.forEach { group ->
             val odd = marked[group]
-            p {
+            block {
                 b { +group.key }
                 +": ${group.reason}"
                 br()
                 group.officialSeconds?.let { +"official runtime: ${DuplicateCleaner.formatDuration(it)}"; br() }
-                group.files.forEach { file ->
+                group.files.filter { it.isFile }.forEach { file ->
                     +name(file)
                     // the runtime shows which file is the odd one, the button deletes it (in a new tab, this page stays)
                     // the button sticks to the last words, a line which is too long must not leave it alone in the next one
                     val version = group.versions.firstOrNull { it.file == file }
                     version?.description()?.let { +" (${it.replace(lastSpacePattern, NBSP)})" }
                     if (odd?.file == file) { +" "; b { +"⚠ differs most from the official runtime, delete this one?" } }
+                    removedBy.forEachIndexed { index, files -> if (file in files) { +NBSP; b { +"(${index + 1})" } } }
                     +NBSP
                     deleteFileForm(name(file), target = "_blank")
-                    version?.let { lowQualityMark(it, levelFor(group.key)) }
+                    version?.let { lowQualityMark(it, level) }
                     br()
                 }
             }
         }
-        // the ones deleted by their buttons since are left out
-        val isThere = { path: String -> File(root, path).isFile }
-        val identical = analysis.identicalSubtitles.filter { isThere(it.subtitle) && isThere(it.sameAs) }
-        identicalSubtitles(analysis.id, identical)
-        val identicalPaths = identical.map { it.subtitle }.toSet()
-        subtitleDuplicates(analysis.subtitles.stillThere { it !in identicalPaths && isThere(it) })
     }
 
     /** Marks a version whose bitrate is below the [level]: the one of the rule which decided it, else [QualityLevel.SMALL]. */
@@ -299,10 +366,38 @@ class DuplicateController(
         val root = settings.rcloneDir?.takeIf { localLibrary(it) != null } ?: return redirectToDuplicates()
         if (!selected.isNullOrEmpty()) {
             logger.info("cleanup of {} duplicates (admin {})", selected.size, authentication?.name)
-            duplicateCleanup.clean(id, selected.toSet()) { groups ->
-                groups.flatMap { it.remove }.forEach { libraryIndex.forgetListingOf(root, it.file.path.removePrefix(File(root).path + "/")) }
-            }
+            duplicateCleanup.clean(id, selected.toSet()) { forgetListingsOf(root, it) }
         }
+        return redirectToDuplicates()
+    }
+
+    private fun forgetListingsOf(root: String, groups: List<DuplicateCleaner.DuplicateGroup>) =
+        groups.flatMap { it.remove }.forEach { libraryIndex.forgetListingOf(root, it.file.path.removePrefix(File(root).path + "/")) }
+
+    /** Deletes what the [solution] says for all undecided episodes of the show [work]. */
+    @PostMapping("/solveDuplicates")
+    fun solveDuplicates(
+        @RequestParam("id") id: String,
+        @RequestParam("work") work: String,
+        @RequestParam("solution") solution: String,
+        authentication: Authentication?,
+    ): ResponseEntity<Void> {
+        val root = settings.rcloneDir?.takeIf { localLibrary(it) != null } ?: return redirectToDuplicates()
+        logger.info("cleanup of undecided duplicates (admin {})", authentication?.name)
+        duplicateCleanup.solve(id, work, solution) { forgetListingsOf(root, it) }
+        return redirectToDuplicates()
+    }
+
+    /** Deletes or renames the subtitles of another release. */
+    @PostMapping("/leftoverSubtitles")
+    fun leftoverSubtitles(
+        @RequestParam("id") id: String,
+        @RequestParam("action") action: LeftoverSubtitles.Action,
+        authentication: Authentication?,
+    ): ResponseEntity<Void> {
+        val root = settings.rcloneDir?.takeIf { localLibrary(it) != null } ?: return redirectToDuplicates()
+        logger.info("{} of the subtitles of another release (admin {})", action, authentication?.name)
+        duplicateCleanup.changeLeftovers(id, action) { paths -> paths.forEach { libraryIndex.forgetListingOf(root, it) } }
         return redirectToDuplicates()
     }
 
