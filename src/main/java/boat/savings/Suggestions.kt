@@ -51,6 +51,7 @@ data class ExaminedVideo(val video: LibraryVideo, val info: VideoInfo, val offic
 /**
  * Which of the releases a search found are smaller and still good enough, the ones which save the most first. Of a series
  * the cached ones come first, then the more efficient codec, then the saving, like the queue takes them (`SeriesRanking`).
+ * At [SavingsOptions.isAnyQuality] the codec also comes first for movies, and one which is less efficient than the old isn't suggested.
  */
 object Suggestions {
     const val MAX_PER_SEARCH = 10
@@ -59,7 +60,7 @@ object Suggestions {
     fun forVideo(hits: List<SearchHit>, video: ExaminedVideo, searchString: String, year: Int?, options: SavingsOptions): List<Suggestion> =
         hits.filter { options.isAcceptable(it, searchString) }.mapNotNull { hit ->
             suggestion(hit, listOf(video), hit.sizeInBytes, options, otherYear(hit, year))?.copy(isPack = false)
-        }.best()
+        }.best(options)
 
     /**
      * The packs of a season, for the [videos] of it they replace. Of a pack only the episodes the library has count: the
@@ -76,12 +77,14 @@ object Suggestions {
         val newBytes = hit.sizeInBytes / count * replaced.sumOf { it.video.episodes.size }
         val warning = if (missing.isEmpty()) null else "doesn't have ${SeasonRelease.episodeRangesText(missing)}"
         suggestion(hit, replaced, newBytes, options, warning ?: otherYear(hit, year))
-    }.best()
+    }.best(options)
 
     private fun suggestion(hit: SearchHit, replaced: List<ExaminedVideo>, newBytes: Long, options: SavingsOptions, warning: String?): Suggestion? {
         val oldBytes = replaced.sumOf { it.video.sizeBytes }
         val seconds = replaced.sumOf { it.seconds }
         if (replaced.isEmpty() || newBytes <= 0 || !options.isWorthIt(oldBytes, newBytes)) return null
+        // the duplicate cleanup would keep the old one
+        if (options.isAnyQuality && replaced.any { VideoBitrates.efficiency(it.info.codec) < VideoBitrates.efficiency(SavingsOptions.codecOf(hit.releaseName)) }) return null
         if (!options.hasEnoughBitrate(hit.releaseName, newBytes, seconds)) return null
         return Suggestion(
             hit.releaseName, hit.magnetUri, hit.sizeInBytes, oldBytes - newBytes, ReleaseResolution.heightOf(hit.releaseName) ?: 0,
@@ -105,10 +108,10 @@ object Suggestions {
     fun isPackEnough(pack: Suggestion, videos: List<ExaminedVideo>, year: Int?): Boolean =
         !isOfAnotherYear(pack.name, year) && pack.episodes.size * 2 >= videos.sumOf { it.video.episodes.size }
 
-    private fun List<Suggestion>.best() = sortedWith(
+    private fun List<Suggestion>.best(options: SavingsOptions) = sortedWith(
         compareBy<Suggestion> { it.warning != null }
             .thenBy { it.episodes.isNotEmpty() && !it.cached }
-            .thenBy { if (it.episodes.isEmpty()) 0 else VideoCodec.rankOf(it.name) }
+            .thenBy { if (it.episodes.isEmpty() && !options.isAnyQuality) 0 else VideoCodec.rankOf(it.name) }
             .thenByDescending { it.savedBytes }
     ).take(MAX_PER_SEARCH)
 }

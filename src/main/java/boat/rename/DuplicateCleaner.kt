@@ -1,6 +1,7 @@
 package boat.rename
 
 import boat.releases.DubbedVersion
+import boat.releases.VideoBitrates
 import boat.rename.FileAttributes.isMovieExtra
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.FileAttributes.videoExtensions
@@ -69,7 +70,7 @@ import kotlin.math.pow
  * official runtime doesn't help there, all episodes have about the same one. Such a group is [UnsureGroup].
  *
  * With [spaceSaving] the smallest version which is good enough ([SpaceSaving.isGoodEnough]) stays instead of the best one,
- * among those of about its size ([SpaceSaving.SIMILAR_SIZE]) the best. Everything above on dubbed, broken, incomplete and
+ * among those of about its size ([SpaceSaving.SIMILAR_SIZE]) the best. At [SpaceSaving.isAnyQuality] it is the smallest of the most efficient codec. Everything above on dubbed, broken, incomplete and
  * undecided files stays as it is, and without a version which is good enough the best one stays. A movie which is there
  * whole and in parts is always decided by the quality.
  *
@@ -424,7 +425,8 @@ class DuplicateCleaner(
         // a dubbed version never wins against an original one
         val goodEnough = byQuality.filter { it.dubbedIn == null }.ifEmpty { byQuality }.filter { rule.isGoodEnough(it.info) }
         val smallest = goodEnough.minOfOrNull { it.size } ?: return byQuality
-        val keep = goodEnough.first { it.size <= smallest * (1 + SpaceSaving.SIMILAR_SIZE) }
+        val keep = if (rule.isAnyQuality) goodEnough.minWith(compareBy({ VideoBitrates.efficiency(it.info.codec) }, { it.size }))
+        else goodEnough.first { it.size <= smallest * (1 + SpaceSaving.SIMILAR_SIZE) }
         return listOf(keep) + (byQuality - keep)
     }
 
@@ -433,7 +435,9 @@ class DuplicateCleaner(
     /** The versions which would have been kept for their quality, with why they aren't. */
     private fun largerButNotNeeded(ranked: List<Version>): Map<File, String> =
         ranked.drop(1).filter { bestFirst.compare(it, ranked.first()) < 0 }
-            .associate { it.file to "of better quality, but the smaller version is good enough" }
+            .associate {
+                it.file to if (it.size < ranked.first().size) "of better quality, but its codec is less efficient" else "of better quality, but the smaller version is good enough"
+            }
 
     /**
      * With [spaceSaving] a version often comes from another release: the languages of its sound the others have and the

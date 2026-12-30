@@ -60,6 +60,25 @@ internal class DuplicateCleanerSpaceSavingTest {
     }
 
     @Test
+    fun `should keep the smallest of the most efficient codec at any quality`() {
+        val hevc = episode("1080p.x265", video("hevc", 1080, 2.0), 400)
+        val av1 = episode("1080p.av1", video("av1", 1080, 1.1), 520)
+        val smallestAv1 = episode("1080p.av1.tiny", video("av1", 1080, 1.0), 500)
+        val h264 = episode("1080p.x264", video("h264", 1080, 0.5), 100)
+        val low = episode("720p.av1", video("av1", 720, 0.3), 50)
+        val rule = SpaceSaving(level = QualityLevel.ANY)
+
+        val group = decide(rule, hevc, av1, smallestAv1, h264, low)
+
+        assertThat(group.keep.file).isEqualTo(smallestAv1)
+        assertThat(group.reasons[hevc]).contains("less efficient")
+        assertThat(group.reasons[av1]).contains("smaller version")
+        assertThat(decide(rule, hevc, h264).keep.file).isEqualTo(hevc)
+        // the resolution still counts
+        assertThat(decide(rule, h264, low).keep.file).isEqualTo(h264)
+    }
+
+    @Test
     fun `should keep the best quality if no version is good enough`() {
         val better = episode("1080p", video("hevc", 1080, 2.0), 200)
         val worse = episode("720p", video("hevc", 720, 1.0), 100)

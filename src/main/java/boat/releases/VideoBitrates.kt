@@ -4,9 +4,11 @@ import kotlin.math.pow
 
 /**
  * How much quality a video has to have, [factor] scales the bitrate of [VideoBitrates]: HEVC at 1080p needs 1.8, 2.6, 3.9
- * and 5.2 Mbit/s, H.264 2.8, 4, 6 and 8. [VERY_SMALL] is for what is there or offered already, nothing is re-encoded to it.
+ * and 5.2 Mbit/s, H.264 2.8, 4, 6 and 8. [ANY] needs none: the most efficient codec
+ * counts, then the size. [ANY] and [VERY_SMALL] are for what is there or offered already, nothing is re-encoded to them.
  */
 enum class QualityLevel(val label: String, val factor: Double) {
+    ANY("any, the best codec and of that the smallest, however bad it looks", 0.0),
     VERY_SMALL("very small, clear loss in dark and grainy scenes", 0.7),
     SMALL("small, visible loss in dark and grainy scenes", 1.0),
     BALANCED("balanced", 1.5),

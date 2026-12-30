@@ -24,6 +24,9 @@ data class SavingsOptions(
 ) {
     private val rule = SpaceSaving(minimumHeight, level)
 
+    /** Whether the codec comes before the saving, also for movies: the duplicate cleanup keeps by it then. */
+    val isAnyQuality: Boolean get() = rule.isAnyQuality
+
     /** What a title was checked for: with other values it is checked again. */
     val key: String get() = "$fromHeight-$minimumHeight-$level-$minimumSavingPercent"
 

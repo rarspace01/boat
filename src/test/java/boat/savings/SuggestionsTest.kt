@@ -48,6 +48,17 @@ internal class SuggestionsTest {
     }
 
     @Test
+    fun `should suggest any quality by the codec, but none with a less efficient one`() {
+        val any = options.copy(level = QualityLevel.ANY)
+        val hits = arrayOf(hit("Arapef 2009 1080p x264", 1.0), hit("Arapef 2009 1080p x265", 1.2), hit("Arapef 2009 1080p AV1", 1.5))
+
+        assertThat(movies(*hits, options = any).map { it.name }).containsExactly("Arapef 2009 1080p AV1", "Arapef 2009 1080p x265", "Arapef 2009 1080p x264")
+        val hevc = movie.copy(info = movie.info.copy(codec = "hevc"))
+        assertThat(Suggestions.forVideo(hits.toList(), hevc, "Arapef 2009", 2009, any).map { it.name })
+            .containsExactly("Arapef 2009 1080p AV1", "Arapef 2009 1080p x265")
+    }
+
+    @Test
     fun `should put a release of another year last`() {
         val found = movies(hit("Arapef 1990 1080p x265", 4.5), hit("Arapef 2009 1080p x265", 6.0))
 
