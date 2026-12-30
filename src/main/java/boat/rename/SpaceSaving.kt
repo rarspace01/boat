@@ -1,6 +1,7 @@
 package boat.rename
 
 import boat.releases.QualityLevel
+import boat.releases.SmallestFirst
 import boat.releases.VideoBitrates
 
 /**
@@ -8,7 +9,7 @@ import boat.releases.VideoBitrates
  * one with the highest quality. Good enough is a picture of at least [minimumHeight] with the bitrate of the [level] for its
  * size and codec. The duplicate cleanup keeps by it ([DuplicateCleaner]) and the search for smaller versions suggests by
  * it, so what one suggests the other keeps. At [QualityLevel.ANY] every bitrate is enough, and of those of about the
- * same size ([SIMILAR_SIZE]) the most efficient codec is the best.
+ * same size ([SmallestFirst]) the most efficient codec is the best.
  */
 data class SpaceSaving(
     val minimumHeight: Int = DEFAULT_MINIMUM_HEIGHT,
@@ -51,8 +52,5 @@ data class SpaceSaving(
 
     companion object {
         const val DEFAULT_MINIMUM_HEIGHT = 1080
-
-        /** Good enough versions which are at most this much larger than the smallest one compete by their quality. */
-        const val SIMILAR_SIZE = 0.10
     }
 }

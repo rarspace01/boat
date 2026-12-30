@@ -1,7 +1,7 @@
 package boat.rename
 
 import boat.releases.DubbedVersion
-import boat.releases.VideoBitrates
+import boat.releases.SmallestFirst
 import boat.rename.FileAttributes.isMovieExtra
 import boat.rename.FileAttributes.subtitleExtensions
 import boat.rename.FileAttributes.videoExtensions
@@ -70,7 +70,7 @@ import kotlin.math.pow
  * official runtime doesn't help there, all episodes have about the same one. Such a group is [UnsureGroup].
  *
  * With [spaceSaving] the smallest version which is good enough ([SpaceSaving.isGoodEnough]) stays instead of the best one,
- * among those of about its size ([SpaceSaving.SIMILAR_SIZE]) the best. At [SpaceSaving.isAnyQuality] of those it is the one with the most efficient codec. Everything above on dubbed, broken, incomplete and
+ * among those of about its size ([SmallestFirst]) the best. At [SpaceSaving.isAnyQuality] of those it is the one with the most efficient codec. Everything above on dubbed, broken, incomplete and
  * undecided files stays as it is, and without a version which is good enough the best one stays. A movie which is there
  * whole and in parts is always decided by the quality.
  *
@@ -424,9 +424,9 @@ class DuplicateCleaner(
         val rule = spaceSavingFor(key) ?: return byQuality
         // a dubbed version never wins against an original one
         val goodEnough = byQuality.filter { it.dubbedIn == null }.ifEmpty { byQuality }.filter { rule.isGoodEnough(it.info) }
-        val smallest = goodEnough.minOfOrNull { it.size } ?: return byQuality
-        val similar = goodEnough.filter { it.size <= smallest * (1 + SpaceSaving.SIMILAR_SIZE) }
-        val keep = if (rule.isAnyQuality) similar.minWith(compareBy({ VideoBitrates.efficiency(it.info.codec) }, { it.size })) else similar.first()
+        val size = { version: Version -> version.size.toDouble() }
+        val smallestFirst = if (rule.isAnyQuality) SmallestFirst.rankByCodec(goodEnough, size) { it.info.codec } else SmallestFirst.rank(goodEnough, size, bestFirst)
+        val keep = smallestFirst.firstOrNull() ?: return byQuality
         return listOf(keep) + (byQuality - keep)
     }
 

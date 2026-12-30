@@ -176,7 +176,8 @@ by one or all at once on the progress page (`/boat/progress`), which lists the n
 
 Of a season (or an episode) the queue takes the smallest complete release which is good enough, the search page recommends the same one:
 its size gives at least the bitrate of *small* (see the table of the [duplicates](#duplicates-in-the-library)), it has 1080p or more if there is one,
-a cached one comes before the others, then AV1 before H.265 before H.264, and then the smallest. If none is good enough, the best
+a cached one comes before the others, then one known to be complete, and then the smallest. Of those at most 10% larger the better codec
+wins (AV1 before H.265 before H.264). If none is good enough, the best
 rated one is taken. Movies, and a series without a season, go by the rating.
 
 ## Mediathek
@@ -309,7 +310,7 @@ once are left out until *Check for duplicates* has cleaned them up.
 
 A release is suggested if its name tells the resolution, if it is smaller by the chosen part, and if its size gives
 enough bitrate for the length TMDB/TVDB tell (else the one of the file). Its codec counts: HEVC needs less than H.264, a
-name without a codec counts as H.264. With *any* everything from 0.5 Mbit/s on is enough. The biggest saving comes first, of a series the cached releases, then AV1 before H.265 before H.264, then the biggest saving; a release with a ⚠ (another year, a pack without
+name without a codec counts as H.264. With *any* everything from 0.5 Mbit/s on is enough. The biggest saving comes first, of about the same size (10%) AV1 before H.265 before H.264, of a series the cached releases before the others; a release with a ⚠ (another year, a pack without
 some of the episodes) last. A 4K version can be replaced by 1080p, HDR is lost then. The page doesn't tell which files
 have HDR, nor the language of a release: look at the name before you download it.
 
