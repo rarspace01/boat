@@ -313,6 +313,9 @@ class TranscriberTest(unittest.TestCase):
         # the same words at another time aren't the same
         self.assertEqual(transcriber.alike([(1.0, 2.0, "Yes.")], [(700.0, 701.0, "Yes.")]), 0.0)
         self.assertEqual(transcriber.alike([], []), 1.0)
+        self.assertEqual(transcriber.most_different(batch, batch), [])
+        self.assertEqual(transcriber.most_different(batch + [(70.0, 71.0, "Yes.")], [(1.0, 9.0, "Where is"), (400.0, 402.0, "Over there.")]),
+                         [(0, "whereistheforest", "whereis"), (60, "yes", "")])
         self.assertEqual(transcriber.without_counterpart([(2.0, 4.0, "a"), (10.0, 12.0, "b"), (20.0, 21.0, " ")], batch), [(10.0, 12.0, "b")])
 
     def test_logs_how_the_batch_differs_for_the_first_videos(self):
@@ -333,6 +336,7 @@ class TranscriberTest(unittest.TestCase):
             text = "\n".join(logs.output)
             self.assertIn("67 % of the text alike, 1 lines only one by one, 0 only in the batch", text)
             self.assertIn("only one by one, no speech for the voice detection 00:01:05 Two.", text)
+            self.assertIn("minute from 00:01:00, one by one: two", text)
             self.assertIn("finds 3 s of speech instead of 1 s, 1 more lines", text)
             self.assertIn("only when more sensitive 00:01:30 Three.", text)
             with self.assertLogs(transcriber.log, "INFO") as logs:
