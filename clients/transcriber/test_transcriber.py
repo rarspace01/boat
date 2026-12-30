@@ -293,7 +293,53 @@ class TranscriberTest(unittest.TestCase):
         """A Whisper without its model."""
         whisper = transcriber.Whisper.__new__(transcriber.Whisper)
         whisper.batch = batch
+        whisper.compare = 0
         return whisper
+
+    def test_compares_the_text_of_two_transcriptions(self):
+        batch = [(1.0, 3.0, "Where is the forest?"), (400.0, 402.0, "Over there.")]
+        self.assertEqual(transcriber.alike(batch, [(1.5, 3.0, "where is the forest"), (400.0, 402.0, "Over there!")]), 1.0)
+        # the same words at another time aren't the same
+        self.assertEqual(transcriber.alike([(1.0, 2.0, "Yes.")], [(700.0, 701.0, "Yes.")]), 0.0)
+        self.assertEqual(transcriber.alike([], []), 1.0)
+        self.assertEqual(transcriber.without_counterpart([(2.0, 4.0, "a"), (10.0, 12.0, "b"), (20.0, 21.0, " ")], batch), [(10.0, 12.0, "b")])
+
+    def test_logs_how_the_batch_differs_for_the_first_videos(self):
+        whisper = self.whisper(8)
+        whisper.compare = 1
+        batch, plain = [(1.0, 2.0, "One.")], [(1.0, 2.0, "One."), (65.0, 66.0, "Two.")]
+        whisper._at_once = lambda speech, *args: batch if len(speech) == 16000 else batch + [(90.0, 91.0, "Three.")]
+        whisper._one_by_one = lambda *args: plain
+
+        def sound(seconds):
+            return mock.Mock(chunks=[{"start": 0, "end": 16000}], audio=bytes(16000), speech=lambda: bytes(seconds * 16000))
+
+        found = lambda audio, **options: sound(3 if options.get("threshold") else 2)
+        with mock.patch.object(transcriber, "in_video", lambda chunks, segments: segments), \
+                mock.patch.object(transcriber, "find_speech", found):
+            with self.assertLogs(transcriber.log, "INFO") as logs:
+                self.assertEqual(whisper.transcribe(sound(1), "en", lambda: True), batch)
+            text = "\n".join(logs.output)
+            self.assertIn("67 % of the text alike, 1 lines only one by one, 0 only in the batch", text)
+            self.assertIn("only one by one 00:01:05 Two.", text)
+            self.assertIn("finds 3 s of speech instead of 1 s, 1 more lines", text)
+            self.assertIn("only when more sensitive 00:01:30 Three.", text)
+            with self.assertLogs(transcriber.log, "INFO") as logs:
+                whisper.transcribe(sound(1), "en", lambda: True)
+            self.assertNotIn("compared", "\n".join(logs.output))
+
+    def test_keeps_the_subtitle_when_the_comparison_fails(self):
+        whisper = self.whisper(8)
+        whisper.compare = 1
+        whisper._at_once = lambda *args: ["done"]
+        whisper._compare = mock.Mock(side_effect=RuntimeError("CUDA"))
+        sound = mock.Mock(chunks=[], audio="audio", speech=lambda: "speech")
+        with mock.patch.object(transcriber, "in_video", lambda chunks, segments: segments), self.assertLogs(transcriber.log, "ERROR"):
+            self.assertEqual(whisper.transcribe(sound, "en", lambda: True), ["done"])
+        whisper.compare = 1
+        whisper._compare = mock.Mock(side_effect=transcriber.NotOurs())
+        with mock.patch.object(transcriber, "in_video", lambda chunks, segments: segments):
+            self.assertRaises(transcriber.NotOurs, whisper.transcribe, sound, "en", lambda: True)
 
     def test_transcribes_less_at_once_when_the_gpu_has_too_little_memory(self):
         whisper, batches = self.whisper(8), []
