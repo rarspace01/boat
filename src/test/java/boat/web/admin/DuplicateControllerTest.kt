@@ -145,6 +145,32 @@ internal class DuplicateControllerTest {
     }
 
     @Test
+    fun shouldMarkTheVersionsBelowTheChosenQualityWhereItCounts(@TempDir library: File) {
+        libraryRoot = library.path
+        fun episode(name: String, bitrate: Long) =
+            DuplicateCleaner.Version(File(library, "Series-Shows/A/$name"), VideoInfo("av1", 1920, 1080, bitrate, 2520.0))
+        val groups = listOf(
+            DuplicateCleaner.DuplicateGroup("series {tvdb-1} S01E01", episode("kept.mkv", 2_500_000), listOf(episode("middle.mkv", 1_500_000), episode("low.mkv", 1_100_000))),
+            DuplicateCleaner.DuplicateGroup("movie {tmdb-1}", episode("movie.mkv", 2_500_000), listOf(episode("lowmovie.mkv", 1_500_000))),
+        )
+        fun linesWith(level: QualityLevel): (String) -> String {
+            every { duplicateCleanup.state } returns
+                DuplicateCleanupService.State.Analysed("id", groups, emptyList(), library, spaceSaving = SpaceSaving(level = level))
+            val page = page()
+            return { name -> page.substringAfter("Series-Shows/A/$name").substringBefore("<br>") }
+        }
+
+        val verySmall = linesWith(QualityLevel.VERY_SMALL)
+        assertThat(verySmall("low.mkv")).contains("very small", "video 1.1 of 1.4 Mbit/s")
+        listOf("kept.mkv", "middle.mkv").forEach { assertThat(verySmall(it)).doesNotContain("⚠") }
+        val balanced = linesWith(QualityLevel.BALANCED)
+        assertThat(balanced("kept.mkv")).contains("balanced", "video 2.5 of 3.0 Mbit/s")
+        // the movies aren't decided by the rule
+        assertThat(balanced("movie.mkv")).doesNotContain("⚠")
+        assertThat(balanced("lowmovie.mkv")).contains("video 1.5 of 2.0 Mbit/s")
+    }
+
+    @Test
     fun shouldNotShowAnAnalysisOfAnotherLibrary(@TempDir library: File, @TempDir otherLibrary: File) {
         // the library moved since the analysis
         val group = DuplicateCleaner.UnsureGroup("movie {tmdb-1}", listOf(File(otherLibrary, "Arapef.mkv")), "different runtimes", emptyList())

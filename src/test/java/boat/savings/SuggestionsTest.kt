@@ -68,17 +68,17 @@ internal class SuggestionsTest {
     }
 
     @Test
-    fun `should list the cached packs first, then the better codec, then the smallest`() {
+    fun `should list the cached packs first, then the smallest, of about the same size the better codec`() {
         val videos = listOf(video(6.0, 2700.0, 1), video(6.0, 2700.0, 2))
         val found = Suggestions.forSeason(
             listOf(
-                hit("Dobi S01 1080p x265", 3.0), hit("Dobi S01 1080p AV1", 3.5), hit("Dobi S01 1080p x264 cached", 5.0).copy(cached = listOf("TorBox")),
+                hit("Dobi S01 1080p x265", 3.0), hit("Dobi S01 1080p AV1", 3.2), hit("Dobi S01 1080p AV1 larger", 5.0), hit("Dobi S01 1080p x264 cached", 5.0).copy(cached = listOf("TorBox")),
                 hit("Dobi S01 1080p x265 larger", 4.0),
             ), videos, 1, 2, "Dobi S01", null, options,
         )
 
         assertThat(found.map { it.name })
-            .containsExactly("Dobi S01 1080p x264 cached", "Dobi S01 1080p AV1", "Dobi S01 1080p x265", "Dobi S01 1080p x265 larger")
+            .containsExactly("Dobi S01 1080p x264 cached", "Dobi S01 1080p AV1", "Dobi S01 1080p x265", "Dobi S01 1080p x265 larger", "Dobi S01 1080p AV1 larger")
     }
 
     @Test

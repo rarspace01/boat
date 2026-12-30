@@ -39,7 +39,7 @@ enum class VideoCodec(val rating: Double, val ffprobeName: String, tags: List<St
             return entries.firstOrNull { it.pattern.containsMatchIn(lowerCaseName) }
         }
 
-        /** The place of the codec of [torrentName] by its efficiency, the lowest is the most efficient. Without a tag it is the [DEFAULT]. */
-        fun rankOf(torrentName: String): Int = (of(torrentName) ?: DEFAULT).ordinal
+        /** The codec of [torrentName] as ffprobe calls it. Without a tag it is the [DEFAULT]. */
+        fun ffprobeNameOf(torrentName: String): String = (of(torrentName) ?: DEFAULT).ffprobeName
     }
 }
