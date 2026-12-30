@@ -1,13 +1,15 @@
 package boat.rename
 
 import boat.releases.QualityLevel
+import boat.releases.SmallestFirst
 import boat.releases.VideoBitrates
 
 /**
  * The rule for a library which should take less space: the smallest version which is good enough is the best one, not the
  * one with the highest quality. Good enough is a picture of at least [minimumHeight] with the bitrate of the [level] for its
  * size and codec. The duplicate cleanup keeps by it ([DuplicateCleaner]) and the search for smaller versions suggests by
- * it, so what one suggests the other keeps.
+ * it, so what one suggests the other keeps. At [QualityLevel.ANY] every bitrate is enough, and of those of about the
+ * same size ([SmallestFirst]) the most efficient codec is the best.
  */
 data class SpaceSaving(
     val minimumHeight: Int = DEFAULT_MINIMUM_HEIGHT,
@@ -15,8 +17,15 @@ data class SpaceSaving(
     /** Whether the movies are decided by it as well, or only the episodes. */
     val includesMovies: Boolean = false,
 ) {
+    /** Whether the bitrate doesn't matter, only the codec and the size. */
+    val isAnyQuality: Boolean get() = level == QualityLevel.ANY
+
+    /** Whether the duplicates of this [key] ([DuplicateCleaner.DuplicateGroup.key]) are decided by it. */
+    fun appliesTo(key: String): Boolean = includesMovies || DuplicateCleaner.isEpisodeKey(key)
+
     /** Whether a video as ffprobe read it is good enough. One which doesn't tell its picture, codec or bitrate isn't. */
     fun isGoodEnough(info: VideoInfo): Boolean {
+        if (isAnyQuality) return DuplicateCleaner.resolutionClassOf(info) >= minimumHeight
         val bitrates = Bitrates.of(info, level) ?: return false
         return DuplicateCleaner.resolutionClassOf(info) >= minimumHeight && bitrates.isEnough
     }
@@ -43,8 +52,5 @@ data class SpaceSaving(
 
     companion object {
         const val DEFAULT_MINIMUM_HEIGHT = 1080
-
-        /** Good enough versions which are at most this much larger than the smallest one compete by their quality. */
-        const val SIMILAR_SIZE = 0.10
     }
 }

@@ -176,7 +176,8 @@ by one or all at once on the progress page (`/boat/progress`), which lists the n
 
 Of a season (or an episode) the queue takes the smallest complete release which is good enough, the search page recommends the same one:
 its size gives at least the bitrate of *small* (see the table of the [duplicates](#duplicates-in-the-library)), it has 1080p or more if there is one,
-a cached one comes before the others, then AV1 before H.265 before H.264, and then the smallest. If none is good enough, the best
+a cached one comes before the others, then one known to be complete, and then the smallest. Of those at most 10% larger the better codec
+wins (AV1 before H.265 before H.264). If none is good enough, the best
 rated one is taken. Movies, and a series without a season, go by the rating.
 
 ## Mediathek
@@ -245,8 +246,12 @@ for the chosen quality. At *balanced* that is for the video alone, without its s
 | 1080p | 6.0 | 3.9 | 3.0 |
 | 2160p | 17.0 | 11.0 | 8.5 |
 
+*Any* needs no bitrate at all, only the resolution: the smallest file is kept, however bad it looks. Of those which are at most
+10% larger the most efficient codec wins (AV1 before HEVC before VP9 before H.264 before the older ones).
+
 So a good 1080p version wins against a 4K one, its HDR is lost. If no version is good enough the best quality is kept.
-The preview marks every version below *small* with its bitrate and the one *small* needs, whichever rule was chosen.
+The preview marks every version below the chosen quality with its bitrate and the one it needs. Where no quality counts (*the best
+quality*, or the movies if only the series are decided by it) it is compared with *small*.
 Everything else stays as described: dubbed versions, broken and incomplete files, different lengths. It decides all duplicates, also
 those kept on purpose, look at the preview. A group whose smaller version lacks a language of the sound (or doesn't tell it) has a warning and isn't ticked.
 
@@ -294,7 +299,7 @@ TMDB/TVDB id in their path and specials are listed, but can't be queued.
 
 *Smaller versions* in the admin panel searches the torrents for smaller releases of what the library has, if `RCLONEDIR`
 is a local folder and `ffprobe` is there. It looks at movies and/or series with a TMDB/TVDB id, whose video has at least
-1080p or 4K. To choose are the least resolution of the smaller version (720p, 1080p, 4K), its quality (*very small*, *small*,
+1080p or 4K. To choose are the least resolution of the smaller version (720p, 1080p, 4K), its quality (*any*, *very small*, *small*,
 *balanced*, *high*, as in the duplicates), how much it has to save at least, and how many searches a batch has.
 
 A large library would take days, so it works in batches: the largest movies and seasons are read first, and what can save
@@ -305,7 +310,7 @@ once are left out until *Check for duplicates* has cleaned them up.
 
 A release is suggested if its name tells the resolution, if it is smaller by the chosen part, and if its size gives
 enough bitrate for the length TMDB/TVDB tell (else the one of the file). Its codec counts: HEVC needs less than H.264, a
-name without a codec counts as H.264. The biggest saving comes first, of a series the cached releases, then AV1 before H.265 before H.264, then the biggest saving; a release with a ⚠ (another year, a pack without
+name without a codec counts as H.264. With *any* everything from 0.5 Mbit/s on is enough. The biggest saving comes first, of about the same size (10%) AV1 before H.265 before H.264, of a series the cached releases before the others; a release with a ⚠ (another year, a pack without
 some of the episodes) last. A 4K version can be replaced by 1080p, HDR is lost then. The page doesn't tell which files
 have HDR, nor the language of a release: look at the name before you download it.
 

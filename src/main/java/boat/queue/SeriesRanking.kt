@@ -5,6 +5,7 @@ import boat.media.MediaProxyService
 import boat.releases.QualityLevel
 import boat.releases.ReleaseResolution
 import boat.releases.SeasonRelease
+import boat.releases.SmallestFirst
 import boat.releases.VideoBitrates
 import boat.search.SearchHit
 import boat.search.TorrentRating
@@ -53,9 +54,8 @@ class SeriesRanking(private val mediaProxyService: MediaProxyService) {
          * 3. it has the bitrate of [QualityLevel.SMALL] for its resolution, codec and length ([isGoodEnough]),
          * 4. at least 1080p, then the higher resolution. With a [minimumHeight] below that the lowest one,
          * 5. cached, of those a dubbed one last,
-         * 6. the more efficient codec (AV1, HEVC, H.264),
-         * 7. a pack whose files prove that it is complete,
-         * 8. the smallest.
+         * 6. a pack whose files prove that it is complete,
+         * 7. the smallest, of about the same size the more efficient codec (AV1, HEVC, H.264), see [SmallestFirst].
          *
          * Those which aren't good enough stay in the order of the search: the smallest would be the worst of them.
          */
@@ -68,13 +68,14 @@ class SeriesRanking(private val mediaProxyService: MediaProxyService) {
             val best = compareBy<Ranked> { resolutionRank(it.hit, minimumHeight) }
                 .thenBy { it.hit.cached.isEmpty() }
                 .thenBy { it.hit.isDubbed }
-                .thenBy { VideoCodec.rankOf(it.hit.releaseName) }
                 .thenBy { it.missing == null }
-                .thenBy { it.hit.sizeInMB }
-            return torrents.map { hit ->
+            val ranked = torrents.map { hit ->
                 val missing = if (episode != null || season.aired.isEmpty()) null else SeasonRelease.missingEpisodes(hit.fileNames, season.number, season.aired)
                 Ranked(hit, missing, isGoodEnough(hit, season, episode))
-            }.sortedWith(doubtful.then { a, b -> if (a.isGoodEnough && b.isGoodEnough) best.compare(a, b) else 0 }).map { it.hit }
+            }
+            return SmallestFirst.grouped(ranked, doubtful.then { a, b -> if (a.isGoodEnough && b.isGoodEnough) best.compare(a, b) else 0 }).flatMap { group ->
+                if (group.first().isGoodEnough) SmallestFirst.rankByCodec(group, { it.hit.sizeInMB }) { VideoCodec.ffprobeNameOf(it.hit.releaseName) } else group
+            }.map { it.hit }
         }
 
         /** Something speaks against the release: a fake, a disc, a screener, an upscale or another year. */
@@ -93,7 +94,7 @@ class SeriesRanking(private val mediaProxyService: MediaProxyService) {
             val height = ReleaseResolution.heightOf(name) ?: return false
             val episodes = if (episode == null) SeasonRelease.episodesInFiles(hit.fileNames, season.number)
             else SeasonRelease.episodesOf(name).filter { it.first == season.number }.map { it.second }.ifEmpty { listOf(episode) }
-            val efficiency = VideoBitrates.efficiency((VideoCodec.of(name) ?: VideoCodec.DEFAULT).ffprobeName)
+            val efficiency = VideoBitrates.efficiency(VideoCodec.ffprobeNameOf(name))
             val needed = VideoBitrates.needed(height * 16 / 9, height, efficiency, QualityLevel.SMALL.factor) + VideoBitrates.SOUND_BITRATE
             return hit.sizeInBytes * 8 / season.secondsOf(episodes) >= needed
         }

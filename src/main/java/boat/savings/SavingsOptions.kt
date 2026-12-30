@@ -55,7 +55,7 @@ data class SavingsOptions(
         const val SOUND_BITRATE = VideoBitrates.SOUND_BITRATE
 
         /** The codec the [name] of a release tells, as ffprobe calls it. */
-        fun codecOf(name: String): String = (VideoCodec.of(name) ?: VideoCodec.DEFAULT).ffprobeName
+        fun codecOf(name: String): String = VideoCodec.ffprobeNameOf(name)
 
         fun videoBitrateOf(info: VideoInfo): Long? = info.videoBitrate ?: info.bitrate
     }

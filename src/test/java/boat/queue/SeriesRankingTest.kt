@@ -38,6 +38,11 @@ internal class SeriesRankingTest {
     }
 
     @Test
+    fun `should not take a much larger pack for its codec`() {
+        assertThat(best(hit("Dobi S01 1080p AV1", 40.0), hit("Dobi S01 1080p x265", 12.0)).first()).isEqualTo("Dobi S01 1080p x265")
+    }
+
+    @Test
     fun `should put a pack which lacks episodes last and one known to be complete before an unknown one`() {
         assertThat(best(
             hit("Dobi S01 1080p x265 part", 6.0, cached = true, files = 1..5), hit("Dobi S01 1080p x265 unknown", 11.0, cached = true),
