@@ -276,6 +276,12 @@ Start with a test run: the manual tests in `DuplicateCleanerIntegrationTest` (re
 median, 95th percentile and maximum per file). Look at the log, then run `deleteDuplicateMovies` or
 `deleteDuplicateSeries`.
 
+## Browsing the library
+
+*Browse library* in the admin panel shows the folders and files of `RCLONEDIR`. 🗑 deletes a file, or a folder with everything
+in it, after a confirmation; whether that can be undone depends on the trash of the remote. The top folders and the letter
+folders can't be deleted. 🔍 identifies a file again and offers to rename it.
+
 ## Unwanted files
 
 *Unwanted files* in the admin panel lists every file among the movies and series which are neither videos nor subtitles, by

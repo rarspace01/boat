@@ -78,7 +78,7 @@ internal class SecurityConfigurationTest {
     @Test
     fun shouldAllowTheConfirmationOfDeletingAFolder() {
         // the sha256 of AdminPages.CONFIRM_DELETE_FOLDER_SCRIPT, update it when the text changes
-        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-LeNbE42Hh06QkZKC0rY9/IbIgXsfWz6PRGOON4whAAM='")
+        assertThat(SecurityConfiguration.CONTENT_SECURITY_POLICY).contains("'sha256-2OO25uBkmyG2lfNdXAjBibZiQnKA0nn10Cs9NUoqCEI='")
     }
 
     @Test
