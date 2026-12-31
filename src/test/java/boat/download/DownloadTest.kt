@@ -403,6 +403,23 @@ internal class DownloadTest {
     }
 
     @Test
+    fun shouldUploadThePrioritizedTransferFirstIfItFits() {
+        fun ready(name: String, updated: Long, size: Long, prioritized: Boolean = false) = Transfer(
+            hosterName = name, source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = size,
+            updated = Instant.ofEpochSecond(updated), prioritized = prioritized,
+        )
+        val older = ready("Older", 1, 1000L)
+        val prioritized = ready("Prioritized", 2, 3000L, prioritized = true)
+        stubTransfers(listOf(older, prioritized))
+        every { cloudService.freeSpaceInBytes } returns null
+        assertThat(download.uploader.getTransferToBeDownloaded()).isEqualTo(prioritized)
+
+        // the others don't wait for it
+        every { cloudService.freeSpaceInBytes } returns 2000L
+        assertThat(download.uploader.getTransferToBeDownloaded()).isEqualTo(older)
+    }
+
+    @Test
     fun shouldOnlyGetTransfersWhichFitIntoTheFreeSpace() {
         val big = Transfer(hosterName = "Big", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 3000L, updated = Instant.ofEpochSecond(1))
         val small = Transfer(hosterName = "Small", source = "Premiumize", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, sizeInBytes = 1000L, updated = Instant.ofEpochSecond(2))

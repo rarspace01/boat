@@ -122,6 +122,16 @@ class TransferCommands(
     }
 
     /**
+     * Puts a transfer before the others, or back among them. What is running already isn't interrupted for it. Returns
+     * a message for the user.
+     */
+    fun prioritizeTransfer(transferId: String, prioritized: Boolean): String {
+        val transfer = transferService.getById(transferId) ?: return "transfer not found"
+        if (!transferService.setPrioritized(transferId, prioritized)) return "transfer not found"
+        return if (prioritized) "${transfer.name} goes before the others now" else "${transfer.name} is no longer prioritized"
+    }
+
+    /**
      * Restarts a transfer: if the multifilehoster still has the files ready, they are uploaded to the drive again
      * (they only exist there). If it has no traffic for that, the transfer goes to another hoster which has and can
      * start it now ([HosterGateway.selectHosterWithTraffic]), even if that one has to download it first; without one it

@@ -59,6 +59,8 @@ data class Transfer(
      * Null before the hoster has it.
      */
     var progressedAt: Instant? = null,
+    /** An admin wants it before the others: it gets the next free slot at its hoster and is the next upload. */
+    var prioritized: Boolean = false,
     /**
      * Optimistic locking: a save of a transfer which was changed or deleted since it was read fails with an
      * [org.springframework.dao.OptimisticLockingFailureException] instead of overwriting the change (or bringing a
@@ -95,6 +97,12 @@ data class Transfer(
 
     companion object {
         const val MEDIA_TITLE_SEPARATOR = " | "
+
+        /** The order of the uploads: the [prioritized] ones first, each by their last change, the oldest first. */
+        val UPLOAD_ORDER: Comparator<Transfer> = compareBy({ !it.prioritized }, { it.updated })
+
+        /** The [prioritized] ones first, otherwise in the order they are in. */
+        fun prioritizedFirst(transfers: List<Transfer>): List<Transfer> = transfers.sortedBy { !it.prioritized }
 
         /**
          * The media title and the hoster name of a [name] saved before they were fields of their own. Only a transfer

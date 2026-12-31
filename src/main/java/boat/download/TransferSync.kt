@@ -50,7 +50,7 @@ class TransferSync(
     @Synchronized
     fun addTransfersToDownloadQueue() {
         val allTransfers = transferService.getAll()
-        val transfersToBeDownloaded = allTransfers
+        val transfersToBeDownloaded = Transfer.prioritizedFirst(allTransfers)
                 .filter { transfer -> TransferStatus.ADDED == transfer.transferStatus || isServerErrorRetryDue(transfer) }
                 .filter { transfer -> hosters.multifileHosterListForDownloads.any { multifileHoster -> multifileHoster.getName() == transfer.source } }
         hosters.multifileHosterListForDownloads.forEach { multifileHoster ->

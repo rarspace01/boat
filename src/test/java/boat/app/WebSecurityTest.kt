@@ -188,6 +188,8 @@ internal class WebSecurityTest : BoatSpringTest() {
         // only an admin restarts boat
         assertThat(post("/boat/admin/restart", emptyMap(), asUser).statusCode()).isEqualTo(403)
         assertThat(post("/boat/admin/restartNow", emptyMap(), asUser).statusCode()).isEqualTo(403)
+        assertThat(post("/boat/admin/transferPriority", mapOf("id" to "a", "prioritized" to "true"), asUser).statusCode()).isEqualTo(403)
+        assertThat(post("/boat/admin/transferPriority", mapOf("id" to "a", "prioritized" to "true"), asAdmin).location()).isEqualTo("../progress?message=transfer+not+found")
         assertThat(get("/boat/admin/status", asAdmin).location()).isEqualTo("../status")
         assertThat(get("/boat/status", asUser).body()).contains("mode: BOTH", "target folder: ✅").doesNotContain("hosters for downloads")
         assertThat(get("/boat/status", asAdmin).body()).contains("hosters for downloads")

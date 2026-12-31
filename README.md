@@ -157,7 +157,8 @@ on a slow mobile connection, and it follows the light or dark mode of the device
   right away, also to one which has to download them first), downloading at the hoster, waiting for a hoster, and failed or
   removed. While something is uploading, downloading or waiting the transfers and the queue
   update themselves every 10 seconds (only loaded if they changed) and the page every 30 seconds. Admins also see the
-  hoster of a transfer and, under "debug", its ids and the last message of the hoster.
+  hoster of a transfer and, under "debug", its ids, the last message of the hoster and a button to prioritize it: it
+  gets the next free slot at its hoster and is the next upload. What is running already goes on.
 - *Status* (`/boat/status`): the version, the library, the search cache, the search engines, the traffic left at the
   hosters and the caches, for every user. Admins also see the hosters by name, the torrents at them and how
   many of the torrents a hoster didn't have cached it finished, stalled on or gave up on.

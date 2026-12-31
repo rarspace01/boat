@@ -53,6 +53,17 @@ internal class TransferSyncActiveLimitTest {
     }
 
     @Test
+    fun shouldGiveTheFreeSlotToThePrioritizedTransfer() {
+        val transfers = waiting(3).onEach { it.prioritized = it.id == "w3" }
+        every { transferService.getAll() } returns transfers
+        listed += atHoster(TransferStatus.DOWNLOADING_TO_MULTIHOSTER, 2)
+
+        sync.addTransfersToDownloadQueue()
+
+        assertThat(transfers.map { it.transferStatus }).containsExactly(TransferStatus.ADDED, TransferStatus.ADDED, TransferStatus.ADDED_TO_MULTIHOSTER)
+    }
+
+    @Test
     fun shouldSendCachedTransfersToAFullHosterWhichNeedsNoSlotForThem() {
         val transfers = waiting(3).onEach { it.cachedAtHoster = it.id != "w1" }
         every { transferService.getAll() } returns transfers

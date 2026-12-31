@@ -56,6 +56,10 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   torrent, a finished one waits for traffic or space as long as it takes. A transfer waiting to be sent to a hoster
   (`ADDED`) is removed after 7 days, one whose torrent is gone from the hoster after a day; while a hoster lists no torrents at all (maybe a failure) its transfers are left alone.
   Torrents at the hoster without any transfer (e.g. added by hand) are never touched.
+- A prioritized transfer (`Transfer.prioritized`, by an admin on the progress page) goes before the others wherever they wait
+  for each other: for a slot at the hoster, for the upload and to be moved to another hoster. It keeps the priority until it is done, also
+  after a failed upload (its retries are limited) or a restart. It interrupts nothing, and no traffic or space is kept free
+  for it: while it waits for those, others which fit go on. Setting it leaves `updated` alone. The entries of the queue have no priority.
 - A finished transfer its hoster has not enough traffic for is `WAITING_FOR_TRAFFIC`, one of unknown size only if none is
   left. The upload job (every 30 s) looks at them again and makes them `READY_TO_BE_DOWNLOADED` once there is enough; at
   TorBox that is an hour after a refusal at the earliest. A failed upload doesn't count as a retry if the hoster has no

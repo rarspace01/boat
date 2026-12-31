@@ -109,6 +109,27 @@ internal abstract class RepositoryContractTest {
     }
 
     @Test
+    fun shouldPrioritizeATransferWithoutChangingWhenItWasUpdated() {
+        val service = TransferService(transferRepository, template)
+        val transfer = Transfer(id = "t-1", hosterName = "Daca").also(service::save)
+        val stale = service.getById("t-1")!!
+
+        assertThat(service.setPrioritized("t-1", true)).isTrue
+        assertThat(service.setPrioritized("missing", true)).isFalse
+
+        val stored = service.getById("t-1")!!
+        assertThat(stored.prioritized).isTrue
+        assertThat(stored.updated).isEqualTo(transfer.updated.truncatedTo(ChronoUnit.MILLIS))
+        // one read before must not undo it
+        assertThrows(OptimisticLockingFailureException::class.java) { service.save(stale) }
+        service.save(stored)
+        assertThat(service.getById("t-1")!!.prioritized).isTrue
+        // saved before there was a priority
+        template.updateFirst(Query(), Update().unset("prioritized"), Transfer::class.java)
+        assertThat(service.getById("t-1")!!.prioritized).isFalse
+    }
+
+    @Test
     fun shouldKeepWhatTheSearchForSmallerVersionsFound() {
         val store = savingsStore()
         val record = SavingsRecord(

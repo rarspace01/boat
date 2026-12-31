@@ -32,7 +32,7 @@ class StalledTransfers(
      */
     fun moveToNextHoster(now: Instant = Instant.now()) {
         val listed = hosters.hosterTransfers
-        for (transfer in transferService.getAll()) {
+        for (transfer in Transfer.prioritizedFirst(transferService.getAll())) {
             val torrent = listed.firstOrNull { TransferCleanup.belongsTo(transfer, it) } ?: continue
             if (!isStalled(transfer, torrent, now)) continue
             runCatching { moveToNextHoster(transfer, torrent) }
@@ -69,7 +69,7 @@ class StalledTransfers(
      * ([TransferCommands.restartTransfer]).
      */
     fun moveWaitingForTraffic() {
-        val waiting = transferService.getAll().filter { it.transferStatus == TransferStatus.WAITING_FOR_TRAFFIC }
+        val waiting = Transfer.prioritizedFirst(transferService.getAll().filter { it.transferStatus == TransferStatus.WAITING_FOR_TRAFFIC })
         if (waiting.isEmpty()) return
         val listed = hosters.hosterTransfers
         for (transfer in waiting) {

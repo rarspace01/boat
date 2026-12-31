@@ -268,6 +268,13 @@ class ProgressController(
         return redirectToProgress(message)
     }
 
+    /** Below `/boat/admin`, which [boat.SecurityConfiguration] keeps for the admins. */
+    @PostMapping("/boat/admin/transferPriority")
+    fun prioritizeTransfer(@RequestParam(value = "id") transferId: String, @RequestParam(value = "prioritized") prioritized: Boolean): ResponseEntity<Void> {
+        logger.info("priority of transfer {} requested: {}", transferId, prioritized)
+        return seeOther("../progress?message=" + urlEncode(transferCommands.prioritizeTransfer(transferId, prioritized)))
+    }
+
     @GetMapping("/boat/shutdown")
     fun shutdownServer(): String = shutdownService.shutdownWhenNoUploadIsRunning("shutdown request")
 }

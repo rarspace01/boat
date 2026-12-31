@@ -162,6 +162,17 @@ internal class StalledTransfersTest {
     }
 
     @Test
+    fun shouldGiveTheTrafficOfTheOtherHosterToThePrioritizedTransferFirst() {
+        val transfers = waitingForTraffic("r-1", "r-2").onEach { it.prioritized = it.remoteId == "r-2" }
+        cachedAtSecond()
+        every { second.getRemainingTrafficInMB() } returns 150.0
+
+        stalled.moveWaitingForTraffic()
+
+        assertThat(transfers.map { it.source }).containsExactly("First", "Second")
+    }
+
+    @Test
     fun shouldOnlyMoveAsManyAsTheOtherHosterHasTrafficFor() {
         val transfers = waitingForTraffic("r-1", "r-2", "r-3")
         cachedAtSecond()
