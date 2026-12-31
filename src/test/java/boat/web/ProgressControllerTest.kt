@@ -116,6 +116,36 @@ internal class ProgressControllerTest {
     }
 
     @Test
+    fun shouldOfferThePriorityToTheAdminsAndShowThePrioritizedFirst() {
+        val admin = UsernamePasswordAuthenticationToken("admin", null, listOf(SimpleGrantedAuthority("ROLE_${AdminController.ADMIN_ROLE}")))
+        fun page(vararg transfers: Transfer): String {
+            every { transferService.getAll() } returns transfers.toList()
+            return controller.progress(null, admin)
+        }
+        val normal = Transfer(id = "t-1", hosterName = "Daca.2021.1080p", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, updated = java.time.Instant.EPOCH)
+        val first = Transfer(id = "t-2", hosterName = "Kolu.Pabi.S01E02", transferStatus = TransferStatus.READY_TO_BE_DOWNLOADED, prioritized = true)
+
+        assertThat(page(normal, first)).containsSubsequence(
+            "Kolu.Pabi.S01E02", "· prioritized", "value=\"t-2\"><input type=\"hidden\" name=\"prioritized\" value=\"false\">", "Remove the priority",
+            "Daca.2021.1080p", "value=\"t-1\"><input type=\"hidden\" name=\"prioritized\" value=\"true\">", "Prioritize<",
+        )
+        assertThat(controller.progress(null)).contains("· prioritized").doesNotContain("transferPriority")
+        // nothing to bring forward
+        assertThat(page(normal.copy(transferStatus = TransferStatus.UPLOADING_TO_DRIVE), first.copy(transferStatus = TransferStatus.ERROR)))
+            .doesNotContain("transferPriority")
+    }
+
+    @Test
+    fun shouldGoBackToTheProgressPageAfterPrioritizing() {
+        every { transferCommands.prioritizeTransfer("t-1", true) } returns "Daca goes before the others now"
+
+        val response = controller.prioritizeTransfer("t-1", true)
+
+        assertThat(response.statusCode).isEqualTo(HttpStatus.SEE_OTHER)
+        assertThat(response.headers.getFirst(HttpHeaders.LOCATION)).isEqualTo("../progress?message=Daca+goes+before+the+others+now")
+    }
+
+    @Test
     fun shouldReloadItselfOnlyWhileSomethingChanges() {
         every { transferService.getAll() } returns listOf(Transfer(hosterName = "a", transferStatus = TransferStatus.DOWNLOADING_TO_MULTIHOSTER))
         assertThat(controller.progress("Added a")).contains("<meta http-equiv=\"refresh\" content=\"30; url=./progress\">", "Added a")

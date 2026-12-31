@@ -63,6 +63,16 @@ class TransferService(private val transferRepository: TransferRepository, privat
         transfer.version = saved.version
     }
 
+    /**
+     * Only sets [Transfer.prioritized], false if there is no such transfer (anymore). Unlike [save] it leaves
+     * [Transfer.updated] alone: the order of the uploads and the pause before a rejected transfer is sent again go by it.
+     * The new version makes a save of the transfer as it was before fail, so that doesn't undo it.
+     */
+    fun setPrioritized(id: String, prioritized: Boolean): Boolean {
+        val update = Update().set("prioritized", prioritized).inc("version", 1)
+        return mongoOperations.updateFirst(Query(Criteria.where("_id").`is`(id)), update, Transfer::class.java).matchedCount > 0
+    }
+
     fun delete(transfer: Transfer) {
         log.info("Deleting Transfer: {}", transfer)
         transferRepository.deleteById(transfer.id)

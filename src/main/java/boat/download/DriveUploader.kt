@@ -520,11 +520,11 @@ class DriveUploader(
     }
 
     /**
-     * The next transfer to upload. Ready transfers their hoster has no traffic for go to
+     * The next transfer to upload ([Transfer.UPLOAD_ORDER]). Ready transfers their hoster has no traffic for go to
      * [TransferStatus.WAITING_FOR_TRAFFIC], those waiting for it are ready again once there is enough.
      */
     fun getTransferToBeDownloaded(): Transfer? {
-        val candidates = transferService.getAll().filter { it.transferStatus in READY_OR_WAITING }.sortedBy { it.updated }
+        val candidates = transferService.getAll().filter { it.transferStatus in READY_OR_WAITING }.sortedWith(Transfer.UPLOAD_ORDER)
         if (candidates.isEmpty()) return null
         // the traffic of the hoster which has the transfer, the others' doesn't help
         val trafficByHoster = hosters.getRemainingTrafficInMBByHoster()
@@ -533,7 +533,7 @@ class DriveUploader(
         val freeSpaceInBytes = if (transfersWithTrafficLeft.isEmpty()) null else cloudService.freeSpaceInBytes
         return transfersWithTrafficLeft
                 .filter { transfer -> fitsIntoFreeSpace(transfer, freeSpaceInBytes) }
-                .minByOrNull { it.updated }
+                .minWithOrNull(Transfer.UPLOAD_ORDER)
     }
 
     /**

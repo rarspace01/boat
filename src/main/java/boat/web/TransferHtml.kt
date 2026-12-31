@@ -50,10 +50,17 @@ object TransferHtml {
     /** The statuses with a progress, a speed and a time left. A transfer which waits for its upload has none. */
     private val IN_PROGRESS: Set<TransferStatus> = Group.DOWNLOADING.statuses + TransferStatus.UPLOADING_TO_DRIVE
 
-    /** The transfers of a [group] in the order they are shown: the running upload first, then the next ones, which are uploaded oldest first. */
+    /**
+     * The transfers of a [group] in the order they are shown: the prioritized ones first. The running upload comes before
+     * the next ones, which are in the order they are uploaded in.
+     */
     fun inOrder(group: Group, transfers: List<Transfer>): List<Transfer> =
-        if (group != Group.UPLOADING) transfers
-        else transfers.sortedWith(compareBy({ it.transferStatus != TransferStatus.UPLOADING_TO_DRIVE }, { it.updated }))
+        if (group != Group.UPLOADING) Transfer.prioritizedFirst(transfers)
+        else transfers.sortedWith(compareBy<Transfer> { it.transferStatus != TransferStatus.UPLOADING_TO_DRIVE }.then(Transfer.UPLOAD_ORDER))
+
+    /** Whether something is left which a priority can bring forward: not for the running upload and what failed. */
+    private fun canBePrioritized(transfer: Transfer): Boolean =
+        transfer.transferStatus in CHANGING && transfer.transferStatus != TransferStatus.UPLOADING_TO_DRIVE
 
     /** The longest message of a failed transfer which is shown, the rest is cut off. */
     private const val MAX_MESSAGE_LENGTH = 300
@@ -127,8 +134,8 @@ object TransferHtml {
     /**
      * A transfer of the progress page: its title, the release, what it does in words with a progress bar, why it failed,
      * and the buttons to restart and delete it (not while it uploads). For admins ([forAdmin]) also which hoster it is,
-     * and, collapsed under "debug", its ids, the last message of the hoster and when it was updated ([adminDetailsText]). Names come from search
-     * engines and hosters, kotlinx.html escapes them.
+     * and, collapsed under "debug", its ids, the last message of the hoster and when it was updated ([adminDetailsText]),
+     * and the button to prioritize it. Names come from search engines and hosters, kotlinx.html escapes them.
      */
     fun FlowContent.transferEntry(transfer: Transfer, forAdmin: Boolean = false) = with(transfer) {
         div(classes = "item") {
@@ -141,6 +148,7 @@ object TransferHtml {
                     +statusText(transfer)
                     // for the admins, which hoster it is
                     hosterOf(transfer)?.takeIf { forAdmin }?.let { +" ($it)" }
+                    if (prioritized) +" · prioritized"
                     detailsText(transfer).takeIf { it.isNotEmpty() }?.let { span -> +" · $span" }
                 }
                 if (transferStatus in IN_PROGRESS && progressInPercentage > 0) {
@@ -159,10 +167,20 @@ object TransferHtml {
                         attributes["data-debug"] = id
                         summary { +"debug" }
                         +adminDetailsText(transfer)
+                        if (canBePrioritized(transfer)) priorityButton(transfer)
                     }
                 }
             }
             transferControls(transfer)
+        }
+    }
+
+    /** Puts the transfer before the others, or back among them. Below `/boat/admin`, so only admins can use it. */
+    private fun FlowContent.priorityButton(transfer: Transfer) {
+        form(action = "./admin/transferPriority", method = FormMethod.post) {
+            hiddenInput(name = "id") { value = transfer.id }
+            hiddenInput(name = "prioritized") { value = (!transfer.prioritized).toString() }
+            button(type = ButtonType.submit) { +(if (transfer.prioritized) "Remove the priority" else "Prioritize") }
         }
     }
 
