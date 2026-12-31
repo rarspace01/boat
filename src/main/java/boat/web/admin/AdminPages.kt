@@ -45,7 +45,9 @@ object AdminPages {
     /** On the forced restart of the admin page, a running upload starts again from the beginning. */
     const val CONFIRM_RESTART_NOW_SCRIPT = "return confirm('Restart now? A running upload is cut off and starts again from the beginning.')"
     const val CONFIRM_DELETE_FILE_SCRIPT = "return confirm('Delete this file from the library?')"
-    const val CONFIRM_DELETE_FOLDER_SCRIPT = "return confirm('Delete this folder and everything in it from the library?')"
+    /** Names the folder: the script stays the same for the hash, the path is only data of the form. */
+    const val CONFIRM_DELETE_FOLDER_SCRIPT =
+        "return confirm('Delete this folder and everything in it from the library?\\n\\n'+this.elements.path.value)"
     const val CONFIRM_DELETE_AND_QUEUE_SCRIPT = "return confirm('Delete this file from the library and queue the title again?')"
     const val CONFIRM_DELETE_UNCLEAR_SUBTITLES_SCRIPT = "return confirm('Delete these subtitles? They have no video of the same name, so Plex and VLC don\\'t use them.')"
     const val CONFIRM_DELETE_UNWANTED_FILES_SCRIPT = "return confirm('Delete all files of the ticked types from the library?')"
@@ -103,12 +105,12 @@ object AdminPages {
         }
     }
 
-    /** The button which deletes a series folder with its files after a confirmation, in a new tab so the list stays. */
-    internal fun FlowContent.deleteSeriesFolderForm(relativePath: String) {
-        form(action = "./deleteSeriesFolder", method = FormMethod.post) {
+    /** The button which deletes a folder with everything in it after a confirmation, [target] "_blank" keeps the page it is on. */
+    internal fun FlowContent.deleteFolderForm(relativePath: String, target: String? = null) {
+        form(action = "./deleteFolder", method = FormMethod.post) {
             style = "display:inline"
             onSubmit = CONFIRM_DELETE_FOLDER_SCRIPT
-            target = "_blank"
+            target?.let { this.target = it }
             hiddenInput(name = "path") { value = relativePath }
             button(type = ButtonType.submit) { title = "delete the folder"; +"🗑" }
         }

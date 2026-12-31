@@ -2,7 +2,7 @@ package boat.web.admin
 
 import boat.web.admin.AdminPages.adminPage
 import boat.web.admin.AdminPages.deleteFileForm
-import boat.web.admin.AdminPages.deleteSeriesFolderForm
+import boat.web.admin.AdminPages.deleteFolderForm
 import boat.web.admin.AdminPages.filesLink
 import boat.web.admin.AdminPages.forgetListingOf
 import boat.web.admin.AdminPages.normalizeLibraryPath
@@ -48,8 +48,8 @@ import java.io.File
 import java.io.PrintWriter
 
 /**
- * The file browser of the library (`RCLONEDIR`): list a folder, delete a file, identify a file again and rename it,
- * list what has no TMDB or TVDB id and delete the series folders of that list.
+ * The file browser of the library (`RCLONEDIR`): list a folder, delete a file or a folder, identify a file again and
+ * rename it, and list what has no TMDB or TVDB id.
  */
 @RestController
 @RequestMapping("/boat/admin")
@@ -76,16 +76,15 @@ class FileBrowserController(
         private fun hasMediaId(path: String) = remoteMediaIdPattern.containsMatchIn(path)
 
         /**
-         * Whether [relativePath] is a show folder [missingIds] lists: without an id, in a letter folder of the series or
-         * directly in the series folder. Not a letter folder itself, nor a folder of a show.
+         * Whether the folder [relativePath] may be deleted with everything in it: not the library, its top folders
+         * (movies, series, transfer) or a letter folder, they hold the whole library.
          */
-        internal fun isSeriesFolderWithoutId(relativePath: String): Boolean {
+        internal fun isDeletableFolder(relativePath: String): Boolean {
             val segments = relativePath.split('/')
-            if (segments.first() != TorrentType.SERIES_SHOWS.type || hasMediaId(relativePath)) return false
             return when (segments.size) {
+                1 -> false
                 2 -> !LibraryFolders.isLibraryGroupFolder(File(segments[1]))
-                3 -> LibraryFolders.isLibraryGroupFolder(File(segments[1]))
-                else -> false
+                else -> true
             }
         }
 
@@ -100,7 +99,7 @@ class FileBrowserController(
                             td { +"📁 "; a(href = filesLink(childPath)) { +"${entry.name}/" } }
                             td { }
                             td { +modified }
-                            td { }
+                            td { if (isDeletableFolder(childPath)) deleteFolderForm(childPath) }
                         } else {
                             td { +"📄 ${entry.name}" }
                             td { style = "text-align:right"; if (entry.size >= 0) +humanReadableByteCountBinary(entry.size) }
@@ -230,7 +229,7 @@ class FileBrowserController(
                 folderCount++
                 a(href = filesLink("$series/$path"), target = "_blank") { +"$path/" }
                 +" "
-                deleteSeriesFolderForm("$series/$path")
+                deleteFolderForm("$series/$path", target = "_blank")
                 br()
             } else {
                 fileCount++
@@ -258,7 +257,7 @@ class FileBrowserController(
         return true
     }
 
-    /** Deletes one file of the library, folders are refused, see [deleteSeriesFolder]. */
+    /** Deletes one file of the library, folders are refused, see [deleteFolder]. */
     @PostMapping("/deleteFile")
     fun deleteFile(@RequestParam("path") path: String, authentication: Authentication?): ResponseEntity<Void> {
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return redirectToFiles("", "RCLONEDIR is not set")
@@ -275,16 +274,16 @@ class FileBrowserController(
     }
 
     /**
-     * Deletes a show folder without an id with everything in it, as [missingIds] offers it. Any other folder is refused,
-     * so a wrong path never takes a letter folder or an identified show with it.
+     * Deletes a folder of the library with everything in it. The folders which hold the library are refused
+     * ([isDeletableFolder]), so a wrong path never takes all titles of a letter with it.
      */
-    @PostMapping("/deleteSeriesFolder")
-    fun deleteSeriesFolder(@RequestParam("path") path: String, authentication: Authentication?): ResponseEntity<Void> {
+    @PostMapping("/deleteFolder")
+    fun deleteFolder(@RequestParam("path") path: String, authentication: Authentication?): ResponseEntity<Void> {
         val root = settings.rcloneDir?.takeIf { it.isNotBlank() } ?: return redirectToFiles("", "RCLONEDIR is not set")
         val relativePath = normalizeLibraryPath(path)?.takeIf { it.isNotEmpty() } ?: return redirectToFiles("", "invalid path")
         val parent = parentPath(relativePath)
-        if (!isSeriesFolderWithoutId(relativePath)) {
-            return redirectToFiles(parent, "could not delete [$relativePath]: only series folders without ID can be deleted")
+        if (!isDeletableFolder(relativePath)) {
+            return redirectToFiles(parent, "could not delete [$relativePath]: the top folders and letter folders of the library can't be deleted")
         }
         val remote = remotePath(root, relativePath)
         val error = cloudFileService.deleteDirectory(remote)
