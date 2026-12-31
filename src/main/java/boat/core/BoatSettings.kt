@@ -106,6 +106,9 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
     /** Where the users are written for a reverse proxy. */
     val htpasswdFile: File get() = File(value(HTPASSWD_FILE) ?: defaultHtpasswdPath())
 
+    /** The script which loads the next release before a restart, set by `runBoat.sh` for the boat it starts. */
+    val updateScript: String? get() = value(UPDATE_SCRIPT)
+
     /** Allow local addresses in urls from search sites and their redirects. */
     val allowPrivateUrls: Boolean get() = flag(ALLOW_PRIVATE_URLS)
 
@@ -149,6 +152,7 @@ class BoatSettings internal constructor(private val lookup: (String) -> String?)
         const val MEDIA_CACHE_TTL_DAYS = "MEDIA_CACHE_TTL_DAYS"
         const val MEDIA_CACHE_NOT_FOUND_TTL_DAYS = "MEDIA_CACHE_NOT_FOUND_TTL_DAYS"
         const val SEARCH_MAX_RESULTS_PER_ENGINE = "SEARCH_MAX_RESULTS_PER_ENGINE"
+        const val UPDATE_SCRIPT = "BOAT_UPDATE_SCRIPT"
         const val HTPASSWD_FILE = "HTPASSWD_FILE"
         const val ALLOW_PRIVATE_URLS = "ALLOW_PRIVATE_URLS"
         const val RCLONE_NO_CHECK_CERTIFICATE = "RCLONE_NO_CHECK_CERTIFICATE"

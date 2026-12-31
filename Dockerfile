@@ -12,12 +12,14 @@ COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/
 HEALTHCHECK --start-period=30s CMD curl --fail http://localhost:8080 || exit 1
 SHELL ["/bin/bash", "-c"]
 # mkvtoolnix has mkvpropedit, which writes the language a transcription client heard into a mkv
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl dnsutils mkvtoolnix tmux python3 python3-venv \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl dnsutils mkvtoolnix tmux python3 python3-venv wget \
     && rm -rf /var/lib/apt/lists/*
 # ffsubsync syncs the subtitles found by id (of another release) to the speech of the video, in a venv of its own
 RUN python3 -m venv /opt/ffsubsync \
     && /opt/ffsubsync/bin/pip install --no-cache-dir ffsubsync==0.5.1 \
     && ln -s /opt/ffsubsync/bin/ffsubsync /usr/local/bin/ffsubsync
+# loads the released jar when the container starts, and before a restart of boat
+COPY --chmod=755 runBoat.sh /usr/local/bin/
 RUN useradd -ms /bin/bash boatuser
 USER boatuser
 WORKDIR /home/boatuser
@@ -27,4 +29,4 @@ ENV CACHE_DIR=/home/boatuser/data
 VOLUME /home/boatuser/data
 # both are plain http (boat logs in with Basic auth, webdav with the users of ~/tmp/htpasswd): publish them behind https
 EXPOSE 8080 8081
-CMD tmux new -d 'rclone serve webdav /PFDB --read-only --addr :8081 --baseurl /PFDB --htpasswd /home/boatuser/tmp/htpasswd' && tmux new -d 'rclone serve webdav /PDB --read-only --addr :8082 --htpasswd /home/boatuser/tmp/htpasswd'  && curl -fL -o boat.jar https://github.com/rarspace01/boat/releases/latest/download/boat.jar && curl -fL -o boat.jar.sha256 https://github.com/rarspace01/boat/releases/latest/download/boat.jar.sha256 && sha256sum -c boat.jar.sha256 && chmod +x boat.jar && java -jar boat.jar
+CMD tmux new -d 'rclone serve webdav /PFDB --read-only --addr :8081 --baseurl /PFDB --htpasswd /home/boatuser/tmp/htpasswd' && tmux new -d 'rclone serve webdav /PDB --read-only --addr :8082 --htpasswd /home/boatuser/tmp/htpasswd' && exec runBoat.sh --once
