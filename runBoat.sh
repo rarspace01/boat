@@ -6,7 +6,8 @@
 # The download doesn't have to wait for the end of boat: before a restart boat calls this script with --download
 # (BOAT_UPDATE_SCRIPT), which puts the new jar next to the running one. A jar which is up to date isn't loaded again.
 BASE_URL=${BOAT_RELEASE_URL:-https://github.com/rarspace01/boat/releases/latest/download}
-WGET=(wget -q --timeout=30 --tries=2)
+# gives up on a connection which stalls for 30 s, not on a slow one
+CURL=(curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 30 --retry 1)
 
 matches() {
     [ -f "$2" ] && echo "$1  $2" | sha256sum -c --status -
@@ -15,7 +16,7 @@ matches() {
 # Leaves the latest release in boat.jar.next, unless boat.jar is it. boat.jar isn't touched, boat may be running from it.
 download() {
     local checksum part="boat.jar.part.$$"
-    checksum=$("${WGET[@]}" -O - "$BASE_URL/boat.jar.sha256" | cut -d' ' -f1)
+    checksum=$("${CURL[@]}" "$BASE_URL/boat.jar.sha256" | cut -d' ' -f1)
     if ! [[ $checksum =~ ^[0-9a-f]{64}$ ]]; then
         echo "download of the checksum of boat.jar failed"
         return 1
@@ -26,7 +27,7 @@ download() {
     fi
     matches "$checksum" boat.jar.next && return 0
     # a name of its own: an interrupted --download may still be writing its file
-    if "${WGET[@]}" -O "$part" "$BASE_URL/boat.jar" && matches "$checksum" "$part"; then
+    if "${CURL[@]}" -o "$part" "$BASE_URL/boat.jar" && matches "$checksum" "$part"; then
         mv "$part" boat.jar.next
     else
         echo "download or checksum verification of boat.jar failed"

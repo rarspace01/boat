@@ -11,7 +11,7 @@ the boat sails with wind
 | [rclone](https://rclone.org) with a configured remote | the library (`RCLONEDIR`), uploads and listings; has to be in the `PATH` |
 | A multifilehoster account (Premiumize, Alldebrid or TorBox) and its API key | downloads |
 | TMDB and TVDB API keys | looking up titles, years and seasons |
-| `wget` and `sha256sum` | `runBoat.sh` (updates and checks the jar) |
+| `curl` and `sha256sum` | `runBoat.sh` (updates and checks the jar) |
 | [ffmpeg](https://ffmpeg.org) (`ffprobe`) in the `PATH` | only for finding duplicates in the library (`DuplicateCleaner`) and the re-encode estimate, the low quality videos and the missing subtitles of the admin panel, it reads the resolution, codec, audio and subtitle tracks and length of the videos. The Docker image has it. |
 | `htpasswd` (`apache2-utils`) | optional, to create the password hash of the first user |
 | `tmux` | optional, the Docker image serves the library with `rclone serve webdav` in it |

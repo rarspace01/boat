@@ -24,7 +24,7 @@ class UpdateDownload internal constructor(private val settings: BoatSettings, pr
         val process = ProcessBuilder(script, "--download").inheritIO().start()
         if (!process.waitFor(maxWait.toMillis(), TimeUnit.MILLISECONDS)) {
             logger.warn("the next release isn't loaded after {} s, restarting without it", maxWait.toSeconds())
-            // the script doesn't end its wget
+            // the script doesn't end its curl
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
         } else if (process.exitValue() != 0) {
