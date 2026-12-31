@@ -114,11 +114,26 @@ class DuplicateController(
         cleanupStart(library != null, if (keep != null) ruleOf(keep, minimum, level) else (state as? DuplicateCleanupService.State.Analysed)?.spaceSaving)
         when (state) {
             is DuplicateCleanupService.State.Failed -> +state.message
-            is DuplicateCleanupService.State.Cleaned -> pre { style = "white-space:pre-wrap"; +state.report }
+            is DuplicateCleanupService.State.Cleaned -> {
+                freedSpace()
+                pre { style = "white-space:pre-wrap"; +state.report }
+            }
             // an analysis of another library says nothing about this one
             is DuplicateCleanupService.State.Analysed ->
-                if (library != null && state.libraryFolder == library) cleanupPreview(state, library) else +NOTHING_ANALYSED
+                if (library != null && state.libraryFolder == library) {
+                    freedSpace()
+                    cleanupPreview(state, library)
+                } else +NOTHING_ANALYSED
             else -> +NOTHING_ANALYSED
+        }
+    }
+
+    /** How much space the last deletion freed, and all of them since the analysis if there were more. */
+    private fun FlowContent.freedSpace() {
+        val freed = duplicateCleanup.freed ?: return
+        p {
+            b { +"The last deletion freed: ${freed.last}" }
+            if (freed.total != freed.last) +" (since the analysis: ${freed.total})"
         }
     }
 

@@ -268,6 +268,9 @@ confirmation. The subtitles of another release have buttons for all of them at o
 the same language, and name the others like their video, so the players show them (their timing may be off), or delete them. A name which is
 taken is never overwritten. Every subtitle also has its own delete button.
 
+After a deletion the page shows how many files were deleted and how much space that freed, and the total since the analysis if
+there was more than one. Only what was really deleted counts, not the files deleted one by one with 🗑.
+
 Start with a test run: the manual tests in `DuplicateCleanerIntegrationTest` (remove the `@Disabled`) write
 `duplicates.log` and delete nothing. The first line of the log tells how fast `ffprobe` was (files per second, average,
 median, 95th percentile and maximum per file). Look at the log, then run `deleteDuplicateMovies` or

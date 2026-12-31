@@ -5,6 +5,7 @@ import boat.library.CloudFileService
 import boat.library.LibraryIndex
 import boat.rename.DuplicateCleaner
 import boat.rename.DuplicateCleanupService
+import boat.rename.FreedSpace
 import boat.rename.IdenticalSubtitles
 import boat.releases.QualityLevel
 import boat.rename.SpaceSaving
@@ -33,6 +34,7 @@ internal class DuplicateControllerTest {
     private val libraryIndex: LibraryIndex = spyk(LibraryIndex(cloudFileService, BoatSettings { null }))
     private val duplicateCleanup: DuplicateCleanupService = mockk(relaxed = true) {
         every { state } returns DuplicateCleanupService.State.Idle
+        every { freed } returns null
     }
     private var libraryRoot: String? = "remote:Library"
     private val controller = DuplicateController(
@@ -65,6 +67,24 @@ internal class DuplicateControllerTest {
 
         every { duplicateCleanup.state } returns DuplicateCleanupService.State.Analysed("id", emptyList(), emptyList(), library)
         assertThat(page()).contains("No clear cases.", "Analyse for cleanup").doesNotContain("Delete the worse versions")
+    }
+
+    @Test
+    fun shouldShowTheSpaceWhichWasFreed(@TempDir library: File) {
+        libraryRoot = library.path
+        val states = listOf(
+            DuplicateCleanupService.State.Cleaned("report"), DuplicateCleanupService.State.Analysed("id", emptyList(), emptyList(), library),
+        )
+        val last = FreedSpace(2, 3L shl 29)
+        for (state in states) {
+            every { duplicateCleanup.state } returns state
+            every { duplicateCleanup.freed } returns null
+            assertThat(page()).doesNotContain("freed")
+            every { duplicateCleanup.freed } returns DuplicateCleanupService.Freed(last, last)
+            assertThat(page()).contains("The last deletion freed: 2 file(s), 1.50 GB").doesNotContain("since the analysis")
+            every { duplicateCleanup.freed } returns DuplicateCleanupService.Freed(last, last + FreedSpace(1, 1L shl 29))
+            assertThat(page()).contains("2 file(s), 1.50 GB", "(since the analysis: 3 file(s), 2.00 GB)")
+        }
     }
 
     @Test

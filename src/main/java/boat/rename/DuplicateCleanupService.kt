@@ -93,12 +93,31 @@ class DuplicateCleanupService internal constructor(
 
     val state: State get() = currentState
 
+    /** The space freed by the [last] deletion and by all of them since the analysis, in [total]. */
+    data class Freed(val last: FreedSpace, val total: FreedSpace)
+
+    @Volatile
+    private var currentFreed: Freed? = null
+
+    /** Null if nothing was deleted since the last analysis. */
+    val freed: Freed? get() = currentFreed
+
+    private fun addFreed(space: FreedSpace) {
+        currentFreed = Freed(space, (currentFreed?.total ?: FreedSpace.NONE) + space)
+    }
+
+    private fun sizesOf(libraryFolder: File, paths: List<String>): Map<String, Long> = paths.associateWith { File(libraryFolder, it).length() }
+
+    private fun addFreed(deleted: List<String>, sizes: Map<String, Long>) =
+        addFreed(FreedSpace(deleted.size, deleted.sumOf { sizes[it] ?: 0 }))
+
     /** Reads the videos and lists the subtitles of the movies and series below [libraryFolder], nothing changes. With [spaceSaving] the smallest good enough version is kept. False if a task is running. */
     @Synchronized
     fun analyse(libraryFolder: File, spaceSaving: SpaceSaving? = null): Boolean {
         if (state is State.Running) return false
         run("analysing the videos and subtitles") {
             val folders = listOf(TorrentType.MOVIES, TorrentType.SERIES_SHOWS).map { File(libraryFolder, it.type) }.filter { it.isDirectory }
+            currentFreed = null
             check(folders.isNotEmpty()) { "no movies or series folder in $libraryFolder" }
             val cleaner = newCleaner(libraryFolder, spaceSaving)
             val filesByFolder = folders.map { folder -> folder.walkTopDown().filter { it.isFile }.toList() }
@@ -127,9 +146,10 @@ class DuplicateCleanupService internal constructor(
         val groups = analysis.groups.filterIndexed { index, _ -> index in selected }
         run("deleting the worse versions") {
             val report = newCleaner(analysis.libraryFolder, analysis.spaceSaving).deleteWorseVersions(groups)
-            logger.info("cleaned up duplicates:\n{}", report)
+            addFreed(report.freed)
+            logger.info("cleaned up duplicates, freed {}:\n{}", report.freed, report.text)
             afterwards(groups)
-            State.Cleaned(report)
+            State.Cleaned(report.text)
         }
         return true
     }
@@ -143,7 +163,10 @@ class DuplicateCleanupService internal constructor(
         val analysis = state as? State.Analysed ?: return false
         if (analysis.id != id) return false
         run("deleting the identical subtitles") {
-            afterwards(IdenticalSubtitles.delete(analysis.libraryFolder, analysis.identicalSubtitles))
+            val sizes = sizesOf(analysis.libraryFolder, analysis.identicalSubtitles.map { it.subtitle })
+            val deleted = IdenticalSubtitles.delete(analysis.libraryFolder, analysis.identicalSubtitles)
+            addFreed(deleted.map { it.subtitle }, sizes)
+            afterwards(deleted)
             analysis
         }
         return true
@@ -160,7 +183,8 @@ class DuplicateCleanupService internal constructor(
         run("deleting the versions which were chosen") {
             val groups = analysis.openUnsureGroups().filter { it.work == work }.mapNotNull { group -> group.solutions.firstOrNull { it.label == label }?.group }
             val report = newCleaner(analysis.libraryFolder, analysis.spaceSaving).deleteWorseVersions(groups)
-            logger.info("{} of {}:\n{}", label, work, report)
+            addFreed(report.freed)
+            logger.info("{} of {}, freed {}:\n{}", label, work, report.freed, report.text)
             afterwards(groups)
             analysis
         }
@@ -176,7 +200,11 @@ class DuplicateCleanupService internal constructor(
         val analysis = state as? State.Analysed ?: return false
         if (analysis.id != id) return false
         run("changing the subtitles of another release") {
-            afterwards(LeftoverSubtitles.apply(action, analysis.libraryFolder, analysis.openSubtitles().leftovers))
+            val leftovers = analysis.openSubtitles().leftovers
+            val sizes = sizesOf(analysis.libraryFolder, leftovers.map { it.subtitle })
+            val changed = LeftoverSubtitles.apply(action, analysis.libraryFolder, leftovers)
+            if (action != LeftoverSubtitles.Action.RENAME_OTHERS) addFreed(changed, sizes)
+            afterwards(changed)
             analysis
         }
         return true
