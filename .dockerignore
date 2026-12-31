@@ -1,2 +1,3 @@
-# the image downloads the released jar, nothing of the repository is copied into it
+# the image downloads the released jar, only the script which does that is copied into it
 *
+!runBoat.sh

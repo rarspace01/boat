@@ -15,7 +15,8 @@ import boat.transfer.TransferService
  * restarts it, see [boat.web.admin.RestartController]), but not
  * in the middle of an upload: the file would start again from 0 after the restart, which costs traffic at the hoster.
  * It waits until no transfer is uploading and no video is being written ([ShutdownGuard]), at most [maxWait]; meanwhile
- * none of them starts ([isShuttingDown]).
+ * none of them starts ([isShuttingDown]). Before that the next release is loaded ([UpdateDownload]), so boat isn't down for
+ * the time of the download.
  */
 @Service
 class ShutdownService internal constructor(
@@ -24,10 +25,11 @@ class ShutdownService internal constructor(
     private val pollInterval: Duration,
     private val maxWait: Duration,
     private val guard: ShutdownGuard = ShutdownGuard(),
+    private val downloadUpdate: () -> Unit = {},
 ) {
     @Autowired
-    constructor(transferService: TransferService, guard: ShutdownGuard) :
-            this(transferService, { exitProcess(it) }, Duration.ofSeconds(10), MAX_WAIT, guard)
+    constructor(transferService: TransferService, guard: ShutdownGuard, updateDownload: UpdateDownload) :
+            this(transferService, { exitProcess(it) }, Duration.ofSeconds(10), MAX_WAIT, guard, updateDownload::run)
 
     @Volatile
     private var shuttingDown = false
@@ -48,6 +50,7 @@ class ShutdownService internal constructor(
         thread(name = "shutdown") {
             // the answer of the request goes out first
             Thread.sleep(minOf(1000, pollInterval.toMillis()))
+            runCatching { downloadUpdate() }.onFailure { logger.warn("loading the next release failed: {}", it.message) }
             val giveUpAt = System.nanoTime() + maxWait.toNanos()
             while ((isUploading() || guard.isBusy) && System.nanoTime() < giveUpAt) Thread.sleep(pollInterval.toMillis())
             if (isUploading() || guard.isBusy) logger.warn("the upload or video is still running after {} min, shutting down anyway", maxWait.toMinutes())

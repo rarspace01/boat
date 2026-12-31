@@ -86,4 +86,18 @@ internal class ShutdownServiceTest {
         guard.endJob()
         assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
     }
+
+    @Test
+    fun shouldLoadTheNextReleaseBeforeTheEndAndEndAlsoIfThatFails() {
+        every { transferService.getAll() } returns emptyList()
+        var exitedBefore: Boolean? = null
+
+        ShutdownService(transferService, { exited.countDown() }, Duration.ofMillis(20), Duration.ofSeconds(5), downloadUpdate = {
+            exitedBefore = exited.count == 0L
+            error("no internet")
+        }).shutdownWhenNoUploadIsRunning("test")
+
+        assertThat(exited.await(2, TimeUnit.SECONDS)).isTrue
+        assertThat(exitedBefore).isFalse
+    }
 }

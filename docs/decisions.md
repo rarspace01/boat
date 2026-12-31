@@ -12,6 +12,9 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
   is being written (`ShutdownGuard`), at most 60 min, and starts none of them meanwhile; after that it shuts down anyway,
   the upload or the video starts again after the restart. Every other end but a kill (a forced restart, the service manager)
   still waits up to 30 s for the short steps which must not be cut: a video taking the place of the old one.
+- Before such a restart boat loads the next release with `runBoat.sh --download` (at most 5 min), a forced restart doesn't
+  wait for that. The jar is put next to the running one and only takes its place after the end of boat: a JVM must not lose
+  the jar it runs from. If GitHub can't be reached the jar which is there starts, also in the Docker image.
 - `/boat/shutdown` and `/` stay unauthenticated (`permitAll`): the deployment/Docker setup restarts the app through
   `/boat/shutdown`. Don't secure it without changing the deployment first. Anyone who knows the endpoint can restart
   boat (a short outage, nothing is lost), it is not published anywhere, so this is accepted for now to keep deployments

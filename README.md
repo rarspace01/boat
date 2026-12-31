@@ -11,7 +11,7 @@ the boat sails with wind
 | [rclone](https://rclone.org) with a configured remote | the library (`RCLONEDIR`), uploads and listings; has to be in the `PATH` |
 | A multifilehoster account (Premiumize, Alldebrid or TorBox) and its API key | downloads |
 | TMDB and TVDB API keys | looking up titles, years and seasons |
-| `wget` and `sha256sum` | `runBoat.sh` (updates and checks the jar) |
+| `curl` and `sha256sum` | `runBoat.sh` (updates and checks the jar) |
 | [ffmpeg](https://ffmpeg.org) (`ffprobe`) in the `PATH` | only for finding duplicates in the library (`DuplicateCleaner`) and the re-encode estimate, the low quality videos and the missing subtitles of the admin panel, it reads the resolution, codec, audio and subtitle tracks and length of the videos. The Docker image has it. |
 | `htpasswd` (`apache2-utils`) | optional, to create the password hash of the first user |
 | `tmux` | optional, the Docker image serves the library with `rclone serve webdav` in it |
@@ -20,7 +20,8 @@ the boat sails with wind
 ## Setup
 
 Copy `boat.default.cfg` to `boat.cfg` and modify values accordingly. Run `./runBoat.sh` to have an autoupdate of the
-newest version.
+newest version. Before a restart boat loads the new jar while it still runs (`boat.jar.next`), and a jar which is up to
+date isn't loaded again.
 
 Settings are read from `boat.cfg` and can be overridden by environment variables. `boat.default.cfg` only lists them,
 its dummy values are not used. In the code they are read through `boat.core.BoatSettings`, typed and injected. A
@@ -46,6 +47,7 @@ changed `boat.cfg` is used within a few seconds without a restart, except `MODE`
 | `MEDIA_CACHE_TTL_DAYS` | `90` | how long TMDB/TVDB results are cached, `0` keeps them forever (e.g. for local rename test runs) |
 | `MEDIA_CACHE_NOT_FOUND_TTL_DAYS` | `7` | same for searches without a result |
 | `SEARCH_MAX_RESULTS_PER_ENGINE` | `500` | how many results a search engine is asked for (paged where the engine has pages); the search itself shows the best 100 after filtering and sorting |
+| `BOAT_UPDATE_SCRIPT` | set by `runBoat.sh` | the script boat calls with `--download` before a restart to load the next release, nothing to set by hand; without it the jar isn't loaded ahead |
 | `HTPASSWD_FILE` | `~/tmp/htpasswd` | where the users are written for a reverse proxy, in the home of the user boat runs as (not in `/tmp`, where other users of the machine could link or create the file); only written when the users changed |
 | `ALLOW_PRIVATE_URLS` | `false` | allow local addresses in urls from search sites and their redirects |
 | `RCLONE_NO_CHECK_CERTIFICATE` | `false` | pass `--no-check-certificate` to rclone |

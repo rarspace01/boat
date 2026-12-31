@@ -22,7 +22,8 @@ boat is a single Spring Boot process (Kotlin, Java 25) with two roles, chosen by
   The in-memory caches are listed with their TTLs in `boat.core.Caches`.
 - **External processes:** `rclone`, `ffprobe`, `ffmpeg`, `ffsubsync` and MKVToolNix (`mkvpropedit`, `mkvextract`, `mkvmerge`).
 - **Deployment:** a fat jar which stops itself when a newer release exists. The loop in `runBoat.sh` or the restart
-  policy of Docker then starts the new one.
+  policy of Docker then starts the new one (the image runs `runBoat.sh --once`). `jobs.UpdateDownload` loads it with that
+  script before boat ends, so the download isn't part of the outage.
 - **Transcription clients:** [`clients/transcriber`](../clients/transcriber/README.md) (Python) run on other machines
   and take their work from `/boat/api/transcription`. They have a CI workflow of their own.
 
@@ -52,7 +53,7 @@ it is added there on purpose, one that is gone has to be removed.
 | 7 | `subtitles` | the subtitle providers, downloads, syncing, fit, transcription |
 | 8 | `subscription` | subscriptions to seasons |
 | 8 | `savings` | smaller releases of what the library has: `SmallerVersionsService` (the batches), `SmallerReleases` (the search), `Suggestions` (what is good enough) |
-| 9 | `jobs` | `DownloadMonitor` (the schedule only), `ShutdownService` |
+| 9 | `jobs` | `DownloadMonitor` (the schedule only), `ShutdownService`, `UpdateDownload` |
 | 10 | `web.admin` | the admin pages |
 | 11 | `web` | the other pages and the transcription api |
 | 12 | `boat` | the start and the configuration of the application |
