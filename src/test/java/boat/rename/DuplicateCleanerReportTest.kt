@@ -63,7 +63,7 @@ internal class DuplicateCleanerReportTest {
 
         worse.writeBytes(ByteArray(200))
         gone.delete()
-        val report = cleaner.deleteWorseVersions(groups)
+        val report = cleaner.deleteWorseVersions(groups).text
 
         assertThat(report).containsPattern("SKIPPED movie \\{tmdb-1}[^:]*: '" + Regex.escape(worse.path) + "' changed since the analysis")
         assertThat(report).containsPattern("SKIPPED movie \\{tmdb-2}[^:]*: '" + Regex.escape(gone.path) + "' changed since the analysis")

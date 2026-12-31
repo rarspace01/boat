@@ -238,12 +238,16 @@ class DuplicateCleaner(
         return result
     }
 
+    /** The [text] of what happened to each file, and how much space it [freed]. */
+    class DeletionReport(val text: String, val freed: FreedSpace)
+
     /**
      * Deletes the worse versions of [groups] found before by [findDuplicates] and returns what happened. A group of
      * which a file is gone or has another size by now is skipped, it isn't what was decided anymore.
      */
-    fun deleteWorseVersions(groups: List<DuplicateGroup>): String {
+    fun deleteWorseVersions(groups: List<DuplicateGroup>): DeletionReport {
         val report = StringWriter()
+        var freed = FreedSpace.NONE
         BufferedWriter(report).use { writer ->
             groups.forEach { group ->
                 val changed = (group.kept + group.remove).firstOrNull { !it.file.isFile || it.file.length() != it.size }
@@ -251,11 +255,11 @@ class DuplicateCleaner(
                     writer.write("SKIPPED ${group.key}: '${changed.file.path}' changed since the analysis\n")
                 } else {
                     group.kept.forEach { writer.write("KEEP '${it.file.path}' (${it.description()})\n") }
-                    group.remove.forEach { loser -> deleteVersion(group, loser, isTestRun = false, writer) }
+                    group.remove.forEach { loser -> freed += deleteVersion(group, loser, isTestRun = false, writer) }
                 }
             }
         }
-        return report.toString()
+        return DeletionReport(report.toString(), freed)
     }
 
     /** The files which are there more than once below [path], with the version to keep, and the groups which can't be decided. */
@@ -677,7 +681,8 @@ class DuplicateCleaner(
         is ProbeResult.Failed -> result.reason
     }
 
-    private fun deleteVersion(group: DuplicateGroup, loser: Version, isTestRun: Boolean, writer: BufferedWriter?) {
+    /** Deletes the [loser] with the subtitles which don't move to the version which stays, returns the space of all files it deleted. */
+    private fun deleteVersion(group: DuplicateGroup, loser: Version, isTestRun: Boolean, writer: BufferedWriter?): FreedSpace {
         val keep = group.keep
         val reason = group.reasons[loser.file]
         val keepBaseName = keep.file.nameWithoutExtension
@@ -694,8 +699,9 @@ class DuplicateCleaner(
         if (!isTestRun && !loser.file.delete()) {
             logger.warn("could not delete {}", loser.file)
             writer?.write("FAILED to delete '${loser.file.path}' (${loser.description()})${reason?.let { " - $it" } ?: ""}\n")
-            return
+            return FreedSpace.NONE
         }
+        var freed = if (isTestRun) FreedSpace.NONE else FreedSpace(1, loser.size)
         writer?.write("DELETE '${loser.file.path}' (${loser.description()})${reason?.let { " - $it" } ?: ""}${if (isTestRun) " [test run]" else ""}\n")
         sidecars.forEach { sidecar ->
             val rest = sidecar.name.removePrefix(loserBaseName)
@@ -709,15 +715,18 @@ class DuplicateCleaner(
                     logger.warn("could not move {} to {}", sidecar, target)
                 }
             } else {
+                val size = sidecar.length()
                 if (!isTestRun && !sidecar.delete()) {
                     logger.warn("could not delete {}", sidecar)
                     writer?.write("FAILED to delete '${sidecar.path}'\n")
                 } else {
                     writer?.write("DELETE '${sidecar.path}'${if (isTestRun) " [test run]" else ""}\n")
+                    if (!isTestRun) freed += FreedSpace(1, size)
                 }
             }
         }
         if (!isTestRun) deleteEmptyFolders(loser.file.parentFile, keep.file.parentFile)
+        return freed
     }
 
     /**

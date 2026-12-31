@@ -47,6 +47,8 @@ internal class DuplicateCleanupServiceTest {
         val notSelected = movie("Opave (2010) {tmdb-2}.720p.mkv")
         val analysis = analysis()
         assertThat(worse).exists()
+        assertThat(service.freed).isNull()
+        val size = worse.length()
         // what was read is kept for the next run and the re-encode analysis
         assertThat(saves).isEqualTo(1)
         assertThat(analysis.libraryFolder).isEqualTo(library)
@@ -58,6 +60,9 @@ internal class DuplicateCleanupServiceTest {
         assertThat(worse).doesNotExist()
         assertThat(notSelected).exists()
         assertThat((service.state as DuplicateCleanupService.State.Cleaned).report).contains("DELETE", worse.name)
+        assertThat(service.freed?.last).isEqualTo(FreedSpace(1, size))
+        analysis()
+        assertThat(service.freed).isNull()
     }
 
     @Test
@@ -86,6 +91,7 @@ internal class DuplicateCleanupServiceTest {
 
         assertThat(copy).doesNotExist()
         assertThat(kept).exists()
+        assertThat(service.freed?.last).isEqualTo(FreedSpace(1, "same".length.toLong()))
         assertThat(deleted.map { it.subtitle }).containsExactly("Movies/A/${copy.name}")
         assertThat(service.state).isSameAs(analysis)
     }
@@ -98,6 +104,7 @@ internal class DuplicateCleanupServiceTest {
         val others = listOf(movie("Opave (2010) {tmdb-2}.720p.mkv"), movie("Opave (2010) {tmdb-2}.long.mkv"))
         val analysis = analysis()
         val work = "movie {tmdb-1} pt0"
+        val freed = FreedSpace(2, long.length() + subtitle.length())
         assertThat(analysis.unsureGroups.map { it.work }).containsExactlyInAnyOrder(work, "movie {tmdb-2} pt0")
 
         assertThat(service.solve("other", work, UnsureSolution.DELETE_LONGER)).isFalse
@@ -112,8 +119,10 @@ internal class DuplicateCleanupServiceTest {
         assertThat(service.state).isSameAs(analysis)
         assertThat(analysis.openUnsureGroups().map { it.work }).containsExactly("movie {tmdb-2} pt0")
         // the other solution of a page which is still open deletes nothing more
+        assertThat(service.freed?.last).isEqualTo(freed)
         service.solve(analysis.id, work, UnsureSolution.DELETE_SHORTER)
         assertThat(short).exists()
+        assertThat(service.freed).isEqualTo(DuplicateCleanupService.Freed(FreedSpace.NONE, freed))
     }
 
     @Test
@@ -128,11 +137,15 @@ internal class DuplicateCleanupServiceTest {
         assertThat(service.changeLeftovers(analysis.id, LeftoverSubtitles.Action.DELETE_REPLACED) { changed = it }).isTrue
         assertThat(changed).containsExactly("Movies/A/$name.720p.en.srt")
         assertThat(names()).doesNotContain("$name.720p.en.srt").contains("$name.en.srt").hasSize(4)
+        val freed = service.freed
+        assertThat(freed?.last).isEqualTo(FreedSpace(1, "$name.720p.en.srt".length.toLong()))
 
         service.changeLeftovers(analysis.id, LeftoverSubtitles.Action.RENAME_OTHERS)
         // the name is only free for the first one, nothing is overwritten
         assertThat(names()).containsExactlyInAnyOrder("$name.en.srt", "$name.de.srt", "$name.x265.de.srt", "$name.720p.srt")
         assertThat(File(library, "Movies/A/$name.de.srt")).hasContent("$name.720p.de.srt")
+        // a rename frees nothing
+        assertThat(service.freed).isEqualTo(freed)
 
         service.changeLeftovers(analysis.id, LeftoverSubtitles.Action.DELETE_OTHERS)
         assertThat(names()).containsExactlyInAnyOrder("$name.en.srt", "$name.de.srt")
@@ -149,6 +162,7 @@ internal class DuplicateCleanupServiceTest {
 
         assertThat(worse).exists()
         assertThat((service.state as DuplicateCleanupService.State.Cleaned).report).contains("SKIPPED")
+        assertThat(service.freed?.last).isEqualTo(FreedSpace.NONE)
     }
 
     @Test
