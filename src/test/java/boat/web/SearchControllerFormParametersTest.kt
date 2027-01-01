@@ -160,10 +160,10 @@ internal class SearchControllerFormParametersTest {
     fun shouldShowTheReleasesOfAnotherYearOfTheMovie() {
         every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns null
         every { mediaProxyService.otherYearsOf(any()) } returns listOf(1999)
-        every { torrentSearchEngineService.searchOnly("Kolu Pabi 1999", any(), 1999, any()) } returns
+        every { torrentSearchEngineService.searchOnly("Kolu Pabi", any(), 2001, any()) } returns
             TorrentSearchEngineService.SearchResult(listOf(SearchHit(name = "Kolu.Pabi.1999.1080p")), couldSearch = true)
 
-        assertThat(selectMovie()).contains("Nothing found with the year 2001, but with 1999", "Kolu.Pabi.1999.1080p").doesNotContain("No releases found")
+        assertThat(selectMovie()).contains("these releases are of a year close to it", "Kolu.Pabi.1999.1080p").doesNotContain("No releases found")
     }
 
     @Test

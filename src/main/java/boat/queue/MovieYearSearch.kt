@@ -16,45 +16,36 @@ import boat.search.TorrentSearchEngineService
 class MovieYearSearch(private val torrentSearch: TorrentSearchEngineService, private val mediaProxyService: MediaProxyService) {
 
     /**
-     * The releases [searchString] found. [year] is the one of the movie they were searched with, null if without one.
-     * [couldSearch] is false if none were found and one of the searches said nothing.
+     * The releases found without the year. [year] is the one they are to be rated by, null if none is of a year close to
+     * the one of the movie. [couldSearch] is false if the search said nothing.
      */
-    class Found(val torrents: List<SearchHit>, val searchString: String, val year: Int?, val couldSearch: Boolean)
+    class Found(val torrents: List<SearchHit>, val year: Int?, val couldSearch: Boolean)
 
     /** Whether one of the [torrents] names the [title] and isn't of another year than [year], else [searchFurther] may find one. */
     fun isFound(torrents: List<SearchHit>, title: String, year: Int): Boolean =
         torrents.any { isOfTheYear(it, year) && SeasonRelease.namesTitle(it.releaseName, title) }
 
     /**
-     * Searches the [movie] with the other years TMDB has for it, then without any. The [title] is the one of the search.
+     * Searches the [movie] once more without its year. The [title] is the one of the search.
      *
-     * Only releases which name the title are returned. If nobody looks at them before one is taken ([isUnattended]) they
-     * have to be called exactly like the movie, and say a year at most one off or one TMDB has: without a year, or with
-     * more in the title, it might be a remake or a sequel.
+     * Of the releases which name the title those of a year close to it are taken: at most one off, or one TMDB has for
+     * the movie. Only if there is none all of them are. If nobody looks at them before one is taken ([isUnattended]) they
+     * need such a year and have to be called exactly like the movie, it might be a remake or a sequel otherwise.
      */
     fun searchFurther(movie: MediaItem, title: String, isUnattended: Boolean): Found {
         val year = requireNotNull(movie.year)
         val titles = listOfNotNull(title, movie.originalTitle?.let(::removeSpecialCharacters)?.takeIf { it.isNotBlank() }).distinct()
         val otherYears = mediaProxyService.otherYearsOf(movie)
         val years = otherYears.toSet() + (year - 1..year + 1)
-        fun isWanted(hit: SearchHit) =
+        val result = torrentSearch.searchOnly(title, null, year) { hit ->
             if (isUnattended) isSurely(hit.releaseName, titles, years) else titles.any { SeasonRelease.namesTitle(hit.releaseName, it) }
-
-        var couldSearch = true
-        otherYears.take(MAX_OTHER_YEARS).forEach { otherYear ->
-            val searchString = "$title $otherYear"
-            val result = torrentSearch.searchOnly(searchString, null, otherYear) { isWanted(it) && isOfTheYear(it, otherYear) }
-            if (result.torrents.isNotEmpty()) return found(result.torrents, searchString, otherYear, year)
-            couldSearch = couldSearch && result.couldSearch
         }
-        val result = torrentSearch.searchOnly(title, null, year, ::isWanted)
-        return if (result.torrents.isNotEmpty()) found(result.torrents, title, null, year)
-        else Found(emptyList(), title, null, couldSearch && result.couldSearch)
-    }
-
-    private fun found(torrents: List<SearchHit>, searchString: String, year: Int?, movieYear: Int): Found {
-        logger.info("nothing found with the year {}, [{}] found {}", movieYear, searchString, torrents.size)
-        return Found(torrents, searchString, year, couldSearch = true)
+        val close = result.torrents.filter { hit -> TorrentRating.releaseYears(hit.releaseName).any { it in years } }
+        logger.info("nothing found with the year {}, [{}] found {}, {} of them of {}", year, title, result.torrents.size, close.size, years.sorted())
+        if (close.isEmpty()) return Found(result.torrents, null, result.couldSearch)
+        // releases of a year of TMDB further away aren't of another movie, they are rated by that year
+        val ratedYear = (listOf(year) + otherYears).first { wanted -> close.any { isOfTheYear(it, wanted) } }
+        return Found(close, ratedYear, result.couldSearch)
     }
 
     private fun isOfTheYear(hit: SearchHit, year: Int) = TorrentRating.yearMatchOf(hit.releaseName, year) != TorrentRating.YearMatch.MISMATCH
@@ -71,9 +62,6 @@ class MovieYearSearch(private val torrentSearch: TorrentSearchEngineService, pri
 
     private companion object {
         private val logger by LoggerDelegate()
-
-        /** Each further search takes seconds. */
-        private const val MAX_OTHER_YEARS = 2
 
         private val yearPattern = "(?<![0-9a-zA-Z])(?:19|20)[0-9]{2}(?![0-9a-zA-Z])".toRegex()
     }

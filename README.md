@@ -177,9 +177,9 @@ when TMDB/TVDB or the search engines really answered: if they can't be asked (no
 stays in the queue, the next entries go first and it is tried again after 15 minutes. Entries can be removed one
 by one or all at once on the progress page (`/boat/progress`), which lists the next 200.
 
-If a movie isn't found with its year, the search page and the queue search it again with the other years it was in the theaters (TMDB), then
-without a year. The search page says so above the results. The queue only takes releases with exactly the title of the movie and
-a year which is at most one off or one of those of TMDB.
+If a movie isn't found with its year, the search page and the queue search it once more without the year and take the releases of a year
+at most one off, or of another year it was in the theaters (TMDB). If there is none, the search page shows all releases of the title.
+It says so above the results. The queue only takes releases of such a year with exactly the title of the movie.
 
 Of a season (or an episode) the queue takes the smallest complete release which is good enough, the search page recommends the same one:
 its size gives at least the bitrate of *small* (see the table of the [duplicates](#duplicates-in-the-library)), it has 1080p or more if there is one,

@@ -179,7 +179,7 @@ class QueueProcessor(
                     defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                     return false
                 }
-                goodEnough(further.torrents, minimumHeight, further.searchString, further.year ?: selectedYear)
+                goodEnough(further.torrents, minimumHeight, cleanedTitle, further.year ?: selectedYear)
             } else ofTheEntry
             val complete = if (season != null && episode == null) completeSeasonPacks(torrents, remoteMediaId, season) else torrents
             val upgrade = minimumHeight?.let { QualityUpgrade(it, episode?.let(::listOf)) }
