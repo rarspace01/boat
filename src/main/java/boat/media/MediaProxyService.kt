@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * The lookups of movies and series at TMDB and TVDB: searches (through the [MediaCache], ranked by [MediaRanking]),
@@ -439,6 +440,15 @@ class MediaProxyService(
             }
         }
         return years.orEmpty()
+    }
+
+    /**
+     * The other years a TMDB movie was in the theaters, at most 3 before or after its [MediaItem.year], the closest first
+     * and the earlier of two. Releases may be named by one of them. Empty like [theatricalYearsOf].
+     */
+    fun otherYearsOf(mediaItem: MediaItem): List<Int> {
+        val mainYear = mediaItem.year ?: return emptyList()
+        return allTheatricalYearsOf(mediaItem).filter { it != mainYear && abs(it - mainYear) <= 3 }.sortedWith(compareBy({ abs(it - mainYear) }, { it }))
     }
 
     private fun List<Int>.near(mainYear: Int) = filter { it in (mainYear - 3)..mainYear }

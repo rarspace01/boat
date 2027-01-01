@@ -179,4 +179,27 @@ internal class QueueProcessorUpgradeTest {
         // the upload leaves out the episodes the library has, the better one would not come with it
         verify(exactly = 0) { queueService.remove(better) }
     }
+
+    @Test
+    fun `should take a movie whose releases have another year`() {
+        queueHas(movie)
+        searchFinds("Arapef 2009", "Kevu Arapefs 2009 1080p")
+        val hit = SearchHit(name = "Arapef 2008 1080p")
+        every { search.searchOnly("Arapef", any(), 2009, any()) } returns SearchResult(listOf(hit), couldSearch = true)
+
+        processor.processNext()
+
+        verify(exactly = 1) { commands.addQueuedTorrentToTransfer(listOf(hit), "{tmdb-5}", MediaType.Movie, null, QualityUpgrade(1080)) }
+    }
+
+    @Test
+    fun `should keep a movie which couldn't be searched without its year`() {
+        queueHas(movie)
+        searchFinds("Arapef 2009")
+        every { search.searchOnly("Arapef", any(), 2009, any()) } returns SearchResult(emptyList(), couldSearch = false)
+
+        processor.processNext()
+
+        verify(exactly = 0) { queueService.remove(any()) }
+    }
 }

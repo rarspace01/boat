@@ -7,6 +7,7 @@ import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.media.MediaType
 import boat.queue.QueueService
+import boat.search.SearchHit
 import boat.search.TorrentSearchEngineService
 import boat.releases.TorrentType
 import io.mockk.every
@@ -149,5 +150,31 @@ internal class SearchControllerFormParametersTest {
         val response = searchController.downloadTorrentToMultifileHoster("", null, " ", null)
 
         assertThat(response.headers.getFirst(org.springframework.http.HttpHeaders.LOCATION)).isEqualTo("./progress?message=Nothing+to+download")
+    }
+
+    private val none = TorrentSearchEngineService.SearchResult(emptyList(), couldSearch = true)
+
+    private fun selectMovie() = searchController.queryPage(null, "Kolu Pabi", 2001, null, "{tmdb-5}", "Movie", null)
+
+    @Test
+    fun shouldShowTheReleasesOfAnotherYearOfTheMovie() {
+        every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns null
+        every { mediaProxyService.otherYearsOf(any()) } returns listOf(1999)
+        every { torrentSearchEngineService.searchOnly("Kolu Pabi 1999", any(), 1999, any()) } returns
+            TorrentSearchEngineService.SearchResult(listOf(SearchHit(name = "Kolu.Pabi.1999.1080p")), couldSearch = true)
+
+        assertThat(selectMovie()).contains("Nothing found with the year 2001, but with 1999", "Kolu.Pabi.1999.1080p").doesNotContain("No releases found")
+    }
+
+    @Test
+    fun shouldSearchASelectedMovieWithoutItsYearOnlyIfNothingFits() {
+        every { mediaProxyService.findByRemoteMediaId(any(), any(), any()) } returns null
+        every { torrentSearchEngineService.searchOnly("Kolu Pabi", any(), 2001, any()) } returns none
+        assertThat(selectMovie()).contains("No releases found")
+        verify(exactly = 1) { torrentSearchEngineService.searchOnly("Kolu Pabi", any(), 2001, any()) }
+
+        every { torrentSearchEngineService.searchTorrents(any(), any(), any()) } returns listOf(SearchHit(name = "Kolu.Pabi.2001.1080p"))
+        assertThat(selectMovie()).contains("Kolu.Pabi.2001.1080p").doesNotContain("Nothing found with the year")
+        verify(exactly = 1) { torrentSearchEngineService.searchOnly(any(), any(), any(), any()) }
     }
 }

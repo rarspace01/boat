@@ -49,7 +49,7 @@ it is added there on purpose, one that is gone has to be removed.
 | 5 | `rename` | `ContentRenamer`, the parsers of names, `DuplicateCleaner`, the rename run |
 | 6 | `download` | `TransferSync`, `TransferCommands`, `DriveUploader`, `TransferCleanup`, `StalledTransfers` |
 | 6 | `reencode` | what `ffprobe` read of the videos, the re-encode estimate, the missing subtitles |
-| 7 | `queue` | `QueueEntry`, `QueueService`, `QueueProcessor`, `SeriesReleases` (which releases are of a season), `SeriesRanking` (which is the best) |
+| 7 | `queue` | `QueueEntry`, `QueueService`, `QueueProcessor`, `SeriesReleases` (which releases are of a season), `MovieYearSearch` (a movie whose releases have another year), `SeriesRanking` (which is the best) |
 | 7 | `subtitles` | the subtitle providers, downloads, syncing, fit, transcription |
 | 8 | `subscription` | subscriptions to seasons |
 | 8 | `savings` | smaller releases of what the library has: `SmallerVersionsService` (the batches), `SmallerReleases` (the search), `Suggestions` (what is good enough) |
