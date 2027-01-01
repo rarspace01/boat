@@ -6,6 +6,7 @@ import boat.media.MediaItem
 import boat.media.MediaProxyService
 import boat.mediathek.MediathekLanguage
 import boat.mediathek.MediathekSearch
+import boat.queue.MovieYearSearch
 import boat.queue.QueueService
 import boat.queue.SeriesRanking
 import boat.queue.SeriesReleases
@@ -89,6 +90,7 @@ class SearchController(
 ) {
     private val seriesReleases = SeriesReleases(mediaProxyService)
     private val seriesRanking = SeriesRanking(mediaProxyService)
+    private val movieYearSearch = MovieYearSearch(torrentSearchEngineService, mediaProxyService)
 
     companion object {
         private val logger by LoggerDelegate()
@@ -337,7 +339,7 @@ class SearchController(
 
     /** The torrents and the files of the Mediatheken [searchString] finds in one list, below [header] and the search form to change it. */
     private fun Appendable.torrentResults(
-        flush: () -> Unit, searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, mediaYear: Int?, startTime: Long,
+        flush: () -> Unit, searchString: String, mediaId: String?, mediaType: boat.media.MediaType?, selectedYear: Int?, startTime: Long,
         header: FlowContent.() -> Unit = {},
         filter: ReleaseFilter? = null,
         message: String? = null,
@@ -348,14 +350,24 @@ class SearchController(
         // admins can block a fake, the search is shown again without it
         val blockSearch = query?.takeIf { WebPages.isAdminRequest() }
         header()
-        torrentSearchForm(searchString, mediaId, mediaType, mediaYear)
+        torrentSearchForm(searchString, mediaId, mediaType, selectedYear)
         p(classes = "searching muted") { +"Searching the torrent sites for “$searchString”…" }
         flush()
         val mediathek = if (mediathekSearch == null || mediaId == null || mediaType == null) null
-        else Parallel.async { searchMediathek(mediathekSearch, title, mediaId, mediaType, filter, mediaYear, searchString) }
+        else Parallel.async { searchMediathek(mediathekSearch, title, mediaId, mediaType, filter, selectedYear, searchString) }
         // looked up while the torrents are searched, to find the best release of the season
         val seasonLookup = filter?.let { Parallel.async { seriesRanking.seasonOf(it.remoteMediaId, it.season) } }
-        val allFound = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), mediaYear)
+        val foundAtFirst = torrentSearchEngineService.searchTorrents(searchString, mediaProxyService.seriesImdbIdOf(mediaId, mediaType), selectedYear)
+        // a selected movie is searched with its year, its releases may be named by another one
+        val further = if (title == null || mediaType != boat.media.MediaType.Movie || selectedYear == null || filter != null) null
+        else removeSpecialCharacters(title).takeUnless { movieYearSearch.isFound(foundAtFirst, it, selectedYear) }?.let { cleanedTitle ->
+            p(classes = "searching muted") { +"Nothing found with the year $selectedYear, searching without it…" }
+            flush()
+            searchWithoutYear(cleanedTitle, mediaId, selectedYear)
+        }
+        val allFound = if (further == null) foundAtFirst else (further.torrents + foundAtFirst).distinct()
+        // the releases of another year TMDB has for the movie are the right ones
+        val mediaYear = further?.year ?: selectedYear
         val filtered = filter?.let { seriesReleases.ofTheEntry(allFound, it.title, it.remoteMediaId, it.season, it.episode) }
         val shown = filtered?.releases ?: allFound
         val hidden = allFound.size - shown.size
@@ -394,6 +406,10 @@ class SearchController(
                 }
             }
             if (fromBroadcasters?.couldSearch == false) p(classes = "muted") { +"The Mediatheken couldn't be searched right now." }
+            if (further != null) p(classes = "muted") {
+                +if (further.year != null) "Nothing found with the year $selectedYear, these releases are of a year close to it."
+                else "Nothing found with the year $selectedYear, nor of a year close to it. These are all releases of the title, check that they are of this movie."
+            }
             if (count == 0) {
                 p {
                     +"No releases found for “$searchString”. A shorter search, without the year or the episode, may find more."
@@ -425,6 +441,12 @@ class SearchController(
             }
         }
     }
+
+    /** The releases of the movie [title] searched without its [year], null if there are none. A failure leaves what was found before. */
+    private fun searchWithoutYear(title: String, mediaId: String?, year: Int): MovieYearSearch.Found? = runCatching {
+        val movie = MediaItem(title, mediaId?.let { mediaProxyService.findByRemoteMediaId(it, title, boat.media.MediaType.Movie) }?.originalTitle, year, boat.media.MediaType.Movie, mediaId)
+        movieYearSearch.searchFurther(movie, title, isUnattended = false).takeIf { it.torrents.isNotEmpty() }
+    }.onFailure { logger.warn("the search of [{}] without its year failed: {}", title, it.toString()) }.getOrNull()
 
     /** What the Mediatheken have of the title, null if its name is unknown. A failure doesn't take the releases with it. */
     private fun searchMediathek(

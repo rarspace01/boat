@@ -260,4 +260,13 @@ class MediaProxyServiceFallbacksTest {
         assertThat(mediaProxyService.search("Kolu Pabi")).containsExactly(tvdbSeries)
         assertThat(mediaProxyService.search("Kuvelo Darim")).containsExactly(movie)
     }
+
+    @Test
+    fun shouldTellTheOtherYearsOfAMovieTheClosestFirst() {
+        every { tmdbService.movieTheatricalYears("11") } returns listOf(1990, 2007, 2008, 2009, 2010, 2011, 2013, 2014)
+
+        assertThat(mediaProxyService.otherYearsOf(movie)).containsExactly(2009, 2011, 2008, 2007, 2013)
+        assertThat(mediaProxyService.otherYearsOf(tmdbSeries)).isEmpty()
+        assertThat(mediaProxyService.otherYearsOf(movie.copy(year = null))).isEmpty()
+    }
 }

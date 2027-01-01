@@ -46,6 +46,7 @@ class QueueProcessor(
 
     private val seriesReleases = SeriesReleases(mediaProxyService)
     private val seriesRanking = SeriesRanking(mediaProxyService)
+    private val movieYearSearch = MovieYearSearch(torrentSearchEngineService, mediaProxyService)
 
     private fun defer(mediaItem: MediaItem, until: Instant) {
         deferredEntries[QueueEntry.idOf(mediaItem)] = until
@@ -159,16 +160,27 @@ class QueueProcessor(
                 return false
             }
             val found = goodEnough(search.torrents, minimumHeight, torrentSearchString, selectedYear)
-            val torrents = if (season == null) {
+            val ofTheEntry = if (season == null) {
                 // a series is named in many ways ("Title: Season 1" and "Title S01"), only the name of a movie is checked
                 if (mediaType == MediaType.Movie) MovieReleases.ofTheTitle(found, cleanedTitle, matchedMediaItem.originalTitle) else found
             } else seriesReleases.ofTheEntry(found, cleanedTitle, remoteMediaId, season, episode).orNullIfUnknown()
-            if (torrents == null) {
+            if (ofTheEntry == null) {
                 logger.warn("TMDB/TVDB couldn't tell the names of the series, so not if the torrents of [{}] are of it, {} stays in the queue and is tried again in {} min",
                     torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
                 defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
                 return false
             }
+            val torrents = if (ofTheEntry.isEmpty() && mediaType == MediaType.Movie && selectedYear != null && season == null) {
+                // the releases may be named by another year than the one of TMDB
+                val further = movieYearSearch.searchFurther(matchedMediaItem.copy(id = remoteMediaId), cleanedTitle, isUnattended = true)
+                if (!further.couldSearch) {
+                    logger.warn("[{}] couldn't be searched without its year, {} stays in the queue and is tried again in {} min",
+                        torrentSearchString, mediaItem, WAIT_AFTER_FAILED_SEARCH.toMinutes())
+                    defer(mediaItem, now.plus(WAIT_AFTER_FAILED_SEARCH))
+                    return false
+                }
+                goodEnough(further.torrents, minimumHeight, cleanedTitle, further.year ?: selectedYear)
+            } else ofTheEntry
             val complete = if (season != null && episode == null) completeSeasonPacks(torrents, remoteMediaId, season) else torrents
             val upgrade = minimumHeight?.let { QualityUpgrade(it, episode?.let(::listOf)) }
             // of a series the smallest good enough one, not the one with the highest bitrate

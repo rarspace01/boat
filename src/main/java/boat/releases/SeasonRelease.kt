@@ -148,6 +148,19 @@ object SeasonRelease {
         return startsWithTitle(releaseWords, 0, withoutArticle)
     }
 
+    /**
+     * True if the movie release [name] is called exactly one of the [titles], or two of them one after the other (the
+     * original title next to the other one). Stricter than [namesTitle]: "Dobi 2" and "My Dobi" aren't "Dobi". False for
+     * a title without words which count ([titleWordsOf]), that can't be told.
+     */
+    fun isCalled(name: String, titles: List<String>): Boolean {
+        val wanted = titles.map { titleWordsOf(it).joinToString("") }.filter { it.isNotEmpty() }.distinct()
+        return titles.any { title ->
+            val called = titleWordsOf(titlePartOf(name.replace(sitePrefixPattern, ""), title).replace(leadingBracketsPattern, "")).joinToString("")
+            called in wanted || wanted.any { first -> wanted.any { second -> first != second && called == first + second } }
+        }
+    }
+
     // where the title of a movie ends: its year, the resolution or the source
     private val movieTitleEndPattern = ("(?i)(?<![\\p{L}\\p{N}])(?:(?:19|20)[0-9]{2}|[0-9]{3,4}[pi]|4k|uhd|web[ ._-]?(?:dl|rip)|blu-?ray|" +
             "bd-?rip|br-?rip|dvd-?rip|hdtv|remux|[xh][ .]?26[45]|hevc)(?![\\p{L}\\p{N}])").toRegex()

@@ -117,4 +117,13 @@ internal class SeasonReleaseTest {
         assertThat(SeasonRelease.episodeRangesText(listOf(9, 6, 7, 8, 11, 13, 14))).isEqualTo("E06-E09, E11, E13-E14")
         assertThat(SeasonRelease.episodeRangesText(listOf(3))).isEqualTo("E03")
     }
+
+    @Test
+    fun shouldTellAMovieCalledExactlyLikeTheTitle() {
+        listOf("Dobi.Fana.2020.1080p.WEB-DL", "Dobi Fana (2020)", "[Group] Dobi Fana 2020", "DobiFana.2020", "Kevu Pabi / Dobi Fana (2020)", "Kevu.Pabi.2020")
+            .forEach { assertThat(SeasonRelease.isCalled(it, listOf("Dobi Fana", "Kevu Pabi"))).`as`(it).isTrue() }
+        listOf("Dobi.Fana.2.2020.1080p", "My Dobi Fana 2020", "Dobi Fana Part Two 2020", "Dobi 2020")
+            .forEach { assertThat(SeasonRelease.isCalled(it, listOf("Dobi Fana"))).`as`(it).isFalse() }
+        assertThat(SeasonRelease.isCalled("Anything 2026", listOf("2026"))).isFalse()
+    }
 }

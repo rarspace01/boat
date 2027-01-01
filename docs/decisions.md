@@ -168,6 +168,12 @@ Why boat works the way it does where the code alone doesn't tell, and the limits
 - A season search only adds "S02" to the search string of the engines. What they find is not filtered by season
   afterwards (that could drop good torrents with other names like "Staffel 2"), the rating prefers torrents which match
   the term. Only EZTV is asked by the IMDb id and filters by season itself. Another series with the same title can show up.
+- A movie is searched with its year, without it a short title drowns in others. Only if no release fits, it is searched once more
+  without the year (`MovieYearSearch`) and filtered: first the releases of a year at most one off or of another theatrical year of TMDB
+  (3 years around its own), and only if there is none all which name the title. One search for all years, not one per year, each takes
+  seconds. The queue only takes those of such a year which are called exactly like the movie; a release without a year is left out, it
+  might be a remake. Accepted limits: another movie of the same title from the year before or after can't be told apart, and of a
+  common title the engines may not return the right releases among the many. A search typed by hand is done as typed.
 - The size is rated by the bitrate *high* quality needs for the resolution and codec (`TorrentRating.sizeRatingOf`, the figures of the
   re-encode estimate). More is no better, and from 1.5 times on it is rated down, so a remux comes behind a good encode, also
   one of a lower resolution. The length is assumed (2 hours, 45 minutes an episode), looking it up would slow the search down.

@@ -59,6 +59,7 @@ internal class DownloadMonitorTest {
         every { mediaProxyService.lookUpExactMatch(any(), any()) } returns ExactMatch(null)
         every { mediaProxyService.seriesNames(any()) } returns listOf("Dobi")
         every { torrentSearchEngineService.search(any(), any()) } returns found(emptyList())
+        every { torrentSearchEngineService.searchOnly(any(), any(), any(), any()) } returns found(emptyList())
         downloadMonitor = DownloadMonitor(
             torrentSearchEngineService, cloudService, libraryIndex, configurationService, httpHelper, shutdownService,
             QueueProcessor(torrentSearchEngineService, libraryIndex, queueService, transferService, mediaProxyService, hosters, commands),
